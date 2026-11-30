@@ -2502,7 +2502,8 @@ async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
 
 
 async def _save_profile_fields(db, person_id, role: str | None = None,
-                               organization: str | None = None) -> dict | None:
+                               organization: str | None = None, *,
+                               by_staff: str | None = None) -> dict | None:
     """Person-scoped role/organization (the human's title + ministry) — stored on
     persons.state['profile'] so it survives channel hops and merges.
 
@@ -2517,19 +2518,30 @@ async def _save_profile_fields(db, person_id, role: str | None = None,
     p = await lock_for_write(db, await db.get(Person, person_id))
     if p is None:
         return None
+    from app.services import profile_guard as _guard
     st = dict(p.state or {})
     prof = dict(st.get("profile") or {})
+    kept = []
     for key, val, limit in (("role", role, 100), ("organization", organization, 200)):
         if val is None:
             continue
         v = val.strip()
+        # WHAT STAFF CONFIRMED STAYS (services/profile_guard): Neema's reading
+        # of a chat never replaces a colleague's correction.
+        if by_staff is None and _guard.confirmed(key, st) and v != (prof.get(key) or ""):
+            kept.append(key)
+            continue
         if v:
             prof[key] = v[:limit]
         else:
             prof.pop(key, None)
     st["profile"] = prof
+    if by_staff is not None:
+        st = _guard.mark(st, {"role": role, "organization": organization}, by_staff)
     p.state = st
     flag_modified(p, "state")
+    if kept:
+        return {**prof, "kept_as_staff_confirmed": kept}
     return prof
 
 
@@ -2574,7 +2586,19 @@ async def _capture_customer(args: dict, ctx: ToolContext) -> dict:
         name_note = await _record_stated_name(ctx.db, user.person_id, args["name"], users=None,
                                               fallback_user=user)
     change = None
-    if args.get("location"):
+    location_note = None
+    from app.services import profile_guard as _guard
+    _pstate = None
+    if user.person_id is not None:
+        from app.models.person import Person as _PersonG
+        _pg = await ctx.db.get(_PersonG, user.person_id)
+        _pstate = _pg.state if _pg is not None else None
+    if args.get("location") and _guard.confirmed("location", getattr(user, "state", None), _pstate) \
+            and args["location"].strip() != (user.location or ""):
+        # a colleague confirmed where they are: what the chat suggests is not
+        # written over it
+        location_note = f"Staff confirmed their location as \"{user.location or ''}\"; kept."
+    elif args.get("location"):
         user.location = args["location"].strip()
         # Where they said they are goes on the person WITH its provenance
         # (services/geography: probable country, high confidence; the city
@@ -2593,6 +2617,8 @@ async def _capture_customer(args: dict, ctx: ToolContext) -> dict:
     out = {"ok": True, "name": user.name, "location": user.location}
     if name_note:
         out["name_note"] = name_note
+    if location_note:
+        out["location_note"] = location_note
     if prof:
         out["profile"] = prof
     if change:
@@ -2694,6 +2720,13 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
         if _note:
             out["name_note"] = _note
 
+    if location and person is not None:
+        from app.services import profile_guard as _guard
+        # a colleague's confirmed location is marked on the person (routers/crm)
+        _pst = getattr(person, "state", None) or {}
+        if _guard.confirmed("location", _pst) and location != (_pst.get("location") or ""):
+            out["location_note"] = f"Staff confirmed their location as \"{_pst.get('location') or ''}\"; kept."
+            location = ""
     if location and person is not None:
         from sqlalchemy.orm.attributes import flag_modified
         from app.core.countries import iso_from_text as _iso_txt, name_for_iso, flag_url_for
