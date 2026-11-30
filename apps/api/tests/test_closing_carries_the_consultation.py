@@ -163,14 +163,16 @@ def test_a_line_that_does_not_match_stops_the_order_before_anything_is_created(m
     assert "update_cart" in out["next_step"] and calls["push"] == [] and calls["cleared"] == 0
 
 
-def test_the_same_confirmed_cart_is_one_order_even_when_the_hub_timed_out(monkeypatch):
+def test_the_same_confirmed_cart_is_one_order_even_when_the_hub_timed_out(monkeypatch, checkout_store):
     items = [{"hub_product_id": 3, "name": "Eliad Anointing Oil", "sku": "OIL", "qty": 2, "unit_price": 500}]
     r = _R()
     db, calls = _wire(monkeypatch, items, redis=r, figures={})
     first = asyncio.run(_create_order({"notes": "pickup"}, _ctx(db, redis=r)))
     assert first["ok"] and len(calls["push"]) == 1
-    key = f"order:done:whatsapp:{WA}:{_order_fingerprint(WA, items)}"
-    assert json.loads(r.kv[key])["order_number"] == "WA-77" and r.ex[key] == 6 * 3600
+    # the attempt is on durable record (services/checkout), with the id the hub was asked with
+    (attempt,) = checkout_store.rows.values()
+    assert attempt["state"] == "placed" and attempt["result"]["order_number"] == "WA-77"
+    assert calls["push"][0]["client_request_id"] == attempt["client_request_id"]
     # the retry (the cart was still there): the same order, no second push
     db2, calls2 = _wire(monkeypatch, items, redis=r, figures={})
     again = asyncio.run(_create_order({"notes": "pickup"}, _ctx(db2, redis=r)))

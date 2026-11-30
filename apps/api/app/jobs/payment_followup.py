@@ -154,6 +154,8 @@ async def find_unpaid(db, redis=None) -> list[dict]:
     for o in orders:
         if is_paid(o.payment_status):
             continue                                   # already settled locally
+        if isinstance(o.state, dict) and o.state.get("link_held"):
+            continue      # its total is not what they accepted — no link goes out (agent/tools)
         # LIVE re-check — the local mirror can be stale, and chasing someone who
         # has paid is worse than not chasing at all.
         live = None

@@ -988,11 +988,16 @@ async def _maybe_push_order_to_hub(db: AsyncSession, redis, body, event_id: str)
     except Exception:
         pass
 
+    from app.services import checkout as _checkout
     try:
         pushed = await hub_client.push_pending_order(
             catalog, wa_id=body.wa_id, first_name=first_name,
             country_iso=country_iso, items=items,
             measurement_note=measurement_note,
+            # one WhatsApp cart session, one hub order: the retry on the next
+            # confirmed event of the same session sends the same id
+            client_request_id=_checkout.derived_request_id(
+                "wa-cart", body.session_id or event_id),
         )
     except ValueError as exc:            # nothing matched a hub product
         unmatched = getattr(exc, "unmatched", [])
