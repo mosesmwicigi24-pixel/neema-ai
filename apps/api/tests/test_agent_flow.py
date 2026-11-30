@@ -118,3 +118,18 @@ def test_a_draft_can_only_run_its_look_only_tools():
     assert "not available" in out["error"]
     out = asyncio.run(run_tool("create_order", {}, ctx))
     assert "not available" in out["error"]
+
+def test_final_reply_holds_an_unverified_payment_recipient(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    hold = AsyncMock(return_value=True)
+    monkeypatch.setattr(runtime, "_flag_held_reply", hold)
+    llm = FakeLLM([{"text": "Please pay by M-Pesa to 0785490805."}])
+    db = _FakeDB([_Res(one=types.SimpleNamespace(name="Buyer")),
+                  _Res(), _Res(), _Res(), _Res(), _Res()])
+
+    reply = asyncio.run(runtime.run_turn(db, None, "254700000001", "How can I pay?", llm))
+
+    assert "will confirm the payment details here" in reply
+    assert "0785490805" not in reply
+    hold.assert_awaited_once()

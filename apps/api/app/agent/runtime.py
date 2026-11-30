@@ -489,8 +489,8 @@ def _meta_addendum(currency: str = "USD") -> str:
         "- That number request IS your one natural WhatsApp invitation (see THE "
         "WHATSAPP INVITATION above) — and once they HAVE shared a phone/WhatsApp "
         "number, DO suggest it, politely and exactly once: 'Thank you — saved for "
-        "your order. If it's ever easier, we're also on WhatsApp at this same "
-        "number — but we can finish everything right here.' Then keep selling "
+        "your order. If it's ever easier, we're also on WhatsApp at the "
+        "Bethany House WhatsApp number in OUR OFFICIAL CONTACTS — but we can finish here.' Then keep selling "
         "HERE regardless of whether they take it up. Never repeat the "
         "invitation, and never let it replace the next step of the order.\n"
         "- Then CLOSE IT HERE: ask if they're ready to pay; on their yes call "
@@ -563,7 +563,7 @@ def _tiktok_addendum(currency: str = "USD") -> str:
         "they must message first). Once items are settled, warmly ask for their "
         "WhatsApp/phone number for the order confirmation and delivery, and pass "
         "it to capture_contact IN THAT SAME TURN. That ask is your one natural "
-        "WhatsApp invitation: mention we're on WhatsApp at the same number, "
+        "WhatsApp invitation: if you give a number, use the Bethany House WhatsApp number, "
         "once, then keep serving HERE.\n"
         "- On their yes, call create_order. Payment follows the PAYMENT rule for "
         "THEIR country: a Kenyan customer gets the order link create_order returns, "
@@ -2919,17 +2919,26 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         except Exception as exc:
             _log.info("total breakdown skipped for %s: %s", key, exc)
     if reply and not scribe_only and _gate_outcome not in ("held", "unowned"):
-        # BOTH NUMBERS ARE OURS (owner, 2026-11-28; voice.both_official_numbers):
-        # never "our only number", never one of our lines disowned, and one
-        # line given as how to reach us comes with the other.
-        try:
-            from app.agent.voice import both_official_numbers as _both_nums
-            _nums_fixed = _both_nums(reply, swahili=looks_swahili(user_text or ""))
-            if _nums_fixed != reply:
-                _log.info("turn %s: reply corrected about our official numbers", key)
-                reply = _nums_fixed
-        except Exception as exc:
-            _log.info("official-numbers check skipped for %s: %s", key, exc)
+        from app.agent.voice import both_official_numbers, payment_recipients_verified
+
+        swahili = looks_swahili(user_text or "")
+        if not payment_recipients_verified(reply, public_comment=public_comment):
+            issue = "The reply names a payment recipient that cannot be verified for its payment method."
+            _held = list(_held) + [issue]
+            _gate_outcome = "held"
+            if public_comment:
+                reply = ("Tafadhali tutumie ujumbe wa faragha kuhusu malipo."
+                         if swahili else "Please message us privately and we’ll help with payment.")
+            else:
+                owned = not read_only and await _flag_held_reply(db, channel, key, [issue], reply, redis=redis)
+                if owned:
+                    reply = ("Mmoja wa timu yetu atathibitisha maelezo ya malipo hapa."
+                             if swahili else "One of our team will confirm the payment details here.")
+                else:
+                    reply = ("Tafadhali tumia kiungo rasmi cha agizo lako ikiwa tayari unacho."
+                             if swahili else "Please use your official Bethany House order link if you already have it.")
+        else:
+            reply = both_official_numbers(reply, swahili=swahili, public_comment=public_comment)
     if reply and customer_name and not public_comment:
         # A name is not a prefix (agent/voice.drop_repeated_name).
         try:
@@ -3188,33 +3197,14 @@ def _hold_line(channel: str = "whatsapp") -> str:
     broke, so it is built from config alone. It names NO product and NO price:
     an unpriced guess here would be worse than the silence it replaces.
     """
-    wa = (settings.whatsapp_handoff_number or "").strip()
-    alt = (settings.whatsapp_handoff_alt or "").strip()
-    parts = ["Hello and welcome to Bethany House 🙏 We are so glad to have you here."]
-    if channel == "whatsapp":
-        # They are already in the WhatsApp thread — quoting the number back at
-        # them is noise. The alternative line is the one they cannot see.
-        reach = ("For samples, further inquiries, or to place your order, send "
-                 "us a message right here and we will take good care of you.")
-        if alt:
-            reach += f" You can also call us on {alt}."
-        parts.append(reach)
-    elif wa:
-        parts.append("For samples, further inquiries, or to place your order, "
-                     f"please reach out to us via WhatsApp at {wa}.")
-    elif alt:
-        parts.append("For samples, further inquiries, or to place your order, "
-                     f"please call us on {alt}.")
-    else:
-        parts.append("For samples, further inquiries, or to place your order, "
-                     "leave us a message here and we will get right back to you.")
-    # Owner, 2026-11-20: the greeting names our official numbers, so a
-    # customer can tell a stranger's number from ours.
-    # Both, each once — from the one place the two are kept (voice), never
-    # from the hand-off settings, which the box had set to the same line.
-    from app.agent.voice import official_numbers_line as _official_line
-    if _official_line():
-        parts.append(_official_line())
+    from app.agent.voice import official_numbers_line
+
+    parts = [
+        "Hello and welcome to Bethany House 🙏 We are so glad to have you here.",
+        "For samples, further inquiries, or to place your order, you can message us right here.",
+    ]
+    if line := official_numbers_line():
+        parts.append(line)
     parts.append("Thank you for choosing Bethany House 💛")
     return "\n\n".join(parts)
 

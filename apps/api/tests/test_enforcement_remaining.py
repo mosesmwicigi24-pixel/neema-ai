@@ -495,7 +495,7 @@ def test_the_two_official_numbers_never_collapse_into_one(monkeypatch):
     assert line == f"Our official numbers are {A} and {B}. Any other number is not from Bethany House."
     assert voice.official_numbers_line(swahili=True).count("+254") == 2
     hold = runtime._hold_line("messenger")
-    assert hold.count(A) == 1 and f"{A} and {B}" in hold and f"{B} and {B}" not in hold
+    assert hold.count(A) == hold.count(B) == 1 and f"{A} and {B}" in hold
     # the same line set twice, or written two ways, is one number
     monkeypatch.setattr(settings, "official_numbers", f"{A}, 0727891989 ,{B},{B}", raising=False)
     assert voice.official_numbers_line().count("+254") == 2
@@ -505,3 +505,35 @@ def test_the_two_official_numbers_never_collapse_into_one(monkeypatch):
     from app.agent import prompt
     import inspect
     assert "Our official numbers, BOTH ours" in inspect.getsource(prompt)
+
+def test_contact_correction_preserves_an_explicit_valid_payment_instruction():
+    from app.agent.voice import both_official_numbers, strip_numbers_line
+
+    pay = "For M-Pesa, our only number is 0727 891 989. Please pay KES 4,500."
+    assert both_official_numbers(pay) == pay
+    assert strip_numbers_line(pay, every_mention=True) == pay
+    mixed = "For payment questions, call us on 0727 891 989."
+    assert both_official_numbers(mixed).endswith(f"Our other official number is {B}.")
+
+
+def test_a_foreign_lookalike_is_replaced_in_contact_claims():
+    from app.agent.voice import both_official_numbers
+    foreign = "+44727891989"
+    reply = both_official_numbers(f"Call us on {foreign}.")
+    assert foreign not in reply and A in reply and B in reply
+    public = both_official_numbers(f"Call us on {foreign}.", public_comment=True)
+    assert public == "Please message us for our contact details."
+
+
+def test_payment_recipient_is_validated_per_method_and_audience():
+    from app.agent.voice import official_numbers_line, payment_recipients_verified as verified
+
+    assert verified(f"Pay by M-Pesa to {A}.\n\n{official_numbers_line()}")
+    assert verified("Pay by M-Pesa to 0727 891 989.")
+    assert verified("Lipa kwa Airtel Money 0785 490 805.")
+    assert verified(f"Please call us on {B} for payment questions.")
+    assert not verified(f"Pay by M-Pesa to {B}.")
+    assert not verified(f"Pay by M-Pesa. Send it to {B}.")
+    assert not verified(f"Please send KES 4,500 to {A}.")
+    assert not verified("Pay by M-Pesa to +44727891989.")
+    assert not verified(f"Pay by M-Pesa to {A}.", public_comment=True)
