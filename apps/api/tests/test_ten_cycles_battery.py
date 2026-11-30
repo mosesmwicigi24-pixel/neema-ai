@@ -80,7 +80,8 @@ def test_the_addenda_agree_with_the_shared_rules():
 
 
 def test_an_international_order_tells_the_team_and_keeps_neema_on(monkeypatch):
-    items = [{"hub_product_id": 1, "name": "Cassock", "sku": "CAS", "qty": 1, "unit_price": 120,
+    # the cart line carries the hub's KES price; the customer is quoted in USD
+    items = [{"hub_product_id": 1, "name": "Cassock", "sku": "CAS", "qty": 1, "unit_price": 13000,
               "made_to_order": True}]
     pushed = {"order_id": 78, "order_number": "WA-78", "total_amount": 13000, "currency_code": "KES",
               "public_url": "https://hub/order/tok78", "public_token": "tok78",

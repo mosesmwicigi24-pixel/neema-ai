@@ -1967,6 +1967,7 @@ async def push_production(
     except Exception:
         pass
 
+    from app.services import checkout as _checkout
     proven = (to_e164(e.phone) is None
               and await whatsapp_handle_proven(db, e.phone))
     try:
@@ -1980,6 +1981,9 @@ async def push_production(
             unit_price=unit_price,
             production_notes=_measurement_notes(e),
             proven=proven,
+            # one enquiry, one hub order: a double-click or a retry after a
+            # lost answer sends the same id (services/checkout)
+            client_request_id=_checkout.derived_request_id("enquiry", e.id),
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Hub rejected the order: {exc}")

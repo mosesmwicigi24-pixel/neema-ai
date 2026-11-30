@@ -580,6 +580,27 @@ async def _find_customer(wa_id: str, *, proven: bool = False) -> dict | None:
     return await _search_customer_match(wa_id, proven=proven)
 
 
+def checkout_fields(client_request_id: str | None, currency: str | None = None,
+                    delivery: dict | None = None) -> dict:
+    """What a checkout adds to the hub's pending-order body.
+
+    `client_request_id` is the hub's own idempotency field. The agreed
+    currency and the structured delivery details go only under the field
+    names the deployment configures: the hub's names for them are not
+    confirmed in this repository, and an unknown field must not be invented
+    into a live order request."""
+    out: dict = {}
+    if client_request_id:
+        out["client_request_id"] = str(client_request_id)
+    f_ccy = (settings.hub_checkout_currency_field or "").strip()
+    if f_ccy and currency:
+        out[f_ccy] = str(currency).upper()
+    f_del = (settings.hub_checkout_delivery_field or "").strip()
+    if f_del and delivery:
+        out[f_del] = dict(delivery)
+    return out
+
+
 async def push_pending_order(
     catalog: list[dict],
     *,
@@ -592,8 +613,18 @@ async def push_pending_order(
     campaign_note: str = "",
     promise: dict | None = None,
     proven: bool = False,
+    client_request_id: str | None = None,
+    currency: str | None = None,
+    delivery: dict | None = None,
 ) -> dict:
     """Create a pending order in the hub from a confirmed WhatsApp cart.
+
+    `client_request_id` names the checkout attempt (services/checkout): the
+    hub dedupes on it, so the same id sent again returns the order it already
+    made. `currency` and `delivery` are what the customer agreed and where
+    the parcel goes; they are sent as structured fields only under the names
+    configured in HUB_CHECKOUT_CURRENCY_FIELD / HUB_CHECKOUT_DELIVERY_FIELD
+    (empty = not sent) — the delivery line rides the order notes either way.
 
     Stock lines go via items[]; made-to-order lines (custom vestments) via
     production_items[]. Reuses an existing customer (by phone) when present.
@@ -713,6 +744,7 @@ async def push_pending_order(
         ]
     if country_iso:
         payload["customer_country_code"] = country_iso.upper()
+    payload.update(checkout_fields(client_request_id, currency, delivery))
 
     customer_id = await _find_customer_id(wa_id, proven=proven)
     if customer_id:
@@ -758,6 +790,7 @@ async def create_production_order(
     unit_price: float | None = None,
     production_notes: str = "",
     proven: bool = False,
+    client_request_id: str | None = None,
 ) -> dict:
     """Create a made-to-order production order in the hub from a reviewed
     enquiry — a single production line, with the customer's measurements carried
@@ -779,6 +812,7 @@ async def create_production_order(
     }
     if country_iso:
         payload["customer_country_code"] = country_iso.upper()
+    payload.update(checkout_fields(client_request_id))
 
     customer_id = await _find_customer_id(wa_id, proven=proven)
     if customer_id:

@@ -6,6 +6,7 @@ own the how (server-authoritative pricing, stock, order creation).
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -27,6 +28,7 @@ from app.services import messaging as svc
 from app.services.market import users_for_person
 from app.services.state_lock import lock_for_write
 from app.agent import cart as cartmod
+from app.services import checkout as _checkout
 from app.agent import order_sheet
 from app.agent import memory as memorymod
 
@@ -251,8 +253,25 @@ TOOLS: list[dict] = [
                        "shows the order, the amount and the payment options). If it returns "
                        "an error, the order was NOT placed: never say it is placed or being "
                        "placed, never give an order number — say a colleague has their order "
-                       "and will confirm it with them here.",
+                       "and will confirm it with them here. Pass `delivery` with what the "
+                       "customer CONFIRMED about where it goes. If it returns `total_changed`, "
+                       "the order's total is not what they accepted: no link is given until "
+                       "they confirm the revised total (then call create_order again).",
         "input_schema": {"type": "object", "properties": {
+            "delivery": {
+                "type": "object",
+                "description": "Where the order goes, exactly as the customer confirmed it. The "
+                               "recipient is whoever RECEIVES the parcel: fill recipient_name / "
+                               "recipient_phone only when the customer named them (themselves or "
+                               "someone else) — never copy the buyer in by assumption.",
+                "properties": {
+                    "method": {"type": "string", "enum": ["delivery", "pickup"]},
+                    "recipient_name": {"type": "string"},
+                    "recipient_phone": {"type": "string"},
+                    "address": {"type": "string", "description": "street / estate / area / landmark"},
+                    "town": {"type": "string"},
+                    "country": {"type": "string"},
+                }},
             "notes": {"type": "string",
                       "description": "One line per fact, from the chat: colour / design / fabric per "
                                      "item, sizes or measurements they gave, the deadline or event "
@@ -1627,6 +1646,11 @@ async def _order_identity(ctx: ToolContext):
 async def _create_order(args: dict, ctx: ToolContext) -> dict:
     cart = await cartmod.get_cart(ctx.db, ctx.wa_id, ctx.channel)
     if not cart["items"]:
+        # an order whose total differed from what they accepted waits here for
+        # their yes to the revised figure — the link is released on it
+        revised = await _revised_total_step(ctx)
+        if revised is not None:
+            return revised
         return {"error": "cart is empty — add items before creating an order"}
     # AN ORDER NEEDS THE CUSTOMER'S YES (policy ORD-01; decision D4,
     # 2026-11-20). Read from the record, as a removal already is. Recorded
@@ -1690,22 +1714,6 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
                 "next_step": "search_catalog the exact hub name (or SKU) for each, fix the line "
                              "with update_cart, then call create_order again"}
 
-    # ONE order per confirmed cart: a hub timeout after the order was created
-    # used to leave the cart in place, and the retry created it twice.
-    idem_key = f"order:done:{ctx.channel}:{ctx.wa_id}:{_order_fingerprint(order_wa_id, cart['items'])}"
-    if ctx.redis is not None:
-        try:
-            prior = await ctx.redis.get(idem_key)
-            if prior:
-                done = json.loads(prior if isinstance(prior, str) else prior.decode())
-                done["already_created"] = True
-                done["note"] = ("this exact order was placed moments ago — give them the same "
-                                "order number and link again; never create it twice")
-                await cartmod.clear_cart(ctx.db, ctx.wa_id, ctx.channel)
-                return done
-        except Exception:
-            pass
-
     # THE CONSULTATION RIDES THE ORDER (owner, 2026-09-26): what the writer
     # collected — colour, design, deadline, delivery town, recipient — plus the
     # measurements on file, so the workshop and the rider start from it instead
@@ -1720,7 +1728,11 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # who each piece is for, its colour and its photo — from the cart's own
     # record, so the workshop gets it even when the writer's notes omit it
     _pieces = order_sheet.for_order(cart)
-    order_note = "; ".join(x for x in (notes, (f"Pieces: {_pieces}" if _pieces else ""),
+    # WHERE IT GOES, as the customer confirmed it — the parcel's recipient kept
+    # apart from the buyer (the hub's customer is always the buyer).
+    delivery = _checkout.clean_delivery(args.get("delivery"))
+    _deliver_line = _checkout.delivery_words(delivery, buyer_name=first_name, buyer_phone=order_wa_id)
+    order_note = "; ".join(x for x in (notes, _deliver_line, (f"Pieces: {_pieces}" if _pieces else ""),
                                        (f"Measurements on file: {figures}" if figures else ""))
                            if x)
     # Where the parcel goes, when the notes name a country or a Kenyan town:
@@ -1729,7 +1741,9 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     _ship_iso = None
     try:
         from app.core.countries import iso_from_text as _ship_from_text
-        _ship_iso = _ship_from_text(notes) if notes else None
+        _ship_iso = (_ship_from_text(" ".join(x for x in (delivery.get("country"), delivery.get("town")) if x))
+                     if (delivery.get("country") or delivery.get("town")) else None) \
+            or (_ship_from_text(notes) if notes else None)
     except Exception:
         _ship_iso = None
 
@@ -1763,26 +1777,93 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # the hub's figure below is the hub's own currency.
     _q_items, quoted_total = await _cart_display(cart, ctx)
 
+    # ── ONE CHECKOUT, ONE REQUEST ID (services/checkout) ─────────────────────
+    # The attempt is written and committed BEFORE the hub is called. A timeout,
+    # a second submission or a restart all find it and send the same
+    # `client_request_id`, so the hub answers with the order it already made.
+    fp = _checkout.fingerprint(order_wa_id, cart["items"], ctx.currency, delivery)
     try:
-        pushed = await hub_client.push_pending_order(
-            catalog, wa_id=order_wa_id, first_name=first_name,
-            country_iso=country_iso, items=cart["items"], proven=proven,
-            # The app this customer actually used, so the hub offers the right
-            # contact button.
-            source_channel=ctx.channel,
-            # The promise itself: push_pending_order puts the percentage on the
-            # lines it covers so the customer is charged what they were quoted.
-            promise=_granted,
-            # Everything the workshop and the rider must know, on the order.
-            measurement_note=(order_note or None),
-        )
+        how, attempt = await _checkout.begin(
+            ctx.db, channel=ctx.channel, key=str(ctx.wa_id), fp=fp,
+            fields={"person_id": order_person_id, "buyer_phone": order_wa_id,
+                    "accepted_total": quoted_total, "accepted_currency": ctx.currency,
+                    "delivery": delivery or None,
+                    "request": json.loads(json.dumps(
+                        {"items": cart["items"], "notes": order_note, "country_iso": country_iso,
+                         "source_channel": ctx.channel, "buyer_first_name": first_name},
+                        default=str))})
+        if how == "superseded":
+            await _earlier_checkout_unanswered(ctx, attempt)
+            how, attempt = "send", attempt["next"]
+        if how == "send":
+            how, attempt = await _checkout.take_or_wait(ctx.db, attempt)
     except Exception as exc:
+        # no durable attempt, no order request
+        _log.error("checkout attempt could not be recorded for %s/%s", ctx.channel, ctx.wa_id, exc_info=True)
+        return await _order_failed(ctx, cart, RuntimeError(f"the checkout could not be recorded ({type(exc).__name__})"),
+                                   phone=order_wa_id, quoted=(quoted_total, ctx.currency), notes=order_note)
+    if how in ("replay", "done") and attempt.get("state") == _checkout.PLACED and attempt.get("result"):
+        # the same checkout, already answered: the same order and the same link
+        done = _shown_result(dict(attempt["result"]), attempt.get("review"))
+        done["already_created"] = True
+        done["note"] = ("this exact order is already placed — give them the same order number "
+                        "and link again; never create it twice")
+        await cartmod.clear_cart(ctx.db, ctx.wa_id, ctx.channel)
+        return done
+    if how != "go":
+        # another submission holds it and has no answer yet (or closed it unplaced)
+        return {"error": "ORDER NOT CONFIRMED YET — this order is being placed by an earlier "
+                         "submission and the hub has not answered.",
+                "order_placed": False,
+                "rule": ("Never say it is placed and never give an order number or a link yet. "
+                         "Say you are confirming their order and will share the details in a "
+                         "moment; call create_order again on their next message — it will "
+                         "return the same order, never a second one.")}
+
+    request_id = attempt["client_request_id"]
+    pushed, _exc = None, None
+    for _try in range(2):
+        try:
+            pushed = await hub_client.push_pending_order(
+                catalog, wa_id=order_wa_id, first_name=first_name,
+                country_iso=country_iso, items=cart["items"], proven=proven,
+                # The app this customer actually used, so the hub offers the right
+                # contact button.
+                source_channel=ctx.channel,
+                # The promise itself: push_pending_order puts the percentage on the
+                # lines it covers so the customer is charged what they were quoted.
+                promise=_granted,
+                # Everything the workshop and the rider must know, on the order.
+                measurement_note=(order_note or None),
+                client_request_id=request_id,
+                # what they agreed to pay in, and where it goes
+                currency=ctx.currency, delivery=(delivery or None),
+            )
+            _exc = None
+            break
+        except Exception as exc:
+            _exc = exc
+            # An answer that was lost may hide a saved order: ask ONCE more with
+            # the same id — the hub returns that order instead of making another.
+            if _try or not _hub_failure(exc)[3]:
+                break
+            await asyncio.sleep(_checkout.RETRY_PAUSE_S)
+    if _exc is not None:
         # AN ORDER THAT FAILS IS NEVER SILENT (2026-10-05): six weeks of 403s
         # reached nobody but the model, which told customers "I'm placing the
         # order now". Every failure here hands the thread and the cart to the
         # team and tells the model plainly that nothing was placed.
-        return await _order_failed(ctx, cart, exc, phone=order_wa_id,
-                                   quoted=(quoted_total, ctx.currency), notes=order_note)
+        _status, _kind, _reason, _may = _hub_failure(_exc)
+        _refused = (_kind == "validation"
+                    or (_status is not None and 400 <= _status < 500 and _status not in (408, 409, 425, 429)))
+        try:
+            await _checkout.failed(ctx.db, attempt["id"], refused=_refused,
+                                   why=(f"hub {_status} ({_reason})" if _status else f"{_kind} ({_reason})"))
+        except Exception:
+            _log.error("checkout attempt %s not updated after a failure", request_id, exc_info=True)
+        return await _order_failed(ctx, cart, _exc, phone=order_wa_id,
+                                   quoted=(quoted_total, ctx.currency), notes=order_note,
+                                   request_id=request_id)
 
     hub_order_id = pushed.get("order_id")
     try:
@@ -1827,20 +1908,48 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # Persist the order-event with hub linkage (feeds check_order_status + /profile
     # openOrder). Keyed on the PHONE (so a Messenger buyer's order is found again
     # on WhatsApp — one customer), tagged with the channel that actually sold it.
-    event_id = f"{order_wa_id}_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
-    order_row = OrderEvent(
-        id=event_id, wa_id=order_wa_id, event_type="confirmed",
-        person_id=order_person_id,
-        items=cart["items"], subtotal=cartmod.cart_total(cart),
-        currency=pushed.get("currency_code") or "KES",
-        status="pending", channel=ctx.channel,
-        hub_order_id=hub_order_id, hub_order_number=pushed.get("order_number"),
-        hub_currency=pushed.get("currency_code"), hub_total=pushed.get("total_amount"),
-        hub_payment_url=payment_url, hub_push_status="pushed",
-        hub_public_url=public_url, hub_public_token=pushed.get("public_token"),
-        hub_pushed_at=datetime.now(timezone.utc),
-    )
-    ctx.db.add(order_row)
+    #
+    # IS IT WHAT THEY ACCEPTED? The hub's total and currency against the total
+    # the customer said yes to — checked before any link is given.
+    review = _checkout.verify_total(
+        quoted_total, ctx.currency, pushed.get("total_amount"), pushed.get("currency_code"),
+        ratio=_checkout.expected_ratio(pushed),
+        # the same cart in the hub's base currency (cart lines are priced in KES)
+        base_total=cartmod.cart_total(cart), base_currency="KES",
+        currency_requested=bool((settings.hub_checkout_currency_field or "").strip()))
+    _order_state = {"checkout": {
+        "client_request_id": request_id,
+        "accepted": {"total": quoted_total, "currency": ctx.currency},
+        "buyer": {"name": first_name, "phone": order_wa_id},
+        "delivery": delivery or None}}
+    if review:
+        _order_state["link_held"] = review["kind"]
+    # the hub returned an order this record already holds (the answer was
+    # written here and the attempt was not closed): the same row, not a twin
+    order_row = None
+    try:
+        _known = await _checkout.store().order_row_id(ctx.db, hub_order_id)
+        order_row = await ctx.db.get(OrderEvent, _known) if _known else None
+    except Exception:
+        _log.warning("order record lookup failed for hub order %s", hub_order_id, exc_info=True)
+    if order_row is None:
+        event_id = f"{order_wa_id}_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+        order_row = OrderEvent(
+            id=event_id, wa_id=order_wa_id, event_type="confirmed",
+            person_id=order_person_id,
+            items=cart["items"], subtotal=cartmod.cart_total(cart),
+            currency=pushed.get("currency_code") or "KES",
+            status="pending", channel=ctx.channel,
+            hub_order_id=hub_order_id, hub_order_number=pushed.get("order_number"),
+            hub_currency=pushed.get("currency_code"), hub_total=pushed.get("total_amount"),
+            hub_payment_url=payment_url, hub_push_status="pushed",
+            hub_public_url=public_url, hub_public_token=pushed.get("public_token"),
+            hub_pushed_at=datetime.now(timezone.utc),
+            state=_order_state,
+        )
+        ctx.db.add(order_row)
+    else:
+        order_row.state = {**(order_row.state or {}), **_order_state}
     if _ship_iso and order_person_id is not None:
         try:
             from app.models.person import Person as _Person
@@ -1855,7 +1964,10 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # A short, readable ref for the link we give the customer. Postgres-backed,
     # so it survives redis loss and never expires into a bare wa.me chat.
     order_url = None
-    if public_url or payment_url:
+    if (public_url or payment_url) and getattr(order_row, "short_ref", None):
+        from app.routers.order_link import customer_link as _customer_link
+        order_url = _customer_link(order_row)
+    elif public_url or payment_url:
         try:
             ref = await assign_short_ref(ctx.db, order_row)
             base = (settings.media_public_url or "").rstrip("/")
@@ -1931,12 +2043,168 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
                                f"method suits them — {_rails} — and say a "
                                "colleague confirms the route and the amount with them. Stay in the "
                                "conversation; never present the KES M-Pesa link as their way to pay.")
-    if ctx.redis is not None:
-        try:
-            await ctx.redis.set(idem_key, json.dumps(result, default=str), ex=6 * 3600)
-        except Exception:
-            pass
-    return result
+    result["client_request_id"] = request_id
+    if review:
+        await _total_differs(ctx, review, pushed)
+    # The answer is now on record: the same checkout asked again gets THIS,
+    # with no second call to the hub.
+    try:
+        await _checkout.placed(ctx.db, attempt["id"],
+                               result=json.loads(json.dumps(result, default=str)),
+                               hub_order_id=hub_order_id, hub_order_number=pushed.get("order_number"),
+                               review=review)
+    except Exception:
+        # the order exists and is recorded; a retry would send the same id and
+        # get the same order back
+        _log.error("checkout attempt %s not closed after order %s", request_id, hub_order_id, exc_info=True)
+    return _shown_result(result, review)
+
+
+_LINK_KEYS = ("order_url", "payment_url")
+
+
+def _fmt_money(ccy, amount) -> str:
+    return f"{ccy} {money.num(amount) or amount}"
+
+
+def _shown_result(result: dict, review: dict | None) -> dict:
+    """What the model is given. When the hub's order is not what the customer
+    accepted, the link is withheld and the model is told exactly what to say
+    — until the customer confirms a revised total (an amount), or a colleague
+    settles it (a currency the customer did not agree)."""
+    rv = review or {}
+    if not rv or rv.get("confirmed_at"):
+        return result
+    out = {k: v for k, v in result.items() if k not in _LINK_KEYS}
+    acc, hub = rv.get("accepted") or {}, rv.get("hub") or {}
+    out["link_held"] = True
+    out.pop("say_total_as", None)
+    if rv.get("kind") == "amount":
+        expected = rv.get("expected", acc.get("total"))
+        diff = rv.get("difference") or 0
+        # in the currency they were quoted; the hub's own figure beside it
+        # when the hub recorded the order in another
+        if rv.get("revised") is not None:
+            order_total = (f"about {_fmt_money(acc.get('currency'), rv['revised'])} "
+                           f"({_fmt_money(hub.get('currency'), hub.get('total'))})")
+            diff_ccy = acc.get("currency")
+        else:
+            order_total, diff_ccy = _fmt_money(hub.get("currency"), hub.get("total")), hub.get("currency")
+        out["total_changed"] = {
+            "accepted": _fmt_money(acc.get("currency"), expected),
+            "order_total": order_total,
+            "difference": _fmt_money(diff_ccy, abs(diff)) + (" more" if diff > 0 else " less"),
+        }
+        out["next_step"] = (
+            "The order is recorded, but its total is NOT the one they accepted. Tell them "
+            f"plainly: they accepted {out['total_changed']['accepted']}, the order came to "
+            f"{out['total_changed']['order_total']} — {out['total_changed']['difference']}. Do not "
+            "guess at a reason you were not given. Ask whether they are happy to go ahead at the "
+            "revised total. Give NO link and no payment details until they say yes; when they "
+            "do, call create_order again (the cart is empty — it releases the link for this "
+            "order). If they say no, tell them a colleague will correct it and hand over.")
+    else:
+        out["total_unconfirmed"] = {
+            "accepted": _fmt_money(acc.get("currency"), acc.get("total")),
+            "order_recorded_as": (_fmt_money(hub.get("currency"), hub.get("total"))
+                                  if hub.get("currency") else "not readable"),
+        }
+        out["next_step"] = (
+            "The order is recorded, but not in the currency they agreed "
+            f"({out['total_unconfirmed']['accepted']}). Give the order number; give NO link and "
+            "no other figure. Say a colleague is confirming the amount and how to pay in their "
+            "currency and will message them here. Stay in the conversation.")
+    return out
+
+
+async def _total_differs(ctx: ToolContext, review: dict, pushed: dict) -> None:
+    """Tell the team the hub's order is not what the customer accepted."""
+    acc, hub = review.get("accepted") or {}, review.get("hub") or {}
+    num = pushed.get("order_number")
+    a = _fmt_money(acc.get("currency"), review.get("expected", acc.get("total")))
+    h = _fmt_money(hub.get("currency"), hub.get("total")) if hub.get("currency") else "an unreadable total"
+    if review.get("kind") == "amount":
+        text = (f"⚠️ ORDER #{num}: the customer accepted {a}; the hub's order is {h}. Neema has told "
+                "them the two figures and asked them to confirm the revised total — no link goes "
+                "out until they do. Please check the order's prices.")
+    else:
+        text = (f"⚠️ ORDER #{num}: the customer accepted {a}; the hub recorded {h}. Neema has NOT "
+                "sent a link. Please confirm the amount and the way to pay in the customer's "
+                "currency with them here.")
+    try:
+        await _team_note(ctx, kind="order_total_differs",
+                         title="⚠️ Order total differs from what the customer accepted",
+                         text=text, body=f"order #{num} — {ctx.wa_id}")
+    except Exception:
+        _log.warning("order-total note failed for %s", ctx.wa_id, exc_info=True)
+
+
+async def _earlier_checkout_unanswered(ctx: ToolContext, old: dict) -> None:
+    """An earlier checkout for this customer never got the hub's answer and
+    they have since changed the order. It may exist in the hub: say so."""
+    lines = ((old.get("request") or {}).get("items") or [])
+    items_txt = "; ".join(f"{i.get('name') or 'item'} ×{i.get('qty') or i.get('quantity') or 1}" for i in lines)
+    try:
+        await _team_note(
+            ctx, kind="checkout_unanswered",
+            title="⚠️ An earlier order attempt may exist in the hub",
+            text=("⚠️ An earlier order attempt for this customer got no answer from the hub, and they "
+                  f"have since changed the order. Cart then: {items_txt or 'not recorded'}. Please look "
+                  "in the hub's WhatsApp Orders for a pending order from them and cancel it if it is "
+                  f"there (request id {old.get('client_request_id')}). Neema is placing the changed "
+                  "order now."),
+            body=f"earlier checkout unanswered — {ctx.wa_id}")
+    except Exception:
+        _log.warning("earlier-checkout note failed for %s", ctx.wa_id, exc_info=True)
+
+
+async def _revised_total_step(ctx: ToolContext) -> dict | None:
+    """create_order with an empty cart, while the last order's total differs
+    from what the customer accepted and they have not yet confirmed it:
+    release the link on their yes, repeat the question otherwise. None when
+    no order is waiting on that."""
+    if ctx.read_only:
+        return None
+    try:
+        waiting = await _checkout.awaiting_total(ctx.db, ctx.channel, str(ctx.wa_id))
+        if waiting is None:
+            return None
+        said_at = await _checkout.store().latest_inbound_at(ctx.db, ctx.channel, str(ctx.wa_id))
+    except Exception:
+        _log.warning("revised-total check failed for %s", ctx.wa_id, exc_info=True)
+        return None
+    from app.agent import policy as _pol
+    review = dict(waiting.get("review") or {})
+    after = said_at is not None and waiting.get("completed_at") is not None and said_at > waiting["completed_at"]
+    if not (after and _pol.customer_agreed(await _recent_customer_words(ctx, limit=2), last=2)):
+        out = _shown_result(dict(waiting.get("result") or {}), review)
+        out["already_created"] = True
+        return out
+    review["confirmed_at"] = _checkout.now().isoformat()
+    await _checkout.store().save(ctx.db, waiting["id"], review=review)
+    try:
+        from sqlalchemy.orm.attributes import flag_modified
+        row_id = await _checkout.store().order_row_id(ctx.db, waiting.get("hub_order_id"))
+        row = await ctx.db.get(OrderEvent, row_id) if row_id else None
+        if row is not None:
+            st = dict(row.state or {})
+            st.pop("link_held", None)
+            st["revised_total_confirmed_at"] = review["confirmed_at"]
+            row.state = st
+            flag_modified(row, "state")
+            await ctx.db.commit()
+    except Exception:
+        _log.warning("order link not released on the record for %s", ctx.wa_id, exc_info=True)
+    out = dict(waiting.get("result") or {})
+    hub = review.get("hub") or {}
+    out["already_created"] = True
+    out["revised_total_confirmed"] = True
+    out["say_total_as"] = (_fmt_money((review.get("accepted") or {}).get("currency"), review["revised"])
+                           if review.get("revised") is not None
+                           else _fmt_money(hub.get("currency"), hub.get("total")))
+    out["next_step"] = ("They confirmed the revised total. Give the order number and the order link, "
+                        f"and state the total as {out['say_total_as']}.")
+    return out
 
 
 # What the customer hears when an order did not go through: short, warm and
@@ -1980,7 +2248,7 @@ def _hub_failure(exc: Exception) -> tuple[int | None, str, str, bool]:
 
 
 async def _order_failed(ctx: ToolContext, cart: dict, exc: Exception, *, phone: str,
-                        quoted: tuple, notes: str = "") -> dict:
+                        quoted: tuple, notes: str = "", request_id: str | None = None) -> dict:
     """create_order could not place the order. Log it loudly; hand the thread
     to the team the way a held reply is (intercept_mode=human + one
     `draft_ready` ring to every agent); leave a flag with the full cart and the
@@ -2008,10 +2276,11 @@ async def _order_failed(ctx: ToolContext, cart: dict, exc: Exception, *, phone: 
     if not ctx.read_only:
         team_has_it = await _hand_failed_order_to_team(
             ctx, phone=phone, why=why, may_exist=may_exist, lines=lines,
-            items_txt=items_txt, total_txt=total_txt, notes=notes)
+            items_txt=items_txt, total_txt=total_txt, notes=notes, request_id=request_id)
 
     return {
-        "error": f"ORDER NOT PLACED — {why}. Nothing was created in the hub.",
+        "error": (f"ORDER NOT PLACED — {why}. " + ("The hub did not confirm an order."
+                                                    if may_exist else "Nothing was created in the hub.")),
         "order_placed": False,
         "team_has_it": team_has_it,
         "say_to_customer": ORDER_FAILED_SAY,
@@ -2025,7 +2294,7 @@ async def _order_failed(ctx: ToolContext, cart: dict, exc: Exception, *, phone: 
 
 async def _hand_failed_order_to_team(ctx: ToolContext, *, phone: str, why: str, may_exist: bool,
                                      lines: list, items_txt: str, total_txt: str,
-                                     notes: str) -> bool:
+                                     notes: str, request_id: str | None = None) -> bool:
     """Thread → HUMAN, a flag with the cart and the error, one ring. The ring
     and the flag go out once per cart (a retry of the same cart is quiet);
     without redis, once per thread hand-over. True when the team has it."""
@@ -2063,7 +2332,10 @@ async def _hand_failed_order_to_team(ctx: ToolContext, *, phone: str, why: str, 
                     f"{total_txt}):\n{cart_rows}"
                     + (f"\n• Notes: {notes}" if notes else "")
                     + ("\n• The hub may have created it anyway — check WhatsApp Orders "
-                       "before placing it again." if may_exist else ""))
+                       "before placing it again." if may_exist else "")
+                    + (f"\n• Request id {request_id}: placing this same cart again from Neema "
+                       "sends the same id, so the hub returns the order it has instead of "
+                       "making a second one." if request_id else ""))
             ctx.db.add(Intercept(conversation_id=conv.id, action=InterceptAction.flag, note=note))
         await ctx.db.commit()
         if first and ctx.redis is not None:
@@ -2108,8 +2380,14 @@ async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
     if row is None:
         return {"found": False}
     from app.routers.order_link import customer_link
+    _held = (row.state or {}).get("link_held") if isinstance(row.state, dict) else None
     out = {"found": True, "order_number": row.hub_order_number,
-           "payment_url": customer_link(row) or None}
+           "payment_url": (None if _held else (customer_link(row) or None))}
+    if _held:
+        out["link_held"] = True
+        out["link_note"] = ("this order's total is not the one the customer accepted — give no link "
+                            "until they confirm the revised total (create_order releases it) or a "
+                            "colleague settles it")
     try:
         live = await hub_client.fetch_order_status(row.hub_order_id, ctx.redis)
         if live:
