@@ -100,3 +100,16 @@ Also fixed in the second review:
 - Events with no id (catalogue pings) are handled as before, best-effort.
 - The legacy Redis night list is still drained by the old loop, for entries
   queued before this change.
+
+## What a real hub sends (2026-11-30, test hub at `51b91b5`)
+
+See `REAL_HUB_CONTRACT_TESTS.md`. Three facts changed the code:
+
+- A staff-recorded full payment arrives as `order.production_started` with
+  `payment_status: paid`, four times, and no `order.paid`. The first event that
+  shows an order paid is recorded as `hub:{id}:order.paid` and handled as the
+  payment; "production has started" is not sent on top of the thank-you.
+- `customer_phone` is null on chat orders. The customer's thread is the one the
+  order was placed on; the phone is the fallback.
+- A post into a 503 is never repeated by the hub. The poll recovers it.
+

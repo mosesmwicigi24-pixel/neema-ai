@@ -644,11 +644,22 @@ def test_a_night_time_event_waits_on_its_row_until_morning(rig):
 
 
 def test_no_thread_for_the_phone_keeps_the_state_and_asks_a_person(rig):
+    # an order Neema placed is answered on the thread it was placed on, whatever
+    # phone the hub holds for it (the real hub sends none at all for chat orders)
     _order(rig, 1, "WA-1")
     _post(rig, _paid(1, customer_phone="+254711999888"))
     assert _order_row(rig, 1)[0] == "paid" and _deals(rig) == {"WA-1": "won"}
-    assert _inbox(rig)["evt-paid-1"][:3] == ("done", "applied", "human")
+    assert _inbox(rig)["evt-paid-1"][:3] == ("done", "applied", "sent") and len(rig.wa.sent) == 1
+    _post(rig, {**_paid(1), "id": "evt-paid-1b", "customer_phone": None})
+    assert len(rig.wa.sent) == 1                                  # (already thanked)
+
+    # an order with no thread of its own and a phone nobody here has: a person is asked
+    _order(rig, 2, "WA-2", deal=False)
+    _post(rig, {**_paid(2, customer_phone="+254711999888"), "id": "evt-paid-2"})
+    assert _order_row(rig, 2)[0] == "paid"
+    assert _inbox(rig)["evt-paid-2"][:3] == ("done", "applied", "human")
     assert any(a["title"] == "Hub event — no conversation" for a in _alerts(rig))
+    assert len(rig.wa.sent) == 1
 
 
 # ── an order is filed under its own deal when it is placed ────────────────────
@@ -837,4 +848,33 @@ def test_an_event_the_hub_never_delivered_is_recovered_by_asking_the_hub(rig, mo
         raise RuntimeError("hub down")
     monkeypatch.setattr(hub_client, "fetch_order_status", down)
     assert asyncio.run(poll()) == 0
+
+
+def test_a_payment_that_arrives_riding_production_started_is_still_the_payment(rig):
+    """What the REAL hub does when a colleague records a payment on a chat
+    order (seen on a test hub at bethany-house 51b91b5): no order.paid at
+    all — order.production_started, four times over, carrying
+    payment_status "paid"."""
+    _order(rig, 1, "WA-1")
+    ev = _hub_event(1, "order.production_started", status="processing", payment_status="paid")
+    for _ in range(4):
+        _post(rig, ev)
+    _run_inbox(rig)
+    assert _deals(rig) == {"WA-1": "won"}                          # the deal is closed by it
+    assert len(rig.wa.sent) == 1                                   # ONE message: the payment thank-you
+    assert "received your payment for WA-1" in rig.wa.sent[0][1]
+    box = _inbox(rig)
+    assert box["hub:1:order.paid"][:3] == ("done", "applied", "sent")
+    assert box["hub:1:order.production_started"][:3] == ("done", "applied", "none")
+    assert _order_row(rig, 1)[0] == "paid" and _order_row(rig, 1)[2] == "processing"
+    # the hub's own order.paid, should it ever come, is a duplicate
+    assert _post(rig, _hub_event(1, "order.paid", payment_status="paid"))[1]["duplicate"] is True
+    assert len(rig.wa.sent) == 1
+
+    # a deposit riding the same event is NOT the payment
+    _order(rig, 2, "WA-2")
+    _post(rig, _hub_event(2, "order.production_started", status="processing", payment_status="partial"))
+    _run_inbox(rig)
+    assert _deals(rig)["WA-2"] == "open" and "hub:2:order.paid" not in _inbox(rig)
+    assert len(rig.wa.sent) == 2 and "payment" not in rig.wa.sent[1][1].lower()   # "production started", no thank-you
 

@@ -121,6 +121,65 @@ async def _already_thanked(db, row) -> bool:
     return other is not None
 
 
+async def _conversation_of_order(db, event: dict):
+    """The conversation this hub order was placed on: Neema's own order row
+    (matched by the hub's order id, else its number) → the deal filed on it →
+    that deal's conversation. None when Neema holds no such order."""
+    import uuid as _uuid
+    from sqlalchemy import select
+    from app.models.conversation import Conversation
+    from app.models.deal import Deal
+    from app.models.order_event import OrderEvent
+    hub_id, number = event.get("hub_order_id"), (event.get("order_number") or "").strip()
+    row = None
+    if hub_id is not None:
+        row = (await db.execute(select(OrderEvent).where(
+            OrderEvent.hub_order_id == hub_id).limit(1))).scalar_one_or_none()
+    if row is None and number:
+        row = (await db.execute(select(OrderEvent).where(
+            OrderEvent.hub_order_number == number).limit(1))).scalar_one_or_none()
+    deal_id = (row.state or {}).get("deal_id") if row is not None and isinstance(row.state, dict) else None
+    if not deal_id:
+        return None
+    try:
+        deal = await db.get(Deal, _uuid.UUID(str(deal_id)))
+    except (ValueError, TypeError):
+        return None
+    if deal is None or deal.conversation_id is None:
+        return None
+    return await db.get(Conversation, deal.conversation_id)
+
+
+async def _thanked_lately(db, row, within_s: int = 3600) -> bool:
+    """Is this order's payment thank-you going out, or gone out within the
+    hour? (It says what happens next; "production has started" straight
+    after it is the same news twice.)"""
+    from sqlalchemy import or_, select
+    from app.models.hub_event import HubEventRecord as E
+    conds = []
+    if row.hub_order_id:
+        conds.append(E.hub_order_id == row.hub_order_id)
+    if row.order_number:
+        conds.append(E.order_number == row.order_number)
+    if not conds:
+        return False
+    hit = (await db.execute(select(E.id).where(
+        E.id != row.id, E.type == "order.paid", or_(*conds),
+        E.notify.in_(("pending", "sending", "sent", "unknown")),
+        E.received_at >= _now() - timedelta(seconds=within_s)).limit(1))).scalar_one_or_none()
+    return hit is not None
+
+
+async def _follow(db, redis, detail: dict) -> None:
+    """Handle the payment event this one gave rise to, straight away."""
+    nxt = (detail or {}).get("payment_first_seen_here")
+    if nxt:
+        try:
+            await process(db, redis, nxt)
+        except Exception:
+            _log.warning("hub event %s: derived payment event not processed now", nxt, exc_info=True)
+
+
 async def _delivery_of(db, eid: str) -> tuple[str | None, datetime | None]:
     """(delivery status, sent at) of the message this event's news went out in."""
     from sqlalchemy import select
@@ -179,6 +238,20 @@ async def process(db, redis, eid: str) -> dict:
                     detail["payment"] = he.payment_outcome(event, applied["order"])
                     if settled.get("staff"):
                         effect = "ambiguous" if settled.get("why") != "not_confirmed_full" else effect
+                # THE PAYMENT MAY RIDE ANOTHER EVENT. A payment a colleague
+                # records on a chat order reaches Neema only as
+                # `payment_status: paid` on order.production_started — the hub
+                # sends no order.paid for it (seen on a test hub at 51b91b5).
+                # The first event that shows an order paid IS the payment
+                # news: it is recorded as the order.paid the hub would have
+                # sent, under the hub's own id, and handled as one.
+                if (etype != "order.paid" and applied["match"] == "exact" and not applied["paid_before"]
+                        and he._PAY_RANK.get(str(event.get("payment_status") or "").lower(), 0) == 2):
+                    paid_id = f"hub:{event.get('hub_order_id') or applied['order'].hub_order_id}:order.paid"
+                    _ok, _new = await record(db, {**event, "id": paid_id, "type": "order.paid",
+                                                  "_derived_from": eid})
+                    if _ok and _new:
+                        detail["payment_first_seen_here"] = paid_id
             await _save(db, eid, effect=effect, effect_detail=_plain(detail))
 
         known = etype in he.CELEBRATE or etype in he.ESCALATE
@@ -188,7 +261,12 @@ async def process(db, redis, eid: str) -> dict:
                         notify_detail={"why": "stale" if effect == "stale" else "state only"})
             return {"id": eid, "state": DONE, "effect": effect, "notify": "none"}
 
-        conv = await he._conversation_for_phone(db, event.get("customer_phone") or "")
+        # the thread the ORDER was placed on comes first: the hub's event often
+        # carries no phone at all (customer_phone was null on every event a
+        # test hub sent for a chat order), and a Messenger order has no phone
+        # thread to find. The phone is the fallback, for orders Neema did not place.
+        conv = await _conversation_of_order(db, event) \
+            or await he._conversation_for_phone(db, event.get("customer_phone") or "")
 
         # a payment a person must match is said once, on the thread when there is one
         staff = ((detail.get("settled") or {}).get("staff") or "")
@@ -255,6 +333,13 @@ async def process(db, redis, eid: str) -> dict:
                         notify_detail={"why": "escalated"})
             return {"id": eid, "state": DONE, "notify": "human"}
 
+        if etype == "order.production_started" and await _thanked_lately(db, row):
+            # the payment thank-you already tells them production begins
+            await _save(db, eid, state=DONE, notify="none", lease_until=None,
+                        notify_detail={"why": "said with the payment thank-you"})
+            await _follow(db, redis, detail)
+            return {"id": eid, "state": DONE, "notify": "none"}
+
         if etype == "order.paid" and await _already_thanked(db, row):
             await _save(db, eid, state=DONE, notify="none", lease_until=None,
                         notify_detail={"why": "already thanked for this order"})
@@ -273,6 +358,7 @@ async def process(db, redis, eid: str) -> dict:
         if sent in ("freeform", "template"):
             await _save(db, eid, state=DONE, notify="sent", lease_until=None,
                         notify_detail=_plain({**nd, "mode": sent}))
+            await _follow(db, redis, detail)
             return {"id": eid, "state": DONE, "notify": "sent", "mode": sent}
         if sent == "unknown":
             await _save(db, eid, notify="unknown", lease_until=None,
@@ -420,6 +506,15 @@ async def poll_open_orders(redis, limit: int = 30) -> int:
                 row.state = st
                 flag_modified(row, "state")
                 events = missed_events(row, live)
+                # A part payment changes the hub's payment_status to 'partial' /
+                # 'deposit' and the hub sends NO event for it (its observer has
+                # no arm for those words — seen on a test hub at 51b91b5). The
+                # status is mirrored here so the panel is right; no event is
+                # invented that the hub itself would not have sent.
+                pay = str(live.get("payment_status") or "").lower()
+                if pay in ("partial", "deposit") and pay != str(row.hub_payment_status or "").lower():
+                    row.hub_payment_status = pay
+                    row.hub_status_at = _now()
                 await db.commit()
                 for ev in events:
                     ok, new = await record(db, ev)
