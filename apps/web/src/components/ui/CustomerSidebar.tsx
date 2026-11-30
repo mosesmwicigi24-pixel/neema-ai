@@ -156,7 +156,12 @@ export interface CustomerProfile {
         truncated?: boolean;
         source?: "hub" | "neema_only";
         collected: { currency: string; amount: number; orders: number }[];
-        open: { currency: string; amount: number; orders: number; part_paid_unknown?: number }[];
+        /** `balance_unknown_*`: part-paid orders whose balance the shop's record
+         *  does not state — never shown as the full order total owing. */
+        open: { currency: string; amount: number; orders: number;
+                balance_unknown_orders?: number; balance_unknown_order_total?: number }[];
+        /** Numbers this history was read under that are not proven to be the customer's. */
+        unverified_numbers?: number;
         cancelled_orders?: number;
     } | null;
     /** Fields a colleague confirmed in this panel; Neema does not overwrite them. */
@@ -2780,6 +2785,12 @@ export function CustomerSidebar({
                                     No purchases on the shop&apos;s record under this customer&apos;s number.
                                 </div>
                             )}
+                            {!!profile.purchase_history?.unverified_numbers && (
+                                <div className="mb-2 text-[11px]" style={{ color: "#9a3412" }}>
+                                    Read under a number the customer gave that is not verified as theirs —
+                                    confirm it is the same person before relying on this history.
+                                </div>
+                            )}
                             {profile.purchase_history?.partial && (
                                 <div className="mb-2 text-[11px]" style={{ color: "#9a3412" }}>
                                     One of their numbers could not be checked — there may be more orders.
@@ -2813,7 +2824,13 @@ export function CustomerSidebar({
                                                   label: "Open balance (unpaid)",
                                                   value: profile.purchase_history.open.length
                                                       ? profile.purchase_history.open
-                                                            .map((c) => `${c.currency} ${c.amount.toLocaleString()} · ${c.orders}${c.part_paid_unknown ? " (part paid)" : ""}`)
+                                                            .map((c) =>
+                                                                [
+                                                                    c.orders ? `${c.currency} ${c.amount.toLocaleString()} · ${c.orders}` : "",
+                                                                    c.balance_unknown_orders
+                                                                        ? `${c.balance_unknown_orders} part-paid, balance not known (order total ${c.currency} ${(c.balance_unknown_order_total ?? 0).toLocaleString()})`
+                                                                        : "",
+                                                                ].filter(Boolean).join(" + "))
                                                             .join("  |  ")
                                                       : "—",
                                               },

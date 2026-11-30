@@ -28,12 +28,13 @@ from datetime import datetime, timezone
 _log = logging.getLogger("neema.history")
 
 OK, NONE, UNAVAILABLE = "ok", "none", "unavailable"
+UNVERIFIED = "unverified"       # there is a number, but not one proven to be this customer's
 TTL_S = 300
 UNAVAILABLE_TTL_S = 45          # a failure is re-asked soon, not remembered
 WAIT_S = 6.0
 
 PAID = {"paid", "completed", "settled"}
-PART = {"partial", "partially_paid", "deposit"}
+PART = {"partial", "partially_paid", "deposit"}      # the hub's own words: partially_paid, deposit
 DEAD = {"cancelled", "canceled", "voided", "void", "refunded", "failed"}
 
 
@@ -71,12 +72,23 @@ def _map(o: dict) -> dict:
 
 
 def money(orders: list[dict]) -> dict:
-    """Collected and open, per currency. An open order counts for its balance
-    when the hub gives one, else for its total; a part-paid order's paid
-    amount is collected only when the hub states it."""
+    """Collected and open, per currency.
+
+    The hub's history rows carry the order's TOTAL and its payment status, not
+    what was paid or what is left (bethany-house `CustomerOrderHistory::row`,
+    read at 51b91b5). So for a part-paid order (`partially_paid`, `deposit`)
+    the balance is NOT KNOWN: it is counted as `balance_unknown` beside its
+    order total, never added to the open amount as if nothing had been paid
+    (second review, 2026-11-30: a KES 1,000 order with a deposit read as
+    KES 1,000 owed). Where the hub does state `amount_paid` / `balance_due`,
+    those are used."""
     collected: dict[str, dict] = {}
     opened: dict[str, dict] = {}
     cancelled = 0
+
+    def _open(ccy: str) -> dict:
+        return opened.setdefault(ccy, {"currency": ccy, "amount": 0.0, "orders": 0,
+                                       "balance_unknown_orders": 0, "balance_unknown_order_total": 0.0})
     for o in orders or []:
         ccy = str(o.get("currency_code") or "").upper() or "?"
         total = _f(o.get("total"))
@@ -91,18 +103,23 @@ def money(orders: list[dict]) -> dict:
             continue
         paid_part = o.get("amount_paid")
         balance = o.get("balance_due")
-        if balance is None:
-            balance = (total - paid_part) if paid_part is not None else total
-        b = opened.setdefault(ccy, {"currency": ccy, "amount": 0.0, "orders": 0, "part_paid_unknown": 0})
-        b["amount"] += max(_f(balance), 0.0)
+        part_paid = str(o.get("payment_status") or "").lower() in PART
+        b = _open(ccy)
+        if balance is None and paid_part is not None:
+            balance = total - _f(paid_part)
+        if balance is None and part_paid:
+            b["balance_unknown_orders"] += 1          # something was paid; the hub does not say how much
+            b["balance_unknown_order_total"] += total
+            continue
+        b["amount"] += max(_f(balance if balance is not None else total), 0.0)
         b["orders"] += 1
         if paid_part:
             c = collected.setdefault(ccy, {"currency": ccy, "amount": 0.0, "orders": 0})
             c["amount"] += _f(paid_part)
-        elif str(o.get("payment_status") or "").lower() in PART:
-            b["part_paid_unknown"] += 1      # part was paid; the hub did not say how much
     for d in list(collected.values()) + list(opened.values()):
         d["amount"] = round(d["amount"], 2)
+        if "balance_unknown_order_total" in d:
+            d["balance_unknown_order_total"] = round(d["balance_unknown_order_total"], 2)
     return {"collected": sorted(collected.values(), key=lambda d: d["currency"]),
             "open": sorted(opened.values(), key=lambda d: d["currency"]),
             "cancelled_orders": cancelled}
@@ -203,6 +220,34 @@ async def read(redis, phones: list[str]) -> dict:
     return out
 
 
+async def verified_phones(db, *, channel: str, handle: str, person_id) -> tuple[list[str], list[str]]:
+    """(verified, unverified) phone numbers for this customer.
+
+    VERIFIED — proven to be theirs: the WhatsApp number they are writing from
+    (Meta delivered the message from it), and a number tied to their person
+    deterministically (an M-Pesa payment matched it). UNVERIFIED — a number
+    they typed in chat, or one a colleague entered: enough to place an order
+    under, not enough to read someone's purchase history aloud to whoever
+    typed it (second review, 2026-11-30)."""
+    from sqlalchemy import select
+    from app.core.phone import is_plausible_phone
+    from app.models.person import Identifier
+    ok: list[str] = []
+    weak: list[str] = []
+    if channel == "whatsapp" and is_plausible_phone(handle):
+        ok.append(_digits(handle))
+    if person_id is not None:
+        rows = (await db.execute(select(Identifier.value, Identifier.confidence).where(
+            Identifier.person_id == person_id, Identifier.type == "phone"))).all()
+        for value, confidence in rows:
+            d = _digits(value)
+            if not d or not is_plausible_phone(d):
+                continue
+            (ok if str(confidence or "").lower() == "deterministic" else weak).append(d)
+    ok = list(dict.fromkeys(ok))
+    return ok, [w for w in dict.fromkeys(weak) if w not in ok]
+
+
 def _empty(status: str, why: str) -> dict:
     return {"status": status, "why": why, "partial": False, "orders": [], "collected": [], "open": [],
             "cancelled_orders": 0, "stats": None, "truncated": False, "customer": None}
@@ -255,6 +300,11 @@ def context_lines(history: dict, limit: int = 3) -> list[str]:
     """What the writer is told about this customer's purchases — the facts,
     and how far they may be used."""
     status = history.get("status")
+    if status == UNVERIFIED:
+        return ["PURCHASE HISTORY: not looked up. The only phone number on record is one they TYPED in "
+                "this chat; it has not been proven to be theirs (a shared or mistyped number would be "
+                "someone else's purchases). Do NOT speak of what they bought before, and do not call "
+                "them a new or a returning customer."]
     if status == UNAVAILABLE:
         return ["PURCHASE HISTORY: could not be read just now. Do NOT call them a new customer or a "
                 "returning one, and do not suggest anything from past purchases — you do not know them."]

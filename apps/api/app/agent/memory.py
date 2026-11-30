@@ -243,37 +243,28 @@ async def _hub_orders_summary(redis, wa_id: str, limit: int = 3) -> list[str] | 
 
 
 async def _purchase_history(db: AsyncSession, redis, wa_id: str, channel: str, store) -> dict | None:
-    """The shop's record of this customer's purchases, over every number we
-    hold for them — or None when there is nothing to ask the hub with (the
-    hub is not configured, or we have no phone number for them), in which
-    case the caller uses Neema's own mirror as it always did."""
+    """The shop's record of this customer's purchases — read ONLY under a
+    number proven to be theirs (services/purchase_history.verified_phones):
+    what is said in a reply must be this person's history, not that of
+    whoever owns a number someone typed. None when there is nothing to ask
+    the hub with (it is not configured, or no number at all is on record),
+    in which case the caller uses Neema's own mirror as it always did."""
     import asyncio
     from app.core.config import settings
-    from app.core.phone import is_plausible_phone
+    from app.services import purchase_history as _ph
     if not settings.hub_api_token:
         return None
-    phones: list[str] = []
-    if channel == "whatsapp" and is_plausible_phone(wa_id):
-        phones.append(wa_id)
     try:
         person_id = (getattr(store, "person_id", None) if not isinstance(store, Person)
                      else store.id)
-        if getattr(store, "phone", None):
-            phones.append(str(store.phone))
-        if person_id is not None:
-            from app.models.person import Identifier
-            for v in (await db.execute(select(Identifier.value).where(
-                    Identifier.person_id == person_id, Identifier.type == "phone"))).scalars().all():
-                if v:
-                    phones.append(str(v))
+        verified, unverified = await _ph.verified_phones(db, channel=channel, handle=wa_id,
+                                                         person_id=person_id)
     except Exception:
-        pass
-    phones = [p for p in dict.fromkeys(p.lstrip("+") for p in phones) if is_plausible_phone(p)]
-    if not phones:
         return None
-    from app.services import purchase_history as _ph
+    if not verified:
+        return _ph._empty(_ph.UNVERIFIED, "no verified number") if unverified else None
     try:
-        return await asyncio.wait_for(_ph.read(redis, phones), timeout=HUB_ORDERS_WAIT)
+        return await asyncio.wait_for(_ph.read(redis, verified), timeout=HUB_ORDERS_WAIT)
     except Exception:
         return _ph._empty(_ph.UNAVAILABLE, "the hub did not answer in time")
 
@@ -322,7 +313,7 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
     # anything about whether this is a returning customer.
     history = await _purchase_history(db, redis, wa_id, channel, store)
     orders = None
-    if history is None or history.get("status") == "unavailable":
+    if history is None or history.get("status") in ("unavailable", "unverified"):
         # the hub was not asked, or could not say: Neema's own mirror of the
         # orders placed in chat
         orders = await _recent_orders_summary(db, wa_id, person_id=person_id)
@@ -360,7 +351,7 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
                          "Greet them like the familiar friend they are (karibu tena), "
                          "never like a stranger.")
         parts.append("\n".join(_ph.context_lines(history)))
-        if orders and history.get("status") == "unavailable":
+        if orders and history.get("status") in ("unavailable", "unverified"):
             parts.append("Orders they placed with you in chat (your own record — whether they were "
                          "paid is not known here):\n" + "\n".join(f"- {o}" for o in orders))
         orders = None

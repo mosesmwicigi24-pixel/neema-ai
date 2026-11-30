@@ -350,6 +350,8 @@ def _build_profile(
         "why": (purchase or {}).get("why") or "",
         "partial": bool((purchase or {}).get("partial")),
         "truncated": bool((purchase or {}).get("truncated")),
+        # numbers this history was read under that are NOT proven to be theirs
+        "unverified_numbers": int((purchase or {}).get("unverified_numbers") or 0),
         "source": "hub" if hub is not None else "neema_only",
         # collected and still-open money, each in its own currency — never added together
         "collected": money["collected"],
@@ -681,6 +683,17 @@ async def get_customer(
     # numbers — till, website, chat — and whether the hub could be read at all.
     from app.services import purchase_history as _ph
     purchase = await _ph.read(redis, hub_candidates)
+    # Staff see the history under every number on record — and are told when
+    # one of those numbers is only something the customer typed (Neema's own
+    # replies use verified numbers only; services/purchase_history).
+    try:
+        _ok, _weak = await _ph.verified_phones(
+            db, channel=("whatsapp" if is_plausible_phone(user.wa_id) else (channel or "")),
+            handle=user.wa_id, person_id=user.person_id)
+        _asked = {"".join(ch for ch in c if ch.isdigit()) for c in hub_candidates}
+        purchase = {**purchase, "unverified_numbers": len(_asked - set(_ok))}
+    except Exception:
+        pass
     hub = _ph.as_hub_summary(purchase)
     if hub is None:
         # the by-phone read is unavailable: the hub's customer record, as before

@@ -90,12 +90,15 @@ class _Redis:
 @pytest.fixture(autouse=True)
 def _clean(fresh_db):  # noqa: F811
     """Each test starts with no customers: the database is shared by the module."""
-    eng = sa.create_engine(fresh_db)
-    with eng.begin() as c:
-        c.execute(sa.text("TRUNCATE order_events, messages, conversations, identifiers, identities, "
-                          "users, persons CASCADE"))
-    eng.dispose()
+    def wipe():
+        eng = sa.create_engine(fresh_db)
+        with eng.begin() as c:
+            c.execute(sa.text("TRUNCATE order_events, messages, conversations, identifiers, identities, "
+                              "users, persons CASCADE"))
+        eng.dispose()
+    wipe()
     yield
+    wipe()                      # and leaves none behind for the next module on this database
 
 
 @pytest.fixture
@@ -178,8 +181,12 @@ def test_money_is_kept_per_currency_and_cancelled_orders_are_left_out(hub):
     assert got["collected"] == [{"currency": "KES", "amount": 10000.0, "orders": 1},     # 8,000 + the 2,000 part
                                 {"currency": "USD", "amount": 198.0, "orders": 1}]
     assert got["open"] == [
-        {"currency": "KES", "amount": 34000.0, "orders": 3, "part_paid_unknown": 1},     # 22,000 + 3,000 + 9,000
-        {"currency": "USD", "amount": 60.0, "orders": 1, "part_paid_unknown": 0}]
+        # 22,000 unpaid + 3,000 left on the order whose paid part the hub stated; the order that is
+        # part-paid with NO amount stated is not added — its balance is unknown
+        {"currency": "KES", "amount": 25000.0, "orders": 2,
+         "balance_unknown_orders": 1, "balance_unknown_order_total": 9000.0},
+        {"currency": "USD", "amount": 60.0, "orders": 1,
+         "balance_unknown_orders": 0, "balance_unknown_order_total": 0.0}]
     assert got["cancelled_orders"] == 1
     from app.services import purchase_history as ph
     assert [o["order_number"] for o in ph.verified_purchases(got)] == ["T-1", "W-2"]
@@ -229,7 +236,8 @@ def test_the_panel_says_confirmed_zero_and_unavailable_apart(env, world, hub):
     ph = p["purchase_history"]
     assert ph["status"] == "unavailable" and ph["source"] == "neema_only" and "403" in ph["why"]
     assert [o["order_number"] for o in p["orders"]] == ["WA-902"]      # only what Neema herself holds
-    assert ph["open"] == [{"currency": "KES", "amount": 6000.0, "orders": 1}]
+    assert ph["open"] == [{"currency": "KES", "amount": 6000.0, "orders": 1,
+                           "balance_unknown_orders": 0, "balance_unknown_order_total": 0.0}]
 
 
 def test_the_panel_keeps_collected_and_open_apart_and_ignores_the_cancelled_order(env, world, hub):
@@ -245,7 +253,8 @@ def test_the_panel_keeps_collected_and_open_apart_and_ignores_the_cancelled_orde
     assert ph["status"] == "ok"
     assert ph["collected"] == [{"currency": "KES", "amount": 8000.0, "orders": 1},
                                {"currency": "USD", "amount": 198.0, "orders": 1}]
-    assert ph["open"] == [{"currency": "KES", "amount": 22000.0, "orders": 1}]
+    assert ph["open"] == [{"currency": "KES", "amount": 22000.0, "orders": 1,
+                           "balance_unknown_orders": 0, "balance_unknown_order_total": 0.0}]
     assert ph["cancelled_orders"] == 1
     # dollars are never added to shillings in the single-figure fields
     assert p["paid_spent"] == 8000.0 and p["unpaid_spent"] == 22000.0
@@ -304,9 +313,7 @@ def test_neema_is_told_a_confirmed_zero_and_an_unreadable_history_differently(en
     assert "RETURNING CUSTOMER" not in ctx and "has NO orders" not in ctx
 
 
-def test_a_till_buyer_is_known_on_messenger_once_their_number_is_on_record(env, world, hub):
-    """Bought at the shop under their phone; writes on Messenger; the number
-    they shared is on their person — the history follows them."""
+def _messenger_person(env, *, phone, confidence, source):
     async def seed():
         from app.models.person import Identifier
         from app.services.channel import get_or_create_conversation
@@ -315,13 +322,71 @@ def test_a_till_buyer_is_known_on_messenger_once_their_number_is_on_record(env, 
             ident = await resolve_or_create_person(db, "messenger", PSID, source="test")
             c = await get_or_create_conversation(db, "messenger", PSID)
             c.person_id = ident.person_id
-            db.add(Identifier(person_id=ident.person_id, type="phone", value=f"+{PHONE2}", source="capture"))
+            db.add(Identifier(person_id=ident.person_id, type="phone", value=f"+{phone}",
+                              source=source, confidence=confidence))
             await db.commit()
     asyncio.run(seed())
+
+
+def test_a_returning_customer_verified_across_channels_is_known_on_messenger(env, world, hub):
+    """Bought at the shop; writes on Messenger. The number is tied to them
+    deterministically (an M-Pesa payment matched it) — the history is theirs."""
+    _messenger_person(env, phone=PHONE2, confidence="deterministic", source="mpesa_payment")
     assert "RETURNING CUSTOMER" not in _context(env, PSID, "messenger")      # a confirmed zero so far
     hub.by_phone[PHONE2] = [_o(1, "T-1", total=8000, days=20)]
     ctx = _context(env, PSID, "messenger")
     assert "RETURNING CUSTOMER — 1 paid purchase(s)" in ctx and "T-1" in ctx and hub.calls[-1] == PHONE2
+
+
+def test_a_number_someone_typed_never_brings_another_persons_history_into_the_chat(env, world, hub):
+    """A shared or mistyped number: the purchases under it are somebody's — not
+    proven to be this customer's. Neema's reply context does not read them."""
+    _messenger_person(env, phone=PHONE2, confidence="self_reported", source="messenger_capture")
+    hub.by_phone[PHONE2] = [_o(1, "T-1", total=8000, days=20,
+                               items=[{"product_name": "Bishop's Mitre", "quantity": 1,
+                                       "unit_price": 8000, "total_price": 8000}])]
+    before = len(hub.calls)
+    ctx = _context(env, PSID, "messenger")
+    assert len(hub.calls) == before                                # the hub is not even asked
+    assert "Bishop's Mitre" not in ctx and "T-1" not in ctx and "RETURNING CUSTOMER" not in ctx
+    assert "has not been proven to be theirs" in ctx and "Do NOT speak of what they bought before" in ctx
+
+    # staff, in the panel, still see it — and are told the number is unverified
+    p = _panel(env, PSID, "messenger")
+    assert [o["order_number"] for o in p["orders"]] == ["T-1"]
+    assert p["purchase_history"]["unverified_numbers"] == 1
+
+
+def test_a_whatsapp_customers_own_number_is_verified_by_the_channel(env, world, hub):
+    _seed(env)
+    hub.by_phone[WA] = [_o(1, "T-1", total=8000, days=20)]
+    assert "RETURNING CUSTOMER — 1 paid purchase(s)" in _context(env)
+    assert _panel(env)["purchase_history"]["unverified_numbers"] == 0
+
+
+def test_a_deposit_in_the_hubs_actual_row_shape_is_not_shown_as_the_full_total_owing(env, world, hub):
+    """The review's case: KES 1,000 with a deposit recorded. The hub's history
+    row (CustomerOrderHistory::row) has the order total and the payment
+    status — no paid amount, no balance. The balance is UNKNOWN."""
+    _seed(env)
+    row = {"id": 31, "order_number": "WA-31", "customer_id": 1, "status": "confirmed",
+           "payment_status": "partially_paid", "order_type": "whatsapp", "channel": "chat",
+           "invoice_number": None, "total_amount": 1000.0, "subtotal": 1000.0, "currency_code": "KES",
+           "created_at": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(),
+           "items": [{"product_name": "Clergy Collar", "quantity": 1.0, "unit_price": 1000.0,
+                      "total_price": 1000.0}]}
+    assert set(row) == {"id", "order_number", "customer_id", "status", "payment_status", "order_type",
+                        "channel", "invoice_number", "total_amount", "subtotal", "currency_code",
+                        "created_at", "items"}                     # exactly the hub's keys
+    hub.by_phone[WA] = [row, dict(row, id=32, order_number="WA-32", payment_status="deposit")]
+    p = _panel(env)
+    assert p["purchase_history"]["open"] == [{
+        "currency": "KES", "amount": 0.0, "orders": 0,
+        "balance_unknown_orders": 2, "balance_unknown_order_total": 2000.0}]
+    assert p["unpaid_spent"] == 0.0                                # not KES 2,000 "owing"
+    assert p["purchase_history"]["collected"] == []                # and nothing invented as collected
+    ctx = _context(env)
+    assert "RETURNING CUSTOMER" not in ctx and "NOT YET PAID" in ctx
 
 
 # ── nothing follows up a cancelled order ──────────────────────────────────────

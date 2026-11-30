@@ -69,6 +69,7 @@ def is_paid(order) -> bool:
     return (str(status or "").strip().lower()) in PAID_STATES
 
 
+PART_PAID_STATES = {"partial", "partially_paid", "deposit"}
 CANCELLED_STATES = {"cancelled", "canceled", "voided", "void", "refunded", "failed"}
 
 
@@ -98,6 +99,10 @@ def order_view(o) -> dict:
         "created_at": _dt(_get(o, "created_at")),
         "paid": is_paid(o),
         "cancelled": is_cancelled(o),
+        # part-paid, and the hub does not say how much: the balance is unknown
+        "part_paid": str(_get(o, "hub_payment_status") or _get(o, "payment_status") or "").strip().lower()
+                     in PART_PAID_STATES,
+        "amount_paid": _get(o, "amount_paid"), "balance_due": _get(o, "balance_due"),
         "payment_status": (_get(o, "hub_payment_status") or _get(o, "payment_status")),
         "link": _get(o, "hub_public_url") or _get(o, "hub_payment_url"),
     }
@@ -125,18 +130,34 @@ def spend(orders, *, now: datetime | None = None) -> dict:
                       "age_days": (now - v["created_at"]).days if v["created_at"] else None,
                       "link": v["link"]}
 
-    def by_currency(rows) -> list[dict]:
+    def by_currency(rows, *, owing: bool = False) -> list[dict]:
         acc: dict[str, dict] = {}
         for v in rows:
             c = str(v["currency"] or "").upper() or "?"
             d = acc.setdefault(c, {"currency": c, "amount": 0.0, "orders": 0})
-            d["amount"] += v["total"]
+            if owing:
+                d.setdefault("balance_unknown_orders", 0)
+                d.setdefault("balance_unknown_order_total", 0.0)
+                bal = v["balance_due"]
+                if bal is None and v["amount_paid"] is not None:
+                    bal = v["total"] - _f(v["amount_paid"])
+                if bal is None and v["part_paid"]:
+                    # the hub's history gives the order total and "part paid",
+                    # not what is left: never shown as the full total owing
+                    d["balance_unknown_orders"] += 1
+                    d["balance_unknown_order_total"] += v["total"]
+                    continue
+                d["amount"] += max(_f(bal) if bal is not None else v["total"], 0.0)
+            else:
+                d["amount"] += v["total"]
             d["orders"] += 1
         for d in acc.values():
             d["amount"] = round(d["amount"], 2)
+            if "balance_unknown_order_total" in d:
+                d["balance_unknown_order_total"] = round(d["balance_unknown_order_total"], 2)
         return sorted(acc.values(), key=lambda d: d["currency"])
 
-    collected, opened = by_currency(paid), by_currency(unpaid)
+    collected, opened = by_currency(paid), by_currency(unpaid, owing=True)
 
     def one_figure(parts: list[dict]) -> float:
         """A single number only where it means something: the KES amount when

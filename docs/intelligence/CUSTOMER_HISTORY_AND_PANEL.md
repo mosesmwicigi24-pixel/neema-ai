@@ -73,3 +73,17 @@ Tests: `apps/api/tests/test_purchase_history_db.py`,
   not). Found while testing; not part of this change.
 - "Won" is still not a pipeline stage on the customer; it is on the deal.
 - Purchase history is cached for 5 minutes (45 seconds when unavailable).
+
+## Second review (2026-11-30)
+
+- **Balance.** The hub's by-phone order row has no paid amount or balance
+  (checked on a real hub). A part-paid order is shown as "balance unknown" with
+  its order total, not as the whole total owing.
+- **Whose history.** History is used in Neema's replies only for a number that
+  is verified as the customer's: their own WhatsApp number, or a number tied to
+  them deterministically (for example a matched payment). A number they only
+  typed is not used in replies; staff see it in the panel marked unverified.
+- Tests: a deposit using the hub's actual row, a shared phone, a returning
+  customer verified across channels (`tests/test_purchase_history_db.py`,
+  `tests/test_real_hub_contract.py`).
+

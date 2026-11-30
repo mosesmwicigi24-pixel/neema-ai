@@ -91,7 +91,13 @@ class Hub:
             if order is None:
                 n = 5000 + len(self.orders) + 1
                 lines = body.get("items") or []
-                ccy = body.get("currency_code") or "KES"
+                # the hub's own rule (SellableCurrency, bethany-house 51b91b5):
+                # Kenya or no country pays in shillings and may not name another
+                # currency; abroad pays in dollars here (UGX is not sellable)
+                home = (body.get("customer_country_code") or "KE") == "KE"
+                if home and body.get("currency_code"):
+                    return httpx.Response(422, json={"message": "A customer in Kenya pays in shillings."})
+                ccy = "KES" if home else (body.get("currency_code") or "USD")
                 total = sum((USD[ln["product_id"]] if ccy == "USD" else ln["unit_price"]) * ln["quantity"]
                             for ln in lines)
                 order = {"order_id": n, "order_number": f"WA-{n}", "total_amount": total,
@@ -160,10 +166,7 @@ def rig(fresh_db, monkeypatch):  # noqa: F811
     monkeypatch.setattr(order_link, "AsyncSessionLocal", maker)
     for name, value in (("hub_api_token", "t"), ("hub_api_url", "https://hub.example"),
                         ("hub_outlet_id", 3), ("hub_events_secret", SECRET),
-                        ("media_public_url", "https://neema.example"),
-                        # the hub's currency field, as this simulated hub names it
-                        ("hub_checkout_currency_field", "currency_code"),
-                        ("hub_checkout_delivery_field", "")):
+                        ("media_public_url", "https://neema.example")):
         monkeypatch.setattr(settings, name, value, raising=False)
 
     async def catalog(db_, redis_):
@@ -262,6 +265,16 @@ def test_a_returning_till_buyer_on_messenger_from_first_message_to_dispatch(rig)
             conv = await get_or_create_conversation(db, "messenger", PSID)
             conv.person_id = ident.person_id
             conv.last_message_at = datetime.now(timezone.utc)
+            # the number is THEIRS beyond their say-so: an M-Pesa payment matched
+            # it on the earlier order (a self-reported number would bring no history)
+            from app.models.person import Identifier, Person
+            db.add(Identifier(person_id=ident.person_id, type="phone", value=f"+{PHONE}",
+                              source="mpesa_payment", confidence="deterministic"))
+            # and they have told us they live in Uganda, whatever the number says
+            person = await db.get(Person, ident.person_id)
+            person.state = {**(person.state or {}), "geo": {"probable_country": {
+                "value": "UG", "by": "stated", "confidence": "high",
+                "at": datetime.now(timezone.utc).isoformat()}}}
             old = Deal(conversation_id=conv.id, person_id=ident.person_id, title="an earlier enquiry",
                        stage="proposal", status="open")
             db.add(old)
@@ -319,8 +332,9 @@ def test_a_returning_till_buyer_on_messenger_from_first_message_to_dispatch(rig)
     assert len(rig.hub.orders) == 1 and rig.hub.reserved == 2
     body = rig.hub.posts[0]
     assert [(ln["product_id"], ln["quantity"]) for ln in body["items"]] == [(50, 2)]       # no cups
-    # the agreed currency, though the phone is Kenyan
-    assert body["customer_country_code"] == "KE" and body["currency_code"] == "USD"
+    # the country the BUYER is in, though the phone is Kenyan — which is what
+    # lets the hub bill the agreed dollars
+    assert body["customer_country_code"] == "UG" and body["currency_code"] == "USD"
     assert (out["currency"], out["total"], out["say_total_as"]) == ("USD", 440, "USD 440")
     # the BUYER is the hub's customer; the RECIPIENT is on the order as the recipient
     assert body["customer_id"] == 12 and "new_customer" not in body
