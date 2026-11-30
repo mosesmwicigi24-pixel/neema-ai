@@ -77,15 +77,15 @@ class Hub:
             ccy = (body.get(self.honours_currency) if self.honours_currency else None) or "KES"
             lines = body.get("items") or []
             if ccy == "USD":
-                total = sum(self.usd[l["product_id"]] * l["quantity"] for l in lines)
+                total = sum(self.usd[ln["product_id"]] * ln["quantity"] for ln in lines)
             else:
-                total = sum(l["unit_price"] * l["quantity"] for l in lines)
+                total = sum(ln["unit_price"] * ln["quantity"] for ln in lines)
             order = {"order_id": n, "order_number": f"WA-{n}",
                      "total_amount": self.total if self.total is not None else total,
                      "currency_code": ccy, "public_url": f"https://hub/order/tok{n}",
                      "public_token": f"tok{n}"}
             self.orders.append(order)
-            self.reserved += sum(l["quantity"] for l in lines)
+            self.reserved += sum(ln["quantity"] for ln in lines)
             if rid:
                 self.by_request[rid] = order
         if self.lose_answers:
