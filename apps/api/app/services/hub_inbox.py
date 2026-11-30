@@ -175,6 +175,8 @@ async def process(db, redis, eid: str) -> dict:
                 if etype == "order.paid":
                     settled = await he.settle_paid(db, event, applied["match"], applied["order"])
                     detail["settled"] = {k: v for k, v in settled.items()}
+                    # ONE reading of the payment, for the deal and for the message
+                    detail["payment"] = he.payment_outcome(event, applied["order"])
                     if settled.get("staff"):
                         effect = "ambiguous" if settled.get("why") != "not_confirmed_full" else effect
             await _save(db, eid, effect=effect, effect_detail=_plain(detail))
@@ -197,6 +199,12 @@ async def process(db, redis, eid: str) -> dict:
 
         # ── 2. what the customer is told: tracked apart, retried on its own ──
         notify, nd = row.notify, dict(row.notify_detail or {})
+        if notify == "sending":
+            # an earlier pass stopped mid-send. If its message row exists the
+            # send had begun — Meta may hold it: reconcile, never send again.
+            # No row: it never reached the send.
+            _st, _at = await _delivery_of(db, eid)
+            notify = "unknown" if _at is not None else "pending"
         if notify == "unknown":
             status, sent_at = await _delivery_of(db, eid)
             if status in ("sent", "delivered", "read"):
@@ -208,7 +216,7 @@ async def process(db, redis, eid: str) -> dict:
                 nd["resend_after"] = "failed"
             elif sent_at is not None and (_now() - sent_at).total_seconds() < RECONCILE_FOR_S \
                     and conv is not None and conv.channel == "whatsapp":
-                await _save(db, eid, lease_until=None,
+                await _save(db, eid, notify="unknown", lease_until=None,
                             next_attempt_at=_now() + timedelta(seconds=RECONCILE_EVERY_S))
                 return {"id": eid, "state": RECEIVED, "notify": "unknown", "waiting": "delivery record"}
             else:
@@ -230,6 +238,17 @@ async def process(db, redis, eid: str) -> dict:
                         notify_detail={"why": "no_conversation"})
             return {"id": eid, "state": DONE, "notify": "human", "why": "no_conversation"}
 
+        payment = detail.get("payment")
+        if etype == "order.paid" and payment == "partial":
+            # a part payment, whatever the event was called: a person reconciles
+            # it; the customer is not sent the "paid" thank-you
+            etype = "payment.partial"
+            event = {**event, "type": "payment.partial"}
+        elif etype == "order.paid" and payment == "unconfirmed":
+            await _save(db, eid, state=DONE, notify="human", lease_until=None,
+                        notify_detail={"why": "payment not confirmed as full — staff were flagged"})
+            return {"id": eid, "state": DONE, "notify": "human"}
+
         if etype in he.ESCALATE:
             await he._escalate(db, redis, conv, event)
             await _save(db, eid, state=DONE, notify="human", lease_until=None,
@@ -241,9 +260,13 @@ async def process(db, redis, eid: str) -> dict:
                         notify_detail={"why": "already thanked for this order"})
             return {"id": eid, "state": DONE, "notify": "none"}
 
+        if not he.is_quiet_hours():
+            # on record that a send is starting, before it starts
+            await _save(db, eid, notify="sending",
+                        notify_detail=_plain({**nd, "sending_at": _now().isoformat()}))
         out = await he._celebrate(db, redis, conv, event, durable=True)
         if out.get("deferred"):
-            await _save(db, eid, lease_until=None, next_attempt_at=he.next_morning_utc(),
+            await _save(db, eid, notify="pending", lease_until=None, next_attempt_at=he.next_morning_utc(),
                         notify_detail=_plain({**nd, "deferred": out["deferred"]}))
             return {"id": eid, "state": RECEIVED, "notify": "pending", "deferred": out["deferred"]}
         sent = out.get("sent")
@@ -285,7 +308,8 @@ async def _failed(db, redis, eid: str, exc: Exception) -> dict:
         nxt = _retry_at(attempts)
         why = f"{type(exc).__name__}: {exc}"[:500]
         if nxt is not None:
-            await _save(db, eid, attempts=attempts, next_attempt_at=nxt, lease_until=None, last_error=why)
+            back = {"notify": "pending"} if row.notify == "sending" else {}
+            await _save(db, eid, attempts=attempts, next_attempt_at=nxt, lease_until=None, last_error=why, **back)
             return {"id": eid, "state": RECEIVED, "retry_at": nxt.isoformat(), "error": why}
         left = ("the order's state was not updated" if row.effect is None
                 else "the customer was not told")
@@ -328,15 +352,99 @@ async def run_due(redis, limit: int = 20) -> int:
     return n
 
 
+# ── when the hub's one POST never arrived ────────────────────────────────────
+# The hub posts each event once, with a 4-second timeout, and does not retry
+# (its NeemaEventEmitter, read at bethany-house 51b91b5). An event sent while
+# Neema was down — or answered 503 — is simply gone. So Neema also ASKS: the
+# orders she placed that are not finished are read from the hub, and a change
+# she was never told about becomes the event she missed, under the id the hub
+# itself would have used (so the real one, if it does arrive, is a duplicate).
+
+POLL_EVERY_S = 600
+POLL_DAYS = 45
+_FINISHED = ("delivered", "completed", "cancelled")
+_PAY_EVENT = {"paid": "order.paid", "partially_paid": "payment.partial", "refunded": "refund.requested"}
+_STATUS_EVENT = {"confirmed": "order.confirmed", "processing": "order.production_started",
+                 "shipped": "order.shipped", "delivered": "order.delivered",
+                 "completed": "order.delivered", "cancelled": "order.cancelled"}
+
+
+def missed_events(row, live: dict) -> list[dict]:
+    """The events the hub's observer would have sent for the difference
+    between our record of this order and what the hub says now."""
+    base = {"order_number": row.hub_order_number, "hub_order_id": row.hub_order_id,
+            "customer_phone": row.wa_id, "status": live.get("status"),
+            "payment_status": live.get("payment_status"),
+            "fulfillment_status": live.get("fulfillment_status"),
+            "amount": live.get("total_amount"), "currency": live.get("currency_code"),
+            "_polled": True}
+    out = []
+    pay = str(live.get("payment_status") or "").lower()
+    if pay in _PAY_EVENT and pay != str(row.hub_payment_status or "").lower():
+        out.append({**base, "id": f"hub:{row.hub_order_id}:{_PAY_EVENT[pay]}", "type": _PAY_EVENT[pay]})
+    st = str(live.get("status") or "").lower()
+    if st in _STATUS_EVENT and st != str(row.hub_status or "").lower():
+        out.append({**base, "id": f"hub:{row.hub_order_id}:{_STATUS_EVENT[st]}", "type": _STATUS_EVENT[st]})
+    return out
+
+
+async def poll_open_orders(redis, limit: int = 30) -> int:
+    """One pass: ask the hub about Neema's unfinished orders (least recently
+    asked first) and record what was missed. Returns how many events were
+    recorded. Never raises."""
+    from sqlalchemy import func, select
+    from sqlalchemy.orm.attributes import flag_modified
+    from app.core import hub_client
+    from app.database import AsyncSessionLocal
+    from app.models.order_event import OrderEvent
+    recorded = 0
+    try:
+        since = _now() - timedelta(days=POLL_DAYS)
+        async with AsyncSessionLocal() as db:
+            rows = list((await db.execute(
+                select(OrderEvent).where(
+                    OrderEvent.hub_order_id.isnot(None), OrderEvent.hub_push_status == "pushed",
+                    OrderEvent.created_at >= since,
+                    func.coalesce(OrderEvent.hub_status, "").notin_(_FINISHED))
+                .order_by(func.coalesce(OrderEvent.state["hub_polled_at"].astext, "").asc())
+                .limit(limit))).scalars().all())
+            for row in rows:
+                try:
+                    live = await hub_client.fetch_order_status(row.hub_order_id, None)
+                except Exception:
+                    continue                      # the hub did not answer: ask again next pass
+                if not live:
+                    continue
+                st = dict(row.state or {})
+                st["hub_polled_at"] = _now().isoformat(timespec="seconds")
+                row.state = st
+                flag_modified(row, "state")
+                events = missed_events(row, live)
+                await db.commit()
+                for ev in events:
+                    ok, new = await record(db, ev)
+                    if ok and new:
+                        recorded += 1
+                        _log.warning("hub event %s was never delivered — recovered by asking the hub", ev["id"])
+    except Exception:
+        _log.warning("hub order poll failed", exc_info=True)
+    return recorded
+
+
 async def loop(redis) -> None:
     """Runs for the life of the process. The lease on each row makes it safe
     for every worker to run it."""
     from app.core.config import settings
+    last_poll = 0.0
     while True:
         try:
             await asyncio.sleep(TICK_S)
             if not settings.hub_events_secret:
                 continue
+            import time
+            if time.monotonic() - last_poll >= POLL_EVERY_S and settings.hub_api_token:
+                last_poll = time.monotonic()
+                await poll_open_orders(redis)
             await run_due(redis)
         except asyncio.CancelledError:
             return

@@ -231,6 +231,30 @@ async def _notify_agents(redis, title: str, body: str, conv=None) -> None:
         pass
 
 
+async def _outbox_close(db, event_id: str, *, wamid: str | None = None, status: str = "sent",
+                        text: str | None = None, error: str | None = None, extra: dict | None = None) -> None:
+    """Write how the send ended onto the row that was saved BEFORE it began."""
+    from sqlalchemy.orm.attributes import flag_modified
+    from app.models.message import Message
+    m = (await db.execute(select(Message).where(
+        Message.raw_meta["hub_event"].astext == str(event_id))
+        .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
+    if m is None:
+        return
+    meta = dict(m.raw_meta or {})
+    if wamid and not m.waba_msg_id:
+        m.waba_msg_id = wamid
+    # Meta's own status may already be on the row (it can arrive before we get here)
+    if (meta.get("delivery") or {}).get("status") in (None, "unknown") or status == "failed":
+        meta["delivery"] = {"status": status, **({"error": error[:160]} if error else {})}
+    meta.update(extra or {})
+    m.raw_meta = meta
+    flag_modified(m, "raw_meta")
+    if text:
+        m.text = text
+    await db.commit()
+
+
 async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> dict:
     """Tell the customer the good news. `durable`: the caller is the event
     inbox (services/hub_inbox), which keeps the event on disk — so a
@@ -343,7 +367,30 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
                                  f"the rules ({', '.join(_issues['hard'])}) — please send it yourself. ({brief})", conv)
             return {"handled": True, "sent": "notified_human", "customer_told": False,
                     "reason": "rules:" + ",".join(_issues["hard"])}
-        if conv.channel == "whatsapp":
+        if durable:
+            # THE ROW IS WRITTEN BEFORE THE SEND (second review, 2026-11-30): a
+            # crash after Meta accepts the message used to leave nothing — the
+            # retry sent it again. The row waits as "unknown" until the send's
+            # own answer (or Meta's delivery status) settles it.
+            _eid = str(event.get("id") or "")
+            _stamp["delivery"] = {"status": "unknown", "sending": True}
+            if conv.channel == "whatsapp":
+                await svc.save_outbound_message(db, redis, recipient, text, waba_msg_id=None, raw_meta=_stamp)
+            else:
+                await svc.save_outbound_channel_message(db, redis, conv.channel, recipient, text, raw_meta=_stamp)
+            try:
+                if conv.channel == "whatsapp":
+                    wamid = await svc._send_waba(recipient, text)
+                else:
+                    from app.services.meta_send import send_to_channel
+                    wamid = await send_to_channel(conv.channel, recipient, text)
+            except svc.SendOutcomeUnknown:
+                return {"handled": True, "sent": "unknown", "customer_told": None}
+            except Exception as exc:
+                await _outbox_close(db, _eid, status="failed", error=f"{type(exc).__name__}: {exc}")
+                raise
+            await _outbox_close(db, _eid, wamid=wamid, status="sent")
+        elif conv.channel == "whatsapp":
             try:
                 wamid = await svc._send_waba(recipient, text)
             except svc.SendOutcomeUnknown as exc:
@@ -395,23 +442,38 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
             if event.get("_order_link"):
                 status_word += f". Follow your order: {event['_order_link']}"
         params = [name, _templates.order_number_param(event.get("order_number")), status_word]
+        _pre = False
+        if durable and _templates.for_purpose("order_update") is not None:
+            # on record before the send, as above
+            _stamp["delivery"] = {"status": "unknown", "sending": True}
+            await svc.save_outbound_message(db, redis, recipient,
+                                            f"[order update template] {status_word}",
+                                            waba_msg_id=None, raw_meta=_stamp)
+            _pre = True
         try:
             rendered, wamid, tpl = await _templates.send(recipient, "order_update", params)
         except svc.SendOutcomeUnknown as exc:
-            _stamp["delivery"] = {"status": "unknown", "error": str(exc)[:120]}
-            await svc.save_outbound_message(db, redis, recipient,
-                                            f"[order update template — delivery not confirmed] {status_word}",
-                                            waba_msg_id=None, raw_meta=_stamp)
+            if not _pre:
+                _stamp["delivery"] = {"status": "unknown", "error": str(exc)[:120]}
+                await svc.save_outbound_message(db, redis, recipient,
+                                                f"[order update template — delivery not confirmed] {status_word}",
+                                                waba_msg_id=None, raw_meta=_stamp)
             return {"handled": True, "sent": "unknown", "customer_told": None}
         except _templates.TemplateRefused as exc:
+            if _pre:
+                await _outbox_close(db, str(event.get("id") or ""), status="failed", error=str(exc))
             await _notify_agents(redis, "💰 " + (event.get("type") or "hub event"),
                                  f"{event.get('order_number') or ''}: template refused "
                                  f"({exc}) — send the good news manually. ({brief})", conv)
             return {"handled": True, "sent": "notified_human", "customer_told": False, "reason": str(exc)}
         # The thread stores what the customer read, tagged as a template.
         _stamp["template"] = _templates.meta(tpl, params)
-        await svc.save_outbound_message(db, redis, recipient, rendered, waba_msg_id=wamid,
-                                        raw_meta=_stamp)
+        if _pre:
+            await _outbox_close(db, str(event.get("id") or ""), wamid=wamid, status="sent", text=rendered,
+                                extra={"template": _stamp["template"]})
+        else:
+            await svc.save_outbound_message(db, redis, recipient, rendered, waba_msg_id=wamid,
+                                            raw_meta=_stamp)
         return {"handled": True, "sent": "template", "customer_told": True}
 
     await _notify_agents(
@@ -432,7 +494,10 @@ _PAY_RANK = {"unpaid": 0, "pending": 0, "partial": 1, "partially_paid": 1, "depo
              "paid": 2, "completed": 2, "settled": 2, "refunded": 3}
 _FULFIL_RANK = {"pending": 0, "unfulfilled": 0, "processing": 1, "in_production": 1, "production": 1,
                 "ready": 2, "shipped": 3, "in_transit": 3, "dispatched": 3, "delivered": 4}
-_ORDER_RANK = {"pending": 0, "confirmed": 1, "processing": 2, "completed": 3, "cancelled": 9}
+# the hub's `orders.status` carries the whole lifecycle (its OrderObserver:
+# confirmed → processing → shipped → delivered / completed; cancelled)
+_ORDER_RANK = {"pending": 0, "confirmed": 1, "processing": 2, "shipped": 3, "delivered": 4,
+               "completed": 5, "cancelled": 9}
 _COLS = (("status", "hub_status", "status", _ORDER_RANK),
          ("payment_status", "hub_payment_status", "payment", _PAY_RANK),
          ("fulfillment_status", "hub_fulfillment_status", "fulfillment", _FULFIL_RANK))
@@ -621,6 +686,13 @@ def paid_in_full(event: dict, order) -> bool | None:
     except (TypeError, ValueError):
         pass
     return True
+
+
+def payment_outcome(event: dict, order) -> str:
+    """ONE reading of a payment report, for the deal AND for what the
+    customer is told: "full" | "partial" | "unconfirmed"."""
+    full = paid_in_full(event, order)
+    return "full" if full is True else ("partial" if full is False else "unconfirmed")
 
 
 async def _deal_of(db, order) -> tuple[object, str]:
@@ -936,6 +1008,15 @@ async def handle_event(db, redis, event: dict) -> dict:
             settled = await settle_paid(db, event, applied["match"], applied["order"])
             if settled.get("staff"):
                 await staff_note(db, redis, conv, settled["staff"], title="💰 Payment needs matching")
+            # ONE OUTCOME governs the deal and the message: a part payment
+            # labelled order.paid is a part payment — never the paid thank-you
+            outcome = payment_outcome(event, applied["order"])
+            if outcome == "partial":
+                etype = "payment.partial"
+                event = {**event, "type": "payment.partial"}
+            elif outcome == "unconfirmed":
+                return {"handled": True, "sent": "notified_human", "customer_told": False,
+                        "reason": "payment_not_confirmed_full", "mirrored": mirrored}
         if conv is None:
             await _notify_agents(redis, "Hub event — no conversation",
                                  f"{etype} for {event.get('order_number') or '?'} "

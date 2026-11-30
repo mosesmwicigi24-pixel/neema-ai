@@ -480,12 +480,6 @@ class Settings(BaseSettings):
     catalog_source: str = "hub"      # "hub" | "local" (falls back to local on hub failure)
     hub_catalog_ttl: int = 600       # seconds to cache the hub catalogue
     hub_push_orders: bool = True     # push confirmed WhatsApp orders into the hub (Part B)
-    # The hub's pending-order field names for the currency the customer agreed
-    # and for the structured delivery details (recipient, address). Empty =
-    # not sent: the names are the hub's to confirm, and nothing unconfirmed is
-    # put into a live order request. `client_request_id` is always sent.
-    hub_checkout_currency_field: str = ""
-    hub_checkout_delivery_field: str = ""
     hub_relay_receipt: bool = True   # WhatsApp the customer the receipt/payment link (Loop C)
     hub_order_status_ttl: int = 60   # seconds to cache a hub order's live status (Loop C)
     # ── The agent (tool-calling; the tier2_ prefix is the historical name of

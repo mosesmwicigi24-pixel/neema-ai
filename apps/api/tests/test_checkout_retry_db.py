@@ -53,7 +53,7 @@ class Hub:
         self.lose_answers = 0             # save, then time out, this many times
         self.delay = 0.0
         self.total = None                 # override the order total
-        self.honours_currency = None      # the request field it reads the currency from
+        self.race_without_link = 0        # answer like the unique-index branch: no customer link
         self.refuse = 0                   # answer 422 this many times, saving nothing
         self.on_post = None               # called as each order request arrives
         self.usd = {50: 220}
@@ -70,11 +70,30 @@ class Hub:
             return httpx.Response(422, json={"message": "The outlet is closed."})
         if self.delay:
             await asyncio.sleep(self.delay)
+        # ── the hub's own validation (PosController::createPendingOrder,
+        #    SellableCurrency::chosen — read at bethany-house 51b91b5) ──
+        country = str(body.get("customer_country_code") or "").upper()
+        asked = str(body.get("currency_code") or "").upper()
+        abroad = bool(country) and country != "KE"
+        if len(str(body.get("notes") or "")) > 1000:
+            return httpx.Response(422, json={"message": "The notes field must not be greater than 1000 characters."})
+        if len(str(body.get("client_request_id") or "")) > 64:
+            return httpx.Response(422, json={"message": "The client request id field must not be greater than 64 characters."})
+        if asked and not abroad:
+            return httpx.Response(422, json={"message": "A customer in Kenya pays in shillings. Set the "
+                                                        "customer's country first to bill in another currency."})
+        if asked == "KES" and abroad and not str(body.get("currency_reason") or "").strip():
+            return httpx.Response(422, json={"message": "Say why a customer abroad is billed in KES."})
         rid = body.get("client_request_id")
         order = self.by_request.get(rid) if rid else None
+        if order is not None and self.race_without_link:
+            # the unique-index branch: the winner's order, WITHOUT public_url / public_token
+            self.race_without_link -= 1
+            return httpx.Response(200, json={k: v for k, v in order.items()
+                                             if k not in ("public_url", "public_token")} | {"replay": True})
         if order is None:
             n = len(self.orders) + 1
-            ccy = (body.get(self.honours_currency) if self.honours_currency else None) or "KES"
+            ccy = asked or ("USD" if abroad else "KES")
             lines = body.get("items") or []
             if ccy == "USD":
                 total = sum(self.usd[ln["product_id"]] * ln["quantity"] for ln in lines)
@@ -148,7 +167,7 @@ def rig(fresh_db, monkeypatch):  # noqa: F811
         return [TRAY]
 
     async def fake_identity(ctx):
-        return WA, "Joy", None
+        return WA, "Joy", state.get("person_id")
 
     async def no_promise(*a, **k):
         return None
@@ -177,8 +196,6 @@ def rig(fresh_db, monkeypatch):  # noqa: F811
     monkeypatch.setattr("app.services.promotions.granted_promise", no_promise)
     monkeypatch.setattr("app.agent.measurements.get_measurements", fake_meas)
     monkeypatch.setattr(settings, "media_public_url", "https://neema.example", raising=False)
-    monkeypatch.setattr(settings, "hub_checkout_currency_field", "", raising=False)
-    monkeypatch.setattr(settings, "hub_checkout_delivery_field", "", raising=False)
 
     async def conv():
         from app.models.conversation import Conversation
@@ -210,6 +227,32 @@ def _says(rig, text, *, seconds_ahead=1):
         async with rig.maker() as db:
             db.add(Message(wa_id=WA, channel="whatsapp", conversation_id=rig.conv_id,
                            direction=MsgDirection.inbound, sender=MsgSender.user, text=text,
+                           created_at=datetime.now(timezone.utc) + timedelta(seconds=seconds_ahead)))
+            await db.commit()
+    asyncio.run(go())
+
+
+def _lives_in(rig, iso, *, by="stated", confidence="high", attr="probable_country"):
+    """The buyer's own record places them in this country (services/geography)."""
+    async def go():
+        from app.models.person import Person
+        async with rig.maker() as db:
+            p = Person(display_name="Joy", state={"geo": {attr: {
+                "value": iso, "by": by, "confidence": confidence,
+                "at": datetime.now(timezone.utc).isoformat()}}})
+            db.add(p)
+            await db.commit()
+            return p.id
+    rig.state["person_id"] = asyncio.run(go())
+
+
+def _neema_says(rig, text, *, seconds_ahead=1):
+    """Neema's own message in the thread."""
+    async def go():
+        from app.models.message import Message, MsgDirection, MsgSender
+        async with rig.maker() as db:
+            db.add(Message(wa_id=WA, channel="whatsapp", conversation_id=rig.conv_id,
+                           direction=MsgDirection.outbound, sender=MsgSender.ai, text=text,
                            created_at=datetime.now(timezone.utc) + timedelta(seconds=seconds_ahead)))
             await db.commit()
     asyncio.run(go())
@@ -431,17 +474,18 @@ def test_a_changed_order_after_an_unanswered_attempt_tells_the_team_and_uses_a_n
     assert states[0][0] in note and "Golden Communion Tray ×2" in note and "cancel it" in note
 
 
-# ── 5. the currency and the total they accepted ───────────────────────────────
+# ── 5. the currency and the total they accepted — by the HUB'S OWN RULE ──────
+# bethany-house SellableCurrency (51b91b5): a customer in Kenya, or with no
+# country, pays in shillings and a currency_code is refused (422); a customer
+# abroad is billed in dollars unless a currency_code names another.
 
-def test_a_kenyan_number_quoted_in_dollars_sends_the_agreed_currency(rig):
-    """The phone says Kenya; the customer was quoted, and agreed, USD. With the
-    hub's currency field configured the order is asked for in USD and the
-    hub's USD total is checked against the quote."""
-    rig.settings.hub_checkout_currency_field = "currency_code"
-    rig.hub.honours_currency = "currency_code"
+def test_a_kenyan_number_living_abroad_is_billed_in_the_dollars_they_agreed(rig):
+    """The NUMBER is Kenyan; the buyer told us they live in Uganda and agreed a
+    USD quote. The hub is sent the country they are IN, and the currency."""
+    _lives_in(rig, "UG")
     out = _order(rig, currency="USD")
     body = rig.hub.posts[0]
-    assert body["customer_country_code"] == "KE" and body["currency_code"] == "USD"
+    assert body["customer_country_code"] == "UG" and body["currency_code"] == "USD"
     assert out["ok"] and out["currency"] == "USD" and out["total"] == 440
     assert out["quoted_total"] == 440 and out["say_total_as"] == "USD 440"
     assert out["order_url"] and "link_held" not in out
@@ -449,10 +493,68 @@ def test_a_kenyan_number_quoted_in_dollars_sends_the_agreed_currency(rig):
     assert state["checkout"]["accepted"] == {"total": 440, "currency": "USD"} and "link_held" not in state
 
 
-def test_when_the_hub_ignores_the_agreed_currency_no_link_goes_out(rig):
-    rig.settings.hub_checkout_currency_field = "currency_code"     # asked for USD…
-    rig.hub.honours_currency = None                                # …recorded in KES
+def test_a_dollar_quote_for_a_buyer_recorded_in_kenya_creates_nothing(rig):
+    """Agreed USD, but nothing places them outside Kenya: the hub would refuse
+    the currency, and without it would bill KES. No order is made in a
+    currency nobody accepted, and no KES link follows a USD quote."""
     out = _order(rig, currency="USD")
+    assert out["order_placed"] is False and "no order was created" in out["error"]
+    assert "USD 440" in out["error"] and "KES" in out["error"]
+    assert "ask which country they are in" in out["next_step"]
+    assert "order_url" not in out and "order_number" not in out
+    assert rig.hub.posts == [] and rig.hub.orders == [] and _attempts(rig) == [] and _order_rows(rig) == []
+    assert rig.state["cleared"] == 0
+
+    # they say where they live; the same checkout now goes through, in dollars
+    _lives_in(rig, "US")
+    ok = _order(rig, currency="USD")
+    assert ok["ok"] and ok["currency"] == "USD" and ok["order_url"]
+    assert rig.hub.posts[0]["customer_country_code"] == "US"
+
+
+def test_shillings_for_a_buyer_abroad_go_to_a_colleague(rig):
+    """The hub bills a customer abroad in KES only with a stated reason — a
+    person's decision. Neema does not write the reason herself."""
+    _lives_in(rig, "UG")
+    out = _order(rig, currency="KES")
+    assert out["order_placed"] is False and out["team_told"] is True
+    assert rig.hub.posts == [] and _attempts(rig) == []
+    assert any("agreed to pay in KES" in n and "NOT placed" in n for n in _notes(rig))
+
+
+def test_a_residence_staff_confirmed_outranks_the_number_and_what_was_said(rig):
+    from app.services import checkout
+
+    async def go():
+        from app.models.person import Person
+        async with rig.maker() as db:
+            p = Person(display_name="Joy", state={"geo": {
+                "confirmed_residence": {"value": "ZA", "by": "operator", "confidence": "confirmed"},
+                "probable_country": {"value": "UG", "by": "stated", "confidence": "high"}}})
+            db.add(p)
+            await db.commit()
+            return await checkout.store().buyer_country(db, p.id), await checkout.store().buyer_country(db, None)
+    assert asyncio.run(go()) == ("ZA", None)
+
+
+def test_a_currency_the_hub_did_not_use_never_releases_a_link(rig):
+    """Whatever the request said, the answer decides: an order recorded in
+    another currency than the one accepted hands out no link."""
+    _lives_in(rig, "UG")
+    real = rig.hub.__class__.__call__
+
+    async def kes_anyway(self, request):
+        resp = await real(self, request)
+        if request.url.path.endswith("/pending-order") and resp.status_code == 200:
+            body = json.loads(resp.content)
+            body.update(currency_code="KES", total_amount=44000)
+            return httpx.Response(200, json=body)
+        return resp
+    rig.hub.__class__.__call__ = kes_anyway
+    try:
+        out = _order(rig, currency="USD")
+    finally:
+        rig.hub.__class__.__call__ = real
     assert out["ok"] and out["order_number"] == "WA-1" and out["link_held"] is True
     assert "order_url" not in out and "payment_url" not in out and "say_total_as" not in out
     assert out["total_unconfirmed"] == {"accepted": "USD 440", "order_recorded_as": "KES 44,000"}
@@ -466,21 +568,16 @@ def test_when_the_hub_ignores_the_agreed_currency_no_link_goes_out(rig):
             return await rig.tools.run_tool("check_order_status", {}, ctx)
     st = asyncio.run(status())
     assert st["found"] and st["payment_url"] is None and st["link_held"] is True
+    # and a "yes" does not release a link held for the wrong currency
+    _neema_says(rig, "Your order is recorded; a colleague will confirm how to pay in USD.")
+    _says(rig, "Yes, go ahead", seconds_ahead=5)
+    rig.state["cart"] = []
+    assert "order_url" not in _order(rig, currency="USD")
 
 
-def test_without_a_configured_field_the_hub_base_currency_is_checked_like_for_like(rig):
-    """No currency field is configured (the hub's name for it is unconfirmed):
-    nothing is invented into the request, and the hub's KES total is checked
-    against the same cart in KES — the international order goes on as before."""
-    out = _order(rig, currency="USD")
-    assert "currency_code" not in rig.hub.posts[0]
-    assert out["ok"] and out["order_url"] and "link_held" not in out
-    assert out["say_total_as"] == "USD 440" and out["currency"] == "KES"
-    assert any("INTERNATIONAL ORDER #WA-1" in n and "USD 440" in n for n in _notes(rig))
-
-
-def test_a_changed_total_is_explained_and_confirmed_before_the_link(rig):
+def test_a_changed_total_is_released_only_by_a_yes_to_the_revised_figure(rig):
     rig.hub.total = 45500                          # the hub's order is KES 1,500 more
+    _says(rig, "Yes, KES 44,000 is fine, go ahead", seconds_ahead=-5)      # their yes to the ORIGINAL price
     out = _order(rig)
     assert out["ok"] and out["order_number"] == "WA-1" and out["link_held"] is True
     assert "order_url" not in out and "payment_url" not in out
@@ -489,12 +586,25 @@ def test_a_changed_total_is_explained_and_confirmed_before_the_link(rig):
     assert "they accepted KES 44,000" in out["next_step"] and "Give NO link" in out["next_step"]
     assert any("accepted KES 44,000" in n and "KES 45,500" in n for n in _notes(rig))
 
-    # they have not answered yet: asked again, still no link, no second order
+    # nothing has been SHOWN to them yet: the earlier yes releases nothing
     again = _order(rig)
     assert again["link_held"] is True and "order_url" not in again and len(rig.hub.posts) == 1
+    _says(rig, "Yes please", seconds_ahead=1)      # a yes, but before any message of ours carried the figure
+    assert "order_url" not in _order(rig)
 
-    # a "yes" from BEFORE the notice does not count
-    _says(rig, "Yes, go ahead", seconds_ahead=-3600)
+    # Neema tells them the revised total
+    _neema_says(rig, "Your order came to KES 45,500, not the KES 44,000 you accepted — KES 1,500 more. "
+                     "Are you happy to go ahead at KES 45,500?", seconds_ahead=2)
+    assert "order_url" not in _order(rig)          # shown, not yet answered
+
+    # THE REVIEW'S CASE: they ask why — their earlier yes must not release the link
+    _says(rig, "Why did it change?", seconds_ahead=3)
+    asked = _order(rig)
+    assert "order_url" not in asked and asked["link_held"] is True
+    assert "not a yes to the revised total" in asked["customer_has_not_accepted"]
+    _says(rig, "Yes but why is it more?", seconds_ahead=4)       # still a question
+    assert "order_url" not in _order(rig)
+    _says(rig, "No, that is too expensive", seconds_ahead=5)     # a refusal
     assert "order_url" not in _order(rig)
 
     # the payment reminder does not carry the link meanwhile
@@ -506,7 +616,8 @@ def test_a_changed_total_is_explained_and_confirmed_before_the_link(rig):
             return await payment_followup.find_unpaid(db, None)
     assert asyncio.run(unpaid()) == []
 
-    _says(rig, "Okay, that's fine, go ahead")
+    # their yes to the revised figure, after it was shown
+    _says(rig, "Okay, that's fine, go ahead", seconds_ahead=6)
     released = _order(rig)
     assert released["revised_total_confirmed"] is True and released["order_number"] == "WA-1"
     assert released["order_url"].startswith("https://neema.example/api/r/")
@@ -515,12 +626,30 @@ def test_a_changed_total_is_explained_and_confirmed_before_the_link(rig):
     assert len(rig.hub.orders) == 1 and rig.hub.reserved == 2
 
 
-def test_a_wrong_price_on_an_international_order_is_told_in_their_currency(rig):
-    rig.hub.total = 48400                          # 10% over the cart's KES 44,000
-    out = _order(rig, currency="USD")
-    assert out["link_held"] is True and "order_url" not in out
-    assert out["total_changed"] == {"accepted": "USD 440", "order_total": "about USD 484 (KES 48,400)",
-                                    "difference": "USD 44 more"}
+def test_the_hubs_race_answer_without_a_link_is_asked_again_for_it(rig):
+    """The hub's unique-index branch returns the winner's order with no
+    public_url. The same id asked once more returns it."""
+    from app.services import checkout
+
+    async def lost_the_race():
+        # the twin request already made the order in the hub under this id
+        async with rig.maker() as db:
+            att = await checkout.store().create(db, client_request_id="11111111-2222-3333-4444-555555555555",
+                                                channel="whatsapp", store_key=WA,
+                                                fingerprint=checkout.fingerprint(WA, CART, "KES", {}))
+            return att
+    att = asyncio.run(lost_the_race())
+    rig.hub.by_request[att["client_request_id"]] = {
+        "order_id": 1, "order_number": "WA-1", "total_amount": 44000, "currency_code": "KES",
+        "public_url": "https://hub/order/tok1", "public_token": "tok1"}
+    rig.hub.orders.append(rig.hub.by_request[att["client_request_id"]])
+    rig.hub.race_without_link = 1
+    out = _order(rig)
+    assert out["ok"] and out["order_number"] == "WA-1"
+    assert out["order_url"].startswith("https://neema.example/api/r/")
+    assert _sql(rig, "SELECT hub_public_url FROM order_events")[0][0] == "https://hub/order/tok1"
+    assert len(rig.hub.posts) == 2 and len({p["client_request_id"] for p in rig.hub.posts}) == 1
+    assert len(rig.hub.orders) == 1
 
 
 # ── the parcel's recipient is not the buyer ───────────────────────────────────
@@ -534,19 +663,30 @@ def test_the_recipient_and_the_buyer_are_kept_apart(rig):
     # the hub's customer is the BUYER
     assert body["new_customer"] == {"first_name": "Joy", "phone": WA}
     # the recipient rides the order notes, named as the recipient
-    assert ("Deliver to: Rev. Otieno, 0711000222 — Milimani, near the cathedral, Kisumu, Kenya "
-            f"(parcel recipient; the buyer is Joy, {WA})") in body["notes"]
-    assert "delivery" not in body                  # no unconfirmed field name in the request
+    assert body["notes"].startswith(
+        "Deliver to: Rev. Otieno, 0711000222 — Milimani, near the cathedral, Kisumu, Kenya "
+        f"(parcel recipient; the buyer is Joy, {WA}).")
+    # the hub takes no recipient / address field: nothing but its own fields is sent
+    assert set(body) <= {"outlet_id", "channel", "source_channel", "notes", "items", "production_items",
+                         "customer_country_code", "currency_code", "client_request_id",
+                         "customer_id", "new_customer"}
     kept = _order_rows(rig)[0][3]["checkout"]
     assert kept["buyer"] == {"name": "Joy", "phone": WA}
     assert kept["delivery"]["recipient_name"] == "Rev. Otieno" and kept["delivery"]["town"] == "Kisumu"
 
 
-def test_the_structured_delivery_is_sent_under_the_configured_name(rig):
-    rig.settings.hub_checkout_delivery_field = "delivery"
-    _order(rig, {"delivery": {"method": "pickup", "recipient_name": "Sr. Agnes"}})
-    assert rig.hub.posts[0]["delivery"] == {"method": "pickup", "recipient_name": "Sr. Agnes"}
-    assert "Collection by: Sr. Agnes (parcel recipient; the buyer is Joy" in rig.hub.posts[0]["notes"]
+def test_the_recipient_survives_the_hubs_notes_limit(rig):
+    """The hub has no recipient or address field and refuses notes over 1,000
+    characters (422 — the whole order). The delivery line leads the notes and
+    the rest is cut to fit."""
+    long_notes = "; ".join(f"line {i}: the customer said something that matters to the workshop" for i in range(40))
+    assert len(long_notes) > 1500
+    out = _order(rig, {"notes": long_notes,
+                       "delivery": {"method": "pickup", "recipient_name": "Sr. Agnes"}})
+    assert out["ok"], out
+    notes = rig.hub.posts[0]["notes"]
+    assert len(notes) <= 1000 and notes.endswith("…")
+    assert notes.startswith(f"Collection by: Sr. Agnes (parcel recipient; the buyer is Joy, {WA}).")
 
 
 def test_a_changed_recipient_is_a_different_checkout(rig):
