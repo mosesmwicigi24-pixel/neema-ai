@@ -3068,6 +3068,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     if not is_meta and not is_tiktok and not read_only:
         from app.services.lead_signals import refresh_lead_signals
         await refresh_lead_signals(db, wa_id)
+    elif not read_only and not public_comment:
+        # the same forward-only advance on Messenger / Instagram / TikTok,
+        # read from the person's own record (services/lead_signals)
+        from app.services.lead_signals import refresh_lead_signals_for
+        await refresh_lead_signals_for(db, channel, key)
     return reply
 
 

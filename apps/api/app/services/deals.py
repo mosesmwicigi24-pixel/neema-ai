@@ -397,3 +397,38 @@ async def mark_won_for_conversation(db, conversation_id) -> None:
             await db.rollback()
         except Exception:
             pass
+
+
+async def deal_for_order(db, *, channel: str, key: str, items: list, hub_order_id) -> str | None:
+    """The deal THIS hub order belongs to, as an id kept on the order record.
+
+    A payment closes a deal only through the order it paid
+    (hub_events.settle_paid), so each order needs its own deal: the thread's
+    open deal when no other order is filed under it; a new deal when one is
+    (a second order in the same chat must not be closed by the first one's
+    payment, nor the other way round). Runs in a session of its own on the
+    caller's engine; None when the thread has no conversation yet."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from app.models.deal import Deal
+    from app.models.order_event import OrderEvent
+    async with AsyncSession(db.bind, expire_on_commit=False) as s:
+        conv = await _conversation_of(s, key, channel)
+        if conv is None:
+            return None
+        deal = await open_deal_for(s, conversation_id=conv.id)
+        if deal is not None:
+            taken = (await s.execute(select(OrderEvent.id).where(
+                OrderEvent.state["deal_id"].astext == str(deal.id),
+                OrderEvent.hub_order_id.isnot(None),
+                OrderEvent.hub_order_id != hub_order_id).limit(1))).scalar_one_or_none()
+            if taken is not None:
+                deal = None
+        if deal is None:
+            snap = snapshot_items(items)
+            title = ", ".join(str(i.get("name") or "") for i in snap[:3] if i.get("name"))[:300] or None
+            deal = Deal(person_id=conv.person_id, conversation_id=conv.id, title=title,
+                        items_snapshot=snap, stage="proposal", status="open")
+            s.add(deal)
+            await s.commit()
+        return str(deal.id)
+

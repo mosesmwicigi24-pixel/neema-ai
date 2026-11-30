@@ -74,7 +74,11 @@ def test_a_paid_order_withdraws_the_pending_sales_nudges():
     from app.services import actions, hub_events
     src = inspect.getsource(hub_events._celebrate)
     assert 'withdraw_routine(db, conv.id, why="order paid")' in src
-    assert src.index("mark_won_for_conversation") < src.index("withdraw_routine")
+    # which deal a payment closes is decided from the exact order, before the
+    # thank-you (settle_paid) — never from whichever deal is open in the chat
+    assert "mark_won_for_conversation" not in src
+    handler = inspect.getsource(hub_events.handle_event)
+    assert handler.index("settle_paid(") < handler.index("_celebrate(")
     assert '"buying_follow_up"' in inspect.getsource(actions.withdraw_routine)
 
     rows = [types.SimpleNamespace(kind=k, status="planned", reason="r") for k in

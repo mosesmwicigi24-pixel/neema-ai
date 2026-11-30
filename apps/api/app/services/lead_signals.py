@@ -69,7 +69,8 @@ def apply_signals(state: dict | None, derived_stage: str, country: str | None) -
             state["lead_stage"] = derived_stage
             state["lead_stage_source"] = "auto"
             changed = True
-    if country:
+    from app.services import profile_guard as _guard
+    if country and not _guard.tag_removed(state, country):
         tags = list(state.get("tags") or [])
         if not any((t or "").strip().lower() == country.strip().lower() for t in tags):
             tags.append(country)
@@ -119,3 +120,76 @@ async def refresh_lead_signals(db: AsyncSession, wa_id: str) -> None:
                                args={"from": before, "to": after})
     except Exception:
         _log.warning("refresh_lead_signals failed for %s", wa_id, exc_info=False)
+
+
+async def refresh_lead_signals_for(db: AsyncSession, channel: str, key: str) -> None:
+    """The same forward-only stage advance for a Messenger / Instagram /
+    Facebook / TikTok customer (the WhatsApp-only version left every one of
+    them at "new" however far the conversation had gone).
+
+    The stage is kept where the panel reads it: on the customer's user row
+    when they have one (a shim made when staff opened the panel, or their
+    WhatsApp row once the channels are linked), else on the person. A stage a
+    colleague set by hand — on either record — is never moved. Never raises."""
+    try:
+        from types import SimpleNamespace
+        from app.models.person import Identity, Person
+        from app.services.market import users_for_person
+        ident = (await db.execute(select(Identity).where(
+            Identity.channel == channel, Identity.external_id == key))).scalar_one_or_none()
+        if ident is None:
+            return
+        person = await db.get(Person, ident.person_id)
+        if person is None:
+            return
+        users = list(await users_for_person(db, person.id) or [])
+        user = users[0] if users else None
+        pstate = person.state or {}
+        if pstate.get("lead_stage_source") == "manual" or any(
+                (u.state or {}).get("lead_stage_source") == "manual" for u in users):
+            return
+        orders = (await db.execute(
+            select(OrderEvent).where(OrderEvent.person_id == person.id))).scalars().all()
+        reader = user if user is not None else SimpleNamespace(
+            name=person.display_name, email=None, location=pstate.get("location"),
+            last_message_at=True)
+        if user is not None and not user.name and person.display_name:
+            reader = SimpleNamespace(name=person.display_name, email=user.email,
+                                     location=user.location or pstate.get("location"),
+                                     last_message_at=user.last_message_at or True)
+        derived = derive_lead_stage(reader, orders, pstate)
+        store = user if user is not None else person
+        # the furthest stage either record already holds: never moved back
+        held = max((normalise_stage((s or {}).get("lead_stage", "new"))
+                    for s in [pstate] + [u.state for u in users]),
+                   key=lambda x: _STAGE_RANK.get(x, 0))
+        base = dict(store.state or {})
+        base["lead_stage"] = held
+        country = (user.country if user is not None else None) or pstate.get("country")
+        new_state, changed = apply_signals(base, derived, country)
+        if not changed and normalise_stage((store.state or {}).get("lead_stage", "new")) == held:
+            return
+        store = await lock_for_write(db, store)
+        if store is None:
+            return
+        if (store.state or {}).get("lead_stage_source") == "manual":
+            await db.commit()
+            return
+        before = normalise_stage((store.state or {}).get("lead_stage", "new"))
+        merged = dict(store.state or {})
+        for k in ("lead_stage", "lead_stage_source", "tags"):
+            if k in new_state:
+                merged[k] = new_state[k]
+        store.state = merged
+        flag_modified(store, "state")
+        await db.commit()
+        after = normalise_stage(merged.get("lead_stage", "new"))
+        if after != before:
+            from app.services import timeline as _tl
+            await _tl.note(db, channel=channel, contact=key, kind="stage",
+                           summary=f"Stage moved to {after}",
+                           detail=f"from {before}, by Neema's read of the signals",
+                           args={"from": before, "to": after})
+    except Exception:
+        _log.warning("refresh_lead_signals_for failed for %s/%s", channel, key, exc_info=False)
+

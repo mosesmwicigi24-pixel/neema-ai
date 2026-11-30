@@ -154,6 +154,8 @@ async def find_unpaid(db, redis=None) -> list[dict]:
     for o in orders:
         if is_paid(o.payment_status):
             continue                                   # already settled locally
+        if isinstance(o.state, dict) and o.state.get("link_held"):
+            continue      # its total is not what they accepted — no link goes out (agent/tools)
         # LIVE re-check — the local mirror can be stale, and chasing someone who
         # has paid is worse than not chasing at all.
         live = None
@@ -163,6 +165,11 @@ async def find_unpaid(db, redis=None) -> list[dict]:
             live = None
         if live is None:
             continue                                   # can't confirm → say nothing
+        from app.services.insights import CANCELLED_STATES as _dead
+        if str(live.get("status") or "").strip().lower() in _dead \
+                or str(live.get("payment_status") or "").strip().lower() in _dead \
+                or str(o.hub_status or "").strip().lower() in _dead:
+            continue                                   # cancelled: nothing is owed, nothing is chased
         if is_paid(live.get("payment_status")):
             # Reconcile quietly: they paid, our mirror just hadn't caught up.
             o.payment_status = "paid"

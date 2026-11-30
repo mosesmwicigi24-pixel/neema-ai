@@ -79,10 +79,14 @@ def test_the_addenda_agree_with_the_shared_rules():
     assert "ONE PIECE IS THE DEFAULT (owner rule) here too" in pub
 
 
-def test_an_international_order_tells_the_team_and_keeps_neema_on(monkeypatch):
-    items = [{"hub_product_id": 1, "name": "Cassock", "sku": "CAS", "qty": 1, "unit_price": 120,
+def test_an_international_order_tells_the_team_and_keeps_neema_on(monkeypatch, checkout_store):
+    # the buyer's own record places them in South Africa; the hub bills a
+    # customer abroad in the dollars they agreed (its SellableCurrency rule)
+    checkout_store.country = "ZA"
+    # the cart line carries the hub's KES price; the customer is quoted in USD
+    items = [{"hub_product_id": 1, "name": "Cassock", "sku": "CAS", "qty": 1, "unit_price": 13000,
               "made_to_order": True}]
-    pushed = {"order_id": 78, "order_number": "WA-78", "total_amount": 13000, "currency_code": "KES",
+    pushed = {"order_id": 78, "order_number": "WA-78", "total_amount": 130, "currency_code": "USD",
               "public_url": "https://hub/order/tok78", "public_token": "tok78",
               "production_lines": [{"name": "Cassock"}], "unmatched": []}
     r = _R()
@@ -103,6 +107,7 @@ def test_an_international_order_tells_the_team_and_keeps_neema_on(monkeypatch):
     assert "INTERNATIONAL ORDER #WA-78" in note.text and "Neema stays on the thread" in note.text
     assert published and published[0][1].count("international_order") == 1
     # a Kenyan order raises no such note
+    checkout_store.country = None
     db2, _ = _wire(monkeypatch, items, redis=_R(), figures={})
     out2 = asyncio.run(tools._create_order({}, _ctx(db2, redis=None)))
     assert out2["ok"] and "team_told" not in out2

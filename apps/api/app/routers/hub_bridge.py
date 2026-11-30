@@ -102,10 +102,17 @@ async def reconcile_payment(body: PaymentDto, db: AsyncSession = Depends(get_db)
 
 
 async def _run_paid_event(event: dict, redis) -> None:
+    """A direct M-Pesa payment, as an event: on disk first (the inbox retries
+    it and keeps one thank-you per order with the hub's own report)."""
     from app.database import AsyncSessionLocal
     from app.services import hub_events as _events
+    from app.services import hub_inbox
     try:
         async with AsyncSessionLocal() as db:
-            await _events.handle_event(db, redis, event)
+            recorded, _new = await hub_inbox.record(db, event)
+            if recorded:
+                await hub_inbox.process(db, redis, hub_inbox.event_id(event))
+            else:
+                await _events.handle_event(db, redis, event)
     except Exception:
         pass

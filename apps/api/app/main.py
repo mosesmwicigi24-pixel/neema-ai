@@ -481,6 +481,11 @@ async def lifespan(app: FastAPI):
     from app.services import hub_events as _hub_events
     app.state._hub_events_task = _asyncio.create_task(
         _hub_events.deferred_loop(app.state.redis))
+    # The durable event inbox: whatever an event still calls for — the order's
+    # state, the customer message, a retry after a failed send — is done from
+    # the row, so a restart or an outage loses nothing (services/hub_inbox).
+    from app.services import hub_inbox as _hub_inbox
+    app.state._hub_inbox_task = _asyncio.create_task(_hub_inbox.loop(app.state.redis))
 
     # Initiative engine: due planned actions execute each minute (leader-locked).
     from app.services import actions as _actions

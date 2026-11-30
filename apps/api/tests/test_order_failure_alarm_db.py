@@ -200,7 +200,10 @@ def test_a_retry_of_the_same_cart_does_not_ring_twice(rig):
     first, again = _order(rig), _order(rig)
     _assert_not_placed(first)
     _assert_not_placed(again)
-    assert rig.state["posts"] == 2
+    # each call asks once more with the SAME request id after a 5xx (the hub
+    # may have saved the order before failing) — never a second id
+    assert rig.state["posts"] == 4
+    assert len(set(rig.state.get("request_ids", []))) <= 1
     mode, _tab, flags = _db_state(rig)
     assert mode == "human" and len(flags) == 1
     assert len(_alerts(rig)) == 1

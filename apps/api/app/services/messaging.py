@@ -447,6 +447,8 @@ async def record_delivery_statuses(db, statuses: list[dict]) -> int:
                 select(Message).where(Message.waba_msg_id == wamid)
                 .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
             if row is None:
+                row = await _adopt_unknown_send(db, st)
+            if row is None:
                 continue
             meta = dict(row.raw_meta or {})
             prev = (meta.get("delivery") or {}).get("status") or ""
@@ -472,6 +474,41 @@ async def record_delivery_statuses(db, statuses: list[dict]) -> int:
             await db.rollback()
             return 0
     return n
+
+
+ADOPT_BEFORE_S, ADOPT_AFTER_S = 30, 180
+
+
+async def _adopt_unknown_send(db, st: dict):
+    """A send whose outcome was UNKNOWN (Graph never answered) is stored with
+    no message id. If Meta then reports a message id we do not know as SENT to
+    that same number, within moments of that send, it is that message: give
+    the row its id so its delivery is on record. Narrow on purpose — only a
+    'sent' status, only the one newest unknown row to that recipient, only
+    inside the window around when we sent it. Returns the row, or None."""
+    if (st.get("status") or "").lower() != "sent" or not st.get("recipient"):
+        return None
+    try:
+        at = st.get("at")
+        when = (datetime.fromtimestamp(int(at), tz=timezone.utc) if str(at or "").isdigit()
+                else datetime.fromisoformat(str(at).replace("Z", "+00:00")))
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+    to = _normalize_wa_id(str(st["recipient"]))
+    rows = (await db.execute(
+        select(Message).where(
+            Message.wa_id == to, Message.direction == MsgDirection.outbound,
+            Message.waba_msg_id.is_(None),
+            Message.raw_meta["delivery"]["status"].astext == "unknown",
+            Message.created_at >= when - timedelta(seconds=ADOPT_AFTER_S),
+            Message.created_at <= when + timedelta(seconds=ADOPT_BEFORE_S))
+        .order_by(Message.created_at.desc()).limit(2))).scalars().all()
+    if len(rows) != 1:
+        return None                  # none, or more than one it could be: not a guess
+    rows[0].waba_msg_id = st.get("wamid")
+    return rows[0]
 
 
 # ── Redis Broadcast ───────────────────────────────────────
@@ -988,11 +1025,16 @@ async def _maybe_push_order_to_hub(db: AsyncSession, redis, body, event_id: str)
     except Exception:
         pass
 
+    from app.services import checkout as _checkout
     try:
         pushed = await hub_client.push_pending_order(
             catalog, wa_id=body.wa_id, first_name=first_name,
             country_iso=country_iso, items=items,
             measurement_note=measurement_note,
+            # one WhatsApp cart session, one hub order: the retry on the next
+            # confirmed event of the same session sends the same id
+            client_request_id=_checkout.derived_request_id(
+                "wa-cart", body.session_id or event_id),
         )
     except ValueError as exc:            # nothing matched a hub product
         unmatched = getattr(exc, "unmatched", [])

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import String, Text, BigInteger, ForeignKey, Enum as PgEnum, DateTime, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -19,6 +19,14 @@ def _external_id_from_wa_id(context):
     """Default external_id to wa_id so existing `Message(wa_id=…)` (WhatsApp)
     keeps working after the channel cutover; Messenger/IG messages pass it."""
     return context.get_current_parameters().get("wa_id")
+
+
+def _utcnow() -> datetime:
+    """Timezone-AWARE. A naive utcnow() written to a timestamptz column is read
+    by Postgres in the session's own zone: under Africa/Nairobi every message
+    was stored three hours early (second review, 2026-11-30), which broke
+    anything that compares a message's time with a real instant."""
+    return datetime.now(timezone.utc)
 
 
 class Message(Base):
@@ -95,6 +103,6 @@ class Message(Base):
     # (ISO-639-1). NULL on every non-audio message.
     transcript_status: Mapped[str | None]      = mapped_column(String(40), nullable=True)
     transcript_lang : Mapped[str | None]       = mapped_column(String(12), nullable=True)
-    created_at      : Mapped[datetime]         = mapped_column(DateTime(timezone=True), default=datetime.utcnow, index=True)
+    created_at      : Mapped[datetime]         = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
 
     conversation = relationship("Conversation", back_populates="messages")

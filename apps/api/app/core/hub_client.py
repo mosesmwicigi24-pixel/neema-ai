@@ -580,6 +580,34 @@ async def _find_customer(wa_id: str, *, proven: bool = False) -> dict | None:
     return await _search_customer_match(wa_id, proven=proven)
 
 
+NOTES_MAX = 1000        # the hub's own limit on `notes` and `production_notes`
+
+
+def checkout_fields(client_request_id: str | None, currency: str | None = None) -> dict:
+    """What a checkout adds to the hub's pending-order body (the hub's
+    validator, bethany-house PosController::createPendingOrder at 51b91b5):
+    `client_request_id` (≤ 64 chars) is its idempotency key; `currency_code`
+    is the currency a customer ABROAD chose — the hub refuses it for a
+    customer in Kenya, so the caller decides whether to send it
+    (services/checkout.billing). The hub takes no recipient or address
+    field: those ride `notes`."""
+    out: dict = {}
+    if client_request_id:
+        out["client_request_id"] = str(client_request_id)[:64]
+    if currency:
+        out["currency_code"] = str(currency).upper()
+    return out
+
+
+def fit_notes(text: str, limit: int = NOTES_MAX) -> str:
+    """The hub refuses a note over its limit (422 — the whole order). Cut at
+    the limit, on a word, and say it was cut."""
+    t = " ".join(str(text or "").split())
+    if len(t) <= limit:
+        return t
+    return t[:limit - 2].rsplit(" ", 1)[0] + " …"
+
+
 async def push_pending_order(
     catalog: list[dict],
     *,
@@ -592,15 +620,17 @@ async def push_pending_order(
     campaign_note: str = "",
     promise: dict | None = None,
     proven: bool = False,
+    client_request_id: str | None = None,
+    currency: str | None = None,
+    lead_note: str = "",
 ) -> dict:
     """Create a pending order in the hub from a confirmed WhatsApp cart.
 
-    Stock lines go via items[]; made-to-order lines (custom vestments) via
-    production_items[]. Reuses an existing customer (by phone) when present.
-    Returns {order_id, order_number, total_amount, currency_code, lines,
-    production_lines, unmatched}. Raises on HTTP failure (caller records the
-    error and retries). Raises ValueError with .unmatched attached when NO line
-    could be matched to a hub product.
+    `client_request_id` names the checkout attempt (services/checkout): the
+    hub dedupes on it, so the same id sent again returns the order it already
+    made. `currency` is sent as `currency_code` — only for a customer abroad
+    (the caller decides). `lead_note` (who receives the parcel and where)
+    leads the order's notes, so it survives the hub's 1,000-character limit.
     """
     stock_lines, mto_lines, unmatched = [], [], []
     for it in items or []:
@@ -675,11 +705,15 @@ async def push_pending_order(
         # The campaign note leads: lines are pushed at LIST price and a person
         # applies the offer, so this is the only thing standing between "Neema
         # quoted 117" and "the customer was charged 130".
-        "notes": ((f"{campaign_note} " if campaign_note else "")
-                  + f"{_app} order via Neema"
-                  # the consultation's note rides EVERY order (delivery town, the
-                  # recipient, a deadline matter for stock lines too)
-                  + (f". {measurement_note}" if measurement_note else "")),
+        "notes": fit_notes(
+            # where it goes and who receives it comes FIRST: the hub has no
+            # field for it, and its notes stop at 1,000 characters
+            (f"{lead_note}. " if lead_note else "")
+            + (f"{campaign_note} " if campaign_note else "")
+            + f"{_app} order via Neema"
+            # the consultation's note rides EVERY order (delivery town, the
+            # recipient, a deadline matter for stock lines too)
+            + (f". {measurement_note}" if measurement_note else "")),
     }
     if stock_lines:
         payload["items"] = [
@@ -705,14 +739,15 @@ async def push_pending_order(
                 # Name carries the chosen variant (e.g. "… (L / GOLD)"); the
                 # customer's figures on file ride along so the workshop starts
                 # from them — staff still confirm before cutting cloth.
-                "production_notes": (f"WhatsApp order via Neema — {l['name']}. "
-                                     + (measurement_note or
-                                        "Confirm size/measurements with the customer.")),
+                "production_notes": fit_notes(f"WhatsApp order via Neema — {l['name']}. "
+                                              + (measurement_note or
+                                                 "Confirm size/measurements with the customer.")),
             }
             for l in mto_lines
         ]
     if country_iso:
         payload["customer_country_code"] = country_iso.upper()
+    payload.update(checkout_fields(client_request_id, currency))
 
     customer_id = await _find_customer_id(wa_id, proven=proven)
     if customer_id:
@@ -729,6 +764,21 @@ async def push_pending_order(
         )
         resp.raise_for_status()
         data = resp.json()
+        if client_request_id and data.get("order_id") and not data.get("public_url"):
+            # The hub's answer for a request that lost a race to its twin (the
+            # unique-index branch) names the order but carries NO customer
+            # link. The same id asked once more takes the hub's ordinary
+            # replay path, which returns it.
+            again = await client.post(
+                f"{base}/api/v1/admin/pos/pending-order",
+                headers=_api_headers(),
+                json=payload,
+            )
+            again.raise_for_status()
+            more = again.json()
+            if more.get("order_id") == data.get("order_id"):
+                data = {**data, **{k: more.get(k) for k in ("public_url", "public_token")
+                                   if more.get(k)}}
 
     return {
         "order_id": data.get("order_id"),
@@ -758,6 +808,7 @@ async def create_production_order(
     unit_price: float | None = None,
     production_notes: str = "",
     proven: bool = False,
+    client_request_id: str | None = None,
 ) -> dict:
     """Create a made-to-order production order in the hub from a reviewed
     enquiry — a single production line, with the customer's measurements carried
@@ -779,6 +830,7 @@ async def create_production_order(
     }
     if country_iso:
         payload["customer_country_code"] = country_iso.upper()
+    payload.update(checkout_fields(client_request_id))
 
     customer_id = await _find_customer_id(wa_id, proven=proven)
     if customer_id:
