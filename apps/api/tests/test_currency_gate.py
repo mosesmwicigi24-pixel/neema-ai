@@ -164,6 +164,7 @@ def test_prompt_carries_official_contacts_verbatim(monkeypatch):
     # both lines to a customer who gives us theirs.)
     monkeypatch.setattr(settings, "whatsapp_handoff_number", "", raising=False)
     monkeypatch.setattr(settings, "whatsapp_handoff_alt", "", raising=False)
+    monkeypatch.setattr(settings, "official_numbers", "", raising=False)
     blank = build_system_prompt(currency="USD")
     assert "quote EXACTLY as written, digit for digit" not in blank
     assert "WhatsApp: +" not in blank and "Phone / calls:" not in blank
