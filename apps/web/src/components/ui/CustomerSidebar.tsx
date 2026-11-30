@@ -144,6 +144,23 @@ export interface CustomerProfile {
     unpaid_spent?: number;
     orders_listed?: number;
     open_order?: OpenOrder | null;
+    /** How sure the purchase figures are, and the money per currency
+     *  (services/purchase_history). `status`: the shop's record answered with
+     *  orders ("ok"), answered with none ("none"), or could not be read
+     *  ("unavailable" — then only orders placed through Neema are listed).
+     *  Collected and open are never added across currencies. */
+    purchase_history?: {
+        status: "ok" | "none" | "unavailable";
+        why?: string;
+        partial?: boolean;
+        truncated?: boolean;
+        source?: "hub" | "neema_only";
+        collected: { currency: string; amount: number; orders: number }[];
+        open: { currency: string; amount: number; orders: number; part_paid_unknown?: number }[];
+        cancelled_orders?: number;
+    } | null;
+    /** Fields a colleague confirmed in this panel; Neema does not overwrite them. */
+    staff_confirmed?: string[];
     /** The commercial snapshot with ONE next best action, from recorded facts. */
     snapshot?: CommercialSnapshot | null;
     /** The institution behind the individual — the priest orders, the parish buys. */
@@ -2745,6 +2762,29 @@ export function CustomerSidebar({
                         )}
 
                         <Section title="Purchase Summary">
+                            {profile.purchase_history?.status === "unavailable" && (
+                                <div
+                                    className="mb-2 rounded-md px-2 py-1.5 text-[11px]"
+                                    style={{ backgroundColor: "#fff7ed", border: "1px solid #fed7aa", color: "#9a3412" }}
+                                    title={profile.purchase_history.why || undefined}
+                                >
+                                    The shop&apos;s purchase history could not be read just now. The figures
+                                    below are only orders placed through Neema — this is not a full history.
+                                </div>
+                            )}
+                            {profile.purchase_history?.status === "none" && (
+                                <div
+                                    className="mb-2 rounded-md px-2 py-1.5 text-[11px]"
+                                    style={{ backgroundColor: "#f1f5f9", border: "1px solid #e2e8f0", color: "#334155" }}
+                                >
+                                    No purchases on the shop&apos;s record under this customer&apos;s number.
+                                </div>
+                            )}
+                            {profile.purchase_history?.partial && (
+                                <div className="mb-2 text-[11px]" style={{ color: "#9a3412" }}>
+                                    One of their numbers could not be checked — there may be more orders.
+                                </div>
+                            )}
                             <div className="space-y-2">
                                 {[
                                     {
@@ -2757,18 +2797,47 @@ export function CustomerSidebar({
                                         label: "Total spent",
                                         value: fmtCurrency(totalSpent),
                                     },
-                                    ...(profile.paid_orders != null
+                                    ...(profile.purchase_history
                                         ? [
+                                              // collected and still-open money, each in its own
+                                              // currency — never one figure across currencies
                                               {
-                                                  label: `Paid (of ${profile.orders_listed ?? 0} listed)`,
-                                                  value: `${profile.paid_orders} · ${fmtCurrency(profile.paid_spent ?? 0)}`,
+                                                  label: `Collected (paid, of ${profile.orders_listed ?? 0} listed)`,
+                                                  value: profile.purchase_history.collected.length
+                                                      ? profile.purchase_history.collected
+                                                            .map((c) => `${c.currency} ${c.amount.toLocaleString()} · ${c.orders}`)
+                                                            .join("  |  ")
+                                                      : "—",
                                               },
                                               {
-                                                  label: "Unpaid / open",
-                                                  value: `${profile.unpaid_orders ?? 0} · ${fmtCurrency(profile.unpaid_spent ?? 0)}`,
+                                                  label: "Open balance (unpaid)",
+                                                  value: profile.purchase_history.open.length
+                                                      ? profile.purchase_history.open
+                                                            .map((c) => `${c.currency} ${c.amount.toLocaleString()} · ${c.orders}${c.part_paid_unknown ? " (part paid)" : ""}`)
+                                                            .join("  |  ")
+                                                      : "—",
                                               },
+                                              ...(profile.purchase_history.cancelled_orders
+                                                  ? [
+                                                        {
+                                                            label: "Cancelled (not counted)",
+                                                            value: String(profile.purchase_history.cancelled_orders),
+                                                        },
+                                                    ]
+                                                  : []),
                                           ]
-                                        : []),
+                                        : profile.paid_orders != null
+                                          ? [
+                                                {
+                                                    label: `Paid (of ${profile.orders_listed ?? 0} listed)`,
+                                                    value: `${profile.paid_orders} · ${fmtCurrency(profile.paid_spent ?? 0)}`,
+                                                },
+                                                {
+                                                    label: "Unpaid / open",
+                                                    value: `${profile.unpaid_orders ?? 0} · ${fmtCurrency(profile.unpaid_spent ?? 0)}`,
+                                                },
+                                            ]
+                                          : []),
                                     {
                                         label: "Avg order value",
                                         value: profile.avg_order_value

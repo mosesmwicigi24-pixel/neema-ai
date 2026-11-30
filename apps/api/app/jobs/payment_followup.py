@@ -165,6 +165,11 @@ async def find_unpaid(db, redis=None) -> list[dict]:
             live = None
         if live is None:
             continue                                   # can't confirm → say nothing
+        from app.services.insights import CANCELLED_STATES as _dead
+        if str(live.get("status") or "").strip().lower() in _dead \
+                or str(live.get("payment_status") or "").strip().lower() in _dead \
+                or str(o.hub_status or "").strip().lower() in _dead:
+            continue                                   # cancelled: nothing is owed, nothing is chased
         if is_paid(live.get("payment_status")):
             # Reconcile quietly: they paid, our mirror just hadn't caught up.
             o.payment_status = "paid"

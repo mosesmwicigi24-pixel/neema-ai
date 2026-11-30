@@ -69,7 +69,9 @@ def test_when_the_hub_cannot_say_the_local_mirror_is_used(monkeypatch):
     monkeypatch.setattr(settings, "hub_api_token", "", raising=False)
     assert asyncio.run(memory._hub_orders_summary(_R(), "254700111222")) is None
     src = inspect.getsource(memory.build_memory_context)
-    assert "_hub_orders_summary(redis, wa_id)" in src and "_recent_orders_summary(" in src
+    # the one read of the shop's record (services/purchase_history), and
+    # Neema's own mirror only when the hub was not asked or could not say
+    assert "_purchase_history(db, redis, wa_id, channel, store)" in src and "_recent_orders_summary(" in src
     assert memory.HUB_ORDERS_WAIT <= 3.0
 
 

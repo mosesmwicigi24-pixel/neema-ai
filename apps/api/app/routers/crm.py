@@ -108,7 +108,8 @@ _LEADER_ROLE_RE = re.compile(
 def _lead_score_parts(user: User, order_count: int, total_spent: float,
                       channel_count: int, phone_verified: bool = False,
                       cart_items: int = 0, days_since_contact: float | None = None,
-                      role: str | None = None, open_orders: int = 0) -> list[dict]:
+                      role: str | None = None, open_orders: int = 0,
+                      location: str | None = None) -> list[dict]:
     """The lead score, itemised — ONE definition, returned to the panel so the
     breakdown can never drift from the maths that ranks the list.
 
@@ -141,7 +142,9 @@ def _lead_score_parts(user: User, order_count: int, total_spent: float,
         {"label": "Phone verified",  "pts": 10 if phone_verified else 0,    "max": 10},
         {"label": "Multi-channel",   "pts": 10 if channel_count > 1 else 0, "max": 10},
         {"label": "Name known",      "pts": 5 if user.name else 0,          "max": 5},
-        {"label": "Location known",  "pts": 5 if user.location else 0,      "max": 5},
+        # the SAME reading the panel shows (services/insights.location_of): a
+        # location given on Messenger or Instagram scores like one on WhatsApp
+        {"label": "Location known",  "pts": 5 if (location or user.location) else 0, "max": 5},
         {"label": "Clergy leader",   "pts": 10 if (role and _LEADER_ROLE_RE.search(role)) else 0, "max": 10},
     ]
 
@@ -149,10 +152,11 @@ def _lead_score_parts(user: User, order_count: int, total_spent: float,
 def _compute_lead_score(user: User, order_count: int, total_spent: float,
                         channel_count: int, phone_verified: bool = False,
                         cart_items: int = 0, days_since_contact: float | None = None,
-                        role: str | None = None, open_orders: int = 0) -> int:
+                        role: str | None = None, open_orders: int = 0,
+                        location: str | None = None) -> int:
     return min(sum(p["pts"] for p in _lead_score_parts(
         user, order_count, total_spent, channel_count, phone_verified,
-        cart_items, days_since_contact, role, open_orders)), 100)
+        cart_items, days_since_contact, role, open_orders, location)), 100)
 
 
 def _profile_of(person_state: dict | None, user_state: dict | None) -> dict:
@@ -263,6 +267,7 @@ def _build_profile(
     deal=None,
     commitment: dict | None = None,
     opted_out: bool = False,
+    purchase: dict | None = None,
 ) -> dict:
     from app.services import insights as _ins
     # Orders + spend: the hub is the source of truth (every channel — POS, web
@@ -334,11 +339,33 @@ def _build_profile(
     from app.services.lead_signals import derive_lead_stage
     suggested_stage = derive_lead_stage(user, orders, person_state)
     money = _ins.spend(order_list)
+    # HOW SURE ARE WE (services/purchase_history): the shop's record answered
+    # with orders, answered with none, or could not be read. An unreadable
+    # history is said so — the orders listed are then only Neema's own.
+    _status = (purchase or {}).get("status") or ("ok" if hub is not None else "unavailable")
+    if hub is not None and _status == "unavailable":
+        _status = "ok"                     # the hub's customer record answered instead
+    purchase_view = {
+        "status": _status,
+        "why": (purchase or {}).get("why") or "",
+        "partial": bool((purchase or {}).get("partial")),
+        "truncated": bool((purchase or {}).get("truncated")),
+        "source": "hub" if hub is not None else "neema_only",
+        # collected and still-open money, each in its own currency — never added together
+        "collected": money["collected"],
+        "open": money["open"],
+        "cancelled_orders": money["cancelled_orders"],
+    }
 
     # Extra fields stored in user.state
     state       = user.state or {}
     from app.services.lead_signals import normalise_stage
-    lead_stage  = normalise_stage(state.get("lead_stage", "new"))
+    # the stage Neema advanced on Messenger / Instagram lives on the person
+    # until this customer has a row of their own
+    _pst = person_state or {}
+    lead_stage  = normalise_stage(state.get("lead_stage") or _pst.get("lead_stage") or "new")
+    _stage_src  = state.get("lead_stage_source") or (
+        _pst.get("lead_stage_source") if not state.get("lead_stage") else None)
     tags        = state.get("tags", [])
     notes       = state.get("crm_notes")
     merged_ids  = state.get("merged_ids", [])
@@ -375,11 +402,13 @@ def _build_profile(
         "name_info":      name_info,
         "email":          user.email,
         "phone":          phone_display,
-        "location":       user.location or (person_state or {}).get("location"),
+        "location":       inputs.get("location"),
+        "staff_confirmed": sorted(set(((person_state or {}).get("staff_confirmed") or {}))
+                                  | set((state.get("staff_confirmed") or {}))),
         "age":            user.age,
         "tags":           tags,
         "lead_stage":     lead_stage,
-        "lead_stage_source": state.get("lead_stage_source"),
+        "lead_stage_source": _stage_src,
         "suggested_lead_stage": suggested_stage,
         "lead_source":    state.get("lead_source") or (person_state or {}).get("lead_source"),
         # Which ad/post brought them (first-touch referral off the webhooks).
@@ -399,6 +428,7 @@ def _build_profile(
         "unpaid_spent":   money["unpaid_total"],
         "orders_listed":  money["listed"],
         "open_order":     money["open_order"],
+        "purchase_history": purchase_view,
         # The commercial snapshot: stage and who set it, what they said last,
         # a hold, the open commitment, the interest, and ONE next best action
         # with its reason — rules over recorded facts (services/insights).
@@ -406,7 +436,7 @@ def _build_profile(
                                         orders=order_list, conversations=conversations,
                                         commitment=commitment, rhythm=rhythm,
                                         lead_stage=lead_stage,
-                                        lead_stage_source=state.get("lead_stage_source"),
+                                        lead_stage_source=_stage_src,
                                         opted_out=opted_out),
         # The institution behind the individual — the priest orders, the parish buys.
         "parish":         parish,
@@ -646,19 +676,27 @@ async def get_customer(
                     hub_candidates.append(v)
         except Exception:
             pass
-    for cand in hub_candidates:
-        try:
-            # A handle the phone library can't validate (CI/CM pre-renumbering…)
-            # still resolves when WhatsApp has delivered messages from it.
-            proven = (to_e164(cand) is None
-                      and await whatsapp_handle_proven(db, cand))
-            found = await hub_client.fetch_customer_summary(cand, redis, proven=proven)
-        except Exception:
-            found = None
-        if found:
-            hub = found
-            if (found.get("total_orders") or 0) > 0:
-                break        # real purchase history — stop here
+    # ONE READ of the shop's record for the panel and for Neema's own sales
+    # context (services/purchase_history): every order under any of their
+    # numbers — till, website, chat — and whether the hub could be read at all.
+    from app.services import purchase_history as _ph
+    purchase = await _ph.read(redis, hub_candidates)
+    hub = _ph.as_hub_summary(purchase)
+    if hub is None:
+        # the by-phone read is unavailable: the hub's customer record, as before
+        for cand in hub_candidates:
+            try:
+                # A handle the phone library can't validate (CI/CM pre-renumbering…)
+                # still resolves when WhatsApp has delivered messages from it.
+                proven = (to_e164(cand) is None
+                          and await whatsapp_handle_proven(db, cand))
+                found = await hub_client.fetch_customer_summary(cand, redis, proven=proven)
+            except Exception:
+                found = None
+            if found:
+                hub = found
+                if (found.get("total_orders") or 0) > 0:
+                    break        # real purchase history — stop here
 
     person_state = None
     person_name = None
@@ -712,7 +750,8 @@ async def get_customer(
     return _build_profile(user, orders, conversations, history, hub=hub,
                           identities=identities, person_state=person_state,
                           person_name=person_name, parish=parish_info,
-                          deal=deal, commitment=commitment, opted_out=opted_out)
+                          deal=deal, commitment=commitment, opted_out=opted_out,
+                          purchase=purchase)
 
 
 # ── Identity spine health (ops trust the backfill in prod) ────────────────────
@@ -900,6 +939,22 @@ async def update_customer(
 
     # State-stored fields (lead_stage, tags, notes, merged_ids)
     state = dict(user.state or {})
+    # WHAT STAFF CONFIRM STAYS (services/profile_guard): a role, a ministry or
+    # a location saved here is marked, and Neema's capture tools leave it alone.
+    from app.services import profile_guard as _guard
+    _staff_name = (getattr(agent, "name", None) or getattr(agent, "email", None) or "staff")
+    _confirming = {k: body[k] for k in _guard.FIELDS if k in body and body[k] is not None}
+    if _confirming:
+        state = _guard.mark(state, _confirming, _staff_name)
+        if "location" in _confirming and user.person_id is not None:
+            from sqlalchemy.orm.attributes import flag_modified as _fm
+            _pl = await db.get(Person, user.person_id)
+            if _pl is not None:
+                _ps = _guard.mark(_pl.state, {"location": _confirming["location"]}, _staff_name)
+                if str(_confirming["location"]).strip():
+                    _ps["location"] = str(_confirming["location"]).strip()[:200]
+                _pl.state = _ps
+                _fm(_pl, "state")
     for field in ("lead_stage", "tags", "crm_notes", "notes", "lead_source"):
         if field in body:
             key = "crm_notes" if field == "notes" else field
@@ -908,6 +963,10 @@ async def update_customer(
                 # operator was typing must survive their save.
                 state[key] = merge_notes(body.get("notes_base"), body[field],
                                          state.get("crm_notes"))
+            elif key == "tags" and isinstance(body[field], list):
+                # a tag a colleague takes off stays off (the automatic country
+                # tag used to put it back on the next turn)
+                state = _guard.tags_after_edit(state, body[field])
             else:
                 state[key] = body[field]
     # An operator-set stage is authoritative — lock it so the AI won't re-advance it.
@@ -922,7 +981,8 @@ async def update_customer(
         applied = None
         if user.person_id is not None:
             applied = await _save_profile_fields(
-                db, user.person_id, body.get("role"), body.get("organization"))
+                db, user.person_id, body.get("role"), body.get("organization"),
+                by_staff=_staff_name)
         if applied is None:
             prof = dict(state.get("profile") or {})
             for key, limit in (("role", 100), ("organization", 200)):

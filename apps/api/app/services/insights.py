@@ -69,6 +69,20 @@ def is_paid(order) -> bool:
     return (str(status or "").strip().lower()) in PAID_STATES
 
 
+CANCELLED_STATES = {"cancelled", "canceled", "voided", "void", "refunded", "failed"}
+
+
+def is_cancelled(order) -> bool:
+    """A cancelled / voided / refunded order: neither collected nor owed, and
+    nothing follows it up. The hub's word (`hub_status` on our own row, or
+    the hub order's `status`), or its payment status."""
+    words = [_get(order, "hub_status"), _get(order, "hub_payment_status"), _get(order, "payment_status"),
+             _get(order, "kind")]
+    if isinstance(order, dict):
+        words.append(order.get("status"))        # a hub order's own status
+    return any(str(w or "").strip().lower() in CANCELLED_STATES for w in words)
+
+
 def order_view(o) -> dict:
     """One shape for a hub order dict and a local OrderEvent row."""
     total = _get(o, "total")
@@ -83,6 +97,7 @@ def order_view(o) -> dict:
         "currency": _get(o, "currency_code") or _get(o, "hub_currency") or _get(o, "currency"),
         "created_at": _dt(_get(o, "created_at")),
         "paid": is_paid(o),
+        "cancelled": is_cancelled(o),
         "payment_status": (_get(o, "hub_payment_status") or _get(o, "payment_status")),
         "link": _get(o, "hub_public_url") or _get(o, "hub_payment_url"),
     }
@@ -94,8 +109,10 @@ def spend(orders, *, now: datetime | None = None) -> dict:
     summed as stored (the currencies are listed; nothing is converted)."""
     now = now or datetime.now(timezone.utc)
     views = [order_view(o) for o in (orders or [])]
-    paid = [v for v in views if v["paid"]]
-    unpaid = [v for v in views if not v["paid"]]
+    cancelled = [v for v in views if v["cancelled"]]
+    live = [v for v in views if not v["cancelled"]]
+    paid = [v for v in live if v["paid"]]
+    unpaid = [v for v in live if not v["paid"]]
     recent_unpaid = [v for v in unpaid if v["created_at"] and
                      v["created_at"] >= now - timedelta(days=OPEN_ORDER_DAYS)]
     recent_unpaid.sort(key=lambda v: v["created_at"], reverse=True)
@@ -107,16 +124,72 @@ def spend(orders, *, now: datetime | None = None) -> dict:
                       "created_at": v["created_at"].isoformat() if v["created_at"] else None,
                       "age_days": (now - v["created_at"]).days if v["created_at"] else None,
                       "link": v["link"]}
+
+    def by_currency(rows) -> list[dict]:
+        acc: dict[str, dict] = {}
+        for v in rows:
+            c = str(v["currency"] or "").upper() or "?"
+            d = acc.setdefault(c, {"currency": c, "amount": 0.0, "orders": 0})
+            d["amount"] += v["total"]
+            d["orders"] += 1
+        for d in acc.values():
+            d["amount"] = round(d["amount"], 2)
+        return sorted(acc.values(), key=lambda d: d["currency"])
+
+    collected, opened = by_currency(paid), by_currency(unpaid)
+
+    def one_figure(parts: list[dict]) -> float:
+        """A single number only where it means something: the KES amount when
+        there is one (the score's thresholds are in KES), else the amount of
+        the one currency listed. Two foreign currencies are never added."""
+        kes = next((d["amount"] for d in parts if d["currency"] == "KES"), None)
+        if kes is not None:
+            return kes
+        return parts[0]["amount"] if len(parts) == 1 else 0.0
+
     return {
         "listed": len(views),
         "paid_orders": len(paid),
         "unpaid_orders": len(unpaid),
-        "paid_total": round(sum(v["total"] for v in paid), 2),
-        "unpaid_total": round(sum(v["total"] for v in unpaid), 2),
+        "cancelled_orders": len(cancelled),
+        "paid_total": one_figure(collected),
+        "unpaid_total": one_figure(opened),
+        # collected and still-open money, each in its own currency
+        "collected": collected,
+        "open": opened,
+        "mixed_currencies": len({d["currency"] for d in collected + opened}) > 1,
         "currencies": sorted({v["currency"] for v in views if v["currency"]}),
         "open_order": open_order,
         "last_paid_at": max((v["created_at"] for v in paid if v["created_at"]), default=None),
     }
+
+
+def location_of(user, person_state: dict | None) -> str | None:
+    """Where this customer is, for the panel AND for the score — one reading,
+    so the tile and the points cannot disagree. Their saved location (the
+    profile field, on WhatsApp), else what they told us on another channel
+    (kept on the person), else the city / country on the geography record
+    when it rests on their own words or a colleague's confirmation — never a
+    dialling prefix alone."""
+    loc = " ".join(str(_get(user, "location") or "").split())
+    if loc:
+        return loc
+    ps = person_state or {}
+    loc = " ".join(str(ps.get("location") or "").split())
+    if loc:
+        return loc
+    geo = ps.get("geo") or {}
+    city = (geo.get("city") or {}).get("value")
+    for k in ("confirmed_residence", "probable_country"):
+        v = (geo.get(k) or {}).get("value")
+        if v:
+            try:
+                from app.core.countries import name_for_iso
+                v = name_for_iso(v) or v
+            except Exception:
+                pass
+            return ", ".join(x for x in (city, v) if x)
+    return None
 
 
 def score_inputs(*, user, orders, conversations, identities=None, person_state=None,
@@ -141,6 +214,7 @@ def score_inputs(*, user, orders, conversations, identities=None, person_state=N
         "days_since_contact": _days_since(last_contact),
         "role": _profile_of(person_state, user_state).get("role"),
         "open_orders": 1 if sp["open_order"] else 0,
+        "location": location_of(user, person_state),
     }
 
 

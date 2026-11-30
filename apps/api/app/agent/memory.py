@@ -242,6 +242,42 @@ async def _hub_orders_summary(redis, wa_id: str, limit: int = 3) -> list[str] | 
     return lines
 
 
+async def _purchase_history(db: AsyncSession, redis, wa_id: str, channel: str, store) -> dict | None:
+    """The shop's record of this customer's purchases, over every number we
+    hold for them — or None when there is nothing to ask the hub with (the
+    hub is not configured, or we have no phone number for them), in which
+    case the caller uses Neema's own mirror as it always did."""
+    import asyncio
+    from app.core.config import settings
+    from app.core.phone import is_plausible_phone
+    if not settings.hub_api_token:
+        return None
+    phones: list[str] = []
+    if channel == "whatsapp" and is_plausible_phone(wa_id):
+        phones.append(wa_id)
+    try:
+        person_id = (getattr(store, "person_id", None) if not isinstance(store, Person)
+                     else store.id)
+        if getattr(store, "phone", None):
+            phones.append(str(store.phone))
+        if person_id is not None:
+            from app.models.person import Identifier
+            for v in (await db.execute(select(Identifier.value).where(
+                    Identifier.person_id == person_id, Identifier.type == "phone"))).scalars().all():
+                if v:
+                    phones.append(str(v))
+    except Exception:
+        pass
+    phones = [p for p in dict.fromkeys(p.lstrip("+") for p in phones) if is_plausible_phone(p)]
+    if not phones:
+        return None
+    from app.services import purchase_history as _ph
+    try:
+        return await asyncio.wait_for(_ph.read(redis, phones), timeout=HUB_ORDERS_WAIT)
+    except Exception:
+        return _ph._empty(_ph.UNAVAILABLE, "the hub did not answer in time")
+
+
 async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User | None = None,
                                channel: str = "whatsapp") -> str | None:
     """Return a short block combining stored facts + a past-orders summary, or
@@ -281,10 +317,14 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
     person_id = store.id if (channel != "whatsapp" and isinstance(store, Person)) else None
     # The hub's record first (shop, website and chat orders); Neema's own
     # mirror only when the hub cannot say.
+    # THREE ANSWERS, NEVER TWO (services/purchase_history): the shop's record
+    # has purchases, has none, or could not be read. Only the first two say
+    # anything about whether this is a returning customer.
+    history = await _purchase_history(db, redis, wa_id, channel, store)
     orders = None
-    if channel == "whatsapp":
-        orders = await _hub_orders_summary(redis, wa_id)
-    if not orders:
+    if history is None or history.get("status") == "unavailable":
+        # the hub was not asked, or could not say: Neema's own mirror of the
+        # orders placed in chat
         orders = await _recent_orders_summary(db, wa_id, person_id=person_id)
     # Sizes already on file — so a returning customer is never re-measured. Read
     # through the measurements service (person-first), not `store`, so figures taken
@@ -307,10 +347,23 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
                 parish_line = f"Parish: {p.name}" + (f" ({p.location})" if p.location else "")
     except Exception:
         parish_line = ""
-    if not facts and not orders and not sizes and not parish_line:
+    if not facts and not orders and not sizes and not parish_line and history is None:
         return None
 
     parts = []
+    if history is not None:
+        from app.services import purchase_history as _ph
+        bought = _ph.verified_purchases(history)
+        if bought:
+            # Lead with the relationship — on PAID purchases only.
+            parts.append(f"RETURNING CUSTOMER — {len(bought)} paid purchase(s) on the shop's record. "
+                         "Greet them like the familiar friend they are (karibu tena), "
+                         "never like a stranger.")
+        parts.append("\n".join(_ph.context_lines(history)))
+        if orders and history.get("status") == "unavailable":
+            parts.append("Orders they placed with you in chat (your own record — whether they were "
+                         "paid is not known here):\n" + "\n".join(f"- {o}" for o in orders))
+        orders = None
     if orders:
         # Lead with the relationship: being remembered is the cheapest luxury
         # we can offer, and the greeting should carry it ("karibu tena"), not
