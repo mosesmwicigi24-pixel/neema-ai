@@ -62,16 +62,35 @@ Hub–Neema change 2 of 3 (2026-11-30). Code: `apps/api/app/services/hub_inbox.p
 9. Direct M-Pesa payments reported by the reconciler go through the same inbox,
    so the hub's report and M-Pesa's produce one thank-you.
 
-## Not verified from this repository (the hub's code could not be read)
+## The hub's side, as read from its code (bethany-house `51b91b5`)
 
-| Assumption | If it is wrong |
+Second review, 2026-11-30. `NeemaEventEmitter`, `OrderObserver`.
+
+| Fact in the hub's code | What Neema does with it |
 |---|---|
-| The hub retries an event when the webhook answers 503 | an event that could not be recorded is lost — as it was before |
-| Events carry `hub_order_id` and/or `order_number` | without either, no order is matched: state is not mirrored, nothing is closed, staff are flagged |
-| `occurred_at` (or `event_at` / `timestamp`) is when it happened at the hub | with no time the lifecycle order is used |
-| Tracking arrives as `tracking` (a string, or an object with `number` / `carrier` / `url`), or `tracking_number` / `carrier` / `tracking_url` | the message says shipped, gives the order link, states no tracking |
-| A full payment is `order.paid` with `payment_status` "paid" (or no status and an amount not below the order total) | a real full payment labelled otherwise leaves the deal open and flags staff |
-| The hub's order page (the durable link) shows the shipment's progress | the link still opens the customer's order |
+| Each event is **one POST with a 4-second timeout and no retry**; a failure is logged and dropped | the inbox alone cannot recover an event that never arrived. Neema now also **asks**: every 10 minutes the orders she placed that are not finished are read from the hub (`GET /admin/orders/{id}`), and a change she was never told about is recorded as the event she missed — under the hub's own id for it, so a late real one is a duplicate. (The hub should keep and retry its events; a patch is proposed, not applied.) |
+| The event id is `hub:{order id}:{type}` — one per order and type | a second part payment on the same order carries the same id and is treated as a duplicate |
+| There is no time of the event in the payload | the lifecycle order decides what is "older" |
+| `amount` is the **order total**, not what was paid | a part payment is recognised by `payment_status` (`partially_paid`, `deposit`), never by the amount |
+| `status` carries the lifecycle (confirmed → processing → shipped → delivered / completed; cancelled); `fulfillment_status` is often empty | both are ranked; "shipped" after "delivered" is refused |
+| `tracking` is a plain string, on `order.shipped` only | passed on exactly as given; none → none stated |
+| A part payment is emitted as `payment.partial`; `order.paid` only when `payment_status` becomes `paid` | and if an `order.paid` ever arrives with a part-payment status, it is treated as a part payment |
+
+Also fixed in the second review:
+
+- **One payment outcome** (`payment_outcome`: full / partial / unconfirmed)
+  governs the deal *and* the customer message. A part payment labelled
+  `order.paid` used to leave the deal open but still send the paid thank-you; it
+  now goes to a person, as `payment.partial` does. An unconfirmed one sends
+  nothing and flags staff.
+- **Message times are timezone-aware UTC.** `messages.created_at` defaulted to a
+  naive `utcnow()`; on a database session in Africa/Nairobi it was stored three
+  hours early, outside the window Meta's delivery status is matched in. Every
+  test in `test_hub_inbox_db.py` now runs in both zones.
+- **The message row is written before the send.** A crash after Meta accepted
+  the message used to leave no record, and the retry sent it again. The row now
+  waits as "unknown"; Meta's `sent` status settles it; with no status it goes to
+  a person. It is never sent twice.
 
 ## Not built
 

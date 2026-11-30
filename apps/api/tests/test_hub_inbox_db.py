@@ -78,8 +78,11 @@ class WhatsApp:
         return {"messages": [{"id": f"wamid.TPL{self.n}"}]}
 
 
-@pytest.fixture
-def rig(fresh_db, monkeypatch):  # noqa: F811
+# Every test runs twice: on a database session in UTC and in Africa/Nairobi
+# (second review, 2026-11-30 — a naive timestamp written under Nairobi time
+# was stored three hours early and broke the delivery matching window).
+@pytest.fixture(params=["UTC", "Africa/Nairobi"])
+def rig(request, fresh_db, monkeypatch):  # noqa: F811
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
     from sqlalchemy.pool import NullPool
     import app.main  # noqa: F401
@@ -94,8 +97,10 @@ def rig(fresh_db, monkeypatch):  # noqa: F811
                           "messages, conversations, users CASCADE"))
     eng.dispose()
     url = fresh_db.replace("postgresql+psycopg2://", "postgresql+asyncpg://")
-    maker = async_sessionmaker(create_async_engine(url, poolclass=NullPool),
-                               class_=AsyncSession, expire_on_commit=False)
+    maker = async_sessionmaker(
+        create_async_engine(url, poolclass=NullPool,
+                            connect_args={"server_settings": {"timezone": request.param}}),
+        class_=AsyncSession, expire_on_commit=False)
     monkeypatch.setattr(dbmod, "AsyncSessionLocal", maker)
     monkeypatch.setattr(settings, "hub_events_secret", SECRET, raising=False)
     monkeypatch.setattr(settings, "media_public_url", "https://neema.example", raising=False)
@@ -674,3 +679,162 @@ def test_a_second_order_in_the_chat_gets_a_deal_of_its_own(rig):
     other = asyncio.run(second())
     assert other != first
     assert _deals(rig) == {"first": "open", "Golden Communion Tray": "open"}
+
+
+# ══ second review, 2026-11-30 ═════════════════════════════════════════════════
+
+def _hub_event(n, etype, **kw):
+    """An event exactly as the hub's NeemaEventEmitter builds it (bethany-house
+    51b91b5): the id is hub:{order}:{type}; `amount` is the ORDER total, not
+    what was paid; there is no time of the event; `status` carries the
+    lifecycle; tracking is a plain string, on order.shipped only."""
+    return {"id": f"hub:{n}:{etype}", "type": etype, "order_number": f"WA-{n}",
+            "customer_phone": f"+{WA}", "amount": 44000.0, "currency": "KES",
+            "hub_order_id": n, "status": "pending", "payment_status": "unpaid",
+            "fulfillment_status": None, "public_url": f"https://hub/order/tok{n}", **kw}
+
+
+def test_a_part_payment_labelled_paid_never_sends_the_paid_thank_you(rig):
+    """ONE reading of the payment governs the deal and the message. The review
+    reproduced a part payment going down the paid-message path."""
+    _order(rig, 1, "WA-1")
+    _post(rig, _hub_event(1, "order.paid", payment_status="partially_paid"))
+    assert _deals(rig) == {"WA-1": "open"}
+    assert rig.wa.sent == [] and rig.wa.templates == []            # no "payment received" to the customer
+    assert not any("payment" in b.lower() and "received successfully" in b.lower() for b in rig.state["briefs"][:0])
+    assert _inbox(rig)["hub:1:order.paid"][:3] == ("done", "applied", "human")
+    assert _sql(rig, "SELECT intercept_mode FROM conversations")[0][0] == "human"
+    note = _sql(rig, "SELECT text FROM messages WHERE media_type = 'note'")[0][0]
+    assert "Partial payment received" in note
+    assert _order_row(rig, 1)[0] == "partially_paid"
+
+
+def test_a_payment_that_does_not_say_it_is_full_sends_nothing_and_flags_staff(rig):
+    _order(rig, 1, "WA-1")
+    ev = _hub_event(1, "order.paid", amount=10000.0)
+    ev.pop("payment_status")
+    _post(rig, ev)
+    assert rig.wa.sent == [] and _deals(rig) == {"WA-1": "open"}
+    assert _inbox(rig)["hub:1:order.paid"][:3] == ("done", "applied", "human")
+    assert len(_sql(rig, "SELECT 1 FROM intercepts WHERE action = 'flag'")) == 1
+
+
+def test_the_hubs_own_event_shape_is_understood(rig):
+    """No time on the event, the lifecycle in `status`, tracking as a string."""
+    _order(rig, 1, "WA-1")
+    _post(rig, _hub_event(1, "order.paid", payment_status="paid", status="confirmed"))
+    _post(rig, _hub_event(1, "order.delivered", payment_status="paid", status="delivered"))
+    _post(rig, _hub_event(1, "order.shipped", payment_status="paid", status="shipped",
+                          tracking="G4S 88231"))                   # arrives late
+    pay, _f, status, _state = _order_row(rig, 1)
+    assert pay == "paid" and status == "delivered"                 # the late "shipped" undid nothing
+    box = _inbox(rig)
+    assert box["hub:1:order.shipped"][:3] == ("done", "stale", "none")
+    assert _deals(rig) == {"WA-1": "won"} and len(rig.wa.sent) == 2     # thank-you, delivered; no late "shipped"
+
+
+def test_a_crash_after_meta_accepts_the_message_does_not_send_it_twice(rig, monkeypatch):
+    """The message row is written BEFORE the send. Meta accepts it; the process
+    stops before the answer is recorded."""
+    from app.services import hub_events as he
+    from app.services import messaging as svc
+    _order(rig, 1, "WA-1")
+    real_close = he._outbox_close
+
+    async def dies(*a, **k):
+        raise SystemExit("stopped after Meta accepted the message")
+    monkeypatch.setattr(he, "_outbox_close", dies)
+    with pytest.raises(SystemExit):
+        _post(rig, _paid(1))
+    monkeypatch.setattr(he, "_outbox_close", real_close)
+    assert len(rig.wa.sent) == 1                                   # Meta has it
+    assert _inbox(rig)["evt-paid-1"][:3] == ("received", "applied", "sending")
+    (text, wamid, meta), = _outbound(rig)
+    assert wamid is None and meta["delivery"]["status"] == "unknown" and "received your payment" in text
+    assert _deals(rig) == {"WA-1": "won"}
+
+    # after the restart: it is NOT sent again; it waits for Meta's own record
+    _due_now(rig)
+    _run_inbox(rig)
+    assert len(rig.wa.sent) == 1 and _inbox(rig)["evt-paid-1"][2] == "unknown"
+
+    async def status():
+        async with rig.maker() as db:
+            return await svc.record_delivery_statuses(db, [{
+                "wamid": "wamid.OUT1", "status": "sent", "recipient": WA,
+                "at": datetime.now(timezone.utc).isoformat(), "error": None}])
+    assert asyncio.run(status()) == 1
+    _due_now(rig)
+    _run_inbox(rig)
+    assert _inbox(rig)["evt-paid-1"][:3] == ("done", "applied", "sent")
+    assert len(rig.wa.sent) == 1 and _outbound(rig)[0][1] == "wamid.OUT1"
+    assert len(_outbound(rig)) == 1
+
+
+def test_a_crash_after_meta_accepts_with_no_record_from_meta_goes_to_a_person(rig, monkeypatch):
+    from app.services import hub_events as he
+    from app.services import hub_inbox
+    _order(rig, 1, "WA-1")
+    real_close = he._outbox_close
+
+    async def dies(*a, **k):
+        raise SystemExit("stopped")
+    monkeypatch.setattr(he, "_outbox_close", dies)
+    with pytest.raises(SystemExit):
+        _post(rig, _paid(1))
+    monkeypatch.setattr(he, "_outbox_close", real_close)
+    monkeypatch.setattr(hub_inbox, "RECONCILE_FOR_S", 0)
+    _due_now(rig)
+    _run_inbox(rig)
+    assert _inbox(rig)["evt-paid-1"][:3] == ("done", "applied", "human")
+    assert len(rig.wa.sent) == 1                                   # never a second send
+
+
+def test_the_stored_send_time_is_the_real_instant_in_any_session_zone(rig):
+    """The row's time must be now — not three hours ago — whatever zone the
+    database session is in, or Meta's delivery status cannot be matched."""
+    _order(rig, 1, "WA-1")
+    _post(rig, _paid(1))
+    age = _sql(rig, "SELECT extract(epoch FROM (now() - created_at)) FROM messages "
+                    "WHERE direction = 'outbound'")[0][0]
+    assert -5 < float(age) < 120
+
+
+def test_an_event_the_hub_never_delivered_is_recovered_by_asking_the_hub(rig, monkeypatch):
+    """The hub posts once and does not retry. Neema was down (or answered 503):
+    the event is gone. The poll reads the order from the hub and records the
+    event that was missed, under the hub's own id for it."""
+    from app.core import hub_client
+    from app.services import hub_inbox
+    _order(rig, 1, "WA-1")
+    live = {"order_id": 1, "order_number": "WA-1", "status": "pending", "payment_status": "unpaid",
+            "fulfillment_status": None, "total_amount": 44000, "currency_code": "KES"}
+
+    async def status(order_id, redis=None):
+        return dict(live)
+    monkeypatch.setattr(hub_client, "fetch_order_status", status)
+
+    async def poll():
+        return await hub_inbox.poll_open_orders(rig.redis)
+    assert asyncio.run(poll()) == 0 and _inbox(rig) == {}          # nothing changed: nothing invented
+
+    live.update(payment_status="paid", status="shipped")           # paid and shipped; Neema was never told
+    assert asyncio.run(poll()) == 2
+    assert set(_inbox(rig)) == {"hub:1:order.paid", "hub:1:order.shipped"}
+    _run_inbox(rig)
+    assert _deals(rig) == {"WA-1": "won"}
+    pay, _f, st, _s = _order_row(rig, 1)
+    assert pay == "paid" and st == "shipped" and len(rig.wa.sent) == 2
+    assert "Tracking" not in rig.wa.sent[1][1]                     # the poll carries no tracking: none is stated
+
+    # the hub's own event, arriving late after all, is a duplicate
+    status_code, body = _post(rig, _hub_event(1, "order.paid", payment_status="paid"))
+    assert status_code == 200 and body["duplicate"] is True and len(rig.wa.sent) == 2
+    assert asyncio.run(poll()) == 0                                # and the poll has nothing more to say
+
+    # a hub that does not answer changes nothing
+    async def down(order_id, redis=None):
+        raise RuntimeError("hub down")
+    monkeypatch.setattr(hub_client, "fetch_order_status", down)
+    assert asyncio.run(poll()) == 0
+
