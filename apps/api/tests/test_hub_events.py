@@ -217,32 +217,42 @@ async def test_mirror_writes_hub_truth_without_touching_our_triage_flag():
     Clobbering it would throw away human work."""
     from app.services import hub_events
 
+    row = types.SimpleNamespace(
+        hub_order_id=642, hub_order_number="WA-260812-EAVMJ", hub_push_status="pushed",
+        status="needs_follow_up",                      # the operator's own triage flag
+        hub_status=None, hub_payment_status=None, hub_fulfillment_status=None,
+        hub_public_url=None, hub_status_at=None, state={})
     captured = {}
 
     class _DB:
         async def execute(self, stmt):
-            captured["stmt"] = stmt
             class R:
-                rowcount = 1
+                def scalars(self_inner):
+                    return types.SimpleNamespace(all=lambda: [row])
             return R()
         async def commit(self):
             captured["committed"] = True
 
-    ok = await hub_events._mirror_order_state(_DB(), {
-        "order_number": "WA-260812-EAVMJ",
-        "hub_order_id": 642,
-        "status": "confirmed",
-        "payment_status": "pending",
-        "public_url": "https://hub.bethanyhouse.co.ke/order/" + "a" * 48,
-    })
+    import sqlalchemy.orm.attributes as _attrs
+    real = _attrs.flag_modified
+    _attrs.flag_modified = lambda *a, **k: None        # the row here is a plain object
+    try:
+        ok = await hub_events._mirror_order_state(_DB(), {
+            "order_number": "WA-260812-EAVMJ",
+            "hub_order_id": 642,
+            "status": "confirmed",
+            "payment_status": "pending",
+            "public_url": "https://hub.bethanyhouse.co.ke/order/" + "a" * 48,
+        })
+    finally:
+        _attrs.flag_modified = real
 
     assert ok is True
     assert captured.get("committed")
-    compiled = str(captured["stmt"]).lower()
-    assert "hub_status" in compiled
-    # The operator's own column must not appear in the SET clause.
-    set_clause = compiled.split("where")[0]
-    assert " status=" not in set_clause.replace("hub_status=", "")
+    assert row.hub_status == "confirmed" and row.hub_payment_status == "pending"
+    assert row.hub_public_url.endswith("a" * 48)
+    # The operator's own column is never written.
+    assert row.status == "needs_follow_up"
 
 
 @pytest.mark.asyncio

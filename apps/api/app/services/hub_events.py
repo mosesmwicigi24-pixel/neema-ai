@@ -59,7 +59,7 @@ _EVENT_BRIEF = {
         "good news in one warm line.",
     "order.shipped":
         "Their order {order} has just been SHIPPED{tracking}. Tell them it's on the "
-        "way and how to follow it.",
+        "way and how to follow it.{follow}",
     "order.delivered":
         "Their order {order} shows as DELIVERED. Send warm aftercare: hope it serves "
         "them beautifully, we're here for adjustments, and — gently, once — that "
@@ -97,12 +97,43 @@ def brief_for(event: dict) -> str | None:
         return None
     amount = event.get("amount")
     currency = event.get("currency") or "KES"
-    tracking = event.get("tracking")
+    tracking = tracking_words(event)
+    link = str(event.get("_order_link") or "").strip()
+    follow = ""
+    if (event.get("type") or "") == "order.shipped":
+        # VERIFIED TRACKING ONLY: what the hub's event carries, and the
+        # customer's own durable order page. Nothing is invented.
+        follow = (" " + ("Give them this tracking detail exactly as written. " if tracking else
+                         "The hub gave NO tracking number: do not state, promise or invent one. ")
+                  + (f"Include their order page link plainly, where they can follow the order: {link}"
+                     if link else ""))
     return tmpl.format(
         order=event.get("order_number") or "their order",
         amount=f" of {currency} {amount:,}" if isinstance(amount, (int, float)) else "",
         tracking=f" (tracking: {tracking})" if tracking else "",
+        follow=follow.rstrip(),
     )
+
+
+def tracking_words(event: dict) -> str:
+    """The shipment's tracking detail as the hub's event gave it — a number,
+    a carrier, a tracking link — or '' when it gave none. `tracking` may be a
+    plain string or an object."""
+    t = event.get("tracking")
+    d = t if isinstance(t, dict) else {}
+    number = " ".join(str((t if isinstance(t, (str, int)) else None)
+                          or d.get("number") or d.get("tracking_number")
+                          or event.get("tracking_number") or "").split())
+    carrier = " ".join(str(d.get("carrier") or d.get("courier") or event.get("carrier")
+                           or event.get("courier") or "").split())
+    url = " ".join(str(d.get("url") or d.get("tracking_url") or event.get("tracking_url") or "").split())
+    if url and not url.lower().startswith(("https://", "http://")):
+        url = ""
+    parts = [x for x in (carrier, number) if x]
+    out = " ".join(parts)
+    if url:
+        out = (out + " — " if out else "") + url
+    return out[:300]
 
 
 async def _conversation_for_phone(db, phone: str):
@@ -200,20 +231,48 @@ async def _notify_agents(redis, title: str, body: str, conv=None) -> None:
         pass
 
 
-async def _celebrate(db, redis, conv, event: dict) -> dict:
+async def _outbox_close(db, event_id: str, *, wamid: str | None = None, status: str = "sent",
+                        text: str | None = None, error: str | None = None, extra: dict | None = None) -> None:
+    """Write how the send ended onto the row that was saved BEFORE it began."""
+    from sqlalchemy.orm.attributes import flag_modified
+    from app.models.message import Message
+    m = (await db.execute(select(Message).where(
+        Message.raw_meta["hub_event"].astext == str(event_id))
+        .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
+    if m is None:
+        return
+    meta = dict(m.raw_meta or {})
+    if wamid and not m.waba_msg_id:
+        m.waba_msg_id = wamid
+    # Meta's own status may already be on the row (it can arrive before we get here)
+    if (meta.get("delivery") or {}).get("status") in (None, "unknown") or status == "failed":
+        meta["delivery"] = {"status": status, **({"error": error[:160]} if error else {})}
+    meta.update(extra or {})
+    m.raw_meta = meta
+    flag_modified(m, "raw_meta")
+    if text:
+        m.text = text
+    await db.commit()
+
+
+async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> dict:
+    """Tell the customer the good news. `durable`: the caller is the event
+    inbox (services/hub_inbox), which keeps the event on disk — so a
+    quiet-hours deferral and the one-thank-you-per-order guard are ITS
+    records, not Redis keys that a failed send would leave burned."""
     from app.services import messaging as svc
+    if event.get("type") == "order.shipped" and not event.get("_order_link"):
+        # the customer's own durable order page rides the shipping news
+        link = await _order_link_for(db, event)
+        if link:
+            event = {**event, "_order_link": link}
     brief = brief_for(event)
     if not brief:
         return {"handled": False, "reason": "unknown_event"}
 
-    # A paid order closes the conversation's open deal as WON (B1 hook) —
-    # regardless of how or when the thank-you goes out.
+    # Which deal a payment closes is decided from the ORDER, before this
+    # (settle_paid) — never from whichever deal happens to be open in the chat.
     if event.get("type") == "order.paid":
-        try:
-            from app.services.deals import mark_won_for_conversation
-            await mark_won_for_conversation(db, conv.id)
-        except Exception:
-            pass
         # After the yes, only service: every pending sales nudge is withdrawn
         # with its reason (audit verification, 2026-11-06).
         try:
@@ -234,12 +293,13 @@ async def _celebrate(db, redis, conv, event: dict) -> dict:
     # Quiet hours FIRST — deferring must never burn the celebration guard, or
     # the morning drain finds its own footprint and swallows the thank-you.
     if is_quiet_hours():
-        await defer(redis, event)
+        if not durable:
+            await defer(redis, event)
         return {"handled": True, "deferred": "quiet_hours"}
 
     # Paid events can arrive from BOTH the hub and the M-Pesa reconciler —
     # one thank-you per order, whoever reports first.
-    if event.get("type") == "order.paid" and redis is not None:
+    if event.get("type") == "order.paid" and redis is not None and not durable:
         guard = f"celebrated:paid:{event.get('order_number') or _recipient_of(conv)}"
         try:
             if not await redis.set(guard, "1", nx=True, ex=86400):
@@ -271,6 +331,8 @@ async def _celebrate(db, redis, conv, event: dict) -> dict:
         pass
     _stamp = ol.stamp("hub_events", ol.TRANSACTIONAL, reference=event.get("order_number"),
                       kind=event.get("type"))
+    if event.get("id"):
+        _stamp["hub_event"] = str(event["id"])     # the row this event's news went out in
 
     # Outside the 24 h window no automated Messenger / Instagram message is
     # allowed: Meta sunset POST_PURCHASE_UPDATE (with CONFIRMED_EVENT_UPDATE and
@@ -305,7 +367,30 @@ async def _celebrate(db, redis, conv, event: dict) -> dict:
                                  f"the rules ({', '.join(_issues['hard'])}) — please send it yourself. ({brief})", conv)
             return {"handled": True, "sent": "notified_human", "customer_told": False,
                     "reason": "rules:" + ",".join(_issues["hard"])}
-        if conv.channel == "whatsapp":
+        if durable:
+            # THE ROW IS WRITTEN BEFORE THE SEND (second review, 2026-11-30): a
+            # crash after Meta accepts the message used to leave nothing — the
+            # retry sent it again. The row waits as "unknown" until the send's
+            # own answer (or Meta's delivery status) settles it.
+            _eid = str(event.get("id") or "")
+            _stamp["delivery"] = {"status": "unknown", "sending": True}
+            if conv.channel == "whatsapp":
+                await svc.save_outbound_message(db, redis, recipient, text, waba_msg_id=None, raw_meta=_stamp)
+            else:
+                await svc.save_outbound_channel_message(db, redis, conv.channel, recipient, text, raw_meta=_stamp)
+            try:
+                if conv.channel == "whatsapp":
+                    wamid = await svc._send_waba(recipient, text)
+                else:
+                    from app.services.meta_send import send_to_channel
+                    wamid = await send_to_channel(conv.channel, recipient, text)
+            except svc.SendOutcomeUnknown:
+                return {"handled": True, "sent": "unknown", "customer_told": None}
+            except Exception as exc:
+                await _outbox_close(db, _eid, status="failed", error=f"{type(exc).__name__}: {exc}")
+                raise
+            await _outbox_close(db, _eid, wamid=wamid, status="sent")
+        elif conv.channel == "whatsapp":
             try:
                 wamid = await svc._send_waba(recipient, text)
             except svc.SendOutcomeUnknown as exc:
@@ -317,7 +402,13 @@ async def _celebrate(db, redis, conv, event: dict) -> dict:
                                             raw_meta=_stamp)
         else:
             from app.services.meta_send import send_to_channel
-            await send_to_channel(conv.channel, recipient, text)
+            try:
+                await send_to_channel(conv.channel, recipient, text)
+            except svc.SendOutcomeUnknown as exc:
+                _stamp["delivery"] = {"status": "unknown", "error": str(exc)[:120]}
+                await svc.save_outbound_channel_message(db, redis, conv.channel, recipient, text,
+                                                        raw_meta=_stamp)
+                return {"handled": True, "sent": "unknown", "customer_told": None}
             await svc.save_outbound_channel_message(db, redis, conv.channel, recipient, text,
                                                     raw_meta=_stamp)
         _log.info("hub event %s → celebrated in-window to %s", event.get("type"), recipient)
@@ -325,7 +416,16 @@ async def _celebrate(db, redis, conv, event: dict) -> dict:
 
     if conv.channel == "whatsapp" and settings.wa_event_template:
         from app.services import templates as _templates
-        name = _templates.first_name_param(getattr(conv, "contact_name", None))
+        # the thread carries no name of its own: the customer's saved name
+        _name = getattr(conv, "contact_name", None)
+        if not _name and db is not None:
+            try:
+                from app.models.user import User
+                _name = (await db.execute(select(User.name).where(
+                    User.wa_id == conv.wa_id).limit(1))).scalar_one_or_none()
+            except Exception:
+                _name = None
+        name = _templates.first_name_param(_name)
         status_word = {
             "order.paid": "payment received — thank you! Production begins",
             "order.production_started": "in production at our workshop",
@@ -334,18 +434,46 @@ async def _celebrate(db, redis, conv, event: dict) -> dict:
         }.get(event.get("type") or "", "updated")
         if receipt:
             status_word += f". Receipt: {receipt}"
+        if event.get("type") == "order.shipped":
+            # the same verified detail the in-window message carries
+            _trk = tracking_words(event)
+            if _trk:
+                status_word += f". Tracking: {_trk}"
+            if event.get("_order_link"):
+                status_word += f". Follow your order: {event['_order_link']}"
         params = [name, _templates.order_number_param(event.get("order_number")), status_word]
+        _pre = False
+        if durable and _templates.for_purpose("order_update") is not None:
+            # on record before the send, as above
+            _stamp["delivery"] = {"status": "unknown", "sending": True}
+            await svc.save_outbound_message(db, redis, recipient,
+                                            f"[order update template] {status_word}",
+                                            waba_msg_id=None, raw_meta=_stamp)
+            _pre = True
         try:
             rendered, wamid, tpl = await _templates.send(recipient, "order_update", params)
+        except svc.SendOutcomeUnknown as exc:
+            if not _pre:
+                _stamp["delivery"] = {"status": "unknown", "error": str(exc)[:120]}
+                await svc.save_outbound_message(db, redis, recipient,
+                                                f"[order update template — delivery not confirmed] {status_word}",
+                                                waba_msg_id=None, raw_meta=_stamp)
+            return {"handled": True, "sent": "unknown", "customer_told": None}
         except _templates.TemplateRefused as exc:
+            if _pre:
+                await _outbox_close(db, str(event.get("id") or ""), status="failed", error=str(exc))
             await _notify_agents(redis, "💰 " + (event.get("type") or "hub event"),
                                  f"{event.get('order_number') or ''}: template refused "
                                  f"({exc}) — send the good news manually. ({brief})", conv)
             return {"handled": True, "sent": "notified_human", "customer_told": False, "reason": str(exc)}
         # The thread stores what the customer read, tagged as a template.
         _stamp["template"] = _templates.meta(tpl, params)
-        await svc.save_outbound_message(db, redis, recipient, rendered, waba_msg_id=wamid,
-                                        raw_meta=_stamp)
+        if _pre:
+            await _outbox_close(db, str(event.get("id") or ""), wamid=wamid, status="sent", text=rendered,
+                                extra={"template": _stamp["template"]})
+        else:
+            await svc.save_outbound_message(db, redis, recipient, rendered, waba_msg_id=wamid,
+                                            raw_meta=_stamp)
         return {"handled": True, "sent": "template", "customer_told": True}
 
     await _notify_agents(
@@ -358,8 +486,93 @@ async def _celebrate(db, redis, conv, event: dict) -> dict:
     return {"handled": True, "sent": "notified_human", "customer_told": False}
 
 
-async def _mirror_order_state(db, event: dict) -> bool:
-    """Write what the HUB says about this order onto our own row.
+# ── The order's state, and the order of events ──────────────────────────────
+# Three things the hub reports about an order, each with its own clock: an
+# older "shipped" must not undo "delivered", but a payment that arrives after
+# the parcel shipped is still news.
+_PAY_RANK = {"unpaid": 0, "pending": 0, "partial": 1, "partially_paid": 1, "deposit": 1,
+             "paid": 2, "completed": 2, "settled": 2, "refunded": 3}
+_FULFIL_RANK = {"pending": 0, "unfulfilled": 0, "processing": 1, "in_production": 1, "production": 1,
+                "ready": 2, "shipped": 3, "in_transit": 3, "dispatched": 3, "delivered": 4}
+# the hub's `orders.status` carries the whole lifecycle (its OrderObserver:
+# confirmed → processing → shipped → delivered / completed; cancelled)
+_ORDER_RANK = {"pending": 0, "confirmed": 1, "processing": 2, "shipped": 3, "delivered": 4,
+               "completed": 5, "cancelled": 9}
+_COLS = (("status", "hub_status", "status", _ORDER_RANK),
+         ("payment_status", "hub_payment_status", "payment", _PAY_RANK),
+         ("fulfillment_status", "hub_fulfillment_status", "fulfillment", _FULFIL_RANK))
+# what an event says by its TYPE, when it carries no status field of its own
+_IMPLIES = {"order.paid": ("payment", "paid"), "payment.partial": ("payment", "partial"),
+            "order.production_started": ("fulfillment", "in_production"),
+            "order.shipped": ("fulfillment", "shipped"), "order.delivered": ("fulfillment", "delivered"),
+            "order.confirmed": ("status", "confirmed"), "order.cancelled": ("status", "cancelled")}
+_RANKS = {"status": _ORDER_RANK, "payment": _PAY_RANK, "fulfillment": _FULFIL_RANK}
+
+
+def occurred_at(event: dict) -> datetime | None:
+    """When the hub says this happened, if the event says."""
+    from app.services.repair_window import _parse
+    for k in ("occurred_at", "event_at", "timestamp"):
+        d = _parse(event.get(k)) if event.get(k) else None
+        if d is not None:
+            return d
+    return None
+
+
+def _older(when, value: str, seen: dict | None, rank: dict) -> bool:
+    """Is this report older than what is already recorded for its dimension?
+    The hub's own times decide when both are known; otherwise the lifecycle
+    order does (delivered is never followed by shipped)."""
+    from app.services.repair_window import _parse
+    seen = seen or {}
+    last = _parse(seen.get("at")) if seen.get("occurred") else None
+    if when is not None and last is not None:
+        return when < last
+    a, b = rank.get(str(value or "").lower()), rank.get(str(seen.get("v") or "").lower())
+    return a is not None and b is not None and a < b
+
+
+async def _order_rows(db, event: dict) -> list:
+    """Neema's order records this event names — by the hub's order id, and by
+    its number."""
+    from sqlalchemy import or_
+    from app.models.order_event import OrderEvent
+    number = (event.get("order_number") or "").strip()
+    hub_id = event.get("hub_order_id")
+    conds = []
+    if hub_id:
+        conds.append(OrderEvent.hub_order_id == hub_id)
+    if number:
+        conds.append(OrderEvent.hub_order_number == number)
+    if not conds:
+        return []
+    return list((await db.execute(
+        select(OrderEvent).where(or_(*conds)).order_by(OrderEvent.created_at.asc()))).scalars().all())
+
+
+def match_order(rows: list, event: dict) -> tuple[str, object]:
+    """("exact", row) when the event names ONE hub order Neema holds;
+    ("ambiguous", None) when its id and its number point at different hub
+    orders, or one number is on two; ("none", None) when Neema has no record
+    of it (a till or web order)."""
+    if not rows:
+        return "none", None
+    ids = {r.hub_order_id for r in rows if r.hub_order_id}
+    hub_id = event.get("hub_order_id")
+    if hub_id:
+        mine = [r for r in rows if r.hub_order_id == hub_id]
+        if not mine or len(ids) > 1:
+            return "ambiguous", None
+        rows = mine
+    elif len(ids) != 1:
+        return "ambiguous", None
+    pushed = [r for r in rows if (r.hub_push_status or "") == "pushed"]
+    return "exact", (pushed or rows)[0]
+
+
+async def apply_order_state(db, event: dict) -> dict:
+    """Write what the HUB says about this order onto our own row(s) — unless
+    it is older than what is already there.
 
     Runs for EVERY order event, before any conversation lookup. That ordering
     is the whole point: 23 of 27 order.paid events in a month returned
@@ -370,45 +583,215 @@ async def _mirror_order_state(db, event: dict) -> bool:
     Deliberately does NOT touch OrderEvent.status: that is the operator's own
     triage flag, set by hand in the Orders modal, and clobbering it would
     destroy human work. Hub truth lives in its own columns.
+
+    Returns {"mirrored", "stale", "match", "order"}: `stale` is true when the
+    event's own news (its payment, its fulfilment step) is older than what the
+    record already holds — nothing is undone and nobody is told old news.
     """
-    from sqlalchemy import or_, update
-    from app.models.order_event import OrderEvent
-
+    from sqlalchemy.orm.attributes import flag_modified
+    out = {"mirrored": False, "stale": False, "match": "none", "order": None, "paid_before": False}
     number = (event.get("order_number") or "").strip()
-    hub_id = event.get("hub_order_id")
-    if not number and not hub_id:
-        return False
-
-    values = {"hub_status_at": datetime.now(timezone.utc)}
-    for key, col in (("status", "hub_status"),
-                     ("payment_status", "hub_payment_status"),
-                     ("fulfillment_status", "hub_fulfillment_status")):
-        if event.get(key):
-            values[col] = event[key]
-    if event.get("public_url"):
-        values["hub_public_url"] = event["public_url"]
-    if len(values) == 1:            # nothing but the timestamp — nothing to mirror
-        return False
-
-    conds = []
-    if hub_id:
-        conds.append(OrderEvent.hub_order_id == hub_id)
-    if number:
-        conds.append(OrderEvent.hub_order_number == number)
-
+    if not number and not event.get("hub_order_id"):
+        return out
     try:
-        res = await db.execute(
-            update(OrderEvent).where(or_(*conds)).values(**values)
-        )
-        await db.commit()
-        mirrored = bool(res.rowcount)
+        rows = await _order_rows(db, event)
     except Exception:
-        _log.warning("could not mirror hub state for %s", number or hub_id, exc_info=True)
-        return False
-    if mirrored and (event.get("type") == "order.delivered"
-                     or str(event.get("fulfillment_status") or "").lower() == "delivered"):
+        _log.warning("could not read the order for %s", number or event.get("hub_order_id"), exc_info=True)
+        return out
+    out["match"], out["order"] = match_order(rows, event)
+    if out["match"] == "ambiguous":
+        return out                       # which order is it? nothing is written on a guess
+    when = occurred_at(event)
+    now = datetime.now(timezone.utc)
+    own_dim, own_val = _IMPLIES.get(event.get("type") or "", (None, None))
+    changed = False
+    # was this order already known to be paid before this event? (the hub
+    # reports a staff-recorded payment only as the state riding another event)
+    _first = out["order"] or (rows[0] if rows else None)
+    _prev = (((_first.state or {}).get("hub_seen") or {}).get("payment") or {}).get("v") \
+        if _first is not None and isinstance(_first.state, dict) else None
+    _prev = _prev or (getattr(_first, "hub_payment_status", None) if _first is not None else None)
+    out["paid_before"] = _PAY_RANK.get(str(_prev or "").lower(), 0) >= 2
+    for r in rows:
+        st = dict(r.state or {})
+        seen = dict(st.get("hub_seen") or {})
+        touched = False
+        for key, col, dim, rank in _COLS:
+            val = event.get(key) or (own_val if dim == own_dim else None)
+            if not val:
+                continue
+            if _older(when, val, seen.get(dim), rank):
+                if dim == own_dim:
+                    out["stale"] = True
+                continue
+            if event.get(key):
+                setattr(r, col, event[key])
+                out["mirrored"] = True
+            seen[dim] = {"v": str(val), "at": (when or now).isoformat(timespec="seconds"),
+                         "occurred": when is not None}
+            touched = True
+        if event.get("public_url") and r.hub_public_url != event["public_url"]:
+            r.hub_public_url = event["public_url"]
+            out["mirrored"] = touched = True
+        if touched:
+            st["hub_seen"] = seen
+            r.state = st
+            flag_modified(r, "state")
+            r.hub_status_at = now
+            changed = True
+    if not changed:
+        return out
+    try:
+        await db.commit()
+    except Exception:
+        _log.warning("could not mirror hub state for %s", number or event.get("hub_order_id"), exc_info=True)
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+        out["mirrored"] = False
+        return out
+    if not out["stale"] and (
+            event.get("type") == "order.delivered"
+            or str(event.get("fulfillment_status") or "").lower() == "delivered"):
+        from app.models.order_event import OrderEvent
+        conds = []
+        if event.get("hub_order_id"):
+            conds.append(OrderEvent.hub_order_id == event["hub_order_id"])
+        if number:
+            conds.append(OrderEvent.hub_order_number == number)
         await _stamp_delivered(conds, event)
-    return mirrored
+    return out
+
+
+async def _mirror_order_state(db, event: dict) -> bool:
+    """Did this event change what our record says the hub says?"""
+    return bool((await apply_order_state(db, event))["mirrored"])
+
+
+# ── Paid: the exact order, then ITS deal ─────────────────────────────────────
+
+def paid_in_full(event: dict, order) -> bool | None:
+    """True when the event says the order is settled; False when it says a
+    part was paid; None when it does not say enough to tell."""
+    etype = event.get("type") or ""
+    ps = str(event.get("payment_status") or "").strip().lower()
+    if etype == "payment.partial" or _PAY_RANK.get(ps) == 1:
+        return False
+    if _PAY_RANK.get(ps) == 2:
+        return True
+    if ps:
+        return None
+    if etype != "order.paid":
+        return None
+    amount, total = event.get("amount"), getattr(order, "hub_total", None)
+    ccy, order_ccy = str(event.get("currency") or "").upper(), str(getattr(order, "hub_currency", None) or "").upper()
+    try:
+        if amount is not None and total is not None and (not ccy or not order_ccy or ccy == order_ccy) \
+                and float(amount) + 0.5 < float(total):
+            return None          # "paid", but for less than the order: not ours to call settled
+    except (TypeError, ValueError):
+        pass
+    return True
+
+
+def payment_outcome(event: dict, order) -> str:
+    """ONE reading of a payment report, for the deal AND for what the
+    customer is told: "full" | "partial" | "unconfirmed"."""
+    full = paid_in_full(event, order)
+    return "full" if full is True else ("partial" if full is False else "unconfirmed")
+
+
+async def _deal_of(db, order) -> tuple[object, str]:
+    """(deal, how) for this order: the deal it was placed under; else the one
+    open deal of this customer when this is their only unsettled order.
+    (None, why) when it cannot be told which deal the money belongs to."""
+    from sqlalchemy import or_
+    from app.models.conversation import Conversation
+    from app.models.deal import Deal
+    from app.models.order_event import OrderEvent
+    linked = (order.state or {}).get("deal_id") if isinstance(order.state, dict) else None
+    if linked:
+        import uuid as _uuid
+        try:
+            deal = await db.get(Deal, _uuid.UUID(str(linked)))
+        except (ValueError, TypeError):
+            deal = None
+        return (deal, "linked") if deal is not None else (None, "linked deal not found")
+    who = [Conversation.wa_id == order.wa_id]
+    if order.person_id is not None:
+        who.append(Conversation.person_id == order.person_id)
+    conv_ids = list((await db.execute(select(Conversation.id).where(or_(*who)))).scalars().all())
+    if not conv_ids:
+        return None, "no conversation for this order"
+    deals = list((await db.execute(select(Deal).where(
+        Deal.status == "open", Deal.conversation_id.in_(conv_ids)))).scalars().all())
+    if not deals:
+        return None, "no open deal"
+    mine = [OrderEvent.wa_id == order.wa_id]
+    if order.person_id is not None:
+        mine.append(OrderEvent.person_id == order.person_id)
+    others = (await db.execute(select(OrderEvent.hub_order_id, OrderEvent.hub_payment_status).where(
+        or_(*mine), OrderEvent.hub_order_id.isnot(None),
+        OrderEvent.hub_order_id != order.hub_order_id))).all()
+    unsettled = {oid for oid, ps in others if _PAY_RANK.get(str(ps or "").lower(), 0) < 2}
+    if len(deals) > 1 or unsettled:
+        return None, (f"{len(deals)} open deals" if len(deals) > 1
+                      else "another unpaid order in the same chat")
+    return deals[0], "only_open_deal"
+
+
+async def settle_paid(db, event: dict, match: str, order) -> dict:
+    """A payment marks a deal WON only when it is matched to the exact hub
+    order, the order is paid in full, and that order's deal is known.
+    Anything less is said — {"won": False, "staff": "<why a person must look>"}
+    — and nothing is closed on a guess."""
+    number = event.get("order_number") or event.get("hub_order_id") or "?"
+    if match != "exact" or order is None:
+        why = ("its order id and number point at different orders" if match == "ambiguous"
+               else "Neema has no record of this order")
+        return {"won": False, "why": "no_exact_order",
+                "staff": f"Payment reported for order {number}, but {why}. No deal was closed — "
+                         "please match it by hand."}
+    full = paid_in_full(event, order)
+    if full is False:
+        return {"won": False, "why": "partial"}
+    if full is None:
+        return {"won": False, "why": "not_confirmed_full",
+                "staff": f"A payment was reported for order {number}, but not that it settles the order "
+                         "in full. The deal stays open — please confirm the balance."}
+    try:
+        deal, how = await _deal_of(db, order)
+    except Exception:
+        _log.warning("deal lookup failed for order %s", number, exc_info=True)
+        deal, how = None, "the deal could not be read"
+    if deal is None:
+        if how in ("no open deal", "no conversation for this order"):
+            return {"won": False, "why": "no_deal"}
+        return {"won": False, "why": "ambiguous_deal",
+                "staff": f"Order {number} is paid, but it is not clear which deal it closes ({how}). "
+                         "No deal was closed — please mark the right one won."}
+    if deal.status != "won":
+        deal.stage = "won"
+        deal.status = "won"
+        deal.blocking = None
+        deal.next_action = None
+    try:
+        from sqlalchemy.orm.attributes import flag_modified
+        st = dict(order.state or {})
+        st.setdefault("deal_id", str(deal.id))
+        st["won_by_event"] = str(event.get("id") or "")
+        order.state = st
+        flag_modified(order, "state")
+        await db.commit()
+    except Exception:
+        _log.warning("deal %s not marked won for order %s", getattr(deal, "id", "?"), number, exc_info=True)
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+        return {"won": False, "why": "error"}
+    return {"won": True, "deal_id": str(deal.id), "how": how}
 
 
 async def _stamp_delivered(conds: list, event: dict) -> None:
@@ -460,8 +843,8 @@ async def _receipt_link_for(db, redis, event: dict) -> str:
         if not target:
             return ""
         base = (settings.media_public_url or "").rstrip("/")
-        if redis is None or not base:
-            return target
+        if redis is None or not base or (base and target.startswith(f"{base}/api/r/")):
+            return target          # the order's own durable short link: nothing to expire
         import secrets
         ref = secrets.token_hex(3).upper()
         await redis.set(f"waref:{ref}", json.dumps({"target": target}),
@@ -469,6 +852,39 @@ async def _receipt_link_for(db, redis, event: dict) -> str:
         return f"{base}/api/o/{ref}"
     except Exception:
         return ""
+
+
+async def _order_link_for(db, event: dict) -> str:
+    """The customer's durable order page for the order this event names (the
+    link Neema gave them at checkout). '' when Neema holds no such order, the
+    match is not exact, or its link is being held back."""
+    try:
+        match, row = match_order(await _order_rows(db, event), event)
+        if match != "exact" or row is None:
+            return ""
+        if isinstance(row.state, dict) and row.state.get("link_held"):
+            return ""
+        from app.routers.order_link import customer_link
+        return customer_link(row) or ""
+    except Exception:
+        return ""
+
+
+async def staff_note(db, redis, conv, text: str, *, title: str = "⚠️ Hub event needs a person") -> None:
+    """Something a person must settle: a flag on the thread when there is
+    one (it stays in the Activity log), and the dashboard ping either way."""
+    try:
+        if conv is not None and db is not None:
+            from app.models.intercept import Intercept, InterceptAction
+            db.add(Intercept(conversation_id=conv.id, action=InterceptAction.flag, note=text))
+            await db.commit()
+    except Exception:
+        _log.warning("staff flag not recorded", exc_info=True)
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+    await _notify_agents(redis, title, text, conv)
 
 
 FIT_CHECK_DAYS = 6
@@ -568,13 +984,17 @@ async def handle_event(db, redis, event: dict) -> dict:
             return {"handled": True, "action": "catalog_cache_busted"}
         # Mirror FIRST — before the event-type gate and before the conversation
         # lookup, both of which used to discard the status along with the event.
-        mirrored = await _mirror_order_state(db, event)
+        applied = await apply_order_state(db, event)
+        mirrored = applied["mirrored"]
 
         if etype in QUIET:
             return {"handled": True, "action": "state_mirrored", "mirrored": mirrored}
         if not eid or (etype not in CELEBRATE and etype not in ESCALATE):
             return {"handled": bool(mirrored), "reason": "unknown_event",
                     "mirrored": mirrored}
+        if applied["stale"]:
+            # older than what the record already holds: nothing undone, nobody told
+            return {"handled": True, "action": "stale", "mirrored": mirrored}
         if redis is not None:
             try:
                 # Stamp before dedup — a retried duplicate still proves the
@@ -590,6 +1010,20 @@ async def handle_event(db, redis, event: dict) -> dict:
             except Exception:
                 pass
         conv = await _conversation_for_phone(db, event.get("customer_phone") or "")
+        if etype == "order.paid":
+            # the exact order, then ITS deal — before any thank-you
+            settled = await settle_paid(db, event, applied["match"], applied["order"])
+            if settled.get("staff"):
+                await staff_note(db, redis, conv, settled["staff"], title="💰 Payment needs matching")
+            # ONE OUTCOME governs the deal and the message: a part payment
+            # labelled order.paid is a part payment — never the paid thank-you
+            outcome = payment_outcome(event, applied["order"])
+            if outcome == "partial":
+                etype = "payment.partial"
+                event = {**event, "type": "payment.partial"}
+            elif outcome == "unconfirmed":
+                return {"handled": True, "sent": "notified_human", "customer_told": False,
+                        "reason": "payment_not_confirmed_full", "mirrored": mirrored}
         if conv is None:
             await _notify_agents(redis, "Hub event — no conversation",
                                  f"{etype} for {event.get('order_number') or '?'} "

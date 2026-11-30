@@ -1938,6 +1938,16 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
         "delivery": delivery or None}}
     if review:
         _order_state["link_held"] = review["kind"]
+    # THE DEAL THIS ORDER BELONGS TO (services/deals.deal_for_order): a
+    # payment marks a deal won only through the order it paid.
+    try:
+        from app.services import deals as _deals
+        _deal_id = await _deals.deal_for_order(ctx.db, channel=ctx.channel, key=str(ctx.wa_id),
+                                               items=cart["items"], hub_order_id=hub_order_id)
+        if _deal_id:
+            _order_state["deal_id"] = _deal_id
+    except Exception:
+        _log.info("order %s not filed under a deal", hub_order_id, exc_info=False)
     # the hub returned an order this record already holds (the answer was
     # written here and the attempt was not closed): the same row, not a twin
     order_row = None
