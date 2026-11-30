@@ -148,35 +148,29 @@ _PHONE_RE = re.compile(r"(?<![\w.,$])(\+?\d[\d \-().]{7,17}\d)(?![\w%])")
 _MONEY_BEFORE_RE = re.compile(r"(?:\$|kes|ksh|usd|zmw|zar|gbp|eur|ugx|tzs|k)\s*$", re.IGNORECASE)
 
 
-def _last9(digits: str) -> str:
-    return digits[-9:]
-
-
 def official_numbers() -> set[str]:
-    """Our own lines, as configured — last nine digits (a Kenyan line is the
-    same line written +254…, 254… or 0…)."""
-    out = set()
-    for name in ("whatsapp_handoff_number", "whatsapp_handoff_alt",
-                 "official_mpesa_numbers", "official_airtel_numbers"):
-        for part in str(getattr(settings, name, "") or "").split(","):
-            d = re.sub(r"\D", "", part)
-            if len(d) >= 9:
-                out.add(_last9(d))
-    return out
+    """Our configured contact and payment numbers, normalized to E.164."""
+    from app.core.phone import to_e164
+
+    return {number for name in ("official_numbers", "whatsapp_handoff_number",
+                                "whatsapp_handoff_alt", "official_mpesa_numbers",
+                                "official_airtel_numbers")
+            for part in str(getattr(settings, name, "") or "").split(",")
+            if (number := to_e164(part))}
 
 
 def phone_numbers(text: str) -> list[str]:
-    """Phone-like numbers in a text: 10–13 digits written as one number, not
+    """Phone-like numbers in a text: 10–15 digits written as one number, not
     preceded by a currency (a price is not a phone)."""
     found = []
     for m in _PHONE_RE.finditer(text or ""):
         raw = m.group(1)
         d = re.sub(r"\D", "", raw)
-        if not 10 <= len(d) <= 13:
+        if not 10 <= len(d) <= 15:
             continue
         if _MONEY_BEFORE_RE.search(text[max(0, m.start() - 6):m.start()]):
             continue
-        if not (raw.strip().startswith("+") or d.startswith(("0", "254", "255", "256", "260", "27", "234", "1", "44"))):
+        if not (raw.strip().startswith("+") or d.startswith("0") or len(d) >= 11):
             continue
         found.append(d)
     return found
@@ -484,9 +478,10 @@ def evaluate(text: str | None, *, route: str, tool_log: list | None = None,
 
     # FIN-05 — every phone-like number is ours, or one the record already holds
     ours = official_numbers()
-    known = {_last9(d) for s in sources for d in phone_numbers(str(s))}
+    from app.core.phone import to_e164
+    known = {to_e164(d) or d for s in sources for d in phone_numbers(str(s))}
     for d in phone_numbers(t):
-        if _last9(d) not in ours and _last9(d) not in known:
+        if (to_e164(d) or d) not in ours | known:
             add("FIN-05", "gives a phone number that is not one of our official lines",
                 excerpt="…" + d[-4:])
             break

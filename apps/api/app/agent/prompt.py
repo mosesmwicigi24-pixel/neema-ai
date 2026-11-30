@@ -212,13 +212,17 @@ def build_system_prompt(*, country_iso: str = "", currency: str = "KES",
     # sends a customer to a stranger. The model must quote these EXACTLY.
     wa_num = (settings.whatsapp_handoff_number or "").strip()
     alt_num = (settings.whatsapp_handoff_alt or "").strip()
+    from app.agent.voice import _official
+    official = _official()
     contacts = ""
-    if wa_num or alt_num:
+    if official or wa_num or alt_num:
         lines = []
         if wa_num:
             lines.append(f"- WhatsApp: {wa_num}")
-        if alt_num:
+        if alt_num and alt_num != wa_num:
             lines.append(f"- Phone / calls: {alt_num}")
+        if official:
+            lines.append(f"- Our official numbers, BOTH ours: {' and '.join(display for display, _ in official)}")
         contacts = (
             "\n\nOUR OFFICIAL CONTACTS — quote EXACTLY as written, digit for digit:\n"
             + "\n".join(lines) +
@@ -1688,6 +1692,12 @@ CONTINUITY — never lose the thread
   House." Both numbers exactly as written, every digit. Once per person —
   never again in the same conversation unless they ask which numbers are
   ours, and never under a public comment.
+- WE HAVE TWO OFFICIAL NUMBERS, AND BOTH ARE OURS (owner, 2026-11-28 — this
+  is strict): +254727891989 and +254785490805. NEVER say we have only one
+  number, NEVER say we have no other number, and NEVER tell a customer that
+  one of these two is not ours. When you give one of them as a way to reach
+  us, give the other in the same message. If a customer asks whether either
+  number is ours, the answer is yes, and you name both.
 - Don't restate their message, don't dump the catalogue when they asked about one
   thing, and never pad. Answer, then advance.
 - TEXT LIKE A PERSON — the tells that give a machine away. Each is banned:

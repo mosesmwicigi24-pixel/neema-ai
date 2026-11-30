@@ -202,37 +202,169 @@ _NUMBERS_LINE_RE = re.compile(
 def official_numbers_line(*, swahili: bool = False) -> str:
     """The first-greeting line, built from the configured lines. "" when none
     is configured."""
-    from app.core.config import settings
-    nums = [n.strip() for n in (getattr(settings, "whatsapp_handoff_number", ""),
-                                getattr(settings, "whatsapp_handoff_alt", "")) if n and n.strip()]
+    nums = [n for n, _tail in _official()]
     if not nums:
         return ""
+    if len(nums) == 1:
+        label = "Namba yetu rasmi ni" if swahili else "Our official number is"
+        return f"{label} {nums[0]}."
     if swahili:
         return f"Namba zetu rasmi ni {' na '.join(nums)}. Namba nyingine yoyote si ya Bethany House."
     return f"Our official numbers are {' and '.join(nums)}. Any other number is not from Bethany House."
 
 
-def strip_numbers_line(reply: str | None, *, every_mention: bool = False) -> str:
-    """`reply` without any official-numbers line the model wrote itself.
-    `every_mention` (the first reply, where the code-written line follows)
-    also drops a sentence that merely carries one of our numbers — "You can
-    reach us on +254… or +254…" beside the official line said them twice
-    (model run of 2026-11-23)."""
-    out = _NUMBERS_LINE_RE.sub("", reply or "").strip()
-    if not every_mention or not out:
-        return out
+# ── BOTH NUMBERS ARE OURS (owner, 2026-11-28) ────────────────────────────────
+# "Our official numbers are 2 … +254727891989 and +254785490805. Do not say
+# when you give one number that we do not have another number. This should
+# not be ignored." A customer asked about one of our lines and was told the
+# other was the only one. The prompt says both; this is the check.
+_ONLY_ONE_RE = re.compile(
+    r"\b(?:only|sole|single)\s+(?:official\s+|whatsapp\s+|phone\s+|contact\s+)?(?:number|line|contact)\b"
+    r"|\bonly\s+(?:have\s+|use\s+)?(?:one|1)\s+(?:official\s+|whatsapp\s+|phone\s+)?(?:number|line)\b"
+    r"|\b(?:no|not\s+have|don'?t\s+have|do\s+not\s+have|haven'?t|without)\s+(?:any\s+|an\s+)?"
+    r"(?:other|another|second)\s+(?:official\s+|whatsapp\s+|phone\s+)?(?:number|line)\b"
+    r"|\b(?:one|1)\s+(?:official\s+)?(?:number|line)\s+only\b"
+    r"|\bhatuna\s+namba\s+nyingine\b|\bnamba\s+(?:yetu\s+)?(?:rasmi\s+)?pekee\b|\bnamba\s+moja\s+tu\b"
+    r"|\b(?:un\s+)?seul\s+num[ée]ro\b|\bpas\s+d'autre\s+num[ée]ro\b",
+    re.IGNORECASE)
+_NOT_OURS_RE = re.compile(
+    r"\b(?:not|isn'?t|is\s+not|never|si|sio|siyo|n'est\s+pas)\b[^.!?\n]{0,50}"
+    r"\b(?:ours|our\s+(?:number|line)|from\s+bethany|bethany\s+house'?s?|yetu|ya\s+bethany|le\s+n[oô]tre)\b",
+    re.IGNORECASE)
+_ANY_OTHER_RE = re.compile(r"\bany\s+other\s+number\b|\bnamba\s+nyingine\s+yoyote\b", re.IGNORECASE)
+_PAYING_RE = re.compile(
+    r"\b(?:pay(?:ment|ing|s)?|paid|m-?pesa|airtel\s+money|till|paybill|lipa|send\s+(?:the\s+)?money|"
+    r"deposit|transfer|malipo|tuma\s+pesa|payer|paiement|versez|pagar|pago)\b"
+    r"|\bsend\s+(?:kes|ksh|usd|eur|gbp|zar|zmw|\$)", re.IGNORECASE)
+
+
+_CONTACT_RE = re.compile(
+    r"\b(?:reach|contact|call|phone|text|message|whatsapp)\s+(?:us|our (?:team|shop))\b"
+    r"|\b(?:our (?:other )?official numbers?|namba (?:yetu|zetu) rasmi)\b"
+    r"|\b(?:tupigie|tutafute|tuwasiliane|tuandikie|contactez-nous|appelez-nous)\b",
+    re.IGNORECASE,
+)
+_MPESA_RE = re.compile(r"\bm[ -]?pesa\b", re.IGNORECASE)
+_AIRTEL_RE = re.compile(r"\bairtel(?: money)?\b", re.IGNORECASE)
+_PART_SPLIT = re.compile(r"(?<=[.!?…;])\s+|\n+")
+
+
+def _official() -> list[tuple[str, str]]:
+    """Configured display numbers with their complete normalized identity."""
     from app.core.config import settings
-    tails = [re.sub(r"\D", "", n)[-9:] for n in (getattr(settings, "whatsapp_handoff_number", ""),
-                                                 getattr(settings, "whatsapp_handoff_alt", "")) if n]
-    tails = [t for t in tails if len(t) == 9]
-    if not tails:
+    from app.core.phone import to_e164
+
+    configured = [part.strip() for part in settings.official_numbers.split(",") if part.strip()]
+    candidates = configured or [settings.whatsapp_handoff_number, settings.whatsapp_handoff_alt]
+    out = {}
+    for number in candidates:
+        normalized = to_e164(number)
+        if normalized:
+            out.setdefault(normalized, number.strip())
+    return [(display, number) for number, display in out.items()]
+
+
+def _numbers_in(text: str) -> set[str]:
+    from app.agent.policy import phone_numbers
+    from app.core.phone import to_e164
+
+    return {to_e164(number) or number for number in phone_numbers(text)}
+
+
+def _payment_part(part: str) -> bool:
+    return bool(_MPESA_RE.search(part) or _AIRTEL_RE.search(part)
+                or (_PAYING_RE.search(part) and not _CONTACT_RE.search(part)))
+
+
+def payment_recipients_verified(reply: str, *, public_comment: bool = False) -> bool:
+    """Check direct payment recipients against the configured rail on that line."""
+    from app.agent.prompt import official_airtel_numbers, official_mpesa_numbers
+    from app.core.phone import to_e164
+
+    rail = ""
+    configured = {
+        "mpesa": {to_e164(n) for n in official_mpesa_numbers()},
+        "airtel": {to_e164(n) for n in official_airtel_numbers()},
+    }
+    for part in _PART_SPLIT.split(reply):
+        numbers = _numbers_in(part)
+        rails = [name for name, matcher in (("mpesa", _MPESA_RE), ("airtel", _AIRTEL_RE))
+                 if matcher.search(part)]
+        if _payment_part(part):
+            rail = rails[0] if len(rails) == 1 else "unverified"
+        elif _CONTACT_RE.search(part):
+            rail = ""
+        elif not numbers:
+            rail = ""
+        if numbers and rail and (public_comment or not numbers <= configured.get(rail, set())):
+            return False
+    return True
+
+
+def both_official_numbers(reply: str | None, *, swahili: bool = False,
+                          public_comment: bool = False) -> str:
+    """Correct business contact claims without editing a payment instruction."""
+    text = reply or ""
+    numbers = dict((canonical, display) for display, canonical in _official())
+    if not numbers or not text.strip():
+        return text
+
+    present, kept, corrected = set(), [], False
+    replace_list = False
+    for block in re.split(r"(\n+)", text):
+        parts = []
+        for part in _PART_SPLIT.split(block) if block.strip() else [block]:
+            if _payment_part(part):
+                parts.append(part)
+                continue
+            named = _numbers_in(part)
+            ours = named & numbers.keys()
+            deny = _NOT_OURS_RE.search(part)
+            if _ANY_OTHER_RE.search(part) and not numbers.keys() <= present | ours:
+                corrected = replace_list = True
+                continue
+            if (_ONLY_ONE_RE.search(part)
+                    or (ours and deny and not _ANY_OTHER_RE.search(part))
+                    or (named and _CONTACT_RE.search(part) and not named <= numbers.keys())):
+                corrected = True
+                continue
+            if not deny or _ANY_OTHER_RE.search(part):
+                present.update(ours)
+            parts.append(part)
+        kept.append(" ".join(parts))
+    out = re.sub(r"\n{3,}", "\n\n", "".join(kept)).strip()
+    if replace_list:
+        out = strip_numbers_line(out, every_mention=True)
+        present.clear()
+    missing = [display for number, display in numbers.items() if number not in present]
+    if not missing:
         return out
-    kept = []
-    for part in re.split(r"(?<=[.!?…])\s+|\n+", out):
-        if any(t in re.sub(r"\D", "", part) for t in tails):
-            continue
-        kept.append(part)
-    return " ".join(k for k in kept if k.strip()).strip()
+    if public_comment:
+        if corrected:
+            line = ("Tafadhali tutumie ujumbe kwa maelezo ya mawasiliano."
+                    if swahili else "Please message us for our contact details.")
+            return (out + "\n\n" + line).strip()
+        return out
+    if corrected and not present:
+        return (out + "\n\n" + official_numbers_line(swahili=swahili)).strip()
+    if present:
+        other = ("Namba yetu nyingine rasmi ni" if swahili else "Our other official number is")
+        return f"{out} {other} {', '.join(missing)}."
+    return out
+
+
+def strip_numbers_line(reply: str | None, *, every_mention: bool = False) -> str:
+    """Remove model-written business contact lines before adding the official list."""
+    text = reply or ""
+    numbers = {number for _, number in _official()}
+    parts = _PART_SPLIT.split(text)
+    kept = [part for part in parts
+            if _payment_part(part)
+            or (not _NUMBERS_LINE_RE.search(part) and not _ANY_OTHER_RE.search(part)
+                and not (every_mention and _numbers_in(part) & numbers))]
+    if len(kept) == len(parts):
+        return text.strip()
+    return " ".join(part for part in kept if part.strip()).strip()
 
 
 # ── a private message is only spoken of when one went (audit H5, X21) ────────
