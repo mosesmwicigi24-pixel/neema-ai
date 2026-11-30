@@ -43,25 +43,33 @@ The one guard was a Redis key written after success.
    in KES while the customer was quoted another currency → the hub's KES total is
    checked against the same cart in KES. If the amount differs the link is
    withheld, the customer is told both figures and the difference and asked to
-   confirm; the link is released by `create_order` on their yes. `check_order_status`
+   confirm; the link is released by `create_order` only on their yes to the
+   revised figure, after it was shown to them. `check_order_status`
    and the payment reminder do not hand the link out meanwhile. Staff get a note.
 9. **Delivery details are structured** (`delivery` on the tool: method, recipient
    name and phone, address, town, country). The hub's customer is always the
    buyer; the recipient is written on the order notes as the recipient, and kept
    with the buyer on Neema's order record (`order_events.state.checkout`).
 
-## What the hub must confirm (not verified from this repository)
+## The hub's contract, as read from its code (bethany-house `51b91b5`)
 
-The hub's code could not be read from this session. These are assumptions:
+Second review, 2026-11-30. `PosController::createPendingOrder`, `SellableCurrency`.
 
-| Assumption | Where it matters | If it is wrong |
-|---|---|---|
-| `POST /api/v1/admin/pos/pending-order` accepts `client_request_id` and, for an id it has seen, returns the **same** order with the same response shape (`order_id`, `order_number`, `total_amount`, `currency_code`, `public_url`, `public_token`) | everything above | a retry would error or duplicate — the tests here simulate this behaviour, they do not prove the hub has it |
-| A UUID string is an acceptable `client_request_id` | every order | orders refused with 422 |
-| The hub tolerates two requests with the same id arriving close together | the one same-id retry | a 409 is treated as "no answer"; the attempt stays open |
-| The hub's field name for the **currency** of a pending order | `HUB_CHECKOUT_CURRENCY_FIELD` (empty = not sent) | nothing is sent until the name is set; the like-for-like KES check runs meanwhile |
-| The hub's field name and shape for **delivery details** | `HUB_CHECKOUT_DELIVERY_FIELD` (empty = not sent) | the recipient still rides the order notes |
-| Unknown extra fields in the request are ignored, not rejected | `client_request_id` on a hub that predates it | every order would be refused — the failure alarm would fire on the first one |
+| Fact in the hub's code | What Neema does with it |
+|---|---|
+| `client_request_id`: optional string, max 64. The same id returns the same order (`replay: true`), with `public_url` and `public_token` | a UUID is sent with every checkout |
+| A request that loses a race to its twin (unique-index branch) gets the winner's order **without** `public_url` / `public_token` | Neema asks once more with the same id — the ordinary replay path returns the link. (The hub should return it on both branches; a patch is proposed, not applied.) |
+| Currency comes from `customer_country_code`: Kenya or no country → KES; abroad → the country's own currency if sellable, else USD | Neema sends the country the **buyer is in** (a residence staff confirmed, else what they told us, else the number's country) — not the number's country alone |
+| `currency_code` is accepted only for a customer abroad; for Kenya it is refused (422). KES abroad needs `currency_reason` | sent only for a buyer abroad agreeing a non-KES currency. A dollar quote for a buyer recorded in Kenya creates nothing — Neema is told to settle where they live or requote in KES. KES for a buyer abroad goes to a colleague; Neema does not write the reason herself |
+| For chat orders the hub prices the lines itself in the order's currency | so the hub's total can differ from Neema's quote — which is why the total is checked before any link |
+| `notes` and `production_notes`: max 1,000 characters (422 for the whole order otherwise) | the delivery line leads the notes and the rest is cut to fit |
+| There is no recipient, address or delivery field on a pending order (only `shipping_amount`, `shipping_method_id`, `notes`) | recipient and address ride `notes`; structured on Neema's own order record |
+
+Any currency other than the accepted one holds the link — there is no
+"equivalent amount" exception. A changed amount is released only by the
+customer's yes **after** a message of ours has shown them the revised figure;
+a question ("why did it change?") or a refusal releases nothing, and a yes
+given to the original price does not count.
 
 ## Not built
 

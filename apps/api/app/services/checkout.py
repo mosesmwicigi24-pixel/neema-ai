@@ -131,19 +131,15 @@ def expected_ratio(pushed: dict) -> float:
 
 
 def verify_total(accepted_total, accepted_currency: str, hub_total, hub_currency, *,
-                 ratio: float = 1.0, base_total=None, base_currency: str = "KES",
-                 currency_requested: bool = False) -> dict | None:
+                 ratio: float = 1.0) -> dict | None:
     """None when the hub's order is what the customer accepted; otherwise why
     not — {kind: 'currency' | 'amount' | 'unreadable', accepted, hub, …}.
 
-    Same currency: the two totals may differ by rounding only.
-
-    The hub in its own base currency while the customer accepted another (how
-    an international order has always been recorded): the hub's total is
-    checked against the SAME cart in the base currency (`base_total`), so a
-    wrong price is caught there too. A different currency alone is a finding
-    only when the hub was asked for the agreed one (`currency_requested`) and
-    did not use it.
+    The payable currency must BE the accepted one: an order the hub recorded
+    in another currency is never payable through the link Neema hands out,
+    whatever the two figures convert to (second review, 2026-11-30 — a USD
+    quote must never release a KES checkout link). In the same currency the
+    totals may differ by rounding only.
     """
     acc_ccy = str(accepted_currency or "").upper()
     hub_ccy = str(hub_currency or "").upper()
@@ -157,31 +153,44 @@ def verify_total(accepted_total, accepted_currency: str, hub_total, hub_currency
     out = {"accepted": {"total": acc, "currency": acc_ccy}, "hub": {"total": hub, "currency": hub_ccy}}
     if not hub_ccy:
         return {**out, "kind": "unreadable"}
+    if hub_ccy != acc_ccy:
+        return {**out, "kind": "currency"}
     r = ratio if 0 < ratio <= 1 else 1.0
+    expected = acc * r
+    tol = 1.0 if abs(r - 1.0) < 1e-9 else max(1.0, 0.005 * expected)
+    if abs(hub - expected) < tol:
+        return None
+    return {**out, "kind": "amount", "expected": round(expected, 2),
+            "difference": round(hub - expected, 2)}
 
-    def _tol(expected: float) -> float:
-        return 1.0 if abs(r - 1.0) < 1e-9 else max(1.0, 0.005 * expected)
 
-    if hub_ccy == acc_ccy:
-        expected = acc * r
-        if abs(hub - expected) < _tol(expected):
-            return None
-        return {**out, "kind": "amount", "expected": round(expected, 2),
-                "difference": round(hub - expected, 2)}
-    try:
-        base = float(base_total) if base_total is not None else None
-    except (TypeError, ValueError):
-        base = None
-    if hub_ccy == str(base_currency or "").upper() and base and base > 0:
-        expected_base = base * r
-        if abs(hub - expected_base) < _tol(expected_base):
-            return {**out, "kind": "currency"} if currency_requested else None
-        # the same change, in the currency the customer was quoted
-        revised = round(acc * r * hub / expected_base, 2)
-        return {**out, "kind": "amount", "expected": round(acc * r, 2), "revised": revised,
-                "difference": round(revised - acc * r, 2),
-                "hub_expected": round(expected_base, 2)}
-    return {**out, "kind": "currency"}
+# ── the hub's own rule for who is billed in what ─────────────────────────────
+
+HOME_COUNTRY, HOME_CURRENCY = "KE", "KES"
+
+
+def billing(buyer_country: str | None, agreed_currency: str | None) -> dict:
+    """What to ask the hub for, by ITS rule (bethany-house
+    `SellableCurrency`, read at 51b91b5): a customer in Kenya — or with no
+    country — is billed in shillings and a `currency_code` is REFUSED; a
+    customer abroad is billed in their country's own currency when the books
+    carry it, else US dollars, unless a `currency_code` names another
+    sellable one; shillings abroad need a written reason.
+
+    {"country", "currency_code"} to send, or {"refuse": why} when the hub
+    cannot bill this customer in the currency they agreed — nothing is sent
+    then, so no order exists in a currency nobody accepted."""
+    country = (buyer_country or "").strip().upper() or None
+    ccy = (agreed_currency or HOME_CURRENCY).strip().upper()
+    abroad = bool(country) and country != HOME_COUNTRY
+    if not abroad:
+        if ccy != HOME_CURRENCY:
+            return {"refuse": "home_country_foreign_currency", "country": country, "currency": ccy}
+        return {"country": country, "currency_code": None}
+    if ccy == HOME_CURRENCY:
+        # a customer abroad billed in shillings is a person's decision, with a reason
+        return {"refuse": "abroad_home_currency", "country": country, "currency": ccy}
+    return {"country": country, "currency_code": ccy}
 
 
 # ── storage ──────────────────────────────────────────────────────────────────
@@ -282,6 +291,44 @@ class PgStore:
         if at is not None and at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)
         return at
+
+    async def buyer_country(self, db, person_id) -> str | None:
+        """Where the BUYER is, from their own record (services/geography): a
+        residence staff confirmed, else what they told us, else the country
+        of their number. None when nothing on the person places them."""
+        if person_id is None:
+            return None
+        from app.models.person import Person
+        from app.services import geography
+        async with self._session(db) as s:
+            p = await s.get(Person, person_id)
+        return geography.decide(p.state if p is not None else None).get("country_iso")
+
+    async def said_after_shown(self, db, channel: str, key: str, since: datetime,
+                               figures: list[str]) -> tuple[bool, list[str]]:
+        """(shown, words): was the revised figure SHOWN to the customer — an
+        outbound message of ours after `since` that carries one of `figures` —
+        and what they have written since that message, newest first."""
+        from sqlalchemy import select
+        from app.models.message import Message, MsgDirection
+        where = (Message.wa_id == key) if channel == "whatsapp" else (
+            (Message.channel == channel) & (Message.external_id == key))
+        async with self._session(db) as s:
+            rows = (await s.execute(
+                select(Message.direction, Message.text, Message.created_at, Message.media_type)
+                .where(where).where(Message.created_at >= since)
+                .order_by(Message.created_at.asc()).limit(60))).all()
+        shown_at = None
+        for direction, text, at, media in rows:
+            if direction == MsgDirection.outbound and media != "note" and text \
+                    and any(f and f in text.replace("\u00a0", " ") for f in figures):
+                shown_at = at
+                break
+        if shown_at is None:
+            return False, []
+        words = [str(t) for d, t, at, media in rows
+                 if d == MsgDirection.inbound and at > shown_at and t and media != "note"]
+        return True, list(reversed(words))
 
     async def order_row_id(self, db, hub_order_id) -> str | None:
         """The order record that already carries this hub order, if any."""
