@@ -1699,7 +1699,16 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
                              "confirmation and delivery), save it with capture_contact, "
                              "then call create_order again."}
 
-    country_iso = (resolve_country(order_wa_id) or {}).get("country_iso")
+    # WHERE THE BUYER IS decides what the hub bills them in (its
+    # SellableCurrency rule): their own record first — a residence staff
+    # confirmed, else what they told us — and the country of their number only
+    # when the record says nothing. A Kenyan number living abroad is abroad.
+    _phone_country = (resolve_country(order_wa_id) or {}).get("country_iso")
+    try:
+        country_iso = await _checkout.store().buyer_country(ctx.db, order_person_id) or _phone_country
+    except Exception:
+        _log.warning("buyer country not read for %s — using the number's", ctx.wa_id, exc_info=True)
+        country_iso = _phone_country
     catalog = await svc.catalog_items(ctx.db, ctx.redis)
 
     # EVERY line resolves to a hub row BEFORE anything is created (owner,
@@ -1732,7 +1741,7 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # apart from the buyer (the hub's customer is always the buyer).
     delivery = _checkout.clean_delivery(args.get("delivery"))
     _deliver_line = _checkout.delivery_words(delivery, buyer_name=first_name, buyer_phone=order_wa_id)
-    order_note = "; ".join(x for x in (notes, _deliver_line, (f"Pieces: {_pieces}" if _pieces else ""),
+    order_note = "; ".join(x for x in (notes, (f"Pieces: {_pieces}" if _pieces else ""),
                                        (f"Measurements on file: {figures}" if figures else ""))
                            if x)
     # Where the parcel goes, when the notes name a country or a Kenyan town:
@@ -1776,6 +1785,13 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # The total as QUOTED, in the customer's own currency — what they will hear;
     # the hub's figure below is the hub's own currency.
     _q_items, quoted_total = await _cart_display(cart, ctx)
+
+    # CAN THE HUB BILL THEM IN WHAT THEY AGREED? Asked before anything is
+    # created, by the hub's own rule (services/checkout.billing): an order in
+    # a currency nobody accepted is never made just to be held back.
+    bill = _checkout.billing(country_iso, ctx.currency)
+    if bill.get("refuse"):
+        return await _currency_cannot_be_billed(ctx, bill, quoted_total)
 
     # ── ONE CHECKOUT, ONE REQUEST ID (services/checkout) ─────────────────────
     # The attempt is written and committed BEFORE the hub is called. A timeout,
@@ -1836,8 +1852,9 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
                 # Everything the workshop and the rider must know, on the order.
                 measurement_note=(order_note or None),
                 client_request_id=request_id,
-                # what they agreed to pay in, and where it goes
-                currency=ctx.currency, delivery=(delivery or None),
+                # the currency they agreed (sent only for a customer abroad —
+                # the hub refuses it for one in Kenya), and where it goes
+                currency=bill.get("currency_code"), lead_note=_deliver_line,
             )
             _exc = None
             break
@@ -1913,10 +1930,7 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # the customer said yes to — checked before any link is given.
     review = _checkout.verify_total(
         quoted_total, ctx.currency, pushed.get("total_amount"), pushed.get("currency_code"),
-        ratio=_checkout.expected_ratio(pushed),
-        # the same cart in the hub's base currency (cart lines are priced in KES)
-        base_total=cartmod.cart_total(cart), base_currency="KES",
-        currency_requested=bool((settings.hub_checkout_currency_field or "").strip()))
+        ratio=_checkout.expected_ratio(pushed))
     _order_state = {"checkout": {
         "client_request_id": request_id,
         "accepted": {"total": quoted_total, "currency": ctx.currency},
@@ -1998,7 +2012,7 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
         "payment_url": order_url,   # legacy key — same durable destination
         "made_to_order_items": [l["name"] for l in pushed.get("production_lines", [])],
         "unmatched": pushed.get("unmatched") or [],
-        "note_on_order": order_note,
+        "note_on_order": "; ".join(x for x in (_deliver_line, order_note) if x),
     }
     if _promise_unread:
         result["offer_unverified"] = True
@@ -2061,6 +2075,66 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
 
 
 _LINK_KEYS = ("order_url", "payment_url")
+_ASKING_RE = re.compile(r"\?|\b(?:why|how come|what happened|explain|kwa ?nini|mbona|pourquoi)\b", re.IGNORECASE)
+
+
+def _figure_spellings(amount) -> list[str]:
+    """The ways a total reads in a message: 45,500 · 45500 · 45 500."""
+    try:
+        v = float(amount)
+    except (TypeError, ValueError):
+        return []
+    whole = int(v) if v == int(v) else None
+    out = {money.num(v) or ""}
+    if whole is not None:
+        out |= {f"{whole:,}", str(whole), f"{whole:,}".replace(",", " ")}
+    else:
+        out |= {f"{v:,.2f}", f"{v:.2f}"}
+    return [x for x in out if x]
+
+
+def _accepts(text: str) -> bool:
+    """Is this message a yes — and nothing that asks or refuses?"""
+    from app.agent import policy as _pol
+    from app.services.declines import customer_declined
+    t = (text or "").strip()
+    if not t or _ASKING_RE.search(t) or customer_declined(t):
+        return False
+    return _pol.customer_agreed([t], last=1)
+
+
+async def _currency_cannot_be_billed(ctx: ToolContext, bill: dict, quoted_total) -> dict:
+    """The hub cannot bill this customer in the currency they agreed (its
+    rule: Kenya pays in shillings; shillings abroad need a person's reason).
+    Nothing is created. The writer is told what to settle first."""
+    ccy, country = bill.get("currency"), bill.get("country")
+    if bill["refuse"] == "home_country_foreign_currency":
+        where = "Kenya" if country else "no country on record"
+        return {"error": f"no order was created — they agreed {ccy} {money.num(quoted_total) or quoted_total}, "
+                         f"but their record places them in {where}, and the shop bills that in KES.",
+                "order_placed": False,
+                "next_step": ("If they live outside Kenya, ask which country they are in and save it "
+                              "(capture_customer / capture_contact with the location), then call "
+                              "create_order again. If they are in Kenya, give the total in KES from "
+                              "get_cart, get their yes to THAT figure, then call create_order. Never "
+                              "send a link for a currency they did not agree.")}
+    told = False
+    try:
+        told = await _team_note(
+            ctx, kind="currency_needs_a_person",
+            title="💱 Order abroad in KES — needs your decision",
+            text=(f"💱 This customer is recorded in {country} and agreed to pay in KES "
+                  f"({money.num(quoted_total) or quoted_total}). The hub bills a customer abroad in KES "
+                  "only with a stated reason, so Neema has NOT placed the order. Please place it with "
+                  "the reason, or requote them in their own currency."),
+            body=f"KES order abroad — {ctx.wa_id}")
+    except Exception:
+        _log.warning("currency note failed for %s", ctx.wa_id, exc_info=True)
+    return {"error": f"no order was created — a customer in {country} paying in KES needs a colleague's "
+                     "approval in the shop system.",
+            "order_placed": False, "team_told": told,
+            "next_step": ("Tell them a colleague will confirm the order and how to pay, here. Do not "
+                          "give an order number or a link.")}
 
 
 def _fmt_money(ccy, amount) -> str:
@@ -2082,14 +2156,7 @@ def _shown_result(result: dict, review: dict | None) -> dict:
     if rv.get("kind") == "amount":
         expected = rv.get("expected", acc.get("total"))
         diff = rv.get("difference") or 0
-        # in the currency they were quoted; the hub's own figure beside it
-        # when the hub recorded the order in another
-        if rv.get("revised") is not None:
-            order_total = (f"about {_fmt_money(acc.get('currency'), rv['revised'])} "
-                           f"({_fmt_money(hub.get('currency'), hub.get('total'))})")
-            diff_ccy = acc.get("currency")
-        else:
-            order_total, diff_ccy = _fmt_money(hub.get("currency"), hub.get("total")), hub.get("currency")
+        order_total, diff_ccy = _fmt_money(hub.get("currency"), hub.get("total")), hub.get("currency")
         out["total_changed"] = {
             "accepted": _fmt_money(acc.get("currency"), expected),
             "order_total": order_total,
@@ -2169,16 +2236,26 @@ async def _revised_total_step(ctx: ToolContext) -> dict | None:
         waiting = await _checkout.awaiting_total(ctx.db, ctx.channel, str(ctx.wa_id))
         if waiting is None:
             return None
-        said_at = await _checkout.store().latest_inbound_at(ctx.db, ctx.channel, str(ctx.wa_id))
+        review = dict(waiting.get("review") or {})
+        _hub_total = (review.get("hub") or {}).get("total")
+        shown, words = await _checkout.store().said_after_shown(
+            ctx.db, ctx.channel, str(ctx.wa_id), waiting.get("completed_at") or _checkout.now(),
+            _figure_spellings(_hub_total))
     except Exception:
         _log.warning("revised-total check failed for %s", ctx.wa_id, exc_info=True)
         return None
-    from app.agent import policy as _pol
-    review = dict(waiting.get("review") or {})
-    after = said_at is not None and waiting.get("completed_at") is not None and said_at > waiting["completed_at"]
-    if not (after and _pol.customer_agreed(await _recent_customer_words(ctx, limit=2), last=2)):
+    # THEIR YES MUST BE TO THIS FIGURE (second review, 2026-11-30: a "yes"
+    # given to the ORIGINAL price released the link when the customer only
+    # asked "why did it change?"). It counts only when the revised total has
+    # been shown to them in a message of ours, and their newest message since
+    # is a yes — not a question, not a no.
+    if not (shown and words and _accepts(words[0])):
         out = _shown_result(dict(waiting.get("result") or {}), review)
         out["already_created"] = True
+        if shown and words:
+            out["customer_has_not_accepted"] = (
+                "Their last message is not a yes to the revised total. Answer what they asked, "
+                "state the revised total again, and ask plainly whether to go ahead at it.")
         return out
     review["confirmed_at"] = _checkout.now().isoformat()
     await _checkout.store().save(ctx.db, waiting["id"], review=review)
@@ -2199,9 +2276,7 @@ async def _revised_total_step(ctx: ToolContext) -> dict | None:
     hub = review.get("hub") or {}
     out["already_created"] = True
     out["revised_total_confirmed"] = True
-    out["say_total_as"] = (_fmt_money((review.get("accepted") or {}).get("currency"), review["revised"])
-                           if review.get("revised") is not None
-                           else _fmt_money(hub.get("currency"), hub.get("total")))
+    out["say_total_as"] = _fmt_money(hub.get("currency"), hub.get("total"))
     out["next_step"] = ("They confirmed the revised total. Give the order number and the order link, "
                         f"and state the total as {out['say_total_as']}.")
     return out

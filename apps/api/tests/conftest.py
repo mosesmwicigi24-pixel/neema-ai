@@ -43,6 +43,8 @@ class MemoryCheckoutStore:
         self.rows: dict = {}
         self.inbound_at = None          # when the customer last wrote
         self.order_rows: dict = {}      # hub order id -> order record id
+        self.country = None             # where the buyer's own record places them
+        self.shown, self.words_since_shown = False, []
 
     async def open_pending(self, db, channel, key):
         return next((dict(r) for r in self.rows.values()
@@ -89,6 +91,12 @@ class MemoryCheckoutStore:
 
     async def order_row_id(self, db, hub_order_id):
         return self.order_rows.get(hub_order_id)
+
+    async def buyer_country(self, db, person_id):
+        return self.country                 # None = nothing on record: the number's country is used
+
+    async def said_after_shown(self, db, channel, key, since, figures):
+        return self.shown, list(self.words_since_shown)
 
 
 @pytest.fixture(autouse=True)
