@@ -2647,13 +2647,11 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
 
     if location and person is not None:
         from app.services import profile_guard as _guard
-        _held = await users_for_person(ctx.db, ident.person_id)
-        if _guard.confirmed("location", person.state, *[u.state for u in (_held or [])]):
-            _kept = ((person.state or {}).get("location")
-                     or next((u.location for u in (_held or []) if u.location), "") or "")
-            if location != _kept:
-                out["location_note"] = f"Staff confirmed their location as \"{_kept}\"; kept."
-                location = ""
+        # a colleague's confirmed location is marked on the person (routers/crm)
+        _pst = getattr(person, "state", None) or {}
+        if _guard.confirmed("location", _pst) and location != (_pst.get("location") or ""):
+            out["location_note"] = f"Staff confirmed their location as \"{_pst.get('location') or ''}\"; kept."
+            location = ""
     if location and person is not None:
         from sqlalchemy.orm.attributes import flag_modified
         from app.core.countries import iso_from_text as _iso_txt, name_for_iso, flag_url_for
