@@ -589,7 +589,7 @@ async def apply_order_state(db, event: dict) -> dict:
     record already holds — nothing is undone and nobody is told old news.
     """
     from sqlalchemy.orm.attributes import flag_modified
-    out = {"mirrored": False, "stale": False, "match": "none", "order": None}
+    out = {"mirrored": False, "stale": False, "match": "none", "order": None, "paid_before": False}
     number = (event.get("order_number") or "").strip()
     if not number and not event.get("hub_order_id"):
         return out
@@ -605,6 +605,13 @@ async def apply_order_state(db, event: dict) -> dict:
     now = datetime.now(timezone.utc)
     own_dim, own_val = _IMPLIES.get(event.get("type") or "", (None, None))
     changed = False
+    # was this order already known to be paid before this event? (the hub
+    # reports a staff-recorded payment only as the state riding another event)
+    _first = out["order"] or (rows[0] if rows else None)
+    _prev = (((_first.state or {}).get("hub_seen") or {}).get("payment") or {}).get("v") \
+        if _first is not None and isinstance(_first.state, dict) else None
+    _prev = _prev or (getattr(_first, "hub_payment_status", None) if _first is not None else None)
+    out["paid_before"] = _PAY_RANK.get(str(_prev or "").lower(), 0) >= 2
     for r in rows:
         st = dict(r.state or {})
         seen = dict(st.get("hub_seen") or {})
