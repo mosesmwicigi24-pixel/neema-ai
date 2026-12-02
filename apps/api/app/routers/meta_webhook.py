@@ -123,6 +123,14 @@ async def receive_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         await _capture_comment_events(db, channel, payload, redis=redis)
     except Exception as exc:
         _log.warning("meta comment capture failed (%s) — acking anyway: %s", channel, exc)
+    if settings.meta_app_secret and payload.get("object") == "page":
+        from app.services import facebook_reply_edits
+        try:
+            await facebook_reply_edits.capture(db, redis, payload, _own_page_ids())
+        except Exception:
+            await db.rollback()
+            _log.exception("Facebook reply edit sync failed; Meta can redeliver")
+            return Response(status_code=502)
 
     return PlainTextResponse("EVENT_RECEIVED")
 
@@ -829,6 +837,8 @@ async def _capture_comment_events(db: AsyncSession, channel: str, payload: dict,
                 except Exception:
                     _log.warning("live check failed for %s — treating as a normal post",
                                  c.get("post_id"), exc_info=True)
+            if c.get("page_id"):
+                ctx = {**(ctx or {}), "page_id": c["page_id"]}
             c["post_context"] = ctx           # rides into the engage → AI reply path
 
             ident = await resolve_or_create_person(

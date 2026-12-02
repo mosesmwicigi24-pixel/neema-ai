@@ -1125,18 +1125,25 @@ async def save_outbound_message(db, redis, wa_id: str, text: str,
 
 async def save_outbound_channel_message(db, redis, channel: str, external_id: str, text: str,
                                         reply_to_comment_id: str | None = None,
-                                        raw_meta: dict | None = None) -> None:
+                                        raw_meta: dict | None = None, *,
+                                        provider_reply_id: str | None = None,
+                                        page_id: str | None = None) -> None:
     """Persist an AI outbound reply for a non-WhatsApp channel (Messenger/IG/FB) and
     broadcast it, so it shows in the unified inbox. Keyed on (channel, external_id).
     Pass reply_to_comment_id for a PUBLIC comment reply so the inbox can thread it
     under the comment it answers (stored on comment_context.reply_to)."""
     from app.services.channel import get_or_create_conversation
     conv = await get_or_create_conversation(db, channel, external_id)
+    context = {"reply_to": reply_to_comment_id} if reply_to_comment_id else None
+    if channel == "facebook" and context and page_id and provider_reply_id:
+        from app.services.facebook_reply_edits import initial_text
+        text = await initial_text(db, redis, page_id, reply_to_comment_id, provider_reply_id, text)
+        context["page_id"] = page_id
     db.add(Message(
         channel=channel, external_id=external_id, wa_id=None,
         person_id=conv.person_id, conversation_id=conv.id,
         direction=MsgDirection.outbound, sender=MsgSender.ai, text=text,
-        comment_context=({"reply_to": reply_to_comment_id} if reply_to_comment_id else None),
+        comment_context=context, waba_msg_id=provider_reply_id,
         raw_meta=raw_meta,
     ))
     conv.last_message_at = datetime.now(timezone.utc)

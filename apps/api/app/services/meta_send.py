@@ -218,7 +218,7 @@ def sanitize_public_comment(text: str) -> tuple[str, list[str]]:
 
 
 async def reply_to_comment(comment_id: str, text: str, page_id: str | None = None,
-                           channel: str = "facebook") -> None:
+                           channel: str = "facebook") -> str | None:
     """Public reply posted under a Facebook/Instagram comment.
 
     NO OUTBOUND LINKS EVER LEAVE HERE — see `sanitize_public_comment`. This is
@@ -237,8 +237,10 @@ async def reply_to_comment(comment_id: str, text: str, page_id: str | None = Non
             "public comments must be link-free; fix the source that composed it",
             len(removed), comment_id, channel, removed)
     edge = "replies" if channel == "instagram" else "comments"
-    await _graph_post(f"{comment_id}/{edge}", {"message": safe},
-                      "reply to comment", page_id=page_id)
+    posted = await _graph_post(f"{comment_id}/{edge}", {"message": safe},
+                               "reply to comment", page_id=page_id)
+    reply_id = (posted or {}).get("id")
+    return str(reply_id) if reply_id else None
 
 
 async def like_comment(comment_id: str, page_id: str | None = None,
