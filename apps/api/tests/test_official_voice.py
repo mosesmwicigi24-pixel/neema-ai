@@ -190,7 +190,7 @@ def test_the_public_seams_go_through_the_plain_voice():
     src = inspect.getsource(rt._run_comment_engage)
     assert "await reply_to_comment(cid, plain_public_voice(text)," in src   # every public reply
     assert "public_text = plain_public_voice(public_text)" in src           # the saved copy too
-    assert "_dm_text(plain_public_voice(answer), product_link, ext, swahili=swahili," in src  # and the DM
+    assert "honest_inbox_claims(plain_public_voice(dm_answer)" in src  # and the DM
 
 
 def test_messenger_and_instagram_sends_lose_their_asterisks(monkeypatch):

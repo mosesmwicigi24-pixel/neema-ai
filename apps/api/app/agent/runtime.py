@@ -157,17 +157,9 @@ def _public_comment_addendum(currency: str = "USD") -> str:
         "KNOW the answer is a lost sale and reads as a brush-off to everyone "
         "watching. Deflect only what you truly cannot do here.\n"
         "- PUBLIC PRIVACY: never ask for a phone number, address or payment "
-        "details in a public comment. Settle the ORDER here — item, colour, "
-        "quantity, their city — and when it's settled, point at the private "
-        "message that was already sent alongside: 'I've also sent you a private "
-        "message — drop your number there and we'll arrange delivery.' Say it "
-        "once, at the close, never as a substitute for answering. "
-        "ON YOUR FIRST REPLY TO A COMMENTER (owner, 2026-12-02): after the "
-        "answer, close by pointing at that private message and what to send "
-        "there — 'I've sent you a private message: tell us there where you are "
-        "and the WhatsApp number we can reach you on, and we'll arrange "
-        "delivery.' That is how the conversation continues and how we follow "
-        "up. The place and the number are asked for IN THE PRIVATE MESSAGE, "
+        "details in a public comment. Discuss the item, colour and quantity here. "
+        "Answer the public question directly. The application adds the private "
+        "message pointer after the send. The place and the number are asked for IN THE PRIVATE MESSAGE, "
         "never in public, and never to choose a currency. If THEY post "
         "their number publicly themselves, call capture_contact with it and "
         "carry on — never scold, never make it awkward.\n"
@@ -5549,14 +5541,13 @@ _DM_CONTACT_ASK_SW = ("Ili tukufuatilie: uko wapi, na tunaweza kukupata kwa namb
 
 
 def _already_asks_contact(text: str) -> bool:
-    """The answer itself already asks for their number — do not ask twice."""
-    low = (text or "").lower()
-    return any(w in low for w in ("whatsapp number", "your number", "phone number",
-                                  "nambari ya whatsapp", "nambari yako", "namba yako"))
+    return bool(re.search(r"\b(?:what|which|share|send|provide|tell us)\b[^.!?\n]{0,75}"
+                          r"\b(?:whatsapp number|your number|phone number)\b|"
+                          r"\b(?:nambari gani|namba gani|nambari yako|namba yako)\b", text, re.I))
 
 
 def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False,
-             ask_contact: bool = False) -> str:
+             ask_contact: bool = False, *, need_location: bool = True, need_phone: bool = True) -> str:
     """The DM: the answer and THE product link — nothing after. The answer
     already ends on the order pull ("Kindly place your order now and let us
     know how many you need and how soon"), and a second line after it ("Tell
@@ -5572,12 +5563,42 @@ def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False,
         # WhatsApp number — it is how the conversation continues and how we
         # follow up. Asked HERE, in private, never in the public comment; and
         # before the link, so the message still ends on it.
-        ask = _DM_CONTACT_ASK_SW if swahili else _DM_CONTACT_ASK
-        if not _already_asks_contact(body):
+        need_phone = need_phone and not _already_asks_contact(body)
+        need_location = need_location and not re.search(
+            r"\b(?:where are you (?:writing )?from|where are you based|uko wapi|unaandika kutoka wapi)\b", body, re.I)
+        if need_location and need_phone:
+            ask = _DM_CONTACT_ASK_SW if swahili else _DM_CONTACT_ASK
+        elif need_location:
+            ask = "Unaandika kutoka wapi?" if swahili else "Where are you writing from?"
+        elif need_phone:
+            ask = "Tunaweza kukupata kwa nambari gani ya WhatsApp?" if swahili else "Which WhatsApp number can we reach you on?"
+        else:
+            ask = ""
+        if ask:
             body = f"{body}\n\n{ask}"
     if not product_link:
         return body
     return f"{body}\n\n{lead} 👉 {product_link}"
+
+
+async def _missing_comment_contact(channel: str, ext: str) -> tuple[bool, bool]:
+    from app.database import AsyncSessionLocal
+    from app.models.person import Identity, Identifier, Person
+
+    async with AsyncSessionLocal() as db:
+        row = (await db.execute(select(Identity.person_id, Person.state)
+                                .join(Person, Person.id == Identity.person_id)
+                                .where(Identity.channel == channel, Identity.external_id == ext))).first()
+        if row is None:
+            return False, False
+        person_id, state = row
+        state = state or {}
+        phone = (await db.execute(select(Identifier.id).where(
+            Identifier.person_id == person_id, Identifier.type == "phone").limit(1))).scalar_one_or_none()
+        linked = (await db.execute(select(Identity.id).where(
+            Identity.person_id == person_id, Identity.channel == "whatsapp").limit(1))).scalar_one_or_none()
+        return not bool(state.get("location")), not bool(
+            phone or linked or state.get("unverified_whatsapp"))
 
 
 def _comment_public_reply(answer: str, dm_sent: bool, name_tag: str, seed: str,
@@ -7255,25 +7276,61 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
         product_link = ""
     # Goodwill opens no DM — unless the post sells a product, where the link is
     # the most useful thing we can hand them.
-    if answer and (plan["dm"] or product_link):
-        # where they are and a WhatsApp number: asked on the FIRST private
-        # message to a commenter, never under a campaign post (a giveaway
-        # guest is not a lead to chase)
-        _ask_contact = (not campaign) and await _first_contact(channel, ext)
-        dm_text = _dm_text(plain_public_voice(answer), product_link, ext, swahili=swahili,
-                           ask_contact=_ask_contact)
+    dm_answer = answer
+    priced_currency = None
+    if free_ask and not held_issues and matched and _trusted and (
+            _caption_tokens(_known_product.get("name") or "") == _caption_tokens(matched.get("name") or "")):
+        from app.agent.review import item_issues
+        if not item_issues(prompt_text, matched):
+            try:
+                async with AsyncSessionLocal() as _dm_db:
+                    priced_currency = (await _meta_market(_dm_db, channel, ext))[0]
+                kes = matched.get("price_kes") or matched.get("price")
+                usd = matched.get("price_usd")
+                variants = _variant_floor(matched)
+                if variants:
+                    kes, usd = variants
+                price = _public_price_text(kes, usd, priced_currency)
+                if price:
+                    if variants or matched.get("price_from") or _known_product.get("price_from"):
+                        price = ("kuanzia " if swahili else "from ") + price
+                    dm_answer = f"{matched['name']} {'ni' if swahili else 'is'} {price}."
+            except Exception:
+                _log.warning("Verified comment price unavailable for private reply", exc_info=True)
+
+    if dm_answer and (plan["dm"] or product_link or free_ask):
+        contact_claim = False
+        key = f"comment:private-contact:{channel}:{comment.get('page_id') or '-'}:{ext}"
         try:
-            # A contact who asked not to be messaged gets the public reply
-            # only — never a DM (audit verification, 2026-11-06).
             if not await _comment_dm_allowed(redis, channel, ext):
                 raise _OptedOut()
-            await send_private_reply(cid, dm_text, page_id=comment.get("page_id"),
-                                     channel=channel)
-            dm_sent = True
+            need_location, need_phone = False, False
+            if not campaign and not is_live and intent == "high" and redis is not None:
+                try:
+                    need_location, need_phone = await _missing_comment_contact(channel, ext)
+                    if need_location or need_phone:
+                        contact_claim = bool(await redis.set(key, "pending", nx=True, ex=30 * 86400))
+                except Exception:
+                    _log.warning("Private contact request eligibility unavailable", exc_info=True)
+            if answer or contact_claim:
+                from app.agent.voice import honest_inbox_claims
+                private_answer = honest_inbox_claims(plain_public_voice(dm_answer), dm_sent=False,
+                                                     link_sent=False, swahili=swahili)
+                dm_text = _dm_text(private_answer, product_link, ext, swahili=swahili, ask_contact=contact_claim,
+                                   need_location=need_location, need_phone=need_phone)
+                await send_private_reply(cid, dm_text, page_id=comment.get("page_id"), channel=channel)
+                dm_sent = True
+                if contact_claim:
+                    await redis.set(key, "accepted")
         except _OptedOut:
             _log.info("comment DM skipped for %s/…%s: opted out, or the preference could not be read",
                       channel, str(ext)[-4:])
         except Exception as exc:
+            if contact_claim and not dm_sent and not isinstance(exc, svc.SendOutcomeUnknown):
+                try:
+                    await redis.delete(key)
+                except Exception:
+                    _log.warning("Private contact request claim could not be released", exc_info=True)
             # Now that the public comment is unconditionally link-free, the
             # private reply is the ONLY route the storefront link has. A failure
             # here is a lost sale path, not a cosmetic miss — it used to be
@@ -7287,7 +7344,7 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     # answer was written before the attempt above. Dropped words are recorded.
     if answer:
         from app.agent.voice import honest_inbox_claims as _hic
-        _honest = _hic(answer, dm_sent=dm_sent, link_sent=bool(dm_sent and product_link),
+        _honest = _hic(answer, dm_sent=dm_sent and campaign, link_sent=bool(dm_sent and product_link and campaign),
                        swahili=swahili)
         if _honest != answer:
             _log.info("comment %s: private-message claim corrected (dm_sent=%s)", cid, dm_sent)
@@ -7360,8 +7417,8 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     _vfloor = _variant_floor(matched)
     if _vfloor is not None:
         _kes, _usd = _vfloor
-    _ccy = "USD"
-    if not answer and product_name and (_kes or _usd):
+    _ccy = priced_currency or "USD"
+    if not priced_currency and not answer and product_name and (_kes or _usd):
         try:
             async with AsyncSessionLocal() as _db3:
                 _ccy = (await _meta_market(_db3, channel, ext))[0]
@@ -7399,6 +7456,10 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
                                         swahili=swahili, made_to_order=made_to_order,
                                         ask_which=ask_which, set_items=set_items,
                                         bundle=is_bundle, kind=kind, ask=ask)
+    if dm_sent and not campaign:
+        pointer = ("Nimekutumia ujumbe wa faragha ili tuendelee huko."
+                   if swahili else "I’ve sent you a private message so we can continue there.")
+        public_text = f"{public_text}\n\n{pointer}"
     if campaign and not answer:
         # The host's lines, by what they wrote (owner, 2026-09-26).
         public_text = _campaign_canned(comment_text, kind, ask, name_tag, ext, swahili)
