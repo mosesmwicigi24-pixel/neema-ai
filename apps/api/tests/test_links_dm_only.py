@@ -57,7 +57,7 @@ def test_the_first_private_message_asks_where_they_are_and_for_a_whatsapp_number
                                                      ask_contact=True)
     # an answer that already asks for the number is not followed by a second ask
     once = rt._dm_text("It is $60. Which WhatsApp number can we use?", "", "s", ask_contact=True)
-    assert once == "It is $60. Which WhatsApp number can we use?"
+    assert once == "It is $60. Which WhatsApp number can we use?\n\nWhere are you writing from?"
     # and without the flag nothing is added (a later reply, a campaign post)
     assert rt._dm_text("It is $60.", _LINK, "s") == f"It is $60.\n\nOrder here 👉 {_LINK}"
 
@@ -65,10 +65,10 @@ def test_the_first_private_message_asks_where_they_are_and_for_a_whatsapp_number
 def test_the_public_reply_points_to_the_private_message_for_place_and_number():
     import inspect
     src = inspect.getsource(rt)
-    assert "ON YOUR FIRST REPLY TO A COMMENTER (owner, 2026-12-02)" in src
+    assert "application adds the private" in src
     assert "never in public, and never to choose a currency" in src
     assert "never ask for a phone number, address or payment" in src      # the privacy rule stands
-    assert "ask_contact=_ask_contact" in src and "(not campaign) and await _first_contact(channel, ext)" in src
+    assert "ask_contact=contact_claim" in src and 'if dm_sent and not campaign:' in src
 
 
 def test_dm_without_a_product_stays_clean():
@@ -145,7 +145,7 @@ def test_the_send_boundary_guard_backs_all_of_this_up():
 
 def test_comment_flow_builds_the_dm_after_the_product():
     src = inspect.getsource(rt._run_comment_engage)
-    assert "_dm_text(plain_public_voice(answer), product_link, ext, swahili=swahili," in src
+    assert "_dm_text(private_answer, product_link, ext, swahili=swahili," in src
     # The product/link resolution must happen ABOVE the DM send — otherwise
     # there is no link to put in the message.
     dm_call = src.index("await send_private_reply(")   # the call, not the import

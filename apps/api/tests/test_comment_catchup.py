@@ -316,6 +316,42 @@ class World:
         return asyncio.run(cc.staff_replied(self.r, "facebook", "u1", cid))
 
 
+@pytest.mark.parametrize("outcome", ["accepted", "partial", "refused", "unknown", "opt_out"])
+def test_verified_price_replies_invite_private_contact_only_on_accepted_send(monkeypatch, outcome):
+    from app.services import messaging, meta_send
+
+    w = World(monkeypatch, identity={"name": "Golden Communion Tray", "source": "caption",
+                                    "slug": "golden-communion-tray", "price": 22000, "price_usd": 220})
+    attempts = []
+
+    async def allowed(*args):
+        return outcome != "opt_out"
+
+    async def missing(*args):
+        return (outcome != "partial", True)
+
+    async def send(cid, body, **kwargs):
+        attempts.append(body)
+        if outcome == "refused":
+            raise RuntimeError("provider refused")
+        if outcome == "unknown":
+            raise messaging.SendOutcomeUnknown("timed out after write")
+
+    monkeypatch.setattr(rt, "_comment_dm_allowed", allowed)
+    monkeypatch.setattr(rt, "_missing_comment_contact", missing)
+    monkeypatch.setattr(meta_send, "send_private_reply", send)
+    w.says("c1", "I need price pls", caption=GOLDEN_TRAY_POST)
+    w.says("c2", "I need price pls", caption=GOLDEN_TRAY_POST)
+
+    assert not w.turns
+    assert len(attempts) == {"accepted": 1, "partial": 1, "refused": 2, "unknown": 1, "opt_out": 0}[outcome]
+    if attempts:
+        assert all("Golden Communion Tray is KES 22,000" in body and "WhatsApp number" in body for body in attempts)
+        assert ("where are you writing from" in attempts[0].lower()) == (outcome != "partial")
+    pointers = sum("private message" in text for _, text in w.public)
+    assert pointers == (1 if outcome in {"accepted", "partial"} else 0)
+
+
 def test_a_refused_holding_line_is_tried_again_and_lands_once(monkeypatch):
     w = World(monkeypatch)
     w.reject_sends = 1
