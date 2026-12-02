@@ -161,7 +161,14 @@ def _public_comment_addendum(currency: str = "USD") -> str:
         "quantity, their city — and when it's settled, point at the private "
         "message that was already sent alongside: 'I've also sent you a private "
         "message — drop your number there and we'll arrange delivery.' Say it "
-        "once, at the close, never as a substitute for answering. If THEY post "
+        "once, at the close, never as a substitute for answering. "
+        "ON YOUR FIRST REPLY TO A COMMENTER (owner, 2026-12-02): after the "
+        "answer, close by pointing at that private message and what to send "
+        "there — 'I've sent you a private message: tell us there where you are "
+        "and the WhatsApp number we can reach you on, and we'll arrange "
+        "delivery.' That is how the conversation continues and how we follow "
+        "up. The place and the number are asked for IN THE PRIVATE MESSAGE, "
+        "never in public, and never to choose a currency. If THEY post "
         "their number publicly themselves, call capture_contact with it and "
         "carry on — never scold, never make it awkward.\n"
         "- CAPTURE AND BUILD AS YOU GO: a stated name, city, church, role or "
@@ -5534,7 +5541,21 @@ def _pick(pool: list, seed: str) -> str:
     return pool[i]
 
 
-def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False) -> str:
+_DM_CONTACT_ASK = ("So we can follow up with you: where are you writing from, and which "
+                   "WhatsApp number can we reach you on?")
+_DM_CONTACT_ASK_SW = ("Ili tukufuatilie: uko wapi, na tunaweza kukupata kwa nambari gani "
+                      "ya WhatsApp?")
+
+
+def _already_asks_contact(text: str) -> bool:
+    """The answer itself already asks for their number — do not ask twice."""
+    low = (text or "").lower()
+    return any(w in low for w in ("whatsapp number", "your number", "phone number",
+                                  "nambari ya whatsapp", "nambari yako", "namba yako"))
+
+
+def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False,
+             ask_contact: bool = False) -> str:
     """The DM: the answer and THE product link — nothing after. The answer
     already ends on the order pull ("Kindly place your order now and let us
     know how many you need and how soon"), and a second line after it ("Tell
@@ -5544,9 +5565,18 @@ def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False) -
     external links, so the private message is where the storefront link
     travels. `seed` is kept for the callers' signature."""
     lead = "Agiza hapa" if swahili else "Order here"
+    body = answer.strip()
+    if ask_contact:
+        # Owner, 2026-12-02: the first reply asks where they are and for a
+        # WhatsApp number — it is how the conversation continues and how we
+        # follow up. Asked HERE, in private, never in the public comment; and
+        # before the link, so the message still ends on it.
+        ask = _DM_CONTACT_ASK_SW if swahili else _DM_CONTACT_ASK
+        if not _already_asks_contact(body):
+            body = f"{body}\n\n{ask}"
     if not product_link:
-        return answer.strip()
-    return f"{answer.strip()}\n\n{lead} 👉 {product_link}"
+        return body
+    return f"{body}\n\n{lead} 👉 {product_link}"
 
 
 def _comment_public_reply(answer: str, dm_sent: bool, name_tag: str, seed: str,
@@ -7222,7 +7252,12 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     # Goodwill opens no DM — unless the post sells a product, where the link is
     # the most useful thing we can hand them.
     if answer and (plan["dm"] or product_link):
-        dm_text = _dm_text(plain_public_voice(answer), product_link, ext, swahili=swahili)
+        # where they are and a WhatsApp number: asked on the FIRST private
+        # message to a commenter, never under a campaign post (a giveaway
+        # guest is not a lead to chase)
+        _ask_contact = (not campaign) and await _first_contact(channel, ext)
+        dm_text = _dm_text(plain_public_voice(answer), product_link, ext, swahili=swahili,
+                           ask_contact=_ask_contact)
         try:
             # A contact who asked not to be messaged gets the public reply
             # only — never a DM (audit verification, 2026-11-06).

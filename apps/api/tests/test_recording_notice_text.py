@@ -13,8 +13,10 @@ def test_default_notice_is_english_then_swahili():
     assert "\n\n" in text
 
 
-def test_production_compose_switches_the_notice_on():
+def test_production_compose_keeps_the_notice_off():
+    """Owner, 2026-12-02: no message after a call — written or spoken."""
     path = os.path.join(os.path.dirname(__file__), "..", "..", "..", "docker-compose.vps.yml")
     src = open(path, encoding="utf-8").read()
-    assert 'CALL_RECORDING_NOTICE_ENABLED: "true"' in src
+    assert 'CALL_RECORDING_NOTICE_ENABLED: "false"' in src
+    assert 'CALL_RECORDING_NOTICE_ENABLED: "true"' not in src
     assert 'CALL_META_TRANSCRIPTION: "false"' in src     # the spoken notice stays off
