@@ -5568,6 +5568,8 @@ def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False,
         # follow up. Asked HERE, in private, never in the public comment; and
         # before the link, so the message still ends on it.
         need_phone = need_phone and not _already_asks_contact(body)
+        need_location = need_location and not re.search(
+            r"\b(?:where are you (?:writing )?from|where are you based|uko wapi|unaandika kutoka wapi)\b", body, re.I)
         if need_location and need_phone:
             ask = _DM_CONTACT_ASK_SW if swahili else _DM_CONTACT_ASK
         elif need_location:
@@ -7276,19 +7278,20 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     # Goodwill opens no DM — unless the post sells a product, where the link is
     # the most useful thing we can hand them.
     dm_answer = answer
+    priced_currency = None
     if free_ask and not held_issues and matched and _trusted and (
             _caption_tokens(_known_product.get("name") or "") == _caption_tokens(matched.get("name") or "")):
         from app.agent.review import item_issues
         if not item_issues(prompt_text, matched):
             try:
                 async with AsyncSessionLocal() as _dm_db:
-                    currency = (await _meta_market(_dm_db, channel, ext))[0]
+                    priced_currency = (await _meta_market(_dm_db, channel, ext))[0]
                 kes = matched.get("price_kes") or matched.get("price")
                 usd = matched.get("price_usd")
                 variants = _variant_floor(matched)
                 if variants:
                     kes, usd = variants
-                price = _public_price_text(kes, usd, currency)
+                price = _public_price_text(kes, usd, priced_currency)
                 if price:
                     if variants or matched.get("price_from") or _known_product.get("price_from"):
                         price = ("kuanzia " if swahili else "from ") + price
@@ -7415,8 +7418,8 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     _vfloor = _variant_floor(matched)
     if _vfloor is not None:
         _kes, _usd = _vfloor
-    _ccy = "USD"
-    if not answer and product_name and (_kes or _usd):
+    _ccy = priced_currency or "USD"
+    if not priced_currency and not answer and product_name and (_kes or _usd):
         try:
             async with AsyncSessionLocal() as _db3:
                 _ccy = (await _meta_market(_db3, channel, ext))[0]
