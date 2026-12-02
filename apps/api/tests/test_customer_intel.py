@@ -189,7 +189,8 @@ def test_dedupe_plan_merges_only_on_overwhelming_evidence():
     wa = {"id": "u1", "wa_id": "254700000001", "phone": None, "person_id": "pA",
           "name": "Bishop Elias", "merged": False, "is_wa": True}
     social_same = {"id": "u2", "wa_id": "2647945332506541", "phone": "+254700000001",
-                   "person_id": "pB", "name": "Elias FB", "merged": False, "is_wa": False}
+                   "person_id": "pB", "name": "Elias FB", "merged": False, "is_wa": False,
+                   "verified_phone": True}
     social_linked = {"id": "u3", "wa_id": "8888888877776666", "phone": "+254700000001",
                      "person_id": "pA", "name": "Already linked", "merged": False, "is_wa": False}
     tombstone = {"id": "u4", "wa_id": "9999999988887777", "phone": "+254700000001",
@@ -199,6 +200,8 @@ def test_dedupe_plan_merges_only_on_overwhelming_evidence():
     assert merges[0]["primary"]["id"] == "u1"            # WhatsApp anchor survives
     assert merges[0]["secondary"]["id"] == "u2"          # linked + tombstoned skipped
     assert review == []
+    merges, review = build_plan([wa, {**social_same, "verified_phone": False}])
+    assert merges == [] and len(review) == 1
 
 
 def test_dedupe_plan_sends_anchorless_groups_to_review():
