@@ -7343,7 +7343,7 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
             except Exception:
                 _log.warning("Verified comment price unavailable for private reply", exc_info=True)
 
-    if dm_answer and (plan["dm"] or product_link or free_ask or (wait_for_selection and not campaign)):
+    if dm_answer and (plan["dm"] or product_link or free_ask):
         contact_claim = False
         key = f"comment:private-contact:{channel}:{comment.get('page_id') or '-'}:{ext}"
         try:
