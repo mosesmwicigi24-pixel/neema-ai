@@ -49,7 +49,7 @@ def _candidates(text: str) -> list[str]:
 async def run(apply: bool) -> None:
     mode = "APPLY" if apply else "DRY RUN (pass --apply to save)"
     print(f"── contact backfill · {mode} ──")
-    found = linked = names_fixed = id_links = 0
+    found = names_fixed = id_links = 0
     async with AsyncSessionLocal() as db:
         idents = (await db.execute(select(Identity).where(
             Identity.channel.in_(META)))).scalars().all()
@@ -185,12 +185,13 @@ async def run(apply: bool) -> None:
             wa_match = (await db.execute(select(Identity).where(
                 Identity.channel == "whatsapp",
                 Identity.external_id == e164.lstrip("+")))).scalar_one_or_none()
-            action = "phone saved" + (" + LINK to existing WhatsApp person" if wa_match else "")
+            conflict = wa_match is not None and wa_match.person_id != ident.person_id
+            action = "needs verification" if conflict else "self-reported phone"
             who = (person.display_name if person else None) or ident.external_id
             print(f"{ident.channel}/{who}: found {e164} (region {region}, "
                   f"location '{location or '-'}') → {action}")
 
-            if not apply:
+            if not apply or conflict:
                 continue
             from app.services.reconcile import attach_identifier
             await attach_identifier(db, ident.person_id, "phone", e164,
@@ -198,19 +199,9 @@ async def run(apply: bool) -> None:
                                     confidence="self_reported")
             if user is not None and not user.phone:
                 user.phone = e164
-            if wa_match is not None and wa_match.person_id != ident.person_id:
-                from app.services.merge import merge_persons
-                try:
-                    await merge_persons(db, primary_person_id=wa_match.person_id,
-                                        secondary_person_id=ident.person_id,
-                                        primary_wa_id=e164.lstrip("+"))
-                    linked += 1
-                except Exception as exc:
-                    print(f"  link failed: {exc}")
         if apply:
             await db.commit()
-    print(f"── {'saved' if apply else 'found'}: {found} phone(s), {linked} cross-channel "
-          f"link(s), {names_fixed} name sync(s), {id_links} id link(s) ──")
+    print(f"── inspected: {found} phone(s), {names_fixed} name sync(s), {id_links} id link(s) ──")
 
 
 if __name__ == "__main__":

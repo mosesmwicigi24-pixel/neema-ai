@@ -423,14 +423,15 @@ TOOLS: list[dict] = [
                        "phone, and city/country. Their profile name is usually already in your "
                        "context — NEVER re-ask a name you can see there; only when no name has "
                        "appeared may you ask once, warmly (with city & country for delivery), "
-                       "then call this. If they give a phone/WhatsApp number, pass it too — it "
-                       "links their Messenger and WhatsApp into one customer.",
+                       "then call this. A shared WhatsApp number is unverified until the customer "
+                       "continues on WhatsApp with their handoff link or staff verify the link.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "name": {"type": "string", "description": "the customer's name"},
                 "phone": {"type": "string", "description": "phone/WhatsApp number if they shared it"},
-                "location": {"type": "string", "description": "city and/or country, e.g. 'Kampala, Uganda'"},
+                "location": {"type": "string", "description": "where the buyer says they are, not the parcel destination"},
+                "delivery_location": {"type": "string", "description": "where the buyer wants the parcel delivered, when stated separately"},
                 "role": {"type": "string", "description": "their title/role if mentioned, e.g. Bishop, Pastor, Founder"},
                 "organization": {"type": "string", "description": "their church/ministry/organization if mentioned"},
             },
@@ -2688,13 +2689,13 @@ async def _drop_assumed_readings(db, person_id, e164: str) -> list[str]:
 
 
 async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
-    """Messenger/IG: save the customer's name (Meta blocks reading it) and, if they
-    share a phone, attach it and LINK their Messenger↔WhatsApp into one person."""
+    """Save stated contact details. Cross-channel identity linking requires verification."""
     from app.services.identity import _select_identity, resolve_or_create_person, WHATSAPP
     from app.models.person import Person
     name = (args.get("name") or "").strip()
     phone = (args.get("phone") or "").strip()
     location = (args.get("location") or "").strip()
+    delivery_location = (args.get("delivery_location") or "").strip()
 
     ident = await _select_identity(ctx.db, ctx.channel, ctx.wa_id)
     if ident is None:
@@ -2703,6 +2704,13 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
     out = {"ok": True}
     _change = None
     person = await ctx.db.get(Person, ident.person_id)
+
+    if delivery_location and person is not None:
+        from sqlalchemy.orm.attributes import flag_modified
+        person = await lock_for_write(ctx.db, person)
+        person.state = {**(person.state or {}), "delivery_location": delivery_location[:200]}
+        flag_modified(person, "state")
+        out["delivery_location"] = delivery_location[:200]
 
     prof = await _save_profile_fields(ctx.db, ident.person_id,
                                       args.get("role"), args.get("organization"))
@@ -2821,23 +2829,26 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
             raw = {"as_given": phone[:40], "region_assumed": assumed}
             if superseded:
                 raw["supersedes"] = superseded
-            await attach_identifier(ctx.db, ident.person_id, "phone", e164,
-                                    source=f"{ctx.channel}_capture", confidence="self_reported",
-                                    raw=raw)
-            if wa_ident is not None and wa_ident.person_id != ident.person_id:
-                from app.services.merge import merge_persons
-                try:
-                    await merge_persons(ctx.db, primary_person_id=wa_ident.person_id,
-                                        secondary_person_id=ident.person_id,
-                                        primary_wa_id=wa_ident.external_id)
-                    out["linked_whatsapp"] = True
-                except Exception as exc:
-                    _log.warning("capture_contact link failed for %s: %s", ctx.wa_id, exc)
-            # The phone becomes the customer's primary contact identity: show it
-            # on their profile (the shim User row), keeping the Messenger id
-            # linked so future DMs still resolve to the same customer.
-            # After a merge this person has TWO user rows (the WhatsApp one and
-            # the Messenger shim): the phone-anchored row comes first.
+            other_whatsapp = wa_ident is not None and wa_ident.person_id != ident.person_id
+            phone_record = None if other_whatsapp else await attach_identifier(
+                ctx.db, ident.person_id, "phone", e164, source=f"{ctx.channel}_capture",
+                confidence="self_reported", raw=raw)
+            other_holder = getattr(phone_record, "person_id", ident.person_id) != ident.person_id
+            if other_holder or other_whatsapp:
+                if person is not None:
+                    from sqlalchemy.orm.attributes import flag_modified
+                    person = await lock_for_write(ctx.db, person)
+                    person.state = {**(person.state or {}), "unverified_whatsapp": e164}
+                    flag_modified(person, "state")
+                out.update({"phone": e164, "phone_verified": False,
+                            "phone_note": "Saved for verification. Continue on this channel until verified."})
+                await ctx.db.commit()
+                if _change:
+                    from app.services import geography as _geo
+                    await _geo.note(ctx.db, channel=ctx.channel, contact=ctx.wa_id, change=_change)
+                return out
+            # Keep the stated number available for this conversation's checkout.
+            # The identifier's confidence remains self-reported.
             _users2 = await users_for_person(ctx.db, ident.person_id)
             user = _users2[0] if _users2 else None
             if user is not None and (not user.phone or user.phone in superseded):
@@ -2874,6 +2885,8 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
                                            user=user)
                     _change = _change or _c2
             out["phone"] = e164
+            out["phone_verified"] = (wa_ident is not None and wa_ident.person_id == ident.person_id
+                                     or getattr(phone_record, "confidence", None) == "deterministic")
 
     await ctx.db.commit()
     if _change:
