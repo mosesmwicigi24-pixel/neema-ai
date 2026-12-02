@@ -124,6 +124,22 @@ def test_one_named_item_leads_its_own_search(monkeypatch):
     assert "range" not in out
 
 
+def test_finish_ranges_lead_with_the_single_tray_and_keep_hub_prices(monkeypatch):
+    for finish, currency, prices in (
+        ("silver", "USD", [180, 360]), ("silver", "KES", [18000, 36000]),
+        ("golden", "USD", [220, 310]), ("golden", "KES", [22000, 31000]),
+    ):
+        ctx = _ctx(monkeypatch, currency)
+        async def catalog(db, redis):
+            return [*CATALOG, _row(13, "Golden Communion Tray Set", 31000, 310),
+                    _row(14, "Gold Bread Tray", 14000, 140)]
+
+        monkeypatch.setattr(tools.svc, "catalog_items", catalog)
+        out = asyncio.run(_search_catalog({"query": f"{finish} communion trays"}, ctx))
+        assert out["results"][0]["name"] == f"{finish.title()} Communion Tray"
+        assert [r["price"] for r in out["results"]] == prices
+
+
 def test_ordinary_matches_come_cheapest_first_too(monkeypatch):
     out = asyncio.run(_search_catalog({"query": "chalice"}, _ctx(monkeypatch)))
     prices = [r["price"] for r in out["results"]]
