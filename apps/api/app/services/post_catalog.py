@@ -307,8 +307,23 @@ _SET_CUE_RE = re.compile(
 # one item with two names).
 _LIST_SEP_RE = re.compile(r"\s*(?:,|;|\n|\band\b|&|\+|\bplus\b|\bwith\b|\bna\b|—|–|:)\s*",
                           re.IGNORECASE)
+_TRAY_WITH_CUPS_RE = re.compile(
+    r"\b(?P<finish>gold(?:en)?|silver)\s+communion\s+tray\s+(?:comes?\s+)?with\s+"
+    r"(?:(?:the|its|matching|gold(?:en)?|silver|communion|\d+)\s+)*cups?\b",
+    re.IGNORECASE,
+)
+_STACK_WORDS = frozenset({"stack", "stacked", "stacking"})
+_EXPLICIT_BUNDLE_RE = re.compile(r"\b(?:sets?|bundles?|combos?|packages?)\b", re.IGNORECASE)
 _PACK_WORDS = frozenset({"pc", "pcs", "piece", "pack"})
 _ARTICLES = ("a ", "an ", "the ")
+
+
+def _single_tray_name(caption: str) -> str:
+    match = _TRAY_WITH_CUPS_RE.search(caption)
+    if not match or _EXPLICIT_BUNDLE_RE.search(caption) or _STACK_WORDS & set(_piece_tokens(caption)):
+        return ""
+    finish = "Silver" if match["finish"].lower() == "silver" else "Golden"
+    return f"{finish} Communion Tray"
 
 
 def _name_tokens(text: str) -> list[str]:
@@ -445,6 +460,10 @@ def caption_item_kinds(caption: str, catalog: list[dict]) -> list[str]:
     for k in best:
         if k not in out:
             out.append(k)
+    # A named communion tray shown with cups is a single tray. Let explicit
+    # sets, stacks, and lists with additional products use the bundle rules.
+    if out == ["tray", "cup"] and _single_tray_name(text):
+        return []
     return out
 
 
@@ -568,6 +587,9 @@ def product_set_from_caption(caption: str, catalog: list[dict],
         comp_kinds = {k for k in (_piece_kind(c, by_kind) for c in comps) if k}
         name_seq = _name_tokens(p.get("name") or "")
         named = _phrase_in(cap_seq, name_seq) and len(name_seq) >= 2
+        ntoks = set(name_seq)
+        if ntoks & _STACK_WORDS and ntoks & {"tray", "communion"} and not (named or cap_toks & _STACK_WORDS):
+            continue
         # The caption lists (nearly) the whole set — every listed kind is a
         # part of it, and at most one part went unlisted. "Complete set:
         # cassock and stole" is not the five-piece Cassock Set.
@@ -581,7 +603,6 @@ def product_set_from_caption(caption: str, catalog: list[dict],
         head_covers = not comps and set_head_kind(p) in want
         if not (covers or named or head_covers):
             continue
-        ntoks = set(name_seq)
         coverage = len(ntoks & cap_toks) / len(ntoks) if ntoks else 0.0
         # The set's own alias in the caption ("ladies' cassock set" → the
         # Classic Princes Cassock Set, not the plain Cassock Set).
@@ -958,7 +979,8 @@ def caption_identity(text: str, catalog: list[dict]) -> tuple[dict | None, str]:
         if hit is not None:
             return _ev(hit, f"the caption lists {listed} as one outfit — priced as their total"), "caption"
         return None, ""
-    hit = product_from_caption(title, catalog)
+    tray = _single_tray_name(_canonical(title))
+    hit = product_from_caption(tray or title, catalog)
     if hit is not None:
         return _ev(hit, f'the caption names "{hit.get("name")}"'), "caption"
     fam = declared_family(title, catalog)

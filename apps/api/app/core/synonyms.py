@@ -229,6 +229,7 @@ RANGES: tuple[dict, ...] = (
         "name": "silver trays",
         "asked": (
             r"silver\s+trays?(?:\s+sets?)?",
+            r"silver\s+communion\s+trays(?:\s+sets?)?",
         ),
         "include": r"^\s*silver\s+communion\s+tray\s*$|silver\s+tray\s+set",
         "exclude": r"bread",
@@ -237,6 +238,18 @@ RANGES: tuple[dict, ...] = (
         "stay": ("lead with the Silver Communion Tray at its hub price; the Double "
                  "Stacked Silver Tray Set is the step up, named AFTER it and never "
                  "instead of it; the Silver Bread Tray is a bread tray — only if THEY ask"),
+    },
+    {
+        "name": "golden trays",
+        "asked": (
+            r"gold(?:en)?\s+trays?(?:\s+sets?)?",
+            r"gold(?:en)?\s+communion\s+trays(?:\s+sets?)?",
+        ),
+        "include": r"^(?=.*\bgold(?:en)?\b).*(?:\bcommunion\s+tray\b|\btray\s+set\b)",
+        "exclude": r"bread|chalice|paten",
+        "specific": r"\b(?:stack(?:ed|able)?|double|bread)\b",
+        "stay": ("lead with the Golden Communion Tray at its hub price, then use the hub prices "
+                 "of any other golden communion trays or sets; gold bread trays are a separate item"),
     },
     {
         # Owner, 2026-09-25: "Holy Communion Cups" without the word chalice

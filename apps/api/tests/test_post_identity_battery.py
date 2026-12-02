@@ -56,6 +56,10 @@ def test_a_generic_caption_names_no_product(caption):
     ("Clergy bib (rabat) now available in black.", "Bib"),
     ("The NIV Application Bible — a pastor's companion.", "NIV APPLICATION BIBLE"),
     ("Silver Communion Tray, holds 40 cups.", "Silver Communion Tray"),
+    ("Silver Communion Tray with silver cups. Watch them fill.", "Silver Communion Tray"),
+    ("Golden Communion Tray with golden cups, ready for Sunday.", "Golden Communion Tray"),
+    ("Double Stacked Silver Tray Set: two stacked silver cup trays and a lidded bread tray.",
+     "Double Stacked Silver Tray Set"),
     ("Cincture rope with tassels for altar servers.", "Cincture Rope"),
     ("Surplice, white, made to measure.", "Surplice"),
 ])
