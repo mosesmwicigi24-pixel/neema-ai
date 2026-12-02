@@ -141,6 +141,21 @@ export function SessionExpiredModal({ email, onSuccess, expiredToken }: Props) {
                             </div>
                         </div>
 
+                        {/* The username this password belongs to, for the browser's
+                            password manager. Without it the manager looks for the
+                            nearest text box on the page to put the saved email in —
+                            and finds the inbox's search box. */}
+                        <input
+                            type="email"
+                            name="username"
+                            autoComplete="username"
+                            value={email || ""}
+                            readOnly
+                            tabIndex={-1}
+                            aria-hidden="true"
+                            className="sr-only"
+                        />
+
                         <div>
                             <label
                                 className="block text-xs font-medium text-stone-500 mb-1.5"
