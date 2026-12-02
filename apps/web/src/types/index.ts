@@ -75,7 +75,9 @@ export interface PrivateCommentReply {
     text: string;
     status: "accepted" | "failed" | "unknown";
     translation: string | null;
+    messenger_conversation_id: string | null;
     thread_url: string | null;
+    page_inbox_url: string | null;
 }
 
 export interface Message {

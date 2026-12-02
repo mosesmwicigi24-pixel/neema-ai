@@ -4,6 +4,7 @@ verified against a real Postgres separately. Requires Python 3.11.
 """
 import asyncio
 import types
+from contextlib import asynccontextmanager
 
 # Import the full ORM registry so Conversation's relationships (Agent, Message,
 # Intercept) resolve when a Conversation is instantiated.
@@ -17,6 +18,10 @@ class _FakeDB:
     def __init__(self, existing=None):
         self._existing = existing
         self.added = []
+
+    @asynccontextmanager
+    async def begin_nested(self):
+        yield
 
     async def execute(self, stmt):
         return types.SimpleNamespace(scalar_one_or_none=lambda: self._existing)

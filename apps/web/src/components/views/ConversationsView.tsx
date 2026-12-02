@@ -1506,6 +1506,20 @@ export function ConversationsView({
         onToast?.("No conversation on that channel yet.", "warning");
     };
 
+    const openPrivateMessenger = async (id: string) => {
+        try {
+            const thread = conversations.find((c) => c.id === id) ?? mapConversation(await conversationsApi.get(id));
+            if (thread.channel !== "messenger") throw new Error("Unexpected conversation channel");
+            if (!conversations.some((c) => c.id === id)) {
+                if (inbox) inbox.reveal([thread]);
+                else setConversations((previous) => previous.some((c) => c.id === id) ? previous : [thread, ...previous]);
+            }
+            handleSelectConv(id);
+        } catch {
+            onToast("Could not open the Messenger conversation.", "error");
+        }
+    };
+
     // ── Ownership helpers (depend on activeConv) ──────────────────────────────
     // isOwner: current agent is the one who intercepted this conversation
     const isOwner =
@@ -4359,7 +4373,7 @@ export function ConversationsView({
                                                         </div>
                                                     )}
                                                     {msg.private_reply && privateReplyAnchors.get(msg.private_reply.comment_id) === msg.id && (
-                                                        <PrivateCommentReply reply={msg.private_reply} />
+                                                        <PrivateCommentReply reply={msg.private_reply} onOpenThread={openPrivateMessenger} />
                                                     )}
                                                     <div
                                                         className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "" : "opacity-60 justify-end"}`}

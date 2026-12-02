@@ -255,14 +255,14 @@ class World:
             monkeypatch.setattr(ledger, n, f)
         from app.services import comment_private_replies as private
 
-        async def reserve(ext, cid, page, body):
+        async def reserve(ext, cid, page, body, quote=None):
             row = w.rows.get(cid)
             if not row:
                 return False, None
             prior = row.get(private.KEY)
             if prior:
                 return False, prior["status"]
-            row[private.KEY] = {"status": "sending", "text": body}
+            row[private.KEY] = {"status": "sending", "text": body, "quote": quote}
             return True, None
 
         async def finish(ext, cid, status, receipt):
@@ -1076,10 +1076,13 @@ def test_vietnamese_multi_item_reply_waits_for_selection_and_keeps_the_actual_dm
     assert "số WhatsApp nào ạ?" in actual_dm and "thành phố và quốc gia nào" in actual_dm
     assert "http" not in actual_dm and not link_targets
     assert "đã nhắn tin riêng" in w.public[0][1]
-    assert w.rows["c1"][private.KEY] == {
-        "status": "accepted", "text": actual_dm,
-        "receipt": {"recipient_id": "303", "message_id": "mid.c1"},
-    }
+    captured = w.rows["c1"][private.KEY]
+    assert captured["status"] == "accepted" and captured["text"] == actual_dm
+    assert captured["receipt"] == {"recipient_id": "303", "message_id": "mid.c1"}
+    assert captured["quote"]["ordered"]
+    assert [item["slug"] for item in captured["quote"]["options"]] == [
+        "golden-communion-tray", "gold-bread-tray", "golden-chalice-cup-with-paten-set",
+    ]
 
     w.says("c2", "Mình chọn Golden Communion Tray", caption="Communion pieces available individually")
     assert link_targets == ["golden-communion-tray"]

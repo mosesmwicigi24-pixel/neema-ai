@@ -431,7 +431,7 @@ def public_meta(meta: dict | None) -> dict | None:
     """UI metadata excludes raw payloads and the access-checked Messenger audit."""
     if not isinstance(meta, dict):
         return None
-    return {k: v for k, v in meta.items() if k not in ("payload", "private_comment_reply")} or None
+    return {k: v for k, v in meta.items() if k not in ("payload", "private_comment_reply", "private_reply_choices")} or None
 
 
 # ── Messenger / Instagram / TikTok ───────────────────────────────────────────

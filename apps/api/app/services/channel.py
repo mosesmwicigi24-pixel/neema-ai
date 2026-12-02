@@ -7,6 +7,7 @@ Instagram (IGSID) conversations are first-class alongside WhatsApp. For WhatsApp
 `Conversation.wa_id == wa_id` code path is unaffected (compat shim).
 """
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.conversation import Conversation
@@ -29,12 +30,10 @@ async def get_or_create_conversation(
     if not external_id:
         raise ValueError("external_id is required")
 
-    conv = (await db.execute(
-        select(Conversation).where(
-            Conversation.channel == channel,
-            Conversation.external_id == external_id,
-        )
-    )).scalar_one_or_none()
+    lookup = select(Conversation).where(
+        Conversation.channel == channel, Conversation.external_id == external_id,
+    )
+    conv = (await db.execute(lookup)).scalar_one_or_none()
 
     if conv is None:
         conv = Conversation(
@@ -43,9 +42,21 @@ async def get_or_create_conversation(
             wa_id=(external_id if channel == WHATSAPP else wa_id),
             person_id=person_id,
         )
-        db.add(conv)
-        await db.flush()
-    elif person_id is not None and conv.person_id is None:
+        if channel == "messenger":
+            try:
+                async with db.begin_nested():
+                    db.add(conv)
+                    await db.flush()
+            except IntegrityError:
+                # An accepted private reply and an inbound DM can open this
+                # thread at the same moment. Reuse the committed winner.
+                conv = (await db.execute(lookup)).scalar_one_or_none()
+                if conv is None:
+                    raise
+        else:
+            db.add(conv)
+            await db.flush()
+    if person_id is not None and conv.person_id is None:
         conv.person_id = person_id
 
     return conv

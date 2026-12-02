@@ -6,7 +6,14 @@ const statusLabel = {
     unknown: "Send unconfirmed",
 };
 
-export function PrivateCommentReply({ reply }: { reply: PrivateReply }) {
+const linkStyle = "inline-flex min-h-11 items-center rounded-md px-2 font-semibold text-blue-800 underline underline-offset-2";
+
+export function PrivateCommentReply({ reply, onOpenThread }: {
+    reply: PrivateReply;
+    onOpenThread: (conversationId: string) => void;
+}) {
+    const conversationId = reply.messenger_conversation_id;
+    const externalUrl = reply.thread_url || reply.page_inbox_url;
     return (
         <section aria-label="Private Messenger reply" className="mt-2 min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-3 text-slate-900">
             <details className="group" open>
@@ -22,15 +29,24 @@ export function PrivateCommentReply({ reply }: { reply: PrivateReply }) {
                         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{reply.translation}</p>
                     </div>
                 )}
-                {reply.thread_url && reply.status === "accepted" && (
-                    <a
-                        className="mb-2 inline-flex min-h-11 items-center rounded-md px-2 font-semibold text-blue-800 underline underline-offset-2"
-                        href={reply.thread_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                    >
-                        Open Messenger thread
-                    </a>
+                {reply.status === "accepted" && (
+                    <div className="mb-2 flex flex-wrap gap-x-2">
+                        {conversationId && (
+                            <a className={linkStyle} href={"/dashboard?conversation=" + encodeURIComponent(conversationId)}
+                                onClick={(event) => {
+                                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                                    event.preventDefault();
+                                    onOpenThread(conversationId);
+                                }}>
+                                Open Messenger thread
+                            </a>
+                        )}
+                        {externalUrl && (
+                            <a className={linkStyle} href={externalUrl} target="_blank" rel="noopener noreferrer">
+                                {reply.thread_url ? "Open in Meta Business Suite" : "Open Page inbox in Meta"}
+                            </a>
+                        )}
+                    </div>
                 )}
             </details>
         </section>

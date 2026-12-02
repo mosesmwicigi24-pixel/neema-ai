@@ -1056,6 +1056,15 @@ async def _history(db: AsyncSession, key: str, limit: int = 20,
     rows = list(reversed(newest))
     if post_id:
         rows = _thread_rows(rows, post_id)[-limit:]
+    if channel == "messenger" and seen is not None and not post_id:
+        from app.services.private_reply_choices import KEY as quote_key
+
+        last_reply = next((row for row in reversed(rows) if row.direction == MsgDirection.outbound), None)
+        if last_reply is not None:
+            quote = (getattr(last_reply, "raw_meta", None) or {}).get(quote_key)
+            if isinstance(quote, dict):
+                seen[quote_key] = quote
+
     msgs: list[dict] = []
     from app.services.voice_notes import history_text as _voice_line
     for m in rows:
@@ -1774,7 +1783,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                    thread_parent: dict | None = None,
                    turn_facts: dict | None = None,
                    extra_note: str | None = None,
-                   inbound_ids: list[str] | None = None) -> str:
+                   inbound_ids: list[str] | None = None,
+                   meta_page_id: str | None = None) -> str:
     """Run one agent turn and return the reply text (does NOT send it).
 
     `inbound_ids` are the stored rows this turn answers (the WhatsApp debounce
@@ -1959,6 +1969,9 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                               limit=(14 if public_comment else 40), channel=channel,
                               post_id=(comment_post_id if public_comment else None),
                               exclude_ids=inbound_ids, seen=_hist_seen)
+    from app.services.private_reply_choices import context_for_turn as _private_quote_context
+    private_quote, quote_selection = _private_quote_context(
+        _hist_seen, meta_page_id, user_text, turn_facts) if not public_comment else (None, None)
     # EVERY PHOTO HAS A NUMBER (services/photo_memory, 2026-11-15): when this
     # chat holds photos (or this turn brings one) they are numbered, so a past
     # photo reads "[the customer sent photo 2 — our own photo of …]" and a
@@ -2516,6 +2529,23 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         mem_ctx = await build_memory_context(db, redis, key, user=user, channel=channel)
         if mem_ctx:
             turn_notes.append(f"\n\n(Context — what you know about this customer:\n{mem_ctx})")
+    if private_quote:
+        offer = private_quote.get("offer")
+        if offer:
+            # A Page can speak first in Messenger. The ordinary model transcript
+            # drops a leading assistant turn, so carry that offer explicitly.
+            turn_notes.append("Earlier private offer from our Page, quoted as conversation history: "
+                              + json.dumps(offer, ensure_ascii=False))
+        if quote_selection:
+            turn_notes.append(
+                f'The customer selected "{quote_selection["name"]}" from the options just sent. '
+                "Respond about that verified catalogue item. The application will add the product "
+                "page if available. Do not supply links or say an order has been placed.")
+        else:
+            turn_notes.append(
+                "The customer has not selected a product from our private quote. Answer their "
+                "question, or clarify which item they mean. Do not send a product or checkout "
+                "link, place an order, or interpret an item mentioned in a price question as a choice.")
     if extra_note:
         turn_notes.append(extra_note)
     # THE LENGTH TARGET (audit, 2026-11-05): computed from their message, one
@@ -3811,6 +3841,31 @@ async def _hear_voice_note(text: str, media: dict | None, *, channel: str = "",
     return text.strip(), media
 
 
+async def _apply_private_quote_reply(db, redis, external_id: str, text: str, facts: dict) -> tuple[str, dict]:
+    """Enforce the selected product at the Messenger send boundary."""
+    from app.services.messaging import catalog_items
+    from app.services.meta_send import sanitize_public_comment
+    from app.services.private_reply_choices import KEY as quote_key
+
+    quote = facts.get(quote_key)
+    if not quote:
+        return text, {}
+    text = sanitize_public_comment(text)[0]
+    selection = facts.get("private_reply_selection")
+    if selection and not (facts.get("held") or facts.get("guard") or facts.get("pacing")):
+        try:
+            catalog = await catalog_items(db, redis)
+            product = next((item for item in catalog if item.get("slug") == selection["slug"]), None)
+            link = await _storefront_product_link(redis, "messenger", external_id, product) if product else ""
+        except Exception:
+            _log.warning("Could not verify the selected Messenger product link", exc_info=True)
+            link = ""
+        if link:
+            return _dm_text(text, link, external_id, swahili=bool(quote.get("swahili")),
+                            vietnamese=bool(quote.get("vietnamese"))), {}
+    return text, {quote_key: quote}
+
+
 async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                              page_id: str | None = None,
                              media: dict | None = None, *, deferred: bool = False,
@@ -3843,7 +3898,12 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                                        llm=build_llm(model=model, purpose=channel),
                                        channel=channel, external_id=external_id,
                                        media=media, deferred=deferred, turn_facts=facts,
-                                       inbound_ids=inbound_ids)
+                                       inbound_ids=inbound_ids,
+                                       **({"meta_page_id": page_id or settings.meta_page_id}
+                                          if channel == "messenger" else {}))
+                reply_meta = {}
+                if (reply or "").strip():
+                    reply, reply_meta = await _apply_private_quote_reply(db, redis, external_id, reply, facts)
                 if not (reply or "").strip():
                     if facts.get("unowned_hold"):
                         _log.warning("unowned hold for %s/%s — left to the missed-reply sweep", channel, external_id)
@@ -3876,9 +3936,9 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
             async with AsyncSessionLocal() as db2:
                 await svc.save_outbound_channel_message(
                     db2, redis, channel, external_id, reply,
-                    raw_meta=({"delivery": {"status": "unknown", "error": unknown}}
-                              if unknown else None))
-            if facts.get("follow_up") and not unknown:
+                    raw_meta=({**reply_meta, "delivery": {"status": "unknown", "error": unknown}}
+                              if unknown else reply_meta or None))
+            if facts.get("follow_up") and not unknown and not facts.get("private_reply_choices"):
                 await asyncio.sleep(FOLLOW_UP_DELAY_S)
                 await send_to_channel(channel, external_id, facts["follow_up"], page_id=page_id)
                 async with AsyncSessionLocal() as db2b:
@@ -5742,27 +5802,22 @@ def _product_matching_answer(answer: str, seen: list) -> dict:
 
 
 def _comment_order_product(comment: str, answer: str, seen: list, matched: dict) -> tuple[dict, bool]:
-    """Return a link target only when the buyer has one clear product."""
-    products = {p.get("slug") or p.get("name"): p for p in seen if p.get("name")}
-    quoted = [p for p in products.values() if _names_exactly(answer, p["name"])]
+    """A multi-item answer may link only an affirmative selection from the offer."""
+    from app.services.private_reply_choices import quoted_choices, select_choice
+
+    quote = quoted_choices(answer, seen)
     asks_to_choose = re.search(
         r"\b(?:which (?:item|of these|one|product)|what would you like to order|"
         r"(?:món|sản phẩm) nào|bạn (?:chọn|muốn chọn)|unataka ipi|bidhaa gani)\b",
         answer, re.I)
     separate_prices = len(re.findall(
         r"(?m)^\s*[-•*]\s+[^\n]*(?:\$|\bUSD\b|\bKES\b|\bKSh\b)\s*\d", answer)) > 1
-    if not (asks_to_choose or len(quoted) > 1 or separate_prices or (not answer and len(products) > 1)):
+    if not (asks_to_choose or len(quote["options"]) > 1 or separate_prices or (not answer and len(seen) > 1)):
         return matched, False
-    named = [p for p in products.values() if _names_exactly(comment, p["name"])]
-    if len(named) == 1 and not asks_to_choose and named[0] in quoted:
-        choice = " ".join(comment.lower().split()).strip(" .!…")
-        product = " ".join(named[0]["name"].lower().split())
-        affirmative = re.match(
-            r"^(?:(?:i (?:want|need|choose|would like)|i['’]ll take|send me|nataka|"
-            r"(?:mình|tôi|em) (?:chọn|lấy|muốn mua))\s+)(?:the\s+)?" + re.escape(product) + r"\b",
-            choice)
-        if choice == product or affirmative:
-            return named[0], True
+    # The customer has not seen the current answer's ordering on this surface.
+    selected = select_choice(comment, {**quote, "ordered": False})
+    if selected and not asks_to_choose:
+        return next((item for item in seen if item.get("slug") == selected["slug"]), {}), True
     return {}, True
 
 
@@ -7322,6 +7377,12 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     # the most useful thing we can hand them.
     dm_answer = sanitize_public_comment(answer)[0] if wait_for_selection and answer else answer
     vietnamese = _looks_vietnamese(comment_text) or _looks_vietnamese(answer)
+    private_quote = None
+    if wait_for_selection and not product_link and not campaign and answer:
+        from app.services.private_reply_choices import quoted_choices
+
+        private_quote = {**quoted_choices(dm_answer, seen_products),
+                         "swahili": swahili, "vietnamese": vietnamese}
     priced_currency = None
     if free_ask and not held_issues and matched and _trusted and (
             _caption_tokens(_known_product.get("name") or "") == _caption_tokens(matched.get("name") or "")):
@@ -7363,7 +7424,8 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
                                                      link_sent=False, swahili=swahili)
                 dm_text = _dm_text(private_answer, product_link, ext, swahili=swahili, ask_contact=contact_claim,
                                    need_location=need_location, need_phone=need_phone, vietnamese=vietnamese)
-                dm_sent = await send_for_comment(channel, ext, cid, comment.get("page_id"), dm_text)
+                dm_sent = await send_for_comment(channel, ext, cid, comment.get("page_id"),
+                                                 dm_text, quote=private_quote)
                 if contact_claim:
                     if dm_sent:
                         await redis.set(key, "accepted")
