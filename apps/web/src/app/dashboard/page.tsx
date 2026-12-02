@@ -194,13 +194,16 @@ export default function NeemaDashboard(): React.ReactElement {
         sessionStorage.removeItem("neema:deeplink");
         if (!raw) return;
         const params = new URLSearchParams(raw);
+        const conversation = params.get("conversation");
         const open = params.get("open");
         const openRef = params.get("ref");
         const viewParam = params.get("view") as ViewId | null;
         const caller = params.get("caller");
         const views: ViewId[] = ["conversations", "calls", "orders", "deals", "leads",
             "reports", "performance", "agents", "catalog", "overview", "profile", "settings"];
-        if (open) {
+        if (conversation && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(conversation)) {
+            openConversationFor({ key: "", conversationId: conversation });
+        } else if (open) {
             openConversationFor(openRef ? `${open}|${openRef}` : open);
         } else if (viewParam && views.includes(viewParam)) {
             setView(viewParam);

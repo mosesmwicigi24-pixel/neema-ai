@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { PrivateCommentReply } from "./PrivateCommentReply";
 import { Avatar } from "@/components/ui/Avatar";
 import {
     InterceptBadge,
@@ -1331,6 +1332,19 @@ export function ConversationsView({
             && new Date(m.created_at ?? 0).getTime() < floor));
     }, [sortedActiveMessages, threadHasMore, activeConvId]);
 
+    // The same receipt can be returned with the source comment and its public
+    // reply, even on different pages. Prefer the public bubble when loaded.
+    const privateReplyAnchors = useMemo(() => {
+        const anchors = new Map<string, string>();
+        for (const message of threadItems) {
+            const reply = message.private_reply;
+            if (reply && (message.direction === "outbound" || !anchors.has(reply.comment_id))) {
+                anchors.set(reply.comment_id, message.id);
+            }
+        }
+        return anchors;
+    }, [threadItems]);
+
     // A WhatsApp voicemail is part of its call: when that call's card is in the
     // thread, the audio plays inside the card instead of as a separate bubble.
     // A call notice Meta sends (a call-related type it won't show businesses)
@@ -1490,6 +1504,20 @@ export function ConversationsView({
             } catch { /* fall through to the honest message */ }
         }
         onToast?.("No conversation on that channel yet.", "warning");
+    };
+
+    const openPrivateMessenger = async (id: string) => {
+        try {
+            const thread = conversations.find((c) => c.id === id) ?? mapConversation(await conversationsApi.get(id));
+            if (thread.channel !== "messenger") throw new Error("Unexpected conversation channel");
+            if (!conversations.some((c) => c.id === id)) {
+                if (inbox) inbox.reveal([thread]);
+                else setConversations((previous) => previous.some((c) => c.id === id) ? previous : [thread, ...previous]);
+            }
+            handleSelectConv(id);
+        } catch {
+            onToast("Could not open the Messenger conversation.", "error");
+        }
     };
 
     // ── Ownership helpers (depend on activeConv) ──────────────────────────────
@@ -4343,6 +4371,9 @@ export function ConversationsView({
                                                                 </span>
                                                             )}
                                                         </div>
+                                                    )}
+                                                    {msg.private_reply && privateReplyAnchors.get(msg.private_reply.comment_id) === msg.id && (
+                                                        <PrivateCommentReply reply={msg.private_reply} onOpenThread={openPrivateMessenger} />
                                                     )}
                                                     <div
                                                         className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "" : "opacity-60 justify-end"}`}

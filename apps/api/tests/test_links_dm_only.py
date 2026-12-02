@@ -148,6 +148,18 @@ def test_comment_flow_builds_the_dm_after_the_product():
     assert "_dm_text(private_answer, product_link, ext, swahili=swahili," in src
     # The product/link resolution must happen ABOVE the DM send — otherwise
     # there is no link to put in the message.
-    dm_call = src.index("await send_private_reply(")   # the call, not the import
+    dm_call = src.index("await send_for_comment(")   # the call, not the import
     assert src.index("_resolve_post_product") < dm_call
     assert src.index("_storefront_product_link") < dm_call
+
+
+def test_multi_item_price_links_require_an_affirmative_selection():
+    tray = {"name": "Golden Communion Tray", "slug": "golden-communion-tray"}
+    chalice = {"name": "Golden Chalice Cup with Paten Set", "slug": "golden-chalice-cup-with-paten-set"}
+    answer = "Golden Communion Tray: $220. Golden Chalice Cup with Paten Set: $650."
+    for words in ("How much?", "What about the Golden Communion Tray?", "I do not want the Golden Communion Tray.",
+                  "I want the Golden Communion Tray price before deciding",
+                  "I need the Golden Communion Tray dimensions only"):
+        assert rt._comment_order_product(words, answer, [tray, chalice], chalice) == ({}, True)
+    assert rt._comment_order_product("Mình chọn Golden Communion Tray", answer, [tray, chalice], chalice) == (tray, True)
+    assert rt._comment_order_product("How much?", answer + " Bạn muốn đặt món nào ạ?", [chalice], chalice) == ({}, True)

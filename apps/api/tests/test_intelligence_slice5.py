@@ -200,7 +200,7 @@ def test_the_comment_dm_gate_fails_closed_on_any_read_failure(monkeypatch):
     # and the comment flow sends the DM only through this gate
     src = inspect.getsource(rt._run_comment_engage)
     assert "if not await _comment_dm_allowed(redis, channel, ext):" in src
-    assert src.index("_comment_dm_allowed(") < src.index("await send_private_reply(")
+    assert src.index("_comment_dm_allowed(") < src.index("await send_for_comment(")
 
 
 # ── 4. the once-more draft re-checks its own ceiling ───────────────────────
