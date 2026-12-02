@@ -172,3 +172,105 @@ def test_facebook_reply_edits_follow_the_provider_id_page_and_parent(rig, monkey
                 None: _legacy_text, reply: "Golden Communion Tray costs USD 220 or KES 22,000."}
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "failed", "unknown", "interrupted"])
+def test_private_reply_is_durable_and_only_exposed_to_staff(rig, monkeypatch, outcome):
+    from app.models.message import Message, MsgDirection, MsgSender
+    from app.routers.admin import _private_replies_for_page, _shape_messages_into
+    from app.services import comment_ledger as ledger, comment_private_replies as private, meta_send
+    from app.services.messaging import SendOutcomeUnknown
+
+    cid, page, recipient = "333_444", "111", "900"
+    original = "Bạn muốn đặt món nào ạ?\nBạn đang ở thành phố và quốc gia nào ạ?"
+    sent = []
+
+    async def send(comment_id, body, **kwargs):
+        sent.append((comment_id, body))
+        if outcome == "failed":
+            raise RuntimeError("Meta refused")
+        if outcome == "unknown":
+            raise SendOutcomeUnknown("Connection closed after write")
+        return {"recipient_id": recipient, "message_id": "mid.001"}
+
+    async def go():
+        async with rig.maker() as db, db.begin():
+            db.add(Message(channel="facebook", external_id=PSID, conversation_id=rig.conv_id,
+                           direction=MsgDirection.inbound, sender=MsgSender.user, text=ASK,
+                           waba_msg_id=cid, raw_meta={ledger.KEY: ledger.opening({"111"}, page)}))
+        if outcome == "interrupted":
+            assert await private.reserve(PSID, cid, page, original) == (True, None)
+        elif outcome == "accepted":
+            assert await private.send_for_comment("facebook", PSID, cid, page, original)
+        else:
+            with pytest.raises(RuntimeError):
+                await private.send_for_comment("facebook", PSID, cid, page, original)
+
+        await ledger.mark("facebook", PSID, [cid], state=ledger.RESOLVED)
+        replayed = await private.send_for_comment("facebook", PSID, cid, page, "new draft")
+        assert replayed == (outcome == "accepted")
+        assert sent == ([] if outcome == "interrupted" else [(cid, original)])
+
+        async with rig.maker() as db:
+            source = (await db.execute(sa.select(Message).where(Message.waba_msg_id == cid))).scalar_one()
+            assert source.raw_meta[ledger.KEY]["state"] == ledger.RESOLVED
+            if outcome == "accepted":
+                assert source.raw_meta[private.KEY]["message_id"] == "mid.001"
+            staff = types.SimpleNamespace(is_superuser=True)
+            outsider = types.SimpleNamespace(is_superuser=False, role="none", id=uuid.uuid4())
+            reply = Message(id=uuid.uuid4(), channel="facebook", external_id=PSID,
+                            conversation_id=rig.conv_id, direction=MsgDirection.outbound,
+                            sender=MsgSender.ai, text="Public answer", comment_context={"reply_to": cid})
+            # Older source comments must still be reachable from the public reply's page.
+            allowed, _ = await _private_replies_for_page(db, staff, rig.conv_id, [reply])
+            denied, _ = await _private_replies_for_page(db, outsider, rig.conv_id, [source, reply])
+            shaped = []
+            _shape_messages_into(shaped, [source, reply], {}, denied)
+            assert not denied and all("private_reply" not in item for item in shaped)
+            assert private.KEY not in (shaped[0]["meta"] or {})
+            preview = allowed[str(reply.id)]
+            assert preview["text"] == original
+            assert preview["status"] == ("unknown" if outcome == "interrupted" else outcome)
+            if outcome == "accepted":
+                assert "asset_id=111" in preview["thread_url"] and "selected_item_id=900" in preview["thread_url"]
+            else:
+                assert preview["thread_url"] is None
+
+    monkeypatch.setattr(meta_send, "send_private_reply", send)
+    asyncio.run(go())
+
+
+def test_private_reply_translation_is_cached_on_the_audit_and_never_broadcast(rig, monkeypatch):
+    from app.models.message import Message, MsgDirection, MsgSender
+    from app.services import comment_private_replies as private, translate
+
+    vi, en = "Bạn đang ở thành phố và quốc gia nào ạ?", "Which city and country are you in?"
+    cid = "778_889"
+    message_id = uuid.uuid4()
+    messages_given = []
+
+    class Translator:
+        async def complete(self, *, system, messages, tools):
+            messages_given.extend(json.loads(messages[0]["content"]))
+            return types.SimpleNamespace(text=json.dumps([{"i": 0, "lang": "Vietnamese", "en": en}]),
+                                         usage={})
+
+    async def enabled(redis):
+        return True
+
+    async def go():
+        async with rig.maker() as db, db.begin():
+            db.add(Message(id=message_id, channel="facebook", external_id=PSID, conversation_id=rig.conv_id,
+                           direction=MsgDirection.inbound, sender=MsgSender.user, text=ASK, waba_msg_id=cid,
+                           raw_meta={private.KEY: {"status": "accepted", "text": vi}}))
+        await translate._translate_thread(None, str(rig.conv_id), [], private_ids=[str(message_id)])
+        async with rig.maker() as db:
+            source = await db.get(Message, message_id)
+            preview = private.staff_view(source)
+            assert preview["text"] == vi and preview["translation"] == en
+            assert source.translated_text is None and not translate.private_candidate(source)
+        assert messages_given == [{"i": 0, "t": vi}]
+
+    monkeypatch.setattr(translate, "switch_is_on", enabled)
+    monkeypatch.setattr(rig.rt, "build_llm", lambda **_: Translator())
+    asyncio.run(go())

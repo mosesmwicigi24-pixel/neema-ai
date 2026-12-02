@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, func, delete, or_
 from app.core import money
 from app.core.media_urls import sign_media_url
-from app.core.permissions import requires
+from app.core.permissions import permissions_of, requires
 from app.database import get_db
 from app.models.conversation import Conversation, InterceptMode
 from app.models.message import Message
@@ -26,7 +26,7 @@ from app.services.conversation import (
 )
 from app.services import translate as translate_svc
 from app.services.inbound_kinds import public_meta
-from app.services import voice_notes
+from app.services import comment_private_replies, voice_notes
 import jwt
 import logging
 from app.core.security import decode_token
@@ -55,14 +55,16 @@ def _parse_before(before: str | None):
         return None
 
 
-def _shape_messages_into(thread: list, msgs, agent_name_map: dict) -> None:
+def _shape_messages_into(thread: list, msgs, agent_name_map: dict, private_replies=None) -> None:
     """One message row → one thread item (shared by page one and older pages).
     Quoted messages resolve within the same fetched page — an older page's
     quote of a still-older message falls back to its cached text, no join."""
     _by_id = {str(m.id): m for m in msgs}
     for m in msgs:
         _q = _by_id.get(str(m.reply_to_id)) if getattr(m, "reply_to_id", None) else None
+        private = (private_replies or {}).get(str(m.id))
         thread.append({
+            **({"private_reply": private} if private else {}),
             "id":            str(m.id),
             "type":          "message",
             "direction":     m.direction,
@@ -97,6 +99,37 @@ def _shape_messages_into(thread: list, msgs, agent_name_map: dict) -> None:
                                         if _q and _q.media_type != "note" else None)}
                          if getattr(m, "reply_to_id", None) else None),
         })
+
+async def _private_replies_for_page(db, agent, conv_id, msgs) -> tuple[dict, list]:
+    from app.models.message import MsgDirection, MsgSender
+
+    sources = {m.waba_msg_id: m for m in msgs if comment_private_replies.entry(m)}
+    anchors = {}
+    for m in msgs:
+        context = getattr(m, "comment_context", None) or {}
+        if (getattr(m, "channel", None) == "facebook" and m.direction == MsgDirection.outbound
+                and m.sender == MsgSender.ai and context.get("reply_to")):
+            anchors[str(m.id)] = context["reply_to"]
+    missing = set(anchors.values()) - {m.waba_msg_id for m in msgs
+                                      if getattr(m, "channel", None) == "facebook"
+                                      and m.direction == MsgDirection.inbound}
+    if not sources and not missing:
+        return {}, []
+    if "view_conversations" not in await permissions_of(db, agent):
+        return {}, []
+    if missing:
+        rows = (await db.execute(select(Message).where(
+            Message.conversation_id == conv_id, Message.channel == "facebook",
+            Message.direction == MsgDirection.inbound, Message.waba_msg_id.in_(missing),
+            Message.raw_meta[comment_private_replies.KEY].isnot(None),
+        ))).scalars().all()
+        sources.update({row.waba_msg_id: row for row in rows if comment_private_replies.entry(row)})
+    views = {cid: comment_private_replies.staff_view(m) for cid, m in sources.items()}
+    result = {str(m.id): views[cid] for cid, m in sources.items()}
+    result.update({mid: views[cid] for mid, cid in anchors.items() if cid in views})
+    return result, list(sources.values())
+
+
 bearer = HTTPBearer()
 
 
@@ -1200,6 +1233,7 @@ async def get_thread(
         q.order_by(Message.created_at.desc()).limit(page)
     )
     msgs = list(reversed(msg_result.scalars().all()))
+    private_replies, private_sources = await _private_replies_for_page(db, agent, conv_id, msgs)
 
     # Batch-load agent names referenced by messages to avoid N+1
     msg_agent_ids = [m.agent_id for m in msgs if m.agent_id]
@@ -1216,13 +1250,14 @@ async def get_thread(
     # approve_draft is skipped — it's implicit from the AI message that follows.
     if before_dt is not None:
         thread: list[dict] = []
-        _shape_messages_into(thread, msgs, agent_name_map)
+        _shape_messages_into(thread, msgs, agent_name_map, private_replies)
         thread.sort(key=lambda x: x["created_at"] or "")
         try:
             _cand = [str(m.id) for m in msgs if translate_svc.is_candidate(m)]
-            if _cand:
+            _private = [str(m.id) for m in private_sources if translate_svc.private_candidate(m)]
+            if _cand or _private:
                 translate_svc.schedule_thread_translation(
-                    request.app.state.redis, conv_id, _cand)
+                    request.app.state.redis, conv_id, _cand, private_ids=_private)
         except Exception:
             pass
         return thread
@@ -1256,7 +1291,7 @@ async def get_thread(
 
     # ── 3. Shape messages into thread items ───────────────────────────────────
     thread: list[dict] = []
-    _shape_messages_into(thread, msgs, agent_name_map)
+    _shape_messages_into(thread, msgs, agent_name_map, private_replies)
 
     # ── 4. Shape intercept events into system_event thread items ──────────────
     # Human-readable labels for each action shown in the timeline pill
@@ -1363,9 +1398,10 @@ async def get_thread(
     # channel new messages ride and are cached on the rows forever after.
     try:
         _cand = [str(m.id) for m in msgs if translate_svc.is_candidate(m)]
-        if _cand:
+        _private = [str(m.id) for m in private_sources if translate_svc.private_candidate(m)]
+        if _cand or _private:
             translate_svc.schedule_thread_translation(
-                request.app.state.redis, conv_id, _cand)
+                request.app.state.redis, conv_id, _cand, private_ids=_private)
     except Exception:
         pass
 

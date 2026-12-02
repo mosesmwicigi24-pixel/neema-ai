@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { PrivateCommentReply } from "./PrivateCommentReply";
 import { Avatar } from "@/components/ui/Avatar";
 import {
     InterceptBadge,
@@ -1330,6 +1331,19 @@ export function ConversationsView({
         return sortedActiveMessages.filter((m) => !(m.type === "system_event" && m.event_kind === "call"
             && new Date(m.created_at ?? 0).getTime() < floor));
     }, [sortedActiveMessages, threadHasMore, activeConvId]);
+
+    // The same receipt can be returned with the source comment and its public
+    // reply, even on different pages. Prefer the public bubble when loaded.
+    const privateReplyAnchors = useMemo(() => {
+        const anchors = new Map<string, string>();
+        for (const message of threadItems) {
+            const reply = message.private_reply;
+            if (reply && (message.direction === "outbound" || !anchors.has(reply.comment_id))) {
+                anchors.set(reply.comment_id, message.id);
+            }
+        }
+        return anchors;
+    }, [threadItems]);
 
     // A WhatsApp voicemail is part of its call: when that call's card is in the
     // thread, the audio plays inside the card instead of as a separate bubble.
@@ -4343,6 +4357,9 @@ export function ConversationsView({
                                                                 </span>
                                                             )}
                                                         </div>
+                                                    )}
+                                                    {msg.private_reply && privateReplyAnchors.get(msg.private_reply.comment_id) === msg.id && (
+                                                        <PrivateCommentReply reply={msg.private_reply} />
                                                     )}
                                                     <div
                                                         className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "" : "opacity-60 justify-end"}`}

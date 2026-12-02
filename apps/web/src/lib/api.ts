@@ -364,6 +364,7 @@ export interface ApiThreadItem {
     mime_type?: string | null;
     filename?: string | null;
     comment_context?: Message["comment_context"];
+    private_reply?: Message["private_reply"];
     /** What a non-plain message IS (location, contact, reaction, unsupported …). */
     meta?: Message["meta"];
     /** English under a foreign message (cached server-side), and its language. */
@@ -405,6 +406,7 @@ function mapThreadItem(raw: ApiThreadItem): Message {
         mime_type:     raw.mime_type ?? null,
         filename:      raw.filename ?? null,
         comment_context: raw.comment_context ?? null,
+        private_reply: raw.private_reply ?? null,
         meta:          raw.meta ?? null,
         // The server sends these on every page; dropping them here meant a
         // reload lost every translation and every voice note's state.

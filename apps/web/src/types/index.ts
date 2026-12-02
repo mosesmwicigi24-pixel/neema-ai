@@ -70,6 +70,14 @@ export type SystemEventKind =
     | "call";           // A WhatsApp call with this customer (Message.call has the row)
 
 // ── Thread item — either a chat message or an inline system event ─────────────
+export interface PrivateCommentReply {
+    comment_id: string;
+    text: string;
+    status: "accepted" | "failed" | "unknown";
+    translation: string | null;
+    thread_url: string | null;
+}
+
 export interface Message {
     id: string;
     // "message" is the default (regular chat bubble).
@@ -104,6 +112,7 @@ export interface Message {
     media_caption?: string | null;
     mime_type?: string | null;
     filename?: string | null;
+    private_reply?: PrivateCommentReply | null;
     // For Facebook/Instagram comment messages: the source post this comment
     // replies to, so the agent sees WHAT is being commented on. For our OUTBOUND
     // public reply, `reply_to` = the comment id it answers (so the inbox threads

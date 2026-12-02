@@ -44,7 +44,7 @@ import json
 import logging
 import re
 
-from sqlalchemy import select
+from sqlalchemy import select, text as sql_text
 
 from app.core.config import settings
 
@@ -202,7 +202,7 @@ async def switch_is_on(redis) -> bool:
 _tasks: set = set()
 
 
-def schedule_thread_translation(redis, conv_id, message_ids: list[str]) -> bool:
+def schedule_thread_translation(redis, conv_id, message_ids: list[str], *, private_ids=()) -> bool:
     """Fire-and-forget fill for one opened thread. Returns True when a task
     was actually started.
 
@@ -212,10 +212,10 @@ def schedule_thread_translation(redis, conv_id, message_ids: list[str]) -> bool:
     checks it first thing instead — one authoritative check, and a disabled
     feature costs an async task that returns immediately.
     """
-    if not message_ids:
+    if not message_ids and not private_ids:
         return False
-    task = asyncio.create_task(_translate_thread(redis, str(conv_id),
-                                                 [str(i) for i in message_ids]))
+    task = asyncio.create_task(_translate_thread(
+        redis, str(conv_id), [str(i) for i in message_ids], private_ids=private_ids))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return True
@@ -255,12 +255,21 @@ _SYSTEM = (
 )
 
 
-async def _translate_thread(redis, conv_id: str, ids: list[str]) -> int:
+def private_candidate(message) -> bool:
+    from app.services.comment_private_replies import entry
+
+    record = entry(message)
+    return bool(record and record["status"] == "accepted" and "translation" not in record
+                and needs_translation(record["text"]))
+
+
+async def _translate_thread(redis, conv_id: str, ids: list[str], *, private_ids=()) -> int:
     """Translate up to _BATCH_MAX missing messages of one thread in a single
     light-model call, persist, then push the results over the conversation's
     websocket channel. Returns how many messages got a real translation."""
     from app.database import AsyncSessionLocal
     from app.models.message import Message
+    from app.services.comment_private_replies import entry
 
     try:
         # THE SWITCH. Checked before the lock, before the budget, before any
@@ -283,15 +292,23 @@ async def _translate_thread(redis, conv_id: str, ids: list[str]) -> int:
                 return 0
 
         async with AsyncSessionLocal() as db:
+            wanted, private_wanted = set(ids[:200]), set(private_ids[:200])
             rows = (await db.execute(
-                select(Message).where(Message.id.in_(ids[:200]))
+                select(Message).where(Message.id.in_(wanted | private_wanted),
+                                      Message.conversation_id == conv_id)
                 .order_by(Message.created_at.desc()))).scalars().all()
-            rows = [m for m in rows if is_candidate(m)][:_BATCH_MAX]
-            if not rows:
+            candidates = []
+            for m in rows:
+                if str(m.id) in private_wanted and private_candidate(m):
+                    candidates.append((m, entry(m)["text"], True))
+                if str(m.id) in wanted and is_candidate(m):
+                    candidates.append((m, m.text or "", False))
+            candidates = candidates[:_BATCH_MAX]
+            if not candidates:
                 return 0
 
-            payload = [{"i": i, "t": (m.text or "")[:1200]}
-                       for i, m in enumerate(rows)]
+            payload = [{"i": i, "t": source[:1200]}
+                       for i, (_, source, _) in enumerate(candidates)]
             from app.agent.runtime import build_llm
             llm = build_llm(model=settings.tier2_model_light, purpose="translate", cache=False)
             resp = await llm.complete(
@@ -307,11 +324,25 @@ async def _translate_thread(redis, conv_id: str, ids: list[str]) -> int:
                     idx = int(it.get("i"))
                 except Exception:
                     continue
-                if not 0 <= idx < len(rows):
+                if not 0 <= idx < len(candidates):
                     continue
-                m = rows[idx]
+                m, source, private = candidates[idx]
                 en = (it.get("en") or "").strip()
-                if not en or en == (m.text or "").strip():
+                if private:
+                    if not en or en == source.strip():
+                        if str(it.get("lang") or "").strip().lower() not in ("", "english", "swahili") or _marker_suspect(source):
+                            refused += 1
+                            continue
+                        en = source
+                    # Update the subfield only. The comment ledger and delivery
+                    # state can change while the translation model is running.
+                    await db.execute(sql_text("""
+                        UPDATE messages SET raw_meta = jsonb_set(raw_meta, '{private_comment_reply,translation}',
+                            to_jsonb(CAST(:translated AS text)))
+                        WHERE id = :id AND raw_meta -> 'private_comment_reply' ->> 'text' = :source
+                    """), {"id": m.id, "source": source, "translated": en})
+                    continue
+                if not en or en == source.strip():
                     # The model says "readable as-is". A bare name earns that;
                     # a foreign SENTENCE does not — and a verdict that names a
                     # foreign language while refusing to translate contradicts
@@ -371,7 +402,7 @@ async def _translate_thread(redis, conv_id: str, ids: list[str]) -> int:
 
         # A partial answer means some rows stayed NULL — cool down so reopening
         # the thread doesn't re-buy the same misses every few seconds.
-        if len(items) < len(rows) and redis is not None:
+        if len(items) < len(candidates) and redis is not None:
             try:
                 await redis.set(f"translate:cool:{conv_id}", "1", ex=_COOLDOWN_TTL)
             except Exception:
