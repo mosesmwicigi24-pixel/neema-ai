@@ -797,7 +797,8 @@ _COMMENT_ESCALATE_RE = re.compile(
 # math -> model), any extra clause means nuance (model), and other languages
 # keep the model so the mirror-their-language rule holds.
 _BARE_PRICE_ASK_RE = re.compile(
-    r"^[\s\W]*(how\s+much(\s+is\s+(it|this|that))?|price(\s+please)?|"
+    r"^[\s\W]*(how\s+much(\s+is\s+(it|this|that))?|"
+    r"(?:i\s+need\s+(?:the\s+)?)?price(?:\s+(?:please|pls|plz))?|"
     r"bei(\s+gani)?|(pesa\s+)?ngapi|cost(\s+please)?|price\s*\?*)[\s\W]*$",
     re.IGNORECASE)
 

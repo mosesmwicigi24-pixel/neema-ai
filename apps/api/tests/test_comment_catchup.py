@@ -3,6 +3,8 @@ real comment handler, with Meta's sends, the model and the database faked."""
 import asyncio
 import json
 
+import pytest
+
 import app.agent.runtime as rt
 from app.core.config import settings
 from app.services import comment_catchup as cc
@@ -10,6 +12,49 @@ from app.services import comment_ledger as ledger
 
 Q = {"intent": "high", "kind": "question", "severity": 0, "ask": "the price"}
 KEY = "facebook:p1:u1"
+GOLDEN_TRAY_POST = (
+    "Golden communion tray with golden cups, filled with non-alcoholic Devai Watch the cups "
+    "fill one by one, steady and clean Get yours ready for Sunday. WhatsApp +254 785 490 805, "
+    "we deliver worldwide"
+)
+
+
+@pytest.mark.parametrize("currency,price", [("USD", "$220"), ("KES", "KES 22,000")])
+def test_golden_tray_price_replaces_a_saved_silver_set(monkeypatch, currency, price):
+    from pathlib import Path
+
+    from app.services import messaging, post_catalog
+
+    fixture = Path(__file__).parent / "fixtures" / "catalog_snapshot_2026_10_05.json"
+    catalog = json.loads(fixture.read_text())
+    recall, resolve, remember = rt._recall_post_product, rt._resolve_post_product, rt._remember_post_product
+    trusted = post_catalog.identity_trusted
+    w = World(monkeypatch)
+    monkeypatch.setattr(rt, "_recall_post_product", recall)
+    monkeypatch.setattr(rt, "_resolve_post_product", resolve)
+    monkeypatch.setattr(rt, "_remember_post_product", remember)
+    monkeypatch.setattr(post_catalog, "identity_trusted", trusted)
+
+    async def catalog_items(db, redis):
+        return catalog
+
+    async def market(db, channel, key):
+        return (currency, {}, "", None)
+
+    monkeypatch.setattr(messaging, "catalog_items", catalog_items)
+    monkeypatch.setattr(rt, "_meta_market", market)
+    key = rt._post_product_key("facebook", "p1")
+    w.r.kv[key] = json.dumps({"name": "Double Stacked Silver Tray Set", "source": "caption",
+                              "slug": "double-stacked-silver-tray-set", "confidence": 0.95})
+
+    w.says("c1", "I need price pls", caption=GOLDEN_TRAY_POST)
+
+    assert w.turns == []
+    assert json.loads(w.r.kv[key])["slug"] == "golden-communion-tray"
+    assert len(w.public) == 1 and w.public[0][0] == "c1"
+    reply = w.public[0][1]
+    assert "Golden Communion Tray" in reply and price in reply
+    assert "Silver" not in reply and "$360" not in reply and "36,000" not in reply
 
 
 class _Redis:
