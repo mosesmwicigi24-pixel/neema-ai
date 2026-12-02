@@ -101,7 +101,11 @@ async def reconcile_payment(
     )).scalar_one_or_none()
 
     wa_person = wa_ident.person_id if wa_ident else None
-    ph_person = phone_idf.person_id if phone_idf else None
+    # A payment proves the payer controls the number at the provider. It
+    # does not prove a separate Meta profile that typed the number is theirs.
+    ph_person = phone_idf.person_id if phone_idf and phone_idf.confidence != "self_reported" else None
+    if phone_idf and not ph_person and not wa_person:
+        return {"resolved": False, "reason": "unverified_phone_claim", "msisdn": e164}
 
     if wa_person and ph_person and wa_person != ph_person:
         # Same number under two persons → deterministically the same human.

@@ -363,7 +363,7 @@ def test_a_linked_whatsapp_identity_places_a_messenger_customer(monkeypatch):
     assert rec["value"] == "+27712345678" and rec["raw"]["region_assumed"] is False
 
 
-def test_a_shared_mexican_number_links_to_the_legacy_whatsapp_identity(monkeypatch):
+def test_a_shared_mexican_number_does_not_link_to_the_legacy_whatsapp_identity(monkeypatch):
     p = _person()
     shim = _user(PSID)
     wa_person = uuid.uuid4()
@@ -378,6 +378,13 @@ def test_a_shared_mexican_number_links_to_the_legacy_whatsapp_identity(monkeypat
     out, rec, _ = _capture(monkeypatch,
                            [_ident(p), [shim], [], None, wa_ident, [], [shim]], p,
                            {"phone": "+52 55 1234 5678"})
-    assert rec["value"] == "+525512345678"
-    assert merged == {"primary": wa_person, "secondary": p.id, "wa": MX_WA}
-    assert out.get("linked_whatsapp") is True
+    assert rec == {} and merged == {}
+    assert p.state["unverified_whatsapp"] == "+525512345678"
+    assert shim.phone is None and out["phone_verified"] is False
+
+
+def test_a_delivery_destination_does_not_change_the_buyers_currency(monkeypatch):
+    p = _person("Kampala, Uganda")
+    out, _, _ = _capture(monkeypatch, [_ident(p)], p, {"delivery_location": "Nairobi, Kenya"})
+    assert out["delivery_location"] == "Nairobi, Kenya" and "currency_now" not in out
+    assert p.state["location"] == "Kampala, Uganda"
