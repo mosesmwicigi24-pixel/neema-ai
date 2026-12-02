@@ -2692,14 +2692,43 @@ export function ConversationsView({
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                                       d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                             </svg>
+                            {/* A SEARCH box, and told so: a bare text input beside a
+                                password field (the session-expired dialog) is where a
+                                browser's password manager puts the saved email — which
+                                then filters the whole inbox down to nothing (2 Dec). */}
                             <input
+                                type="search"
+                                name="chat-search"
+                                inputMode="search"
+                                enterKeyHint="search"
+                                autoComplete="off"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                data-1p-ignore
+                                data-lpignore="true"
+                                data-form-type="other"
                                 value={searchQ}
                                 onChange={(e) => setSearchQ(e.target.value)}
                                 placeholder="Search chats"
                                 aria-label="Search chats"
-                                className="w-full h-9 pl-8 pr-3 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#589b31]"
+                                className="w-full h-9 pl-8 pr-8 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#589b31] [&::-webkit-search-cancel-button]:hidden"
                                 style={{ fontSize: 13, backgroundColor: "#f5f6f3", border: "1px solid #edf0ea", color: "#1c2917" }}
                             />
+                            {searchQ && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQ("")}
+                                    aria-label="Clear search"
+                                    title="Clear search"
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center hover:bg-[#e6ebe0]"
+                                    style={{ color: "#6b7e64" }}
+                                >
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 6l12 12M18 6L6 18" />
+                                    </svg>
+                                </button>
+                            )}
                         </div>
                         <button
                             onClick={() => setSelectMode(true)}
@@ -2864,8 +2893,21 @@ export function ConversationsView({
                                 would be a claim the server has not made yet. */}
                             {inbox && (inbox.loading || !inbox.freshLoaded)
                                 ? "Loading…"
-                                : "No conversations found"}
+                                : searchQ.trim()
+                                    ? `No chats match “${searchQ.trim()}”`
+                                    : "No conversations found"}
                         </p>
+                        {/* an empty list under a search says WHY, and how to undo it */}
+                        {searchQ.trim() && !(inbox && (inbox.loading || !inbox.freshLoaded)) && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchQ("")}
+                                className="mt-3 text-sm font-medium px-3 py-1.5 rounded-lg"
+                                style={{ color: "#2f6b14", backgroundColor: "#eef5e8" }}
+                            >
+                                Clear search
+                            </button>
+                        )}
                     </div>
                 )}
                 {groupedConvs.map((group, rowIndex) => {
