@@ -119,6 +119,10 @@ async def receive_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         # without a trace (W1, 2026-11-06).
         _log.warning("meta webhook capture failed (%s) — 502 so Meta redelivers: %s", channel, exc)
         return Response(status_code=502)
+    try:
+        await _capture_comment_events(db, channel, payload, redis=redis)
+    except Exception as exc:
+        _log.warning("meta comment capture failed (%s) — acking anyway: %s", channel, exc)
     if settings.meta_app_secret and payload.get("object") == "page":
         from app.services import facebook_reply_edits
         try:
@@ -127,10 +131,6 @@ async def receive_webhook(request: Request, db: AsyncSession = Depends(get_db)):
             await db.rollback()
             _log.exception("Facebook reply edit sync failed; Meta can redeliver")
             return Response(status_code=502)
-    try:
-        await _capture_comment_events(db, channel, payload, redis=redis)
-    except Exception as exc:
-        _log.warning("meta comment capture failed (%s) — acking anyway: %s", channel, exc)
 
     return PlainTextResponse("EVENT_RECEIVED")
 
