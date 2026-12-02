@@ -535,18 +535,17 @@ async def failures(request: Request, _: None = Depends(require_key)) -> dict:
     """WHY the last reply or send failed (2 Dec 2026: /api/health said "replies
     failing · other · 1" and the reason could only be read on the server).
 
-    The count for the rolling hour, the kind, when, and the recorded error with
-    every run of digits masked. The contact is masked like everywhere else here.
+    The count for the rolling hour, an allowlisted explanation, and the provider code.
+    The contact is masked like everywhere else here.
     A staff member's failed send from the inbox is counted too (services/
     conversation), so this is also "why did my message not go out?"."""
-    from app.services.agent_health import ACTIONABLE, read_turn_failures
+    from app.services.agent_health import ACTIONABLE, read_turn_failures, safe_failure_details
     got = await read_turn_failures(getattr(request.app.state, "redis", None))
     _log.info("ops read: last failure")
     if not got:
         return {"failed_last_hour": 0}
-    kind = got.get("kind") or "other"
-    return {"failed_last_hour": got.get("count", 0), "kind": kind,
-            "needs_a_human": kind in ACTIONABLE, "at": got.get("at"),
-            "contact": mask(str(got.get("wa_id") or "")) if got.get("wa_id") else None,
-            "error": _re.sub(r"\d{5,}", "•••••", str(got.get("error") or ""))[:400]}
+    details = safe_failure_details(got)
+    return {"failed_last_hour": got.get("count", 0), **details,
+            "needs_a_human": details["kind"] in ACTIONABLE, "at": got.get("at"),
+            "contact": mask(str(got.get("wa_id") or "")) if got.get("wa_id") else None}
 
