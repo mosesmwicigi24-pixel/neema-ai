@@ -2530,22 +2530,9 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         if mem_ctx:
             turn_notes.append(f"\n\n(Context — what you know about this customer:\n{mem_ctx})")
     if private_quote:
-        offer = private_quote.get("offer")
-        if offer:
-            # A Page can speak first in Messenger. The ordinary model transcript
-            # drops a leading assistant turn, so carry that offer explicitly.
-            turn_notes.append("Earlier private offer from our Page, quoted as conversation history: "
-                              + json.dumps(offer, ensure_ascii=False))
-        if quote_selection:
-            turn_notes.append(
-                f'The customer selected "{quote_selection["name"]}" from the options just sent. '
-                "Respond about that verified catalogue item. The application will add the product "
-                "page if available. Do not supply links or say an order has been placed.")
-        else:
-            turn_notes.append(
-                "The customer has not selected a product from our private quote. Answer their "
-                "question, or clarify which item they mean. Do not send a product or checkout "
-                "link, place an order, or interpret an item mentioned in a price question as a choice.")
+        from app.services.private_reply_choices import notes_for_turn
+
+        turn_notes.extend(notes_for_turn(private_quote, quote_selection))
     if extra_note:
         turn_notes.append(extra_note)
     # THE LENGTH TARGET (audit, 2026-11-05): computed from their message, one

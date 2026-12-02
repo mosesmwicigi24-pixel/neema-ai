@@ -1,4 +1,5 @@
 """Resolve a customer's choice from the ordered catalogue options they actually saw."""
+import json
 import re
 from unicodedata import normalize
 
@@ -85,3 +86,25 @@ def context_for_turn(seen: dict, page_id: str | None, text: str, facts: dict | N
         facts[KEY] = quote
         facts["private_reply_selection"] = selection
     return quote, selection
+
+
+
+def notes_for_turn(quote: dict, selection: dict | None) -> list[str]:
+    notes = []
+    offer = quote.get("offer")
+    if offer:
+        # The regular transcript drops a leading assistant turn. On a Page
+        # private reply that offer precedes the customer's first Messenger DM.
+        notes.append("Earlier private offer from our Page, quoted as conversation history: "
+                     + json.dumps(offer, ensure_ascii=False))
+    if selection:
+        notes.append(
+            f'The customer selected "{selection["name"]}" from the options just sent. '
+            "Respond about that verified catalogue item. The application will add the product "
+            "page if available. Do not supply links or say an order has been placed.")
+    else:
+        notes.append(
+            "The customer has not selected a product from our private quote. Answer their "
+            "question, or clarify which item they mean. Do not send a product or checkout "
+            "link, place an order, or interpret an item mentioned in a price question as a choice.")
+    return notes

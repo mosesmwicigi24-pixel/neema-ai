@@ -42,17 +42,20 @@ def staff_view(message) -> dict | None:
     thread_url = page_inbox_url = conversation_id = None
     if status == "accepted" and page:
         page_inbox_url = host + "messenger?" + urlencode({"asset_id": page})
-        verified = record.get("verified_business_thread_url")
-        if isinstance(verified, str):
-            parsed = urlsplit(verified)
-            query = parse_qs(parsed.query)
-            if (parsed.scheme == "https" and parsed.netloc == "business.facebook.com"
-                    and parsed.path == "/latest/inbox/all" and query.get("asset_id") == [page]
-                    and query.get("mailbox_id", [page]) == [page]
-                    and query.get("thread_type") == ["FB_MESSAGE"]
-                    and len(thread_ids := query.get("selected_item_id", [])) == 1
-                    and _numeric_id(thread_ids[0]) and thread_ids[0] != _numeric_id(record.get("recipient_id"))):
-                thread_url = verified
+        try:
+            verified = record.get("verified_business_thread_url")
+            if isinstance(verified, str):
+                parsed = urlsplit(verified)
+                query = parse_qs(parsed.query)
+                if (parsed.scheme == "https" and parsed.netloc == "business.facebook.com"
+                        and parsed.path == "/latest/inbox/all" and query.get("asset_id") == [page]
+                        and query.get("mailbox_id", [page]) == [page]
+                        and query.get("thread_type") == ["FB_MESSAGE"]
+                        and len(thread_ids := query.get("selected_item_id", [])) == 1
+                        and _numeric_id(thread_ids[0]) and thread_ids[0] != _numeric_id(record.get("recipient_id"))):
+                    thread_url = verified
+        except ValueError:
+            pass
         try:
             conversation_id = str(UUID(str(record.get("messenger_conversation_id"))))
         except ValueError:
