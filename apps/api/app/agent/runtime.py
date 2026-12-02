@@ -6731,7 +6731,7 @@ async def _post_hold_ack(redis, channel: str, comment: dict, own_pages):
         _log.info("holding line for %s: record unreadable (%s) — not sent", cid, exc)
         return False
     try:
-        await reply_to_comment(cid, text, page_id=comment.get("page_id"), channel=channel)
+        provider_reply_id = await reply_to_comment(cid, text, page_id=comment.get("page_id"), channel=channel)
     except svc.SendOutcomeUnknown as exc:
         _log.warning("holding line to %s: outcome UNKNOWN (%s) — not resent", cid, exc)
         return None
@@ -6740,8 +6740,9 @@ async def _post_hold_ack(redis, channel: str, comment: dict, own_pages):
         return False
     try:
         async with AsyncSessionLocal() as db:
+            provider = {"provider_reply_id": provider_reply_id, "page_id": comment.get("page_id")} if provider_reply_id else {}
             await svc.save_outbound_channel_message(db, redis, channel, ext, text,
-                                                    reply_to_comment_id=cid)
+                                                    reply_to_comment_id=cid, **provider)
     except Exception as exc:
         _log.warning("saving holding line failed for %s: %s", cid, exc)
     return True
@@ -6972,7 +6973,7 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
         await _note_silent_decision(channel, ext, cid, intent)
         return
 
-    _delivery = {"unknown": False}
+    _delivery = {"unknown": False, "provider_reply_id": None}
 
     async def _record_send(posted: bool) -> None:
         """THE ACTUAL SEND OUTCOME GOES ON THE RECORD (fourth review). A
@@ -7001,8 +7002,10 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
                         _dbs, redis, channel, ext, text, reply_to_comment_id=cid,
                         raw_meta={"v": 1, "delivery": "unknown"})
                 else:
+                    provider_id = _delivery["provider_reply_id"]
+                    provider = {"provider_reply_id": provider_id, "page_id": comment.get("page_id")} if provider_id else {}
                     await svc.save_outbound_channel_message(_dbs, redis, channel, ext, text,
-                                                            reply_to_comment_id=cid)
+                                                            reply_to_comment_id=cid, **provider)
         except Exception as exc:
             _log.warning("saving %s failed for %s: %s", what, cid, exc)
 
@@ -7017,8 +7020,8 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
         try:
             # Plain and human at the seam (voice.py): no markdown, no "$450
             # USD", no butler's "Very well." — whatever composed the text.
-            await reply_to_comment(cid, plain_public_voice(text),
-                                   page_id=comment.get("page_id"), channel=channel)
+            _delivery["provider_reply_id"] = await reply_to_comment(cid, plain_public_voice(text),
+                                                                    page_id=comment.get("page_id"), channel=channel)
             return True
         except svc.SendOutcomeUnknown as exc:
             _delivery["unknown"] = True

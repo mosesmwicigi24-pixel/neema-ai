@@ -448,7 +448,7 @@ def test_the_staff_reply_path_names_the_comment_it_answered(monkeypatch):
     asyncio.run(cs._deliver_agent_reply(None, conv, "It is KES 45,000."))
     assert sent_to == ["c7"] and conv._replied_comment_id == "c7"
     src = inspect.getsource(cs.send_agent_reply)
-    assert 'comment_context=({"reply_to": _replied} if _replied else None)' in src
+    assert 'comment_context = {"reply_to": _replied} if _replied else None' in src
     assert "await comment_catchup.staff_replied(redis, conv.channel" in src
 
 

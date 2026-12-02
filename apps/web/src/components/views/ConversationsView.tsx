@@ -1618,6 +1618,16 @@ export function ConversationsView({
 
     // ── WebSocket: live events for the active conversation ────────────────────
     useConversationEvents(activeConvId, (event) => {
+        if (event.type === "message_edited" && event.conversationId === activeConvId && activeConvId &&
+            event.id && typeof event.text === "string") {
+            setMessages((current) => ({
+                ...current,
+                [activeConvId]: (current[activeConvId] ?? []).map((message) =>
+                    String(message.id) === String(event.id)
+                        ? { ...message, text: event.text, translation: null, translated_from: null }
+                        : message),
+            }));
+        }
         if (
             event.type === "ai_draft_ready" &&
             event.conversationId === activeConvId

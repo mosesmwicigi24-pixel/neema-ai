@@ -519,14 +519,18 @@ async def _deliver_agent_reply(db: AsyncSession, conv: Conversation, text: str,
         from app.services.meta_send import reply_to_comment
         # Instagram replies on a different edge (/replies) than Facebook
         # (/comments) — pass the channel or an IG comment reply 400s.
-        await reply_to_comment(comment_id, text, channel=channel)   # public reply under the comment
+        source = quoted if quoted is not None and getattr(quoted, "waba_msg_id", None) == comment_id else latest_in
+        page_id = (getattr(source, "comment_context", None) or {}).get("page_id")
+        page = {"page_id": page_id} if page_id else {}
+        provider_id = await reply_to_comment(comment_id, text, channel=channel, **page)
         # WHICH comment this answered, for the caller's record (a transient
         # mark on the loaded row; never a column)
         try:
             conv._replied_comment_id = comment_id
+            conv._replied_comment_page = page_id
         except Exception:
             pass
-        return None
+        return provider_id
     context_wamid = None
     if channel not in META_CHANNELS and quoted is not None:
         context_wamid = getattr(quoted, "waba_msg_id", None)   # customer's wamid, if we have it
@@ -715,6 +719,10 @@ async def send_agent_reply(
     origin = await _draft_origin(redis, conv.id, (original_text or "").strip() or text)
     _replied = getattr(conv, "_replied_comment_id", None)
     _replied = str(_replied) if isinstance(_replied, (str, int)) and _replied else None
+    _page = getattr(conv, "_replied_comment_page", None) if _replied else None
+    comment_context = {"reply_to": _replied} if _replied else None
+    if comment_context and _page:
+        comment_context["page_id"] = _page
     msg = Message(
         wa_id=conv.wa_id,
         external_id=conv.external_id,
@@ -738,7 +746,7 @@ async def send_agent_reply(
         # A public reply names the comment it answers, as Neema's own do —
         # the thread shows it under that comment, and that comment (only
         # that one) stops waiting for an answer (services/comment_catchup).
-        comment_context=({"reply_to": _replied} if _replied else None),
+        comment_context=comment_context,
     )
     if _replied:
         try:
@@ -753,6 +761,12 @@ async def send_agent_reply(
     # answered as sent-but-unsaved.
     saved = True
     try:
+        if conv.channel == "facebook" and _replied and _page and wamid:
+            from app.services.facebook_reply_edits import initial_text
+            corrected = await initial_text(db, redis, _page, _replied, wamid, text)
+            if corrected != text:
+                text = msg.text = corrected
+                msg.translated_text = msg.translated_from = None
         db.add(msg)
         conv.last_message_at = datetime.now(timezone.utc)
         conv.last_message_preview = text[:100]
