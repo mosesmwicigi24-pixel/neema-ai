@@ -576,6 +576,14 @@ export const conversationsApi = {
             (channel ? `?channel=${encodeURIComponent(channel)}` : ""),
         ),
 
+    /** A picture of the post that works NOW. The one stored with the comment
+     *  is a signed Meta link that expires; 404 when the post has no picture. */
+    postMedia: (postId: string, channel?: string) =>
+        get<{ thumb: string; media_type: string; has_video: boolean; permalink: string }>(
+            `/admin/post-media/${encodeURIComponent(postId)}` +
+            (channel ? `?channel=${encodeURIComponent(channel)}` : ""),
+        ),
+
     /** What Neema reads a post as — the product every comment under it is
      *  priced from — how, and why. `product` is null when not identified. */
     postIdentity: (postId: string, channel?: string) =>

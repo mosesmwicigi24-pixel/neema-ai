@@ -418,6 +418,20 @@ function PostIdentityLine({ postId, channel }: { postId: string; channel?: strin
     );
 }
 
+// One read per post however many of its comments are on screen.
+const postMediaCache = new Map<string, Promise<{ thumb: string; media_type: string; has_video: boolean; permalink: string }>>();
+function postMediaFresh(postId: string, channel?: string) {
+    const key = `${channel || "facebook"}:${postId}`;
+    let hit = postMediaCache.get(key);
+    if (!hit) {
+        hit = conversationsApi.postMedia(postId, channel);
+        postMediaCache.set(key, hit);
+        // A failure is not remembered: the next card to ask tries again.
+        hit.catch(() => postMediaCache.delete(key));
+    }
+    return hit;
+}
+
 // A Facebook/Instagram comment is a reply to one of our posts — but the comment
 // text alone ("how much?") is meaningless without it. This card shows WHAT the
 // comment is on: a big poster of the post/reel that PLAYS INLINE (video source
@@ -445,16 +459,40 @@ function CommentContextCard({
     heading?: string;
 }) {
     const title = (ctx.title || "").trim() || "a post";
-    const permalink = ctx.permalink || "";
-    const thumb = ctx.thumb || "";
     const postId = ctx.post_id || "";
+
+    // The picture stored with the comment is a signed Meta link, and it
+    // expires: an older comment's card showed words and no picture, and the
+    // team had to leave for Facebook to see what was being asked about
+    // (owner, 2026-12-04). When there is no picture, or the stored one no
+    // longer loads, the post is read again for one that works now.
+    const [fresh, setFresh] = React.useState<
+        { thumb: string; media_type: string; has_video: boolean; permalink: string } | null
+    >(null);
+    const [refetch, setRefetch] = React.useState<"idle" | "loading" | "done">("idle");
+    const [thumbOk, setThumbOk] = React.useState(true);
+    const refreshPicture = React.useCallback(() => {
+        if (!postId) return;
+        setRefetch(prev => {
+            if (prev !== "idle") return prev;
+            postMediaFresh(postId, channel)
+                .then(m => { setFresh(m); setThumbOk(true); })
+                .catch(() => {})
+                .finally(() => setRefetch("done"));
+            return "loading";
+        });
+    }, [postId, channel]);
+
+    const permalink = ctx.permalink || fresh?.permalink || "";
+    const thumb = fresh?.thumb || ctx.thumb || "";
+    const mediaType = ctx.media_type ?? (fresh?.media_type || undefined);
     // Unknown media_type (old rows) → still try to play; the endpoint 404s for a photo.
-    const maybeVideo = ctx.has_video === true || ctx.media_type === "video" || ctx.media_type === undefined;
+    const maybeVideo = ctx.has_video === true || fresh?.has_video === true
+        || mediaType === "video" || mediaType === undefined;
 
     const [videoUrl, setVideoUrl] = React.useState<string | null>(null);
     const [lightbox, setLightbox] = React.useState<{ src: string; kind: "image" | "video" } | null>(null);
     const [loading, setLoading] = React.useState(false);
-    const [thumbOk, setThumbOk] = React.useState(true);
 
     const openMedia = async () => {
         if (videoUrl || loading) return;
@@ -476,6 +514,11 @@ function CommentContextCard({
     };
 
     const showPreview = thumb && thumbOk;
+
+    // No picture came with the comment at all: ask for one straight away.
+    React.useEffect(() => {
+        if (!ctx.thumb) refreshPicture();
+    }, [ctx.thumb, refreshPicture]);
 
     return (
         <div
@@ -515,7 +558,12 @@ function CommentContextCard({
                         src={thumb}
                         alt=""
                         className="w-full aspect-video object-cover"
-                        onError={() => setThumbOk(false)}
+                        onError={() => {
+                            // The stored link has expired: fetch a fresh one once.
+                            // A fresh one that fails too is a post with no picture.
+                            setThumbOk(false);
+                            if (!fresh) refreshPicture();
+                        }}
                     />
                     <span className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
                         <span className="w-10 h-10 rounded-full bg-white/90 flex items-center justify-center shadow">
@@ -535,6 +583,23 @@ function CommentContextCard({
                             )}
                         </span>
                     </span>
+                </button>
+            ) : refetch === "loading" ? (
+                <div className="w-full max-w-[260px] aspect-video rounded-lg bg-black/5 flex items-center justify-center"
+                    role="status" aria-label="Loading the post's picture">
+                    <span className="w-4 h-4 border-2 border-[#427425] border-t-transparent rounded-full animate-spin" />
+                </div>
+            ) : postId && maybeVideo ? (
+                // No picture to show, but a reel can still be played here.
+                <button
+                    onClick={openMedia}
+                    className={[
+                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium",
+                        isInbound ? "bg-white border border-[#dde8d5] text-[#3a5c28] hover:bg-[#f7faf4]"
+                                  : "bg-white/20 text-white hover:bg-white/30",
+                    ].join(" ")}
+                >
+                    {loading ? "Opening…" : "▶ Play the video here"}
                 </button>
             ) : null}
 

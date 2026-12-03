@@ -2365,6 +2365,64 @@ async def conversation_direct_link(
     return {"url": await link_for(db, conv), "channel": conv.channel or "whatsapp"}
 
 
+@router.get("/post-media/{post_id}")
+async def post_media(
+    post_id: str,
+    request: Request,
+    channel: str = "facebook",
+    agent: Agent = Depends(get_current_agent),
+):
+    """A FRESH picture of one of our page's posts, for the inbox's comment card.
+
+    The card's picture comes from the post context stored with the comment —
+    and that picture is a signed Meta CDN link, which expires long before the
+    14-day context record does. An expired link is a broken image, so the card
+    showed words and no picture, and the team had to leave for Facebook to see
+    what a customer was asking about (owner, 2026-12-04). This re-reads the
+    post and hands back a link that works now; cached ~30 minutes, the same as
+    a reel's source. The stored context's picture is refreshed too, so the
+    agent's own look at the post (vision) is not reading a dead link either."""
+    import json
+    channel = "instagram" if channel == "instagram" else "facebook"
+    redis = getattr(request.app.state, "redis", None)
+    key = f"meta:postmedia:{channel}:{post_id}"
+    if redis is not None:
+        try:
+            cached = await redis.get(key)
+            if cached:
+                return json.loads(cached)
+        except Exception:
+            pass
+    from app.services.meta_send import fetch_post_context
+    ctx = await fetch_post_context(post_id, channel=channel)
+    thumb = (ctx.get("thumb") or "").strip()
+    if not thumb:
+        raise HTTPException(status_code=404, detail="No picture for this post")
+    out = {
+        "thumb": thumb,
+        "media_type": ctx.get("media_type") or "",
+        "has_video": bool(ctx.get("has_video")),
+        "permalink": ctx.get("permalink") or "",
+    }
+    if redis is not None:
+        try:
+            await redis.set(key, json.dumps(out), ex=1800)
+            # Only the picture of a record that is already there: its caption
+            # and identity are not this endpoint's to rewrite.
+            ctx_key = f"meta:postctx:v2:{channel}:{post_id}"
+            stored = await redis.get(ctx_key)
+            if stored:
+                record = json.loads(stored)
+                if isinstance(record, dict) and record.get("thumb") != thumb:
+                    record["thumb"] = thumb
+                    ttl = await redis.ttl(ctx_key)
+                    await redis.set(ctx_key, json.dumps(record),
+                                    ex=ttl if isinstance(ttl, int) and ttl > 0 else 14 * 24 * 3600)
+        except Exception:
+            pass
+    return out
+
+
 @router.get("/post-video/{post_id}")
 async def post_video(
     post_id: str,
