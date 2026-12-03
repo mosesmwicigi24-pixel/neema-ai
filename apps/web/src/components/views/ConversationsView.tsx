@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { PrivateCommentReply } from "./PrivateCommentReply";
+import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { Avatar } from "@/components/ui/Avatar";
 import {
     InterceptBadge,
@@ -258,25 +259,32 @@ const STAGE_CHIP: Record<string, { bg: string; fg: string; bd: string }> = {
 type AlbumItem = { src: string; caption: string | null };
 
 function AlbumGrid({ items, onOpen }: { items: AlbumItem[]; onOpen: (index: number) => void }) {
-    const n = items.length;
-    const shown = items.slice(0, 4);
-    const extra = n - 4;
+    // The collage shapes are the owner's (lib/albumLayout): a pair, one tall
+    // with two stacked, a staggered mosaic. Every tile is its own photo.
+    const layout = albumLayout(items.length);
     return (
-        <div className="grid grid-cols-2 gap-1 w-64">
-            {shown.map((it, i) => {
-                const tallFirst = n === 3 && i === 0;         // 3 photos: big one on top
+        <div
+            className="grid grid-cols-2 gap-1 w-64 max-w-full"
+            style={{ gridTemplateRows: `repeat(${layout.rows}, ${ALBUM_ROW_PX}px)` }}
+        >
+            {layout.cells.map((c, tile) => {
+                const it = items[c.index];
+                const last = tile === layout.cells.length - 1;
                 return (
                     <button
-                        key={i}
+                        key={c.index}
                         type="button"
-                        onClick={() => onOpen(i)}
-                        className={`relative block overflow-hidden rounded-lg ${tallFirst ? "col-span-2 h-40" : "h-32"}`}
+                        onClick={() => onOpen(c.index)}
+                        aria-label={`Open photo ${c.index + 1} of ${items.length}`}
+                        className="relative block overflow-hidden rounded-lg"
+                        style={{ gridColumn: c.column, gridRow: c.row }}
                     >
-                        <img src={it.src} alt={it.caption || `photo ${i + 1}`}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={it.src} alt={it.caption || `photo ${c.index + 1}`}
                              className="w-full h-full object-cover cursor-zoom-in" />
-                        {i === 3 && extra > 0 && (
+                        {last && layout.extra > 0 && (
                             <span className="absolute inset-0 bg-black/55 flex items-center justify-center text-white text-xl font-semibold">
-                                +{extra}
+                                +{layout.extra}
                             </span>
                         )}
                     </button>
@@ -290,8 +298,8 @@ function AlbumViewer({ items, start, onClose }: {
     items: AlbumItem[]; start: number; onClose: () => void;
 }) {
     const [i, setI] = React.useState(start);
-    const prev = React.useCallback(() => setI((v) => (v + items.length - 1) % items.length), [items.length]);
-    const next = React.useCallback(() => setI((v) => (v + 1) % items.length), [items.length]);
+    const prev = React.useCallback(() => setI((v) => albumStep(v, items.length, -1)), [items.length]);
+    const next = React.useCallback(() => setI((v) => albumStep(v, items.length, 1)), [items.length]);
     React.useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key === "Escape") onClose();
@@ -304,7 +312,8 @@ function AlbumViewer({ items, start, onClose }: {
     const cur = items[i];
     if (!cur) return null;
     return (
-        <div onClick={onClose} className="fixed inset-0 z-[200] bg-black/90 flex flex-col items-center justify-center p-4">
+        <div onClick={onClose} className="fixed inset-0 z-[200] bg-black/90 flex flex-col items-center justify-center p-4"
+             role="dialog" aria-modal="true" aria-label={`Photo ${i + 1} of ${items.length}`}>
             <button onClick={onClose} aria-label="Close"
                     className="absolute top-4 right-5 text-white/80 hover:text-white text-3xl leading-none">✕</button>
             <span className="absolute top-5 left-1/2 -translate-x-1/2 text-white/70 text-sm">{i + 1} / {items.length}</span>
@@ -313,8 +322,11 @@ function AlbumViewer({ items, start, onClose }: {
                         onClick={(e) => { e.stopPropagation(); prev(); }}
                         className="absolute left-3 top-1/2 -translate-y-1/2 text-white/70 hover:text-white text-4xl px-2">‹</button>
             )}
-            <img src={cur.src} alt={cur.caption || ""} onClick={(e) => e.stopPropagation()}
-                 className="max-w-full max-h-[82vh] rounded-lg object-contain shadow-2xl" />
+            {/* Keyed by the photo, so each one grows into the space as it opens
+                and as Next / Previous brings the following one in. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img key={i} src={cur.src} alt={cur.caption || ""} onClick={(e) => e.stopPropagation()}
+                 className="album-zoom max-w-full max-h-[82vh] rounded-lg object-contain shadow-2xl" />
             {items.length > 1 && (
                 <button aria-label="Next"
                         onClick={(e) => { e.stopPropagation(); next(); }}
@@ -323,6 +335,20 @@ function AlbumViewer({ items, start, onClose }: {
             {cur.caption && (
                 <p onClick={(e) => e.stopPropagation()}
                    className="mt-3 max-w-2xl text-center text-white/90 text-sm">{cur.caption}</p>
+            )}
+            {items.length > 1 && (
+                // The set, small, so any photo is one tap away without closing.
+                <div onClick={(e) => e.stopPropagation()}
+                     className="mt-3 flex max-w-full gap-1.5 overflow-x-auto px-1 pb-1">
+                    {items.map((it, n) => (
+                        <button key={n} type="button" onClick={() => setI(n)}
+                                aria-label={`Photo ${n + 1}`} aria-current={n === i}
+                                className={`h-12 w-12 shrink-0 overflow-hidden rounded-md border-2 ${n === i ? "border-white" : "border-transparent opacity-60 hover:opacity-100"}`}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={it.src} alt="" className="h-full w-full object-cover" />
+                        </button>
+                    ))}
+                </div>
             )}
         </div>
     );
