@@ -549,3 +549,68 @@ async def failures(request: Request, _: None = Depends(require_key)) -> dict:
             "needs_a_human": details["kind"] in ACTIONABLE, "at": got.get("at"),
             "contact": mask(str(got.get("wa_id") or "")) if got.get("wa_id") else None}
 
+
+@router.get("/spend")
+async def spend(request: Request, days: int = Query(3, ge=1, le=3),
+                _: None = Depends(require_key)) -> dict:
+    """WHAT THE MODEL CALLS COST, DAY BY DAY (cost audit, 2026-12-06: the
+    figures behind a cost decision were one half-day read off /api/health).
+
+    The last `days` UTC days the server still holds (it keeps three), each
+    with: the total; every purpose and every model (calls, tokens read fresh,
+    read from cache, written to cache with the 1-hour writes apart, output,
+    cost and cost per call); how long each cache entry waited and what its cold
+    writes carried; how many different rules blocks were used; fallback
+    retries and calls that carried photos; the reviewer's verdicts; and model
+    calls per reviewed reply. Counts and sums only — no name, number or text."""
+    from datetime import datetime, timedelta, timezone
+    from app.agent.review import read_verdicts, verdict_view
+    from app.services import ai_budget, cache_gaps
+    redis = getattr(request.app.state, "redis", None)
+    _log.info("ops read: spend, %d day(s)", days)
+    today = datetime.now(timezone.utc)
+    out = []
+    for back in range(days):
+        day = today - timedelta(days=back)
+        b = await ai_budget.read_breakdown(redis, day)
+        for group in ("by_purpose", "by_model"):
+            for row in (b.get(group) or {}).values():
+                row["usd_per_call"] = round(row["usd"] / row["calls"], 5) if row.get("calls") else None
+        gaps = await cache_gaps.read_gaps(redis, now=day.timestamp())
+        rules = gaps.get("rules") or {}
+        cold = {p: {"calls": v["over_1h"]["calls"] + v["new"]["calls"],
+                    "tokens_written_1h": v["over_1h"].get("w1h", 0) + v["new"].get("w1h", 0)}
+                for p, v in rules.items()}
+        verdicts = await read_verdicts(redis, day)
+        replies = sum(verdicts.get(k, 0) for k in ("pass", "rewritten", "soft", "held"))
+        purposes = b.get("by_purpose") or {}
+        side = {"reviewer", "rewrite", "state", "vision", "translate", "translate-voice",
+                "comment-read", "calls", "transcribe", "stylebook"}
+        agent_calls = sum(v["calls"] for p, v in purposes.items()
+                          if p not in side and not p.startswith("job-"))
+        per_reply = None
+        if replies:
+            per_reply = {"agent": round(agent_calls / replies, 2),
+                         "reviewer": round((purposes.get("reviewer") or {}).get("calls", 0) / replies, 2),
+                         "rewrite": round((purposes.get("rewrite") or {}).get("calls", 0) / replies, 2)}
+        out.append({
+            "day": day.strftime("%Y-%m-%d"),
+            "complete": back > 0,                      # today is still being written
+            "usd": b.get("today_usd", 0.0),
+            "by_purpose": purposes, "by_model": b.get("by_model") or {},
+            "cache_gaps": gaps,
+            "cold_rules_writes": {"calls": sum(c["calls"] for c in cold.values()),
+                                  "tokens_written_1h": sum(c["tokens_written_1h"] for c in cold.values()),
+                                  "by_purpose": cold},
+            "rules_variants": await cache_gaps.read_variants(redis, now=day.timestamp()),
+            "events": await ai_budget.read_events(redis, day),
+            "review": verdict_view(verdicts),
+            "review_by_channel": {k: v for k, v in sorted(verdicts.items())
+                                  if k.split(":")[0] in ("pass", "rewritten", "soft", "held") and ":" in k},
+            "reviewed_replies": replies,
+            "model_calls_per_reviewed_reply": per_reply,
+        })
+    return {"days": out, "note": "UTC days; the server keeps three. Counters added on "
+                                 "2026-12-06 (1-hour writes, tokens by model, variants, "
+                                 "events) read 0 for days before they were deployed."}
+

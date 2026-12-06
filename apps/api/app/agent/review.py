@@ -2013,8 +2013,8 @@ def _fx_text(fx: dict | None, comment: str) -> str:
 
 # ── the tally: what the gate did today (health, the team's eye) ──────────────
 
-def _day_key() -> str:
-    return "review:" + datetime.now(timezone.utc).strftime("%Y-%m-%d")
+def _day_key(day: datetime | None = None) -> str:
+    return "review:" + (day or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
 
 
 async def record_verdict(redis, outcome: str, channel: str = "", *,
@@ -2073,12 +2073,12 @@ async def held_recently(redis, channel: str, key: str, hours: int = 6) -> bool:
         return False
 
 
-async def read_verdicts(redis) -> dict:
-    """{"pass": n, "rewritten": n, "soft": n, "held": n} for today, {} when unknown."""
+async def read_verdicts(redis, day: datetime | None = None) -> dict:
+    """{"pass": n, "rewritten": n, "soft": n, "held": n} for today (or `day`), {} when unknown."""
     if redis is None:
         return {}
     try:
-        raw = await redis.hgetall(_day_key())
+        raw = await redis.hgetall(_day_key(day))
     except Exception:
         return {}
     out: dict = {}

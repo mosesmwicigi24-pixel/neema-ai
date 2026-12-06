@@ -55,7 +55,8 @@ def test_every_call_is_metered_by_purpose_and_model():
     assert list(b["by_purpose"]) == ["whatsapp", "reviewer"]              # dearest first
     w = b["by_purpose"]["whatsapp"]
     assert w["calls"] == 2 and w["in"] == 4000 and w["cached"] == 40000 and w["written"] == 6000 and w["out"] == 600
-    assert b["by_purpose"]["reviewer"] == {"usd": 0.0042, "calls": 1, "in": 4000, "cached": 0, "written": 0, "out": 40}
+    assert b["by_purpose"]["reviewer"] == {
+        "usd": 0.0042, "calls": 1, "in": 4000, "cached": 0, "written": 0, "written_1h": 0, "out": 40}
     assert b["by_model"]["claude-sonnet-5"]["calls"] == 2 and b["by_model"]["claude-haiku-4-5"]["calls"] == 1
     assert b["soft_usd"] == float(settings.ai_daily_budget_usd) and b["stop_usd"] == float(settings.ai_daily_stop_usd)
     assert b["mode"] == "ok"
