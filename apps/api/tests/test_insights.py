@@ -12,6 +12,14 @@ from app.services import insights as ins
 NOW = datetime(2026, 11, 9, 12, 0, tzinfo=timezone.utc)
 
 
+def _real_days_ago(days: int) -> datetime:
+    """A date counted from the REAL clock. `_build_profile` reads today's date
+    itself, so an unpaid order dated from the fixed NOW above aged past the
+    30-day "open order" window: one test began failing on every branch on
+    2026-12-06 and a second would have on 2026-12-08."""
+    return datetime.now(timezone.utc) - timedelta(days=days)
+
+
 def _order(total=5000, paid=False, days=3, hub_status=None, number=None, as_dict=False, **kw):
     base = dict(id=f"o-{number or days}", subtotal=total, currency="KES", status="pending",
                 payment_status=("paid" if paid else "unpaid"), hub_payment_status=hub_status,
@@ -214,7 +222,7 @@ def test_snapshot_with_nothing_known():
 def test_the_profile_scores_paid_only_and_carries_the_snapshot():
     u = _user(state={"lead_stage": "contacted", "lead_stage_source": "auto"})
     local = [_order(total=15000, paid=True, days=20, number="A"),
-             _order(total=6000, paid=False, days=1, number="B")]
+             _order(total=6000, paid=False, days=1, number="B", created_at=_real_days_ago(1))]
     p = _build_profile(u, local, [_conv(1)], None, hub=None,
                        deal=_deal(), commitment=None)
     assert p["total_orders"] == 2 and p["total_spent"] == 21000.0          # as before: everything listed
@@ -231,7 +239,8 @@ def test_the_profile_with_the_hub_summary_splits_the_listed_orders():
     hub = {"total_orders": 24, "total_spent": 480000.0, "avg_order_value": 20000.0,
            "last_order_date": (NOW - timedelta(days=15)).isoformat(),
            "orders": [_order(total=20000, paid=True, days=15, number="H1", as_dict=True),
-                      _order(total=20000, paid=False, days=3, number="H2", as_dict=True)]}
+                      _order(total=20000, paid=False, days=3, number="H2", as_dict=True,
+                          created_at=_real_days_ago(3))]}
     p = _build_profile(_user(), [], [_conv(2)], None, hub=hub)
     assert p["total_orders"] == 24 and p["total_spent"] == 480000.0       # the hub's lifetime figures
     assert p["orders_listed"] == 2 and p["paid_orders"] == 1 and p["unpaid_orders"] == 1
