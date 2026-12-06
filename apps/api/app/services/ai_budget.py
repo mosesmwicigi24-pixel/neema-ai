@@ -35,6 +35,9 @@ every comment read and every vision read bought tokens the breaker never saw.
 """
 from __future__ import annotations
 
+import asyncio
+import hmac
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -43,6 +46,7 @@ from app.core.config import settings
 _log = logging.getLogger("neema.agent")
 
 _TTL = 3 * 86400            # the day key outlives its day for post-mortems, then goes
+_REQUEST_TTL = 14 * 86400   # two full weeks for before/after comparisons
 
 
 class DailyBudgetExceeded(RuntimeError):
@@ -76,6 +80,80 @@ def _by_key(now: datetime | None = None) -> str:
 
 def _slug(s: str | None) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in str(s or "other").lower())[:40] or "other"
+
+
+def request_metrics_key(now: datetime | None = None) -> str:
+    """Operator-only UTC day hash. Separate from the live spend breaker."""
+    return _day_key(now) + ":requests:v1"
+
+
+async def record_request(model: str, purpose: str, usage: dict | None, *,
+                         has_image: bool = False, fallback: str | None = None,
+                         rules_prefix: tuple[str, list[dict]] | None = None,
+                         rules_dimensions: tuple[str, ...] = ()) -> None:
+    """Count an Anthropic Messages request by purpose AND model.
+
+    Attempts are app-level requests (SDK retries are below this boundary).
+    Only responses with provider usage count toward tokens and estimated spend.
+    One-hour writes describe the shared prefix while it has the sole 1h
+    breakpoint. An absent TTL split is recorded as unknown.
+    """
+    if _sink is None:
+        return
+    from app.core.ai_pricing import estimate_cost_usd
+
+    try:
+        model_key = _slug(model)
+        dimensions = f"{_slug(purpose)}:{model_key}"
+        counts = {"attempts": 1}
+        if fallback in ("bad_request", "refusal"):
+            counts[f"fallback_{fallback}"] = 1
+        if has_image:
+            counts["image_attempts"] = 1
+        if usage is not None:
+            fresh = usage["input_tokens"]
+            cached = usage["cache_read_tokens"]
+            written = usage["cache_write_tokens"]
+            output = usage["output_tokens"]
+            w1h = usage["cache_write_1h_tokens"]
+            split_known = usage["cache_write_split_known"]
+            counts.update(calls=1, fresh=fresh, cached=cached, output=output)
+            if model_key.startswith("claude-haiku-5-5") and fresh + cached + written > 100_000:
+                counts["haiku_long_context_calls"] = 1
+            if split_known:
+                counts.update(write_5m=written - w1h, write_1h=w1h)
+                if rules_prefix is not None and w1h:
+                    counts["rules_write_calls"] = 1
+            elif written:
+                counts["write_unknown_ttl"] = written
+            usd = estimate_cost_usd(model, fresh + cached + written, output,
+                                    cached_tokens=cached, cache_write_tokens=written,
+                                    cache_write_1h_tokens=w1h)
+            counts["estimated_microusd"] = round(usd * 1_000_000)
+            if has_image:
+                counts["image_calls"] = 1
+                counts["image_call_microusd"] = counts["estimated_microusd"]
+        else:
+            counts["failed_attempts"] = 1
+
+        key = request_metrics_key()
+        async with _sink.pipeline(transaction=True) as batch:
+            for metric, value in counts.items():
+                if value:
+                    batch.hincrby(key, f"{dimensions}:{metric}", value)
+            if usage is not None and rules_prefix is not None:
+                # The long-lived rules block may include staff directives.
+                # Keep a keyed digest of it and the tools, never their contents.
+                prefix_bytes = json.dumps(rules_prefix, ensure_ascii=False).encode()
+                digest = hmac.digest(settings.secret_key.encode(), prefix_bytes, "sha256").hex()[:24]
+                variant = ":".join(_slug(part) for part in rules_dimensions) or "unclassified"
+                batch.hincrby(key, f"variant:{dimensions}:{variant}:{digest}:calls", 1)
+                if counts.get("rules_write_calls"):
+                    batch.hincrby(key, f"variant:{dimensions}:{variant}:{digest}:writes", 1)
+            batch.expire(key, _REQUEST_TTL)
+            await asyncio.wait_for(batch.execute(), timeout=0.2)
+    except Exception:
+        pass                     # a monitoring failure must never stop a reply
 
 
 async def meter(model: str | None, usage: dict | None, purpose: str = "other",

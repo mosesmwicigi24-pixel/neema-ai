@@ -36,6 +36,14 @@ class LLM(Protocol):
     ) -> LLMResponse: ...
 
 
+class AgentSystemBlocks(list[str]):
+    """Wire-compatible prompt blocks with per-turn aggregate cache labels."""
+
+    def __init__(self, blocks: list[str], rules_dimensions: tuple[str, ...]):
+        super().__init__(blocks)
+        self.rules_dimensions = rules_dimensions
+
+
 def _battr(block: Any, attr: str, default=None):
     """Read a field from a block that may be an Anthropic SDK object OR a dict.
 
@@ -178,6 +186,32 @@ def fallback_model(model: str) -> str | None:
     return None
 
 
+def _has_image(content) -> bool:
+    if not isinstance(content, list):
+        return False
+    return any(block.get("type") == "image" or (
+        block.get("type") == "tool_result" and _has_image(block.get("content")))
+        for block in content if isinstance(block, dict))
+
+
+def _provider_usage(usage) -> dict:
+    breakdown = _battr(usage, "cache_creation")
+    written = _battr(usage, "cache_creation_input_tokens", 0) or 0
+    w5m = _battr(breakdown, "ephemeral_5m_input_tokens")
+    w1h = _battr(breakdown, "ephemeral_1h_input_tokens")
+    return {
+        "input_tokens": _battr(usage, "input_tokens", 0) or 0,
+        "output_tokens": _battr(usage, "output_tokens", 0) or 0,
+        "cache_read_tokens": _battr(usage, "cache_read_input_tokens", 0) or 0,
+        "cache_write_tokens": written,
+        "cache_write_1h_tokens": w1h or 0,
+        "cache_write_split_known": (
+            written == 0 or (type(w5m) is int and type(w1h) is int
+                             and min(w5m, w1h) >= 0 and w5m + w1h == written)
+        ),
+    }
+
+
 class AnthropicLLM:
     """Real Claude client (async), with prompt caching + usage capture."""
 
@@ -207,16 +241,43 @@ class AnthropicLLM:
             # tools+rules prefix is READ, not re-written — but the model may
             # only answer in words (the gate's rewrite, 2026-09-26).
             kw["tool_choice"] = {"type": tool_choice}
-        async def _create(model: str):
-            return await self._client.messages.create(
-                model=model,
-                max_tokens=self._max_tokens,
-                system=sys_param,
-                messages=msgs,
-                tools=tools,
-                **kw,
-                **_model_params(model),
-            )
+        # The current request format has exactly one 1h breakpoint when the
+        # first system block is marked. Don't attribute writes to it if another
+        # 1h system or tool breakpoint is added later.
+        rules_breakpoint = (
+            isinstance(sys_param, list) and bool(sys_param)
+            and sys_param[0].get("cache_control") == _EPHEMERAL_1H
+            and sum(b.get("cache_control") == _EPHEMERAL_1H
+                    for b in [*sys_param, *tools]) == 1
+        )
+        has_image = any(_has_image(message.get("content")) for message in msgs)
+
+        async def _create(model: str, fallback: str | None = None):
+            from app.services import ai_budget
+
+            resp = None
+            try:
+                resp = await self._client.messages.create(
+                    model=model,
+                    max_tokens=self._max_tokens,
+                    system=sys_param,
+                    messages=msgs,
+                    tools=tools,
+                    **kw,
+                    **_model_params(model),
+                )
+                return resp
+            finally:
+                try:
+                    usage = _battr(resp, "usage")
+                    await ai_budget.record_request(
+                        model, self.purpose, _provider_usage(usage) if usage is not None else None,
+                        has_image=has_image, fallback=fallback,
+                        rules_prefix=(sys_param[0]["text"], tools) if rules_breakpoint else None,
+                        rules_dimensions=getattr(system, "rules_dimensions", ()),
+                    )
+                except Exception:
+                    pass  # Preserve the provider result or error if telemetry fails.
         model = self._model
         fb = fallback_model(model)
         try:
@@ -228,7 +289,7 @@ class AnthropicLLM:
             import logging
             logging.getLogger("neema.agent").warning(
                 "%s rejected the request (%s) — answered on %s", model, exc, fb)
-            model, resp = fb, await _create(fb)
+            model, resp = fb, await _create(fb, fallback="bad_request")
             fb = None
         if fb is not None and getattr(resp, "stop_reason", "") == "refusal":
             import logging
@@ -237,7 +298,7 @@ class AnthropicLLM:
                 getattr(getattr(resp, "stop_details", None), "category", None), fb)
             # Meter the declined call too: it was billed.
             await self._meter(model, resp)
-            model, resp = fb, await _create(fb)
+            model, resp = fb, await _create(fb, fallback="refusal")
         self.last_model = model
         r = _blocks_to_response(resp.content)
         r.stop_reason = resp.stop_reason or "end_turn"

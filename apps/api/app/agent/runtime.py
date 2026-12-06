@@ -16,7 +16,7 @@ from sqlalchemy import func as sa_func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.llm import LLM, LLMResponse, TURN_NOTE_HEADER
+from app.agent.llm import AgentSystemBlocks, LLM, LLMResponse, TURN_NOTE_HEADER
 from app.agent.memory import build_memory_context
 from app.agent.prompt import build_system_prompt, customer_context
 from app.agent.tools import TOOLS, ToolContext, run_tool
@@ -1915,9 +1915,12 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     )
     # The example prices in the instructions are the hub's own figures
     # (agent/prompt_prices, owner 2026-11-16) — never the ones typed in.
+    hub_examples_changed = False
     try:
         from app.agent import prompt_prices as _pp
-        system = _pp.fill(system, settings.usd_kes_rate)
+        with_hub_examples = _pp.fill(system, settings.usd_kes_rate)
+        hub_examples_changed = with_hub_examples != system
+        system = with_hub_examples
     except Exception as exc:
         _log.info("example prices left as written for %s: %s", key, exc)
     if is_meta:
@@ -2665,7 +2668,17 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
 
     # Two system blocks: [shared rules | this customer]. The list form is what
     # tells the LLM client to put the fleet-shared 1h cache breakpoint on block 0.
-    sys_blocks: str | list[str] = [system, tail] if tail else [system]
+    sys_blocks = AgentSystemBlocks(
+        [system, tail] if tail else [system],
+        (
+            "web" if is_web else channel, "comment" if public_comment else "chat", currency,
+            "known" if loc.get("country_iso") else "unknown",
+            "directives" if _directives else "no-directives",
+            "house-voice" if _house else "no-house-voice",
+            "offer" if _offer else "no-offer",
+            "hub-examples" if hub_examples_changed else "unchanged-examples",
+        ),
+    )
     # This message's own notes ride on it, after the cached conversation.
     _turn_note = _attach_turn_notes(messages, turn_notes)
 
