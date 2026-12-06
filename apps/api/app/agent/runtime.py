@@ -87,6 +87,15 @@ _READONLY_TOOL_NAMES = {"search_catalog", "get_cart", "check_order_status",
                         "church_calendar"}   # pure computation — drafts may check the season
 
 
+def tools_off_note(names: list[str]) -> str:
+    """The line, in a channel's market block, that says which of the tools it
+    is shown do not run there. The same words for every customer on a channel."""
+    return ("\n\nTOOLS THAT DO NOT RUN ON THIS CHANNEL\n- You are shown every tool we have; on "
+            "this channel these are switched off and a call to one is refused, with nothing "
+            "done: " + ", ".join(names) + ". Do not call them and do not offer what only "
+            "they can do; the rules for this channel say what to do instead.")
+
+
 def _public_comment_addendum(currency: str = "USD") -> str:
     """System addendum for a PUBLIC comment reply — warm, human, and helpful, so
     it reads like a friendly shopkeeper, not a price bot. The comment thread IS
@@ -2637,23 +2646,34 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         # her in an empty chat. Their order link is create_order's order_url.
         base = [t for t in TOOLS if t["name"] != "whatsapp_checkout_link"] \
             if channel == "whatsapp" else TOOLS
-    tools = base if settings.tier2_memory else [t for t in base if t["name"] != "remember"]
+    # ONE TOOL LIST FOR EVERY CALL (cost audit, 2026-12-06). Tools render
+    # before the rules, so a channel's own list gave it its own copy of the
+    # whole cached rules block: five lists, five ~30,000-token entries, and the
+    # look-only one (follow-ups, drafts, unclaimed answers) was found cold on
+    # nine calls in twelve. Every call is now SHOWN the same list; what a
+    # channel or a mode may RUN is enforced at the call (tools.run_tool), as
+    # draft and scribe turns already were, and the model is told which tools
+    # are off here — the channel's in its market block, a mode's on the message.
+    shown = TOOLS if settings.tier2_memory else [t for t in TOOLS if t["name"] != "remember"]
+    may_run = {t["name"] for t in base} & {t["name"] for t in shown}
+    off_here = sorted(t["name"] for t in shown if t["name"] not in may_run)
+    tools = shown
+    if off_here:
+        ctx.allowed_tools = frozenset(may_run)
+        market += tools_off_note(off_here)
     if read_only or scribe_only:
         # Draft mode never creates an order, edits the cart or sends a message;
         # the copilot scribe (plan C3) only keeps records while a human talks.
-        # Both are SHOWN one list — the look-only tools and the record-keeping
-        # ones — so a copilot draft and the scribe pass right after it share
-        # one cached prefix (tools render first: two lists were two full cache
-        # writes per customer message). What each may RUN is enforced at the
-        # call (tools.run_tool), and the order-writing tools stay hidden.
-        tools = [t for t in tools if t["name"] in _READONLY_TOOL_NAMES | _SCRIBE_TOOL_NAMES]
         ctx.allowed_tools = frozenset(
-            _SCRIBE_TOOL_NAMES if scribe_only else _READONLY_TOOL_NAMES)
+            (_SCRIBE_TOOL_NAMES if scribe_only else _READONLY_TOOL_NAMES) & may_run)
     elif lookup_only:
         # A real reply (the gate runs, it is sent) that may only LOOK THINGS UP:
         # the unclaimed-chat answer in a chat a colleague owns (audit H12).
-        tools = [t for t in tools if t["name"] in _READONLY_TOOL_NAMES]
-        ctx.allowed_tools = frozenset(_READONLY_TOOL_NAMES)
+        ctx.allowed_tools = frozenset(_READONLY_TOOL_NAMES & may_run)
+        turn_notes.append(
+            "\n\n(Look-up turn: of your tools only "
+            + ", ".join(sorted(_READONLY_TOOL_NAMES & may_run))
+            + " run now — nothing is ordered or saved.)")
     if scribe_only:
         # The instruction rides on the message, never in the shared rules
         # block — that block is cached fleet-wide and must not change.
@@ -2668,7 +2688,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     elif read_only:
         turn_notes.append(
             "\n\n(Look-only turn: of your tools only "
-            + ", ".join(sorted(_READONLY_TOOL_NAMES))
+            + ", ".join(sorted(_READONLY_TOOL_NAMES & may_run))
             + " run now — nothing is ordered, saved or sent.)")
 
     # Three system blocks: [shared rules | this market and channel | this

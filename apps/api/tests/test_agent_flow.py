@@ -102,12 +102,14 @@ def test_run_turn_read_only_offers_only_readonly_tools():
     out = asyncio.run(runtime.run_turn(db, None, "254700000001", "how much is a mitre?",
                                        _RecLLM(), read_only=True))
     assert out == "Here's a suggested reply."
-    # Shown: the look-only tools plus the record-keeping ones (one list shared
-    # with the copilot scribe, one cache entry) — never an order-writing tool.
-    assert set(seen["tools"]) <= _READONLY_TOOL_NAMES | runtime._SCRIBE_TOOL_NAMES
-    for writer in ("create_order", "update_cart", "add_to_cart", "send_product_cards"):
-        assert writer not in seen["tools"]
-    assert "search_catalog" in seen["tools"]
+    # Shown: the SAME list every call is shown (2026-12-06 — tools render
+    # before the rules, so a list of its own gave the draft its own copy of the
+    # whole cached rules block). What a draft may RUN is the look-only tools,
+    # refused at the call otherwise: tests/test_one_tool_list.py and
+    # test_a_draft_can_only_run_its_look_only_tools below.
+    from app.core.config import settings as _s
+    assert seen["tools"] == [t["name"] for t in runtime.TOOLS if _s.tier2_memory or t["name"] != "remember"]
+    assert _READONLY_TOOL_NAMES <= set(seen["tools"])
 
 
 def test_a_draft_can_only_run_its_look_only_tools():

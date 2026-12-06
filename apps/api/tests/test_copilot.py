@@ -73,8 +73,10 @@ def test_run_turn_scribe_only_offers_scribe_tools(monkeypatch):
     # The scribe is SHOWN the copilot's one shared list (the draft's look-only
     # tools + these) so the two passes read one cache entry; it may RUN only
     # the record-keeping ones (tools.run_tool, ctx.allowed_tools).
-    assert set(seen["tools"]) <= _SCRIBE_TOOL_NAMES | runtime._READONLY_TOOL_NAMES
-    assert _SCRIBE_TOOL_NAMES & set(seen["tools"])
+    # Since 2026-12-06 that one list is the list EVERY call is shown, so the
+    # scribe reads the same cached rules as a live reply (tests/test_one_tool_list.py).
+    assert set(seen["tools"]) >= (_SCRIBE_TOOL_NAMES - {"remember"}) | runtime._READONLY_TOOL_NAMES
+    assert "create_order" in seen["tools"]            # shown, never runnable here
     # The scribe instruction rides on the message — the rules block (cached
     # fleet-wide) never changes for it.
     sys_text = seen["system"] if isinstance(seen["system"], str) else "\n".join(seen["system"])
