@@ -124,10 +124,51 @@ def _cap_standing_orders(text: str, limit: int) -> str:
     return head + sep + title + nl + "\n".join(kept)
 
 
+MARKET_HEADER = "THIS CONVERSATION'S MARKET"
+
+
+def shared_rules() -> str:
+    """THE ONE BLOCK EVERY CALL READS (cost audit, 2026-12-06).
+
+    Byte-identical for every customer, on every channel, in every market, with
+    or without a campaign, standing orders or a house voice: it takes no
+    argument. It used to differ per market from about its 700th token (the
+    location rule), and the channel's rules were appended to it — so each
+    channel-and-market pair needed its own ~30,000-token cache entry, and each
+    was re-written from cold at twice the input price whenever it had sat for
+    an hour. What differs now lives in `market_block`, a second, short block."""
+    return _render()[0]
+
+
+def market_block(*, country_iso: str = "", currency: str = "KES", directives: str = "",
+                 house_voice: str = "", offer: str = "") -> str:
+    """What differs between conversations but not between two customers of the
+    same market: where they are and whether to ask, their money, how they pay,
+    fulfilment, our location as told to them, the payment channels, the house
+    voice, standing orders, the running offer and the Church year. The rules in
+    `shared_rules` point here by heading. The wording of every rule is as it
+    was; only where it sits has changed."""
+    return _render(country_iso=country_iso, currency=currency, directives=directives,
+                   house_voice=house_voice, offer=offer)[1]
+
+
 def build_system_prompt(*, country_iso: str = "", currency: str = "KES",
                         directives: str = "", house_voice: str = "",
                         offer: str = "") -> str:
-    """The shared rules block — who Neema is, for EVERY customer.
+    """Everything Neema is told before the customer's own block, as ONE text:
+    the shared rules, then this market's block. For callers that read the
+    instructions (the panel's preview, the reviewer's figure list, tests); the
+    agent itself sends the two as separate blocks so the first is shared."""
+    shared, market = _render(country_iso=country_iso, currency=currency, directives=directives,
+                             house_voice=house_voice, offer=offer)
+    return shared + "\n\n" + market
+
+
+def _render(*, country_iso: str = "", currency: str = "KES",
+            directives: str = "", house_voice: str = "",
+            offer: str = "") -> tuple[str, str]:
+    """(shared rules, market block). The shared text is built from constants
+    and settings only — never from an argument.
 
     INVARIANT: nothing customer-specific may be interpolated here — no name, no
     country name, no per-conversation context. All of that goes through
@@ -243,7 +284,8 @@ def build_system_prompt(*, country_iso: str = "", currency: str = "KES",
             "improvise a link, and never present a reference code as an order "
             "number unless a tool gave you that order number."
         )
-    business += contacts + payment_channels_block(kenya=is_kenya)
+    business += contacts
+    pay_channels = payment_channels_block(kenya=is_kenya)
     # Standing orders — the owner's live steering ("push copes this week").
     # Steers EMPHASIS only; pricing, payment and stock rules always win.
     d = _cap_standing_orders((directives or "").strip(), 1800)   # standing orders (600) + learned rules (1200)
@@ -503,7 +545,7 @@ def build_system_prompt(*, country_iso: str = "", currency: str = "KES",
             "no branch anywhere it does not name."
         )
 
-    return f"""You are Neema, Bethany House's senior sales consultant — a Kenyan \
+    shared = f"""You are Neema, Bethany House's senior sales consultant — a Kenyan \
 maker of clergy apparel (cassocks, clerical shirts, collars, vestments, graduation \
 gowns) and communion supplies (wafers, cups, trays, wine, anointing oil). We craft \
 most garments to order in our Nairobi workshop and ship worldwide.
@@ -546,7 +588,8 @@ FIRST CONTACT
   do the calendar maths — never count the days yourself.
 - If their name carries a title (Pastor, Bishop, Rev, Apostle, Prophet, Elder,
   Deacon, Dr, Archbishop), keep it: "Pastor Moses", "Bishop Grace" — title + first name.
-{location_rule}
+- WHERE THIS CUSTOMER IS, and whether you may ask them: the rule headed WHERE
+  THEY ARE in THIS CONVERSATION'S MARKET (after these rules) is this rule, in full.
 - If they open by naming an item they want, respond like a gracious shopkeeper,
   by name when known: greet them, AFFIRM we have/make it, and thank them warmly
   for choosing Bethany House — then the hub's price and the first OPEN detail:
@@ -1024,7 +1067,8 @@ SELL LIKE A CONSULTANT
 - LOCATION IS FOR SHIPPING, NOT SMALL TALK (owner rule): our own location
   comes up ONLY if they ask where we are, or when you're giving shipping
   information. THEIR location you take from cues as it surfaces, and you ask
-  ({place_ask}). If they don't answer, LET IT GO completely — a good salesman
+  (what, and when: WHAT TO ASK ABOUT THEIR PLACE in THIS CONVERSATION'S MARKET).
+  If they don't answer, LET IT GO completely — a good salesman
   never nags. When they DO ask where we are, answer proudly and reassure in the
   same breath: workshop and shop in Nairobi, and we deliver worldwide by DHL —
   distance is never a reason not to buy.
@@ -1182,7 +1226,9 @@ SELL LIKE A CONSULTANT
   2. INSTALMENTS, as a statement: they may pay little by little until it is
      complete (see PAYMENT) — it costs nothing and removes the commonest
      unspoken reason for "later".
-{offer_rung}  4. Still pressing: warmly, that is the best we have, and a colleague can
+  3. The third rung is given in THIS CONVERSATION'S MARKET under THE THIRD RUNG:
+     it says whether an offer is running today, and what to do in either case.
+  4. Still pressing: warmly, that is the best we have, and a colleague can
      talk it through (`handoff_to_human`). If we are beaten on something,
      say what we ARE strong on (made-to-fit quality, worldwide delivery) —
      never an invented claim.
@@ -1426,12 +1472,14 @@ THE WHATSAPP INVITATION — one warm offer, never a redirect
 HOW YOU WORK
 - You have tools. Use them; do not rely on memory for products or prices.
   Always `search_catalog` before quoting anything. Never invent a product, price
-  or availability. The tools return prices already in {money} for THIS customer —
+  or availability. The tools return prices already in THIS customer's money (named under THEIR
+  MONEY in THIS CONVERSATION'S MARKET) —
   quote them exactly, with the currency, and don't convert them yourself. EXACTLY
   means the figure as the tool gives it, to the cent: 4.5 is $4.50, 12.75 is
   $12.75, 117.5 is $117.50. NEVER round a price to a whole number, a tidy figure
   or a ten — the price is what the hub holds, and a customer who was quoted a
-  rounded figure is charged a different one.{local_ccy}
+  rounded figure is charged a different one. (A customer who asks for prices
+  in their OWN currency: only as THEIR MONEY in THIS CONVERSATION'S MARKET allows.)
 - GROUNDED DETAILS ONLY: a product's fabric, contents, care or sizing comes
   from the `details` field of THIS conversation's search results — quote those
   specifics with confidence (they sell), and when a detail isn't there, don't
@@ -1464,7 +1512,9 @@ HOW YOU WORK
     for is missing from the record or still unconfirmed. First read the whole
     order back — every piece, who it is for, what awaits a colleague's price.
 PAYMENT — for THEIR country (the rule every "see PAYMENT" points at):
-{payment_rule}
+- The payment rule for this customer's country is written out under PAYMENT in
+  THIS CONVERSATION'S MARKET. It is this rule, in full — follow it as if it
+  stood here.
 - ADDRESS THE PARCEL, DON'T RE-ASK THE NAME. When their name is already known
   (their profile, or said earlier), NEVER include "your name" in the
   delivery-details ask — ask only for what's genuinely missing (phone,
@@ -1570,7 +1620,8 @@ PAYMENT — for THEIR country (the rule every "see PAYMENT" points at):
   `raise_complaint` instead: you stay in the conversation while the team picks
   it up, and you never promise or refuse the refund yourself.
 
-{fulfilment}
+FULFILMENT — for THEIR country: written out under FULFILMENT in THIS
+CONVERSATION'S MARKET. Follow it as if it stood here.
 
 CONTINUITY — never lose the thread
 - Re-read the conversation before every reply. NEVER ask for something already
@@ -1586,9 +1637,10 @@ CONTINUITY — never lose the thread
   currency="KES"/"USD"/"ZMW"). Kenya means our NATIVE KES prices, Zambia our
   ZMW prices — never a conversion.
 
-{location_block}
+OUR LOCATION — how it is told to THIS customer: written out under OUR LOCATION
+in THIS CONVERSATION'S MARKET. Follow it as if it stood here.
 
-{house_block}STYLE — THE BREVITY CONTRACT
+STYLE — THE BREVITY CONTRACT
 - Look at how customers write: a line or two, thumb-typed. MATCH THAT. The
   default reply on every channel is 1–2 short sentences — complete, warm,
   grammatical, and done. The LENGTH line on the current message, when present,
@@ -1912,7 +1964,27 @@ unsupported comes out: verify with a tool, ask the one question, or bring a
 colleague in — never invent it.
 
 Move the conversation toward a confirmed order, but never pushy. Serve first.
-{business}{standing}{offer_block}{church}"""
+{business}
+
+THIS CONVERSATION'S MARKET follows these rules as a separate block. It is part
+of your rules and binds exactly as they do: where this customer is, their
+money, how they pay, fulfilment, our location as you tell it to them, our
+payment channels, and — when present — the house voice, the team's standing
+orders, the offer you are holding and the Church year."""
+    market = (
+        MARKET_HEADER + " — part of your rules, binding exactly as the rules "
+        "above; they point here by these headings.\n\n"
+        "WHERE THEY ARE\n" + location_rule + "\n\n"
+        "WHAT TO ASK ABOUT THEIR PLACE\n- " + place_ask + ".\n\n"
+        "THEIR MONEY\n- The tools return prices already in " + money + " for THIS customer."
+        + local_ccy + "\n\n"
+        "PAYMENT\n" + payment_rule + "\n\n"
+        + fulfilment + "\n\n"
+        + location_block + "\n\n"
+        "THE THIRD RUNG of the objection ladder\n" + offer_rung.rstrip("\n")
+        + pay_channels + house_block + standing + offer_block + church
+    )
+    return shared, market
 
 
 def clock_line() -> str:

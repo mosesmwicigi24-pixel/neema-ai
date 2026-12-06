@@ -225,8 +225,12 @@ def test_the_prompt_injects_the_house_voice_beside_the_style_rules():
     assert 'the team answered: "KES 2,500."' in p
     # the examples teach form, never facts
     assert "never from these examples" in p
-    # placed with the style rules, before the brevity contract
-    assert p.index("THE HOUSE VOICE") < p.index("STYLE — THE BREVITY CONTRACT")
+    # It sat before the brevity contract until 2026-12-06. It changes when the
+    # style book is rerun, so it now rides the market block: the shared rules
+    # stay one cache entry for the whole fleet (tests/test_shared_block.py).
+    from app.agent.prompt import market_block, shared_rules
+    assert "THE HOUSE VOICE" not in shared_rules()
+    assert "THE HOUSE VOICE — REAL ANSWERS FROM OUR TEAM" in market_block(currency="KES", house_voice=block)
 
 
 def test_an_empty_voice_leaves_the_prompt_untouched():

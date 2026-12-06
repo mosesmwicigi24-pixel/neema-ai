@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.llm import LLM, LLMResponse, TURN_NOTE_HEADER
 from app.agent.memory import build_memory_context
-from app.agent.prompt import build_system_prompt, customer_context
+from app.agent.prompt import customer_context, market_block, shared_rules
 from app.agent.tools import TOOLS, ToolContext, run_tool
 from app.core import money
 from app.core.synonyms import canonical as _canonical
@@ -1906,7 +1906,14 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         _offer = _promo.describe(await _promo.campaign_now(redis))
     except Exception:
         _offer = ""
-    system = build_system_prompt(
+    # TWO RULE BLOCKS (cost audit, 2026-12-06). `system` is the same text for
+    # every customer on every channel — one cache entry for the fleet instead
+    # of one per channel-and-market pair, each ~30,000 tokens and each
+    # re-written cold at twice the input price after an idle hour. What differs
+    # by market, channel, standing orders, house voice or offer is `market`,
+    # a short second block with a cache breakpoint of its own.
+    system = shared_rules()
+    market = market_block(
         country_iso=loc.get("country_iso") or "",
         currency=currency,
         directives=_directives,
@@ -1918,14 +1925,15 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     try:
         from app.agent import prompt_prices as _pp
         system = _pp.fill(system, settings.usd_kes_rate)
+        market = _pp.fill(market, settings.usd_kes_rate)
     except Exception as exc:
         _log.info("example prices left as written for %s: %s", key, exc)
     if is_meta:
-        system += _public_comment_addendum(currency) if public_comment else _meta_addendum(currency)
+        market += _public_comment_addendum(currency) if public_comment else _meta_addendum(currency)
     elif is_tiktok:
-        system += _tiktok_addendum(currency)
+        market += _tiktok_addendum(currency)
     elif is_web:
-        system += _web_addendum()
+        market += _web_addendum()
     # Everything about THIS customer goes in a SECOND system block ("the tail"),
     # so the rules block above stays byte-identical fleet-wide and every turn
     # reads it from one shared cache entry instead of writing its own copy
@@ -2663,9 +2671,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             + ", ".join(sorted(_READONLY_TOOL_NAMES))
             + " run now — nothing is ordered, saved or sent.)")
 
-    # Two system blocks: [shared rules | this customer]. The list form is what
-    # tells the LLM client to put the fleet-shared 1h cache breakpoint on block 0.
-    sys_blocks: str | list[str] = [system, tail] if tail else [system]
+    # Three system blocks: [shared rules | this market and channel | this
+    # customer]. The list form is what tells the LLM client where the
+    # long-lived cache breakpoints go (llm._cached_system): on the shared
+    # rules, and on the market block when a customer block follows it.
+    sys_blocks: str | list[str] = [system, market, tail] if tail else [system, market]
     # This message's own notes ride on it, after the cached conversation.
     _turn_note = _attach_turn_notes(messages, turn_notes)
 
