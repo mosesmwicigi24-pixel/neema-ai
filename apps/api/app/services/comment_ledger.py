@@ -100,7 +100,7 @@ async def mark(channel: str, ext: str, ids, *, create: bool = False,
     n = 0
     async with AsyncSessionLocal() as db:
         rows = (await db.execute(_comments(channel, ext).where(
-            Message.waba_msg_id.in_(ids)))).scalars().all()
+            Message.waba_msg_id.in_(ids)).order_by(Message.id).with_for_update())).scalars().all()
         for m in rows:
             b = _block(m.raw_meta)
             if b is None and not create:

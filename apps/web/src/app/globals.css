@@ -134,3 +134,13 @@
 nextjs-portal {
     display: none !important;
 }
+/* The inbox photo viewer: a photo grows into the space as it opens, and the
+   next one does the same. Still for anyone who asked for less motion. */
+@keyframes album-zoom {
+    from { transform: scale(0.82); opacity: 0; }
+    to   { transform: scale(1);    opacity: 1; }
+}
+.album-zoom { animation: album-zoom 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+    .album-zoom { animation: none; }
+}

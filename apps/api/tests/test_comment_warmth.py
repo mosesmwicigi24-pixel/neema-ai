@@ -125,8 +125,8 @@ def test_the_engine_routes_goodwill_to_the_model_and_gates_the_dm():
     # dm False) reaches the model instead of a canned line…
     assert 'if plan["style"] != "answer":' in src
     assert 'if not plan["dm"]:' not in src
-    # …and the DM opens only for high intent, or when the post sells a product
-    assert 'if answer and (plan["dm"] or product_link):' in src
+    # …and the DM opens only when there's an answer and a reason to send it privately.
+    assert 'if dm_answer and (plan["dm"] or product_link or free_ask):' in src
 
 
 # ── 4. the comment rules give the model the host's role ──────────────────────

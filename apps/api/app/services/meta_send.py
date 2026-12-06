@@ -218,7 +218,7 @@ def sanitize_public_comment(text: str) -> tuple[str, list[str]]:
 
 
 async def reply_to_comment(comment_id: str, text: str, page_id: str | None = None,
-                           channel: str = "facebook") -> None:
+                           channel: str = "facebook") -> str | None:
     """Public reply posted under a Facebook/Instagram comment.
 
     NO OUTBOUND LINKS EVER LEAVE HERE — see `sanitize_public_comment`. This is
@@ -237,8 +237,10 @@ async def reply_to_comment(comment_id: str, text: str, page_id: str | None = Non
             "public comments must be link-free; fix the source that composed it",
             len(removed), comment_id, channel, removed)
     edge = "replies" if channel == "instagram" else "comments"
-    await _graph_post(f"{comment_id}/{edge}", {"message": safe},
-                      "reply to comment", page_id=page_id)
+    posted = await _graph_post(f"{comment_id}/{edge}", {"message": safe},
+                               "reply to comment", page_id=page_id)
+    reply_id = (posted or {}).get("id")
+    return str(reply_id) if reply_id else None
 
 
 async def like_comment(comment_id: str, page_id: str | None = None,
@@ -265,7 +267,7 @@ async def like_comment(comment_id: str, page_id: str | None = None,
 
 
 async def send_private_reply(comment_id: str, text: str, page_id: str | None = None,
-                             channel: str = "facebook") -> None:
+                             channel: str = "facebook") -> dict:
     """Private reply to a comment — opens a DM thread with the commenter. One-shot
     per comment and time-limited by Meta; after it the conversation continues as a
     normal DM (which the agent already handles).
@@ -275,7 +277,7 @@ async def send_private_reply(comment_id: str, text: str, page_id: str | None = N
     `/{comment_id}/private_replies` edge 400s on current Graph versions
     ("does not support this operation", subcode 33) — verified live 2026-08-10:
     every comment DM was failing, so the storefront link never reached anyone."""
-    await _graph_post("me/messages", {
+    return await _graph_post("me/messages", {
         "recipient": {"comment_id": comment_id},
         "message": {"text": text},
     }, "send private reply", page_id=page_id)

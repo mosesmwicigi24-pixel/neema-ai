@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
 
 _log = logging.getLogger("neema.agent")
@@ -115,8 +116,7 @@ async def record_turn_failure(redis, wa_id: str, exc) -> None:
         if n == 1:
             await redis.expire(_COUNT_KEY, _TTL)
         await redis.set(_LAST_KEY, json.dumps({
-            "kind": kind,
-            "error": str(exc)[:400],
+            **safe_failure_details({"kind": kind, "error": str(exc)}),
             "wa_id": wa_id,
             "at": datetime.now(timezone.utc).isoformat(),
         }), ex=_TTL)
@@ -203,6 +203,46 @@ _HUMAN = {
 }
 
 
+_SAFE_ERRORS = {
+    "credit": "The AI provider reported a credit balance or billing failure.",
+    "auth": "The AI provider rejected authentication or permission.",
+    "model": "The configured AI model is unavailable.",
+    "budget": "Neema reached its configured daily AI spend limit.",
+    "meta": "Facebook or Instagram rejected the send.",
+    "whatsapp": "WhatsApp rejected the send.",
+    "rate": "The provider is throttling requests.",
+    "database": "The database request failed.",
+    "gate": "The reply verification step failed.",
+    "other": "The request failed. Check the operator logs for the technical cause.",
+    "human_agent_approval": "Meta refused the Human Agent tag. Check the app's Human Agent approval.",
+    "message_window": "The recipient is outside the allowed messaging window.",
+}
+
+
+def safe_failure_details(record: dict) -> dict:
+    """Expose only allowlisted text, including for older cached exceptions."""
+    kind = record.get("kind") or "other"
+    kind = kind if kind in _HUMAN else "other"
+    raw = str(record.get("error") or "")
+    reason = record.get("reason")
+    if reason not in ("human_agent_approval", "message_window"):
+        low = raw.lower()
+        if kind == "meta" and "human_agent" in low and "approval" in low:
+            reason = "human_agent_approval"
+        elif "outside the allowed window" in low or "outside the allowed messaging window" in low:
+            reason = "message_window"
+        else:
+            reason = kind
+    provider_code = record.get("provider_code")
+    if type(provider_code) is not int or not 0 < provider_code <= 9999999:
+        provider_code = None
+        if kind in ("meta", "whatsapp") or reason == "message_window":
+            match = re.search(r'\(#([0-9]{1,7})\)|"code"\s*:\s*([0-9]{1,7})(?![0-9])', raw)
+            if match:
+                provider_code = int(match.group(1) or match.group(2))
+    return {"kind": kind, "reason": reason, "provider_code": provider_code, "error": _SAFE_ERRORS[reason]}
+
+
 def describe(failures: dict) -> str:
     """One operator-facing line for a batch of failures."""
     kind = failures.get("kind") or "other"
@@ -212,13 +252,14 @@ def describe(failures: dict) -> str:
     # token problem — pointing at META_PAGE_TOKEN here would repeat the
     # wrong-credential morning in a new costume (2026-08-19: "(#100) Cannot
     # tag messages with 'HUMAN_AGENT' without prior approval").
-    if kind == "meta" and "human_agent" in (failures.get("error") or "").lower():
+    details = safe_failure_details(failures)
+    if details["reason"] == "human_agent_approval":
         remedy = ("Meta refused the HUMAN_AGENT tag — the app lacks Human Agent "
                   "approval. Request it: developers.facebook.com → the app → "
                   "App Review → Permissions and Features → Human Agent. The "
                   "page token itself is fine.")
     line = f"{n} agent repl{'y' if n == 1 else 'ies'} FAILED in the last hour — {remedy}"
-    err = (failures.get("error") or "").strip()
+    err = details["error"]
     if err:
         line += f' (last error: "{" ".join(err.split())[:160]}")'
     return line

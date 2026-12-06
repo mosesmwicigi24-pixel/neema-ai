@@ -37,6 +37,40 @@ def test_signature_skipped_when_no_secret(monkeypatch):
     assert mw._valid_signature(b"anything", None) is True   # dev mode: skip
 
 
+def test_reply_edit_retry_does_not_block_comment_capture(monkeypatch):
+    calls = []
+    raw_body = b'{"object":"page","entry":[]}'
+
+    class Request:
+        headers = {"x-hub-signature-256": _sign("secret", raw_body)}
+        app = types.SimpleNamespace(state=types.SimpleNamespace(redis=None))
+
+        async def body(self):
+            return raw_body
+
+        async def json(self):
+            return {"object": "page", "entry": []}
+
+    async def noop(*args, **kwargs):
+        pass
+
+    async def capture_comments(*args, **kwargs):
+        calls.append("comments captured")
+
+    async def failed_edit(*args, **kwargs):
+        calls.append("edit attempted")
+        raise RuntimeError("temporary provider failure")
+
+    monkeypatch.setattr(settings, "meta_app_secret", "secret")
+    monkeypatch.setattr(mw, "_capture_events", noop)
+    monkeypatch.setattr(mw, "_handle_messenger_calls", noop)
+    monkeypatch.setattr(mw, "_capture_comment_events", capture_comments)
+    monkeypatch.setattr("app.services.facebook_reply_edits.capture", failed_edit)
+    response = asyncio.run(mw.receive_webhook(Request(), types.SimpleNamespace(rollback=noop)))
+    assert response.status_code == 502
+    assert calls == ["comments captured", "edit attempted"]
+
+
 # ── Inbound identity capture ─────────────────────────────────────────────────
 
 class _FakeDB:

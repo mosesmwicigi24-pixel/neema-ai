@@ -253,6 +253,23 @@ class World:
                      ("state_of", state_of), ("existing", existing), ("replied_ids", replied_ids),
                      ("followup_id", followup_id)):
             monkeypatch.setattr(ledger, n, f)
+        from app.services import comment_private_replies as private
+
+        async def reserve(ext, cid, page, body, quote=None):
+            row = w.rows.get(cid)
+            if not row:
+                return False, None
+            prior = row.get(private.KEY)
+            if prior:
+                return False, prior["status"]
+            row[private.KEY] = {"status": "sending", "text": body, "quote": quote}
+            return True, None
+
+        async def finish(ext, cid, status, receipt):
+            w.rows[cid][private.KEY].update(status=status, receipt=receipt)
+
+        monkeypatch.setattr(private, "reserve", reserve)
+        monkeypatch.setattr(private, "finish", finish)
         monkeypatch.setattr(settings, "meta_comment_like", True, raising=False)
         monkeypatch.setattr(dbmod, "AsyncSessionLocal", lambda: _DB())
         monkeypatch.setattr(meta_send, "reply_to_comment", reply_to_comment)
@@ -314,6 +331,42 @@ class World:
         """A colleague's public reply under this comment (send_agent_reply)."""
         self.staff_ids.add(cid)
         return asyncio.run(cc.staff_replied(self.r, "facebook", "u1", cid))
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "partial", "refused", "unknown", "opt_out"])
+def test_verified_price_replies_invite_private_contact_only_on_accepted_send(monkeypatch, outcome):
+    from app.services import messaging, meta_send
+
+    w = World(monkeypatch, identity={"name": "Golden Communion Tray", "source": "caption",
+                                    "slug": "golden-communion-tray", "price": 22000, "price_usd": 220})
+    attempts = []
+
+    async def allowed(*args):
+        return outcome != "opt_out"
+
+    async def missing(*args):
+        return (outcome != "partial", True)
+
+    async def send(cid, body, **kwargs):
+        attempts.append(body)
+        if outcome == "refused":
+            raise RuntimeError("provider refused")
+        if outcome == "unknown":
+            raise messaging.SendOutcomeUnknown("timed out after write")
+
+    monkeypatch.setattr(rt, "_comment_dm_allowed", allowed)
+    monkeypatch.setattr(rt, "_missing_comment_contact", missing)
+    monkeypatch.setattr(meta_send, "send_private_reply", send)
+    w.says("c1", "I need price pls", caption=GOLDEN_TRAY_POST)
+    w.says("c2", "I need price pls", caption=GOLDEN_TRAY_POST)
+
+    assert not w.turns
+    assert len(attempts) == {"accepted": 1, "partial": 1, "refused": 2, "unknown": 1, "opt_out": 0}[outcome]
+    if attempts:
+        assert all("Golden Communion Tray is KES 22,000" in body and "WhatsApp number" in body for body in attempts)
+        assert ("where are you writing from" in attempts[0].lower()) == (outcome != "partial")
+    pointers = sum("private message" in text for _, text in w.public)
+    assert pointers == (1 if outcome in {"accepted", "partial"} else 0)
 
 
 def test_a_refused_holding_line_is_tried_again_and_lands_once(monkeypatch):
@@ -448,7 +501,7 @@ def test_the_staff_reply_path_names_the_comment_it_answered(monkeypatch):
     asyncio.run(cs._deliver_agent_reply(None, conv, "It is KES 45,000."))
     assert sent_to == ["c7"] and conv._replied_comment_id == "c7"
     src = inspect.getsource(cs.send_agent_reply)
-    assert 'comment_context=({"reply_to": _replied} if _replied else None)' in src
+    assert 'comment_context = {"reply_to": _replied} if _replied else None' in src
     assert "await comment_catchup.staff_replied(redis, conv.channel" in src
 
 
@@ -978,3 +1031,61 @@ def test_a_comment_saved_without_post_context_is_still_recovered(monkeypatch):
     w.age()
     assert w.sweep() == 1
     assert w.public == [("c1", "It is KES 45,000.")] and w.state("c1") == ledger.RESOLVED
+
+
+def test_vietnamese_multi_item_reply_waits_for_selection_and_keeps_the_actual_dm(monkeypatch):
+    from app.services import comment_private_replies as private, meta_send
+
+    w = World(monkeypatch)
+    w.model = "up"
+    tray = {"name": "Golden Communion Tray", "slug": "golden-communion-tray"}
+    bread = {"name": "Gold bread tray", "slug": "gold-bread-tray"}
+    chalice = {"name": "Golden Chalice Cup with Paten Set", "slug": "golden-chalice-cup-with-paten-set"}
+    attempts = []
+    link_targets = []
+
+    async def turn(db, redis, **kwargs):
+        kwargs["product_sink"].extend([tray, bread, chalice])
+        if "Golden Communion Tray" in kwargs["user_text"]:
+            return "Bạn đã chọn Golden Communion Tray với giá $220."
+        return ("Chào bạn, các món được bán riêng:\n- Golden Communion Tray: $220\n"
+                "- Gold bread tray: $140\n- Golden Chalice Cup with Paten Set: $650\n"
+                "Bạn muốn đặt món nào ạ?")
+
+    async def send(cid, body, **kwargs):
+        attempts.append((cid, body))
+        return {"recipient_id": "303", "message_id": f"mid.{cid}"}
+
+    async def allow(*args):
+        return True
+
+    async def missing(*args):
+        return True, True
+
+    async def link(redis, channel, ext, item):
+        link_targets.append(item["slug"])
+        return f"https://bethanyhouse.co.ke/product/{item['slug']}"
+
+    monkeypatch.setattr(rt, "run_turn", turn)
+    monkeypatch.setattr(rt, "_comment_dm_allowed", allow)
+    monkeypatch.setattr(rt, "_missing_comment_contact", missing)
+    monkeypatch.setattr(rt, "_storefront_product_link", link)
+    monkeypatch.setattr(meta_send, "send_private_reply", send)
+    w.says("c1", "Giá như nào ạ", caption="Communion pieces available individually")
+    actual_dm = attempts[0][1]
+    assert "số WhatsApp nào ạ?" in actual_dm and "thành phố và quốc gia nào" in actual_dm
+    assert "http" not in actual_dm and not link_targets
+    assert "đã nhắn tin riêng" in w.public[0][1]
+    captured = w.rows["c1"][private.KEY]
+    assert captured["status"] == "accepted" and captured["text"] == actual_dm
+    assert captured["receipt"] == {"recipient_id": "303", "message_id": "mid.c1"}
+    assert captured["quote"]["ordered"]
+    assert [item["slug"] for item in captured["quote"]["options"]] == [
+        "golden-communion-tray", "gold-bread-tray", "golden-chalice-cup-with-paten-set",
+    ]
+
+    w.says("c2", "Mình chọn Golden Communion Tray", caption="Communion pieces available individually")
+    assert link_targets == ["golden-communion-tray"]
+    assert "Đặt hàng tại đây" in attempts[1][1]
+    assert attempts[1][1].endswith("/product/golden-communion-tray")
+    assert "WhatsApp" not in attempts[1][1]

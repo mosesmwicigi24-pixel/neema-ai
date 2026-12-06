@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { PrivateCommentReply } from "./PrivateCommentReply";
+import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { Avatar } from "@/components/ui/Avatar";
 import {
     InterceptBadge,
@@ -257,25 +259,32 @@ const STAGE_CHIP: Record<string, { bg: string; fg: string; bd: string }> = {
 type AlbumItem = { src: string; caption: string | null };
 
 function AlbumGrid({ items, onOpen }: { items: AlbumItem[]; onOpen: (index: number) => void }) {
-    const n = items.length;
-    const shown = items.slice(0, 4);
-    const extra = n - 4;
+    // The collage shapes are the owner's (lib/albumLayout): a pair, one tall
+    // with two stacked, a staggered mosaic. Every tile is its own photo.
+    const layout = albumLayout(items.length);
     return (
-        <div className="grid grid-cols-2 gap-1 w-64">
-            {shown.map((it, i) => {
-                const tallFirst = n === 3 && i === 0;         // 3 photos: big one on top
+        <div
+            className="grid grid-cols-2 gap-1 w-64 max-w-full"
+            style={{ gridTemplateRows: `repeat(${layout.rows}, ${ALBUM_ROW_PX}px)` }}
+        >
+            {layout.cells.map((c, tile) => {
+                const it = items[c.index];
+                const last = tile === layout.cells.length - 1;
                 return (
                     <button
-                        key={i}
+                        key={c.index}
                         type="button"
-                        onClick={() => onOpen(i)}
-                        className={`relative block overflow-hidden rounded-lg ${tallFirst ? "col-span-2 h-40" : "h-32"}`}
+                        onClick={() => onOpen(c.index)}
+                        aria-label={`Open photo ${c.index + 1} of ${items.length}`}
+                        className="relative block overflow-hidden rounded-lg"
+                        style={{ gridColumn: c.column, gridRow: c.row }}
                     >
-                        <img src={it.src} alt={it.caption || `photo ${i + 1}`}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={it.src} alt={it.caption || `photo ${c.index + 1}`}
                              className="w-full h-full object-cover cursor-zoom-in" />
-                        {i === 3 && extra > 0 && (
+                        {last && layout.extra > 0 && (
                             <span className="absolute inset-0 bg-black/55 flex items-center justify-center text-white text-xl font-semibold">
-                                +{extra}
+                                +{layout.extra}
                             </span>
                         )}
                     </button>
@@ -289,8 +298,8 @@ function AlbumViewer({ items, start, onClose }: {
     items: AlbumItem[]; start: number; onClose: () => void;
 }) {
     const [i, setI] = React.useState(start);
-    const prev = React.useCallback(() => setI((v) => (v + items.length - 1) % items.length), [items.length]);
-    const next = React.useCallback(() => setI((v) => (v + 1) % items.length), [items.length]);
+    const prev = React.useCallback(() => setI((v) => albumStep(v, items.length, -1)), [items.length]);
+    const next = React.useCallback(() => setI((v) => albumStep(v, items.length, 1)), [items.length]);
     React.useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.key === "Escape") onClose();
@@ -303,7 +312,8 @@ function AlbumViewer({ items, start, onClose }: {
     const cur = items[i];
     if (!cur) return null;
     return (
-        <div onClick={onClose} className="fixed inset-0 z-[200] bg-black/90 flex flex-col items-center justify-center p-4">
+        <div onClick={onClose} className="fixed inset-0 z-[200] bg-black/90 flex flex-col items-center justify-center p-4"
+             role="dialog" aria-modal="true" aria-label={`Photo ${i + 1} of ${items.length}`}>
             <button onClick={onClose} aria-label="Close"
                     className="absolute top-4 right-5 text-white/80 hover:text-white text-3xl leading-none">✕</button>
             <span className="absolute top-5 left-1/2 -translate-x-1/2 text-white/70 text-sm">{i + 1} / {items.length}</span>
@@ -312,8 +322,11 @@ function AlbumViewer({ items, start, onClose }: {
                         onClick={(e) => { e.stopPropagation(); prev(); }}
                         className="absolute left-3 top-1/2 -translate-y-1/2 text-white/70 hover:text-white text-4xl px-2">‹</button>
             )}
-            <img src={cur.src} alt={cur.caption || ""} onClick={(e) => e.stopPropagation()}
-                 className="max-w-full max-h-[82vh] rounded-lg object-contain shadow-2xl" />
+            {/* Keyed by the photo, so each one grows into the space as it opens
+                and as Next / Previous brings the following one in. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img key={i} src={cur.src} alt={cur.caption || ""} onClick={(e) => e.stopPropagation()}
+                 className="album-zoom max-w-full max-h-[82vh] rounded-lg object-contain shadow-2xl" />
             {items.length > 1 && (
                 <button aria-label="Next"
                         onClick={(e) => { e.stopPropagation(); next(); }}
@@ -322,6 +335,20 @@ function AlbumViewer({ items, start, onClose }: {
             {cur.caption && (
                 <p onClick={(e) => e.stopPropagation()}
                    className="mt-3 max-w-2xl text-center text-white/90 text-sm">{cur.caption}</p>
+            )}
+            {items.length > 1 && (
+                // The set, small, so any photo is one tap away without closing.
+                <div onClick={(e) => e.stopPropagation()}
+                     className="mt-3 flex max-w-full gap-1.5 overflow-x-auto px-1 pb-1">
+                    {items.map((it, n) => (
+                        <button key={n} type="button" onClick={() => setI(n)}
+                                aria-label={`Photo ${n + 1}`} aria-current={n === i}
+                                className={`h-12 w-12 shrink-0 overflow-hidden rounded-md border-2 ${n === i ? "border-white" : "border-transparent opacity-60 hover:opacity-100"}`}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={it.src} alt="" className="h-full w-full object-cover" />
+                        </button>
+                    ))}
+                </div>
             )}
         </div>
     );
@@ -417,6 +444,20 @@ function PostIdentityLine({ postId, channel }: { postId: string; channel?: strin
     );
 }
 
+// One read per post however many of its comments are on screen.
+const postMediaCache = new Map<string, Promise<{ thumb: string; media_type: string; has_video: boolean; permalink: string }>>();
+function postMediaFresh(postId: string, channel?: string) {
+    const key = `${channel || "facebook"}:${postId}`;
+    let hit = postMediaCache.get(key);
+    if (!hit) {
+        hit = conversationsApi.postMedia(postId, channel);
+        postMediaCache.set(key, hit);
+        // A failure is not remembered: the next card to ask tries again.
+        hit.catch(() => postMediaCache.delete(key));
+    }
+    return hit;
+}
+
 // A Facebook/Instagram comment is a reply to one of our posts — but the comment
 // text alone ("how much?") is meaningless without it. This card shows WHAT the
 // comment is on: a big poster of the post/reel that PLAYS INLINE (video source
@@ -444,16 +485,40 @@ function CommentContextCard({
     heading?: string;
 }) {
     const title = (ctx.title || "").trim() || "a post";
-    const permalink = ctx.permalink || "";
-    const thumb = ctx.thumb || "";
     const postId = ctx.post_id || "";
+
+    // The picture stored with the comment is a signed Meta link, and it
+    // expires: an older comment's card showed words and no picture, and the
+    // team had to leave for Facebook to see what was being asked about
+    // (owner, 2026-12-04). When there is no picture, or the stored one no
+    // longer loads, the post is read again for one that works now.
+    const [fresh, setFresh] = React.useState<
+        { thumb: string; media_type: string; has_video: boolean; permalink: string } | null
+    >(null);
+    const [refetch, setRefetch] = React.useState<"idle" | "loading" | "done">("idle");
+    const [thumbOk, setThumbOk] = React.useState(true);
+    const refreshPicture = React.useCallback(() => {
+        if (!postId) return;
+        setRefetch(prev => {
+            if (prev !== "idle") return prev;
+            postMediaFresh(postId, channel)
+                .then(m => { setFresh(m); setThumbOk(true); })
+                .catch(() => {})
+                .finally(() => setRefetch("done"));
+            return "loading";
+        });
+    }, [postId, channel]);
+
+    const permalink = ctx.permalink || fresh?.permalink || "";
+    const thumb = fresh?.thumb || ctx.thumb || "";
+    const mediaType = ctx.media_type ?? (fresh?.media_type || undefined);
     // Unknown media_type (old rows) → still try to play; the endpoint 404s for a photo.
-    const maybeVideo = ctx.has_video === true || ctx.media_type === "video" || ctx.media_type === undefined;
+    const maybeVideo = ctx.has_video === true || fresh?.has_video === true
+        || mediaType === "video" || mediaType === undefined;
 
     const [videoUrl, setVideoUrl] = React.useState<string | null>(null);
     const [lightbox, setLightbox] = React.useState<{ src: string; kind: "image" | "video" } | null>(null);
     const [loading, setLoading] = React.useState(false);
-    const [thumbOk, setThumbOk] = React.useState(true);
 
     const openMedia = async () => {
         if (videoUrl || loading) return;
@@ -475,6 +540,11 @@ function CommentContextCard({
     };
 
     const showPreview = thumb && thumbOk;
+
+    // No picture came with the comment at all: ask for one straight away.
+    React.useEffect(() => {
+        if (!ctx.thumb) refreshPicture();
+    }, [ctx.thumb, refreshPicture]);
 
     return (
         <div
@@ -514,7 +584,12 @@ function CommentContextCard({
                         src={thumb}
                         alt=""
                         className="w-full aspect-video object-cover"
-                        onError={() => setThumbOk(false)}
+                        onError={() => {
+                            // The stored link has expired: fetch a fresh one once.
+                            // A fresh one that fails too is a post with no picture.
+                            setThumbOk(false);
+                            if (!fresh) refreshPicture();
+                        }}
                     />
                     <span className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
                         <span className="w-10 h-10 rounded-full bg-white/90 flex items-center justify-center shadow">
@@ -534,6 +609,23 @@ function CommentContextCard({
                             )}
                         </span>
                     </span>
+                </button>
+            ) : refetch === "loading" ? (
+                <div className="w-full max-w-[260px] aspect-video rounded-lg bg-black/5 flex items-center justify-center"
+                    role="status" aria-label="Loading the post's picture">
+                    <span className="w-4 h-4 border-2 border-[#427425] border-t-transparent rounded-full animate-spin" />
+                </div>
+            ) : postId && maybeVideo ? (
+                // No picture to show, but a reel can still be played here.
+                <button
+                    onClick={openMedia}
+                    className={[
+                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium",
+                        isInbound ? "bg-white border border-[#dde8d5] text-[#3a5c28] hover:bg-[#f7faf4]"
+                                  : "bg-white/20 text-white hover:bg-white/30",
+                    ].join(" ")}
+                >
+                    {loading ? "Opening…" : "▶ Play the video here"}
                 </button>
             ) : null}
 
@@ -1331,6 +1423,19 @@ export function ConversationsView({
             && new Date(m.created_at ?? 0).getTime() < floor));
     }, [sortedActiveMessages, threadHasMore, activeConvId]);
 
+    // The same receipt can be returned with the source comment and its public
+    // reply, even on different pages. Prefer the public bubble when loaded.
+    const privateReplyAnchors = useMemo(() => {
+        const anchors = new Map<string, string>();
+        for (const message of threadItems) {
+            const reply = message.private_reply;
+            if (reply && (message.direction === "outbound" || !anchors.has(reply.comment_id))) {
+                anchors.set(reply.comment_id, message.id);
+            }
+        }
+        return anchors;
+    }, [threadItems]);
+
     // A WhatsApp voicemail is part of its call: when that call's card is in the
     // thread, the audio plays inside the card instead of as a separate bubble.
     // A call notice Meta sends (a call-related type it won't show businesses)
@@ -1492,6 +1597,20 @@ export function ConversationsView({
         onToast?.("No conversation on that channel yet.", "warning");
     };
 
+    const openPrivateMessenger = async (id: string) => {
+        try {
+            const thread = conversations.find((c) => c.id === id) ?? mapConversation(await conversationsApi.get(id));
+            if (thread.channel !== "messenger") throw new Error("Unexpected conversation channel");
+            if (!conversations.some((c) => c.id === id)) {
+                if (inbox) inbox.reveal([thread]);
+                else setConversations((previous) => previous.some((c) => c.id === id) ? previous : [thread, ...previous]);
+            }
+            handleSelectConv(id);
+        } catch {
+            onToast("Could not open the Messenger conversation.", "error");
+        }
+    };
+
     // ── Ownership helpers (depend on activeConv) ──────────────────────────────
     // isOwner: current agent is the one who intercepted this conversation
     const isOwner =
@@ -1618,6 +1737,16 @@ export function ConversationsView({
 
     // ── WebSocket: live events for the active conversation ────────────────────
     useConversationEvents(activeConvId, (event) => {
+        if (event.type === "message_edited" && event.conversationId === activeConvId && activeConvId &&
+            event.id && typeof event.text === "string") {
+            setMessages((current) => ({
+                ...current,
+                [activeConvId]: (current[activeConvId] ?? []).map((message) =>
+                    String(message.id) === String(event.id)
+                        ? { ...message, text: event.text, translation: null, translated_from: null }
+                        : message),
+            }));
+        }
         if (
             event.type === "ai_draft_ready" &&
             event.conversationId === activeConvId
@@ -4333,6 +4462,9 @@ export function ConversationsView({
                                                                 </span>
                                                             )}
                                                         </div>
+                                                    )}
+                                                    {msg.private_reply && privateReplyAnchors.get(msg.private_reply.comment_id) === msg.id && (
+                                                        <PrivateCommentReply reply={msg.private_reply} onOpenThread={openPrivateMessenger} />
                                                     )}
                                                     <div
                                                         className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "" : "opacity-60 justify-end"}`}

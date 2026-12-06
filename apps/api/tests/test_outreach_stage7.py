@@ -22,7 +22,7 @@ def test_the_comment_dm_stands_down_for_an_opted_out_contact(monkeypatch):
     from app.agent import runtime
     src = inspect.getsource(runtime._run_comment_engage)
     assert "_comment_dm_allowed(" in src and "raise _OptedOut()" in src
-    assert src.index("_comment_dm_allowed(") < src.index("await send_private_reply(")
+    assert src.index("_comment_dm_allowed(") < src.index("await send_for_comment(")
 
 
 def test_seasonal_missed_call_and_recording_notice_check_the_person():

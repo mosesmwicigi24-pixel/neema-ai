@@ -271,7 +271,7 @@ def _engage(monkeypatch, text, *, reading, caption=OWNER_CAPTION, identity=None,
     the building: the public text, the DM, the human hand-off, the like, what
     run_turn was handed, and what was recorded as the post's identity."""
     import app.database as dbmod
-    from app.services import meta_send, messaging, post_catalog
+    from app.services import comment_private_replies, meta_send, messaging, post_catalog
     out = {"public": [], "dm": [], "human": [], "liked": [], "noted": [], "turn": None,
            "remembered": [], "saved": []}
     ident = dict(identity) if identity else {}
@@ -336,13 +336,22 @@ def _engage(monkeypatch, text, *, reading, caption=OWNER_CAPTION, identity=None,
     async def thread_parent(pid):
         return {}
 
-    async def private_complaint(cid, page_id, channel, name_tag, swahili):
+    async def private_complaint(cid, page_id, channel, ext, name_tag, swahili):
         return False
 
     monkeypatch.setattr(settings, "meta_comment_like", False, raising=False)
     monkeypatch.setattr(dbmod, "AsyncSessionLocal", lambda: _DB())
     monkeypatch.setattr(meta_send, "reply_to_comment", reply_to_comment)
     monkeypatch.setattr(meta_send, "send_private_reply", send_private_reply)
+
+    async def reserve(*args):
+        return True, None
+
+    async def finish(*args):
+        pass
+
+    monkeypatch.setattr(comment_private_replies, "reserve", reserve)
+    monkeypatch.setattr(comment_private_replies, "finish", finish)
     monkeypatch.setattr(meta_send, "like_comment", like_comment)
     monkeypatch.setattr(messaging, "save_outbound_channel_message", save_outbound)
     monkeypatch.setattr(post_catalog, "identity_trusted",

@@ -1,10 +1,9 @@
 """One-shot dedupe: merge profiles whose evidence is OVERWHELMING.
 
-Backfill for duplicates that predate the automatic merge paths
-(capture_contact's shared-phone merge, reconcile_waref's click-through merge).
+Backfill for duplicates that predate the verified WhatsApp handoff.
 
 The overwhelming standard here is deliberately narrow — the SAME full phone
-number (exact E.164 digits) on two live profiles, with a WhatsApp-anchored
+number (exact E.164 digits) verified on two live profiles, with a WhatsApp-anchored
 profile to survive as primary (it can transact and be paid). Everything
 softer — same email, same name, tail-only phone matches — is REPORTED for the
 Merge panel's suggestion list, never auto-merged.
@@ -27,7 +26,7 @@ def _digits(s: str | None) -> str:
 
 def build_plan(rows: list[dict]) -> tuple[list[dict], list[dict]]:
     """Pure planning from user rows:
-    each row = {id, wa_id, phone, person_id, name, merged, is_wa}.
+    each row = {id, wa_id, phone, person_id, name, merged, is_wa, verified_phone}.
 
     Returns (merges, review):
       merges — [{primary, secondary, phone}] where primary is the ONE
@@ -60,12 +59,11 @@ def build_plan(rows: list[dict]) -> tuple[list[dict], list[dict]]:
         anchors = [r for r in group if r.get("is_wa")]
         others = [r for r in group
                   if not r.get("is_wa") and r["person_id"] not in {a["person_id"] for a in anchors}]
-        if len(anchors) == 1 and others:
-            for sec in others:
-                if sec["id"] in seen_secondary:
-                    continue
-                seen_secondary.add(sec["id"])
-                merges.append({"primary": anchors[0], "secondary": sec, "phone": phone})
+        if len(anchors) == 1 and len(others) == 1 and others[0].get("verified_phone"):
+            secondary = others[0]
+            if secondary["id"] not in seen_secondary:
+                seen_secondary.add(secondary["id"])
+                merges.append({"primary": anchors[0], "secondary": secondary, "phone": phone})
         else:
             review.append({"phone": phone, "profiles": group})
     return merges, review
@@ -84,7 +82,7 @@ async def main(apply: bool) -> None:
     from sqlalchemy import select
     from app.database import AsyncSessionLocal
     from app.models.user import User
-    from app.models.person import Identity
+    from app.models.person import Identifier, Identity
     from app.services.merge import merge_persons
 
     async with AsyncSessionLocal() as db:
@@ -94,6 +92,9 @@ async def main(apply: bool) -> None:
         # plausibility check and would masquerade as an anchor.
         wa_ids = {e for (e,) in (await db.execute(
             select(Identity.external_id).where(Identity.channel == "whatsapp"))).all()}
+        verified = {(person_id, _digits(value)) for person_id, value in (await db.execute(
+            select(Identifier.person_id, Identifier.value).where(
+                Identifier.type == "phone", Identifier.confidence == "deterministic"))).all()}
         rows = [{
             "id": str(u.id),
             "wa_id": u.wa_id,
@@ -102,6 +103,7 @@ async def main(apply: bool) -> None:
             "name": u.name,
             "merged": bool((u.state or {}).get("merged_into")),
             "is_wa": u.wa_id in wa_ids,
+            "verified_phone": (u.person_id, _digits(u.phone)) in verified,
             "_person_uuid": u.person_id,
             "_wa_id_raw": u.wa_id,
         } for u in users]

@@ -428,11 +428,10 @@ def describe_safely(msg: dict) -> Described:
 
 
 def public_meta(meta: dict | None) -> dict | None:
-    """The record as the dashboard may see it: everything except the redacted
-    payload copy (that stays in the database for whoever investigates)."""
+    """UI metadata excludes raw payloads and the access-checked Messenger audit."""
     if not isinstance(meta, dict):
         return None
-    return {k: v for k, v in meta.items() if k != "payload"} or None
+    return {k: v for k, v in meta.items() if k not in ("payload", "private_comment_reply", "private_reply_choices")} or None
 
 
 # ── Messenger / Instagram / TikTok ───────────────────────────────────────────
