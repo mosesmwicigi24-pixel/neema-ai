@@ -591,7 +591,8 @@ def test_the_reviewer_reads_the_conversation_and_the_tools_in_a_private_chat(mon
     llm.text = "verdict=pass | issues=-"
     asyncio.run(rv.review_reply("I have paid the deposit", "Received, thank you!", [], mode="dm"))
     assert chosen[-1] == settings.review_model_main
-    assert (settings.review_model_main, settings.review_model_light) == ("claude-sonnet-5", "claude-haiku-4-5")
+    # the light checker moved to Haiku 5.5 on 2026-12-06 (owner); the main one did not move
+    assert (settings.review_model_main, settings.review_model_light) == ("claude-sonnet-5", "claude-haiku-5-5")
 
 
 def test_the_private_chat_reviewer_has_its_own_switch(monkeypatch):
