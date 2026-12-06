@@ -145,23 +145,26 @@ def test_the_agent_sends_the_same_first_block_on_every_channel_and_market(monkey
         async def commit(self):
             pass
 
+    # No hub in this test: the hub's example prices are filled into the rules
+    # once a catalogue is in hand (agent/prompt_prices) — the same figures for
+    # every customer, changing only when the hub changes one of them — and a
+    # catalogue that arrived between two of these calls is what made the first
+    # blocks differ on CI (the run reached the real hub and was rate-limited).
+    async def no_hub(*a, **k):
+        return []
+    monkeypatch.setattr("app.core.hub_client.fetch_hub_catalog", no_hub)
+
     async def go(**kw):
         try:
             await runtime.run_turn(_DB(), None, kw.pop("key"), "How much?", _Rec(), **kw)
         except Exception:
             pass                                    # only the request it built matters here
-    # The hub's example prices are filled into the rules once a catalogue is
-    # in hand (agent/prompt_prices): the same figures for every customer, and
-    # they change only when the hub changes one of those prices. A first call
-    # puts the catalogue in hand; the three after it are the comparison.
-    asyncio.run(go(key="254700000009"))
-    seen.clear()
     asyncio.run(go(key="254700000001"))
     asyncio.run(go(key="psid-1", channel="messenger", external_id="psid-1"))
     asyncio.run(go(key="psid-2", channel="facebook", external_id="psid-2", public_comment=True))
     assert len(seen) >= 3, len(seen)
     firsts = {s[0] for s in seen}
-    assert len(firsts) == 1 and next(iter(firsts)) == prompt_prices.fill(P.shared_rules(), settings.usd_kes_rate)
+    assert len(firsts) == 1 and next(iter(firsts)) == P.shared_rules()
     seconds = [s[1] for s in seen]
     assert all(x.startswith(P.MARKET_HEADER) for x in seconds)
     assert any("FULFILMENT (Kenya)" in x for x in seconds) and any("FULFILMENT (international)" in x for x in seconds)
