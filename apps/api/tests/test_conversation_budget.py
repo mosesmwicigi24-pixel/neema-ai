@@ -176,5 +176,6 @@ def test_the_turn_reply_is_never_touched():
 
 def test_the_checker_keeps_its_own_models():
     from app.agent import review
-    assert review._reviewer_model("hi", "Hello!") == settings.review_model_light == "claude-haiku-4-5"
+    # the light checker is Haiku 5.5 since 2026-12-06 (owner; a tenth of 4.5's price)
+    assert review._reviewer_model("hi", "Hello!") == settings.review_model_light == "claude-haiku-5-5"
     assert review._reviewer_model("I have paid", "Thank you") == settings.review_model_main == "claude-sonnet-5"

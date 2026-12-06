@@ -504,8 +504,13 @@ class Settings(BaseSettings):
     # The ANSWER CHECKER's models, apart from the writer's (owner, 2026-11-04:
     # put the checker back so the 5.5 trial is judged on the writer alone).
     # Money turns are read by the main reviewer, the rest by the light one.
+    # The LIGHT checker moved to Haiku 5.5 on the owner's word of 2026-12-06
+    # (cost audit): it reads the turns with no money in them, and Haiku 4.5 is
+    # ten times Haiku 5.5's price in core/ai_pricing. The main checker, which
+    # reads every money and order turn, stays where it was. To go back:
+    # REVIEW_MODEL_LIGHT=claude-haiku-4-5.
     review_model_main: str = "claude-sonnet-5"
-    review_model_light: str = "claude-haiku-4-5"
+    review_model_light: str = "claude-haiku-5-5"
     model_fallbacks: str = "claude-sonnet-5-5:claude-sonnet-5,claude-haiku-5-5:claude-haiku-4-5"
     tier2_model_routing: bool = True  # route trivial turns to tier2_model_light; False = always tier2_model
     tier2_max_iterations: int = 8    # max tool-call loops per turn (runaway guard)
