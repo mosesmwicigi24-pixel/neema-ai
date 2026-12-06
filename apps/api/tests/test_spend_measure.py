@@ -167,3 +167,24 @@ def test_the_read_only_route_returns_three_days_of_counts_and_nothing_else():
     import json
     blob = json.dumps(got)
     assert not any(w in blob for w in ("wa_id", "contact", "text", "name\"", "phone"))
+
+
+def test_a_rejection_is_tallied_by_the_check_the_reviewer_named():
+    """Three first drafts in four were rewritten and the tally said only
+    "reviewer": which of its checks is it?"""
+    from app.agent import review
+    assert review.reviewer_reasons(["WRONG ITEM — they asked gold, it gives silver"]) == ["wrong_item"]
+    assert review.reviewer_reasons(["wrong figure: $45 is not the hub price", "unanswered: where we are"]) == \
+        ["wrong_figure", "unanswered"]
+    assert review.reviewer_reasons(["It re-asks the colour they already gave"]) == ["contradicts"]
+    assert review.reviewer_reasons(["the reply is in English but they wrote in Swahili"]) == ["wrong_language"]
+    assert review.reviewer_reasons(["promise only — the price is already in the rows"]) == ["promise_only"]
+    assert review.reviewer_reasons(["mentions our hub and a lookup"]) == ["internal_talk"]
+    assert review.reviewer_reasons(["something the reviewer put in its own words"]) == ["other"]
+    assert review.reviewer_reasons([]) == [] and review.reviewer_reasons(None) == []
+    # it reaches the day's tally beside the plain "reviewer" count
+    r = _R()
+    _run(review.record_verdict(r, "rewritten", "whatsapp",
+                               kinds=["reviewer", "reviewer-wrong_figure"], model="claude-sonnet-5-5"))
+    assert review.verdict_view(_run(review.read_verdicts(r)))["findings"] == {
+        "reviewer": 1, "reviewer-wrong_figure": 1}

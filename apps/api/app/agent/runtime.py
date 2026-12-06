@@ -1577,8 +1577,13 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
     _vm = served_model(llm)
 
     async def _record(outcome: str) -> None:
-        await _rv.record_verdict(redis, outcome, channel, kinds=v1.get("kinds") or (),
-                                 model=_vm)
+        kinds = list(v1.get("kinds") or ())
+        # WHICH of the reviewer's checks (cost audit, 2026-12-06: the tally said
+        # only "reviewer" for three rewritten drafts in four). Read from the
+        # soft findings' own words — a count for finding the cause, nothing more.
+        if "reviewer" in kinds:
+            kinds += [f"reviewer-{r}" for r in _rv.reviewer_reasons(v1.get("soft"))]
+        await _rv.record_verdict(redis, outcome, channel, kinds=kinds, model=_vm)
     if v1["ok"]:
         await _record("pass")
         return reply, [], "pass"
