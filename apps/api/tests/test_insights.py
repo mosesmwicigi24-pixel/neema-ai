@@ -228,10 +228,14 @@ def test_the_profile_scores_paid_only_and_carries_the_snapshot():
 
 
 def test_the_profile_with_the_hub_summary_splits_the_listed_orders():
+    # The profile uses the live clock for its 30-day open-order window.
+    now = datetime.now(timezone.utc)
+    paid_at = now - timedelta(days=15)
+    unpaid_at = now - timedelta(days=3)
     hub = {"total_orders": 24, "total_spent": 480000.0, "avg_order_value": 20000.0,
-           "last_order_date": (NOW - timedelta(days=15)).isoformat(),
-           "orders": [_order(total=20000, paid=True, days=15, number="H1", as_dict=True),
-                      _order(total=20000, paid=False, days=3, number="H2", as_dict=True)]}
+           "last_order_date": paid_at.isoformat(),
+           "orders": [_order(total=20000, paid=True, number="H1", as_dict=True, created_at=paid_at),
+                      _order(total=20000, paid=False, number="H2", as_dict=True, created_at=unpaid_at)]}
     p = _build_profile(_user(), [], [_conv(2)], None, hub=hub)
     assert p["total_orders"] == 24 and p["total_spent"] == 480000.0       # the hub's lifetime figures
     assert p["orders_listed"] == 2 and p["paid_orders"] == 1 and p["unpaid_orders"] == 1
