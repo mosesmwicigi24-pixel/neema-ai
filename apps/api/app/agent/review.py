@@ -1689,6 +1689,38 @@ def parse_verdict(text: str) -> dict | None:
     return {"ok": ok, "issues": issues}
 
 
+# WHICH of the reviewer's eleven checks a rejection names (cost audit,
+# 2026-12-06: three first drafts in four were rewritten and the tally said
+# only "reviewer"). Read from the reviewer's own words, which usually repeat
+# the check's name; anything else is "other". A count for finding the cause —
+# never a decision.
+_REASONS: tuple[tuple[str, re.Pattern], ...] = tuple((slug, re.compile(rx, re.IGNORECASE)) for slug, rx in (
+    ("wrong_item", r"wrong item|different (?:item|product|finish|kind|colou?r)|not what they asked|never asked"),
+    ("wrong_figure", r"wrong figure|wrong price|not the hub price|price (?:does not|doesn't) match|"
+                     r"no tool returned|invented (?:pack|capacity|price|total|size|material)|total\b"),
+    ("unanswered", r"unanswered|not answered|no answer|did(?: not|n't) answer|left unanswered|ignores? (?:the|their) question"),
+    ("contradicts", r"contradict|re-?asks?|already (?:gave|given|said|told|provided)"),
+    ("invented", r"invent|unsupported claim|no tool result|not supported|fabricat|availability|in stock|shipped"),
+    ("wrong_language", r"wrong language|in english|in swahili|language"),
+    ("not_our_goods", r"not our goods|do not sell|don't sell|not something we sell"),
+    ("context_mixing", r"context mixing|another post|other post|giveaway|campaign|winner|another customer"),
+    ("unsupported_custom", r"unsupported custom|denomination|what (?:a|the|their) church|any colou?r|'wears'|wears\b"),
+    ("internal_talk", r"internal talk|our hub|the hub|system|database|records|lookup|reserve|hold\b"),
+    ("promise_only", r"promise only|only promises|promises to (?:check|confirm)|come back|will confirm"),
+))
+
+
+def reviewer_reasons(issues: list[str] | None) -> list[str]:
+    """The checks a rejection names, as slugs, most specific first; ["other"]
+    when its words name none."""
+    out: list[str] = []
+    for issue in issues or []:
+        hit = next((slug for slug, rx in _REASONS if rx.search(issue or "")), "other")
+        if hit not in out:
+            out.append(hit)
+    return out
+
+
 def rows_text(seen: list, currency: str, limit: int = 30) -> str:
     """EVERY hub row the writer was shown this turn, priced exactly as the
     writer saw it (tools._to_display, in the turn's currency) — the reviewer
@@ -2013,8 +2045,8 @@ def _fx_text(fx: dict | None, comment: str) -> str:
 
 # ── the tally: what the gate did today (health, the team's eye) ──────────────
 
-def _day_key() -> str:
-    return "review:" + datetime.now(timezone.utc).strftime("%Y-%m-%d")
+def _day_key(day: datetime | None = None) -> str:
+    return "review:" + (day or datetime.now(timezone.utc)).strftime("%Y-%m-%d")
 
 
 async def record_verdict(redis, outcome: str, channel: str = "", *,
@@ -2073,12 +2105,12 @@ async def held_recently(redis, channel: str, key: str, hours: int = 6) -> bool:
         return False
 
 
-async def read_verdicts(redis) -> dict:
-    """{"pass": n, "rewritten": n, "soft": n, "held": n} for today, {} when unknown."""
+async def read_verdicts(redis, day: datetime | None = None) -> dict:
+    """{"pass": n, "rewritten": n, "soft": n, "held": n} for today (or `day`), {} when unknown."""
     if redis is None:
         return {}
     try:
-        raw = await redis.hgetall(_day_key())
+        raw = await redis.hgetall(_day_key(day))
     except Exception:
         return {}
     out: dict = {}

@@ -151,6 +151,32 @@ def _cache_last_message(messages: list[dict]) -> list[dict]:
     return out
 
 
+def _image_blocks(messages: list[dict]) -> int:
+    """How many pictures a request carries (each is re-sent, and billed as
+    input, on every call of a chat that holds photos)."""
+    n = 0
+    for m in messages or []:
+        c = m.get("content") if isinstance(m, dict) else None
+        if not isinstance(c, list):
+            continue
+        for b in c:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "image":
+                n += 1
+            elif b.get("type") == "tool_result" and isinstance(b.get("content"), list):
+                n += sum(1 for x in b["content"] if isinstance(x, dict) and x.get("type") == "image")
+    return n
+
+
+async def _count(event: str, purpose: str, n: int = 1) -> None:
+    try:
+        from app.services import ai_budget
+        await ai_budget.count(event, purpose, n)
+    except Exception:
+        pass                     # the count must never cost a reply
+
+
 def _model_params(model: str) -> dict:
     """What each model is asked for beyond the common request. The 5.5 models
     think adaptively by default; their effort is set explicitly: the main
@@ -230,6 +256,7 @@ class AnthropicLLM:
                 "%s rejected the request (%s) — answered on %s", model, exc, fb)
             model, resp = fb, await _create(fb)
             fb = None
+            await _count("fallback", self.purpose)
         if fb is not None and getattr(resp, "stop_reason", "") == "refusal":
             import logging
             logging.getLogger("neema.agent").warning(
@@ -238,7 +265,12 @@ class AnthropicLLM:
             # Meter the declined call too: it was billed.
             await self._meter(model, resp)
             model, resp = fb, await _create(fb)
+            await _count("fallback", self.purpose)
         self.last_model = model
+        photos = _image_blocks(msgs)
+        if photos:
+            await _count("photo_calls", self.purpose)
+            await _count("photos_sent", self.purpose, photos)
         r = _blocks_to_response(resp.content)
         r.stop_reason = resp.stop_reason or "end_turn"
         u = resp.usage

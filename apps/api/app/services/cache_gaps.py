@@ -94,6 +94,10 @@ def _day(now: float) -> str:
     return "ai:gaps:" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d")
 
 
+def _variants(now: float) -> str:
+    return "ai:rules-variants:" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d")
+
+
 def _slug(s: str | None) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_." else "-"
                    for ch in str(s or "other").lower())[:40] or "other"
@@ -125,6 +129,19 @@ async def record(purpose: str, system, messages: list, tools: list, usage: dict 
         p, day = _slug(purpose), _day(now)
         b = bucket(await _gap(r, f"cachegap:r:{rules}", now))
         await r.hincrby(day, f"rules:{p}:{b}:calls", 1)
+        # What a cold rules block COST: the tokens this call wrote at the
+        # 1-hour lifetime (only block 0 carries that breakpoint), and how many
+        # DIFFERENT rules blocks the day saw — each needs a cache entry of its
+        # own (cost audit, 2026-12-06: one per channel-and-market pair).
+        try:
+            w1h = int((usage or {}).get("cache_write_1h_tokens") or 0)
+            if w1h:
+                await r.hincrby(day, f"rules:{p}:{b}:w1h", w1h)
+            vkey = _variants(now)
+            await r.sadd(vkey, f"{p}|{rules}")
+            await r.expire(vkey, _TTL)
+        except Exception:
+            pass                 # an extra figure, never the gap sample itself
         if conv:
             gap = await _gap(r, f"cachegap:c:{conv}", now)   # every call refreshes it
             if _is_opener(messages):
@@ -160,8 +177,33 @@ async def read_gaps(redis=None, now: float | None = None) -> dict:
         except (ValueError, TypeError):
             continue
         per = out.setdefault(clock, {}).setdefault(
-            purpose, {x: ({"calls": 0, "tokens": 0} if clock == "conversation" else {"calls": 0})
+            purpose, {x: ({"calls": 0, "tokens": 0} if clock == "conversation"
+                          else {"calls": 0, "w1h": 0})
                       for x in BUCKETS})
         if b in per and field in per[b]:
             per[b][field] = n
     return out
+
+
+async def read_variants(redis=None, now: float | None = None) -> dict:
+    """How many DIFFERENT rules blocks a day's calls used: {"distinct": n,
+    "by_purpose": {purpose: n}}. One shared block for everyone reads 1 (per
+    model). Hashes only — no text. {} when redis cannot say."""
+    from app.services import ai_budget
+    r = redis if redis is not None else ai_budget._sink
+    if r is None:
+        return {}
+    try:
+        raw = await r.smembers(_variants(time.time() if now is None else now)) or set()
+    except Exception:
+        return {}
+    seen: set[str] = set()
+    by: dict[str, set] = {}
+    for m in raw:
+        m = m.decode() if isinstance(m, bytes) else str(m)
+        purpose, _, digest = m.partition("|")
+        if digest:
+            seen.add(digest)
+            by.setdefault(purpose, set()).add(digest)
+    return {"distinct": len(seen), "by_purpose": {k: len(v) for k, v in sorted(by.items())}}
+

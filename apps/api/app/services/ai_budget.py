@@ -110,13 +110,57 @@ async def meter(model: str | None, usage: dict | None, purpose: str = "other",
             await r.hincrbyfloat(by, f"usd:model:{m}", round(usd, 6))
         await r.hincrby(by, f"calls:{p}", 1)
         await r.hincrby(by, f"calls:model:{m}", 1)
-        for field, n in (("in", fresh), ("cached", cached), ("written", written), ("out", out)):
+        # tokens by purpose AND by model, with the 1-hour writes apart (they
+        # bill 2x, the 5-minute ones 1.25x): the cost audit of 2026-12-06 had
+        # to estimate the split from one half-day.
+        for field, n in (("in", fresh), ("cached", cached), ("written", written),
+                         ("w1h", min(w1h, written)), ("out", out)):
             if n:
                 await r.hincrby(by, f"{field}:{p}", n)
+                await r.hincrby(by, f"{field}:model:{m}", n)
         await r.expire(by, _TTL)
     except Exception:
         pass                     # the meter must never cost a reply
     return usd
+
+
+def _events_key(now: datetime | None = None) -> str:
+    return _day_key(now) + ":events"
+
+
+async def count(event: str, purpose: str = "other", n: int = 1, redis=None) -> None:
+    """One countable thing about the day's calls that is not a token — a
+    fallback retry on the older model, a call that carried photos — by
+    purpose. Aggregates only. Best-effort; never raises."""
+    r = redis if redis is not None else _sink
+    if r is None or n <= 0:
+        return
+    try:
+        key = _events_key()
+        await r.hincrby(key, f"{_slug(event)}:{_slug(purpose)}", int(n))
+        await r.expire(key, _TTL)
+    except Exception:
+        pass
+
+
+async def read_events(redis=None, day: datetime | None = None) -> dict:
+    """{event: {purpose: n}} for a day. {} when redis cannot say."""
+    r = redis if redis is not None else _sink
+    if r is None:
+        return {}
+    try:
+        raw = await r.hgetall(_events_key(day)) or {}
+    except Exception:
+        return {}
+    out: dict = {}
+    for k, v in raw.items():
+        k = k.decode() if isinstance(k, bytes) else str(k)
+        try:
+            event, _, purpose = k.partition(":")
+            out.setdefault(event, {})[purpose] = int(float(v.decode() if isinstance(v, bytes) else v))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 async def meter_flat(model: str | None, usd: float, purpose: str = "other",
@@ -147,15 +191,19 @@ async def meter_flat(model: str | None, usd: float, purpose: str = "other",
     return usd
 
 
-async def read_breakdown(redis=None) -> dict:
-    """Today, for /api/health: the total against the rungs and the mode, then
-    every purpose (USD, calls, tokens) and every model (USD, calls), dearest
+_FIELDS = {"in": "in", "cached": "cached", "written": "written", "w1h": "written_1h", "out": "out"}
+
+
+async def read_breakdown(redis=None, day: datetime | None = None) -> dict:
+    """A day (today unless `day` is given), for /api/health and the read-only
+    spend route: the total against the rungs and the mode, then every purpose
+    and every model (USD, calls, tokens — 1-hour cache writes apart), dearest
     first. {} when redis cannot say."""
     r = redis if redis is not None else _sink
     if r is None:
         return {}
     try:
-        raw = await r.hgetall(_by_key()) or {}
+        raw = await r.hgetall(_by_key(day)) or {}
     except Exception:
         raw = {}
     purposes: dict[str, dict] = {}
@@ -165,18 +213,21 @@ async def read_breakdown(redis=None) -> dict:
         v = v.decode() if isinstance(v, bytes) else v
         try:
             field, _, name = k.partition(":")
+            blank = {"usd": 0.0, "calls": 0, "in": 0, "cached": 0, "written": 0,
+                     "written_1h": 0, "out": 0}
             if name.startswith("model:"):
-                d = models.setdefault(name[6:], {"usd": 0.0, "calls": 0})
+                d = models.setdefault(name[6:], dict(blank))
             else:
-                d = purposes.setdefault(name, {"usd": 0.0, "calls": 0, "in": 0, "cached": 0,
-                                               "written": 0, "out": 0})
+                d = purposes.setdefault(name, dict(blank))
             if field == "usd":
                 d["usd"] = round(float(v), 4)
-            elif field in d:
-                d[field] = int(float(v))
+            elif field == "calls":
+                d["calls"] = int(float(v))
+            elif field in _FIELDS:
+                d[_FIELDS[field]] = int(float(v))
         except (TypeError, ValueError):
             continue
-    spent = await spent_today(r)
+    spent = await spent_today(r, day)
     try:
         soft, stop = float(settings.ai_daily_budget_usd or 0), float(settings.ai_daily_stop_usd or 0)
     except Exception:
@@ -199,12 +250,12 @@ async def add_spend(redis, usd: float) -> None:
         pass                     # the meter must never cost a reply
 
 
-async def spent_today(redis) -> float:
-    """Today's metered spend in USD — 0.0 whenever redis can't say."""
+async def spent_today(redis, day: datetime | None = None) -> float:
+    """Today's metered spend in USD (or `day`'s) — 0.0 whenever redis can't say."""
     if redis is None:
         return 0.0
     try:
-        raw = await redis.get(_day_key())
+        raw = await redis.get(_day_key(day))
         if raw is None:
             return 0.0
         if isinstance(raw, (int, float)):
