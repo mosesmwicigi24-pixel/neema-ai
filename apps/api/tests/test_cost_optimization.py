@@ -103,10 +103,14 @@ def test_run_turn_sends_shared_rules_and_customer_tail_separately():
     out = asyncio.run(runtime.run_turn(db, None, "254700000001",
                                        "Habari, niaje", _RecLLM()))
     assert out == "Karibu!"
-    rules, tail = seen["system"]                   # exactly two blocks
+    # three blocks since 2026-12-06: [shared rules | this market and channel | this customer]
+    rules, market, tail = seen["system"]
     assert "SELL LIKE A CONSULTANT" in rules
-    assert "Zablon" not in rules                   # shared block stays shareable
+    assert "Zablon" not in rules and "Zablon" not in market    # both stay shareable
     assert "You are speaking with" not in rules
+    from app.agent.prompt import MARKET_HEADER, shared_rules
+    assert rules == shared_rules()                 # the very text every other customer reads
+    assert market.startswith(MARKET_HEADER) and "FULFILMENT (Kenya)" in market
     assert "THIS CUSTOMER" in tail and "Zablon Wanjiru" in tail
     assert "Kenya" in tail                         # +254 → they appear to be in Kenya
 

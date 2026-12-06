@@ -118,6 +118,16 @@ def _cached_system(system: str | list[str]):
     if not blocks:
         return ""
     blocks[0] = {**blocks[0], "cache_control": _EPHEMERAL_1H}
+    # THREE blocks = [shared rules | this market and channel | this customer]
+    # (runtime.run_turn, 2026-12-06). The middle one is the same for every
+    # customer of a market on a channel and holds the channel's rules (about
+    # 5,000 tokens on comments): it gets a long-lived breakpoint of its own, so
+    # a new conversation reads it instead of writing it into its own prefix.
+    # With the two the conversation can carry (`_cache_last_message`) that is
+    # four breakpoints, the most a request may hold. Two blocks keep the old
+    # shape: the second is one customer's, and is not marked.
+    if len(blocks) >= 3:
+        blocks[1] = {**blocks[1], "cache_control": _EPHEMERAL_1H}
     return blocks
 
 

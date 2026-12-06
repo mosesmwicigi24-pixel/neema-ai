@@ -122,6 +122,9 @@ def test_handoff_is_no_longer_the_international_payment_route():
     src = inspect.getsource(tools._create_order)
     assert 'if (ctx.currency or "KES") != "KES":' in src and "_team_note(" in src
     p = build_system_prompt(country_iso="ZA", currency="USD")
-    intl = p[p.index("PAYMENT — for THEIR country"):p.index("ADDRESS THE PARCEL")]
+    # the country's payment rule is written out in the market block since
+    # 2026-12-06; the shared rules point at it under the same heading
+    assert "under PAYMENT in" in p[p.index("PAYMENT — for THEIR country"):p.index("ADDRESS THE PARCEL")]
+    intl = p[p.index("\nPAYMENT\n"):p.index("FULFILMENT (international)")]
     assert "then call `handoff_to_human` so a colleague confirms" not in intl
     assert "`handoff_to_human` only if they ask" in intl
