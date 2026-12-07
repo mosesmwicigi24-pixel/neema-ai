@@ -4042,7 +4042,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
             if quote:
                 reply_meta[quote_followup.QUOTE_META] = quote
             if unknown:
-                reply_meta["delivery"] = {"status": "unknown", "error": unknown}
+                reply_meta.update({"delivery": {"status": "unknown", "error": unknown}})
             async with AsyncSessionLocal() as db2:
                 await svc.save_outbound_channel_message(
                     db2, redis, channel, external_id, reply, raw_meta=reply_meta or None)

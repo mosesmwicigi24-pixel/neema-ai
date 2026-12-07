@@ -80,6 +80,10 @@ def test_the_addenda_agree_with_the_shared_rules():
 
 
 def test_an_international_order_tells_the_team_and_keeps_neema_on(monkeypatch, checkout_store):
+    async def no_previous_quote(*args):
+        return []
+
+    monkeypatch.setattr("app.services.quote_followup.latest_for_checkout", no_previous_quote)
     # the buyer's own record places them in South Africa; the hub bills a
     # customer abroad in the dollars they agreed (its SellableCurrency rule)
     checkout_store.country = "ZA"
