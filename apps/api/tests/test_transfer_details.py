@@ -145,4 +145,4 @@ def test_the_prompt_tells_her_the_details_follow_and_never_to_type_them():
     from app.agent import prompt
     src = open(prompt.__file__).read()
     assert "SENT AUTOMATICALLY" in src and "type a recipient name" in src
-    assert "Bank transfer and Mukuru (a colleague gives the receiving details" in src
+    assert "Bank transfer and any other transfer service (a colleague gives the" in src

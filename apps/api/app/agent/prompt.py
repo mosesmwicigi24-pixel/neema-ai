@@ -87,8 +87,8 @@ def payment_channels_block(*, kenya: bool = False) -> str:
            "choose either, our receiving details go to them automatically as a "
            "separate message right after your reply — never type recipient names, "
            "numbers or references yourself.\n"
-           "- Bank transfer and Mukuru (a colleague gives the receiving details — "
-           "never invent them).\n")
+           "- Bank transfer and any other transfer service (a colleague gives the "
+           "receiving details — never invent them).\n")
         + "- When a customer shows a payment to one of these, THANK them, note the "
         "transaction code, and say the team will match it to their order. NEVER call "
         "it a personal number, never say it is not ours, never suggest fraud, a "
