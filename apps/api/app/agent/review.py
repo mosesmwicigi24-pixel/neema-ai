@@ -369,6 +369,457 @@ def unverified_figures(answer: str, seen: list, comment: str = "",
     return [f for f in figures if not any(_close(f, a) for a in allowed)]
 
 
+# ── an amount is checked against what the reply SAYS it is ──────────────────
+# The figure check above is a pool: any number in the reply passes when it is
+# the price of ANY row looked up, in ANY currency, or any number a tool
+# returned. Reproduced 2026-12-07 with hub fixture rows: "The Golden Communion
+# Tray is $180" (the Silver's price), "…is KES 220" (its USD price under a
+# shilling mark), "USD 180 for the Golden Communion Tray" and "USD 440 each"
+# for two trays all passed, and a rewrite that swapped a right price for a
+# wrong one was accepted.
+#
+# Each amount is read for its CLAIM — an item's price, a price EACH, a
+# combined total, a deposit, the customer's own budget — and only the
+# evidence that matches the claim, the item and the currency supports it:
+#   · an item's price: that row's own hub price in that currency (a stated
+#     quantity of it, half of it, it plus another row or a known fee), a cart
+#     line or recorded offer FOR THAT ITEM, or the same price said for the
+#     same item earlier in this conversation;
+#   · a price each: that row's unit price, or a cart line / offer for it;
+#   · a total, a deposit, their budget: left to the pool, and NEVER blocked
+#     because the number happens to be some other row's price.
+
+_HOUSE_FAMILIES = ("KES", "USD", "ZMW")
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+|;|\s+[—–]\s+|,\s*(?:or|and|but|while|na|au)\s+|\s+or\s+",
+                              re.IGNORECASE)
+_NAME_NOISE = frozenset({"the", "a", "an", "of", "for", "with", "and", "set", "communion", "in", "pcs",
+                         "pieces", "size", "small", "medium", "large"})
+# what the words around an amount say it is
+_BUDGET_RE = re.compile(r"\b(?:your|ur|yako)\s+(?:own\s+|stated\s+)?$|\bbudget\b[^.!?]{0,12}$|\bbajeti\b[^.!?]{0,12}$",
+                        re.IGNORECASE)
+_BUDGET_AFTER_RE = re.compile(r"^\W{0,3}(?:budget|bajeti|you (?:mentioned|said|have))", re.IGNORECASE)
+_DEPOSIT_RE = re.compile(r"\b(?:deposit|down\s?payment|half|balance|instal?ments?|advance|arbuni|nusu)\b",
+                         re.IGNORECASE)
+_TOTAL_RE = re.compile(
+    r"\b(?:total|totals|altogether|in all|comes? to|came to|coming to|together|for both|for all|"
+    r"for the (?:two|three|four|five|six|\d+)|for (?:two|three|four|five|six|\d+)\b|jumla|"
+    r"including|incl|inclusive|with (?:delivery|shipping)|plus (?:delivery|shipping)|sum|adds? up)\b",
+    re.IGNORECASE)
+_EACH_AFTER_RE = re.compile(
+    r"^\W{0,3}(?:each|apiece|a piece|per (?:piece|cup|tray|item|unit|set|shirt|pc|one)|kila (?:moja|kimoja)|"
+    r"/\s?(?:pc|piece|each))\b", re.IGNORECASE)
+_EACH_BEFORE_RE = re.compile(r"\b(?:each (?:at|is|costs?|for)|each one (?:is|at)|apiece (?:is|at)|@)\W{0,3}$",
+                             re.IGNORECASE)
+# "USD 180 for the Golden Communion Tray": the amount, a joining word, the name
+_AFTER_JOIN_RE = re.compile(
+    r"^[\s,:]*(?:each\s+)?(?:for|gets you|buys(?: you)?|is (?:the price )?(?:of|for)|per)\s+"
+    r"(?:the|a|an|one|our|your|each)?\s*$", re.IGNORECASE)
+# tools whose results speak of money this customer was actually shown
+_CART_TOOLS = frozenset({"get_cart", "update_cart"})
+_TOTAL_TOOLS = frozenset({"create_order", "check_order_status", "whatsapp_checkout_link"})
+
+
+def _family_figures(p: dict) -> dict[str, set[float]]:
+    """ONE row's prices by the currency they are prices IN — its KES, the USD
+    the writer was shown (usd_quote), and each other currency the hub prices
+    it in. Variants and a set's own rows included."""
+    out: dict[str, set[float]] = {}
+    usd_rate = float(settings.usd_kes_rate or 100)
+
+    def _add(kes, usd, prices):
+        k = _num(kes) or _num((prices or {}).get("KES"))
+        if k:
+            out.setdefault("KES", set()).add(round(k, 2))
+        u = _num(usd) or _num((prices or {}).get("USD"))
+        q = usd_quote(k, u, usd_rate) if (k or u) else None
+        if q:
+            out.setdefault("USD", set()).add(round(float(q), 2))
+        for cur, v in (prices or {}).items():
+            c, f = str(cur).upper(), _num(v)
+            if f and c not in ("KES", "USD"):
+                out.setdefault(c, set()).add(round(f, 2))
+
+    _add(p.get("price") or p.get("price_kes"), p.get("price_usd"), p.get("prices"))
+    for vr in (p.get("variants") or []):
+        _add(vr.get("price_kes") or vr.get("price"), vr.get("price_usd"), vr.get("prices"))
+    for r in (p.get("bundle_rows") or []):
+        for fam, vals in _family_figures(r).items():
+            out.setdefault(fam, set()).update(vals)
+    return out
+
+
+def _same_item(a: str | None, b: str | None) -> bool:
+    x, y = " ".join(str(a or "").lower().split()), " ".join(str(b or "").lower().split())
+    return bool(x and y) and (x == y or x in y or y in x)
+
+
+def tool_claims(tool_results: list | None) -> list[dict]:
+    """What the turn's order tools returned, as claims with their meaning:
+    {"role": "unit" | "total", "item", "amount", "currency"}. A cart line and
+    a recorded offer speak of ONE item; a cart or order total speaks of the
+    whole order. The catalogue search is not here: it returns every row."""
+    out: list[dict] = []
+
+    def _add(role, item, amount, ccy):
+        f = _num(amount)
+        if f:
+            out.append({"role": role, "item": item,
+                        "amount": round(f, 2), "currency": (str(ccy).upper() if ccy else None)})
+
+    for e in tool_results or []:
+        tool, res = str((e or {}).get("tool") or ""), (e or {}).get("out")
+        if not isinstance(res, dict):
+            continue
+        ccy = res.get("currency")
+        if tool in _CART_TOOLS:
+            for it in (res.get("items") or []):
+                if not isinstance(it, dict):
+                    continue
+                unit, qty = _num(it.get("unit_price")), _num(it.get("qty") or it.get("quantity") or 1) or 1
+                _add("unit", it.get("name"), unit, ccy)
+                if unit and qty > 1:
+                    _add("line", it.get("name"), unit * qty, ccy)
+            _add("total", None, res.get("total"), ccy)
+        elif tool == "apply_offer":
+            if res.get("granted") and res.get("offer_price"):
+                _add("unit", res.get("product"), res.get("offer_price"), ccy)
+                _add("unit", res.get("product"), res.get("list_price"), ccy)
+        elif tool in _TOTAL_TOOLS:
+            acc = res.get("accepted") if isinstance(res.get("accepted"), dict) else {}
+            _add("total", None, acc.get("total"), acc.get("currency") or ccy)
+            for k in ("total", "total_amount"):
+                _add("total", None, res.get(k), ccy)
+        elif tool == "prepare_quotation":
+            for fam, v in money_with_currency(str(res.get("quotation") or "")):
+                _add("quotation", None, v, fam)
+    return out
+
+
+def _name_spans(low: str, rows: list) -> list[tuple[int, int, dict]]:
+    """Where each row's name sits in the text (a name inside a longer row's
+    name counts once, as the longer)."""
+    spans: list[tuple[int, int, dict]] = []
+    for p in sorted(rows, key=lambda r: -len(str(r.get("name") or ""))):
+        n = " ".join(str(p.get("name") or "").lower().split())
+        if not n:
+            continue
+        for m in re.finditer(re.escape(n), low):
+            if not any(s <= m.start() and m.end() <= e for s, e, _p in spans):
+                spans.append((m.start(), m.end(), p))
+    spans.sort(key=lambda x: x[0])
+    return spans
+
+
+def amount_claims(text: str, rows: list) -> list[dict]:
+    """Every amount in the text with what the words around it say it is:
+    {"fam", "v", "role": "item"|"each"|"total"|"deposit"|"budget", "row"}.
+    `row` is the row the amount is said OF: the name it directly follows, or
+    the name joined to it ("USD 180 for the Golden Communion Tray")."""
+    out: list[dict] = []
+    for clause in _CLAUSE_SPLIT_RE.split(text or ""):
+        if not clause or not clause.strip():
+            continue
+        low = " ".join(clause.lower().split())
+        spans = _name_spans(low, rows)
+        money = list(_MONEY_RE.finditer(low))
+        for i, m in enumerate(money):
+            got = money_with_currency(m.group(0))
+            if not got:
+                continue
+            fam, v = got[0]
+            start = money[i - 1].end() if i else 0
+            end = money[i + 1].start() if i + 1 < len(money) else len(low)
+            before, after = low[start:m.start()], low[m.end():end]
+            row = None
+            nxt = next((sp for sp in spans if sp[0] >= m.end() and sp[0] < end), None)
+            if nxt is not None and _AFTER_JOIN_RE.match(low[m.end():nxt[0]]):
+                row = nxt[2]
+            if row is None:
+                prev = [sp for sp in spans if start <= sp[1] <= m.start()]
+                if prev and m.start() - prev[-1][1] <= 60:
+                    row = prev[-1][2]
+            if _BUDGET_RE.search(before[-40:]) or _BUDGET_AFTER_RE.match(after):
+                role = "budget"
+            elif _EACH_AFTER_RE.match(after) or _EACH_BEFORE_RE.search(before):
+                role = "each"
+            elif _DEPOSIT_RE.search(before[-40:]) or _DEPOSIT_RE.search(after[:20]):
+                role = "deposit"
+            elif _TOTAL_RE.search(before) or _TOTAL_RE.search(after[:24]):
+                role = "total"
+            else:
+                role = "item"
+            out.append({"fam": fam, "v": v, "role": role, "row": row, "clause": clause})
+    return out
+
+
+def _unit_prices_in_currency(families: dict[str, set[float]], currency: str,
+                             fx: dict | None) -> set[float]:
+    prices = set(families.get(currency, set()))
+    rate = _num((fx or {}).get(currency))
+    if rate:
+        prices.update(round(usd * rate, 2) for usd in families.get("USD", set()))
+    return prices
+
+
+def _promised_unit_prices(row: dict, prices: set[float], promise: dict | None) -> set[float]:
+    from app.services import promotions
+
+    percent = _num((promise or {}).get("percent"))
+    if not percent or percent >= 100 or not promotions.promise_covers(promise, row):
+        return set()
+    return {
+        float(discounted)
+        for price in prices
+        if (discounted := promotions.offer_price({"percent": percent}, price)) is not None
+    }
+
+
+def _unverified_after_promise(amounts: list[float], answer: str, seen: list,
+                              fx: dict | None, promise: dict) -> list[float]:
+    rows = [row for row in seen or [] if isinstance(row, dict) and row.get("name")]
+    verified: set[float] = set()
+    unsupported: set[float] = set()
+    for claim in amount_claims(answer, rows):
+        amount, row = claim["v"], claim["row"]
+        if amount not in amounts:
+            continue
+        if row is None or claim["role"] not in ("item", "each"):
+            unsupported.add(amount)
+            continue
+        prices = _unit_prices_in_currency(_family_figures(row), claim["fam"], fx)
+        if any(_close(amount, p) for p in _promised_unit_prices(row, prices, promise)):
+            verified.add(amount)
+        else:
+            unsupported.add(amount)
+    # The figure pool deduplicates numbers. An offer only explains its own
+    # claim, so every occurrence of that number must be backed by the grant.
+    return [amount for amount in amounts if amount not in verified or amount in unsupported]
+
+
+_TEAM_MARK = "[TEAM — a human colleague sent this]"
+
+
+def misbound_figures(answer: str, seen: list, comment: str = "",
+                     tool_results: list | None = None, transcript: list | None = None,
+                     known: set[float] | frozenset[float] = frozenset(),
+                     fx: dict | None = None, promise: dict | None = None) -> list[str]:
+    """Amounts the pool would pass that are NOT what the reply says they are.
+    Read only for an item's price and a price each; a total, a deposit and
+    the customer's budget are never findings here."""
+    rows = [p for p in (seen or []) if isinstance(p, dict) and p.get("name")]
+    if not rows or not answer:
+        return []
+    fams_of = {id(p): _family_figures(p) for p in rows}
+    claims = tool_claims(tool_results)
+    fees = [float(k) for k in (known or ()) if k and float(k) > 0]
+    # the same price said for the same item earlier (a colleague's price, an offer already given)
+    # History gives CONTINUITY, not evidence: a price Neema herself said
+    # earlier supports nothing (an old mistake would re-approve itself). The
+    # one voice in the chat that is evidence is a HUMAN colleague's — the
+    # line the history marks as theirs (runtime._history).
+    earlier: list[tuple[str, str, float]] = []
+    for m in transcript or []:
+        if not isinstance(m, dict) or m.get("role") != "assistant" or not isinstance(m.get("content"), str):
+            continue
+        for line in m["content"].split("\n"):
+            if _TEAM_MARK not in line:
+                continue
+            for c in amount_claims(line.split(_TEAM_MARK, 1)[1], rows):
+                if c["row"] is not None and c["role"] in ("item", "each"):
+                    earlier.append((str(c["row"].get("name")), c["fam"], c["v"]))
+    named_all = products_named(answer, rows)
+    out: list[str] = []
+
+    def _unit(row: dict, fam: str) -> set[float] | None:
+        """Hub unit prices and recorded offer prices in the claimed currency."""
+        prices = _unit_prices_in_currency(fams_of[id(row)], fam, fx)
+        if not prices:
+            return None
+        return prices | _promised_unit_prices(row, prices, promise)
+
+    def _units_all(fam: str, skip: dict | None = None) -> set[float]:
+        acc: set[float] = set()
+        for p in rows:
+            if p is skip:
+                continue
+            acc |= (_unit(p, fam) or set())
+        return acc
+
+    cart_lines = [cl for cl in claims if cl["role"] in ("unit", "line") and cl["item"]]
+
+    def _line_total(row: dict, fam: str) -> float | None:
+        """What the cart holds of this row, in that currency: its line total."""
+        got = [cl for cl in cart_lines if cl["currency"] in (None, fam) and _same_item(cl["item"], row.get("name"))]
+        if not got:
+            return None
+        line = [cl["amount"] for cl in got if cl["role"] == "line"]
+        return max(line) if line else got[0]["amount"]
+
+    def _tool_says(row: dict, fam: str, v: float, roles: tuple) -> bool:
+        return any(c["role"] in roles and _close(v, c["amount"])
+                   and (c["currency"] in (None, fam))
+                   and (c["item"] is None or _same_item(c["item"], row.get("name")))
+                   for c in claims if c["role"] == "quotation" or c["item"] is not None)
+
+    def _said_before(row: dict, fam: str, v: float) -> bool:
+        return any(_same_item(n, row.get("name")) and f == fam and _close(v, x) for n, f, x in earlier)
+
+    for c in amount_claims(answer, rows):
+        fam, v, role, row = c["fam"], c["v"], c["role"], c["row"]
+        if role == "total":
+            wrong_ccy = fam in _HOUSE_FAMILIES and any(
+                cl["currency"] and cl["currency"] != fam and _close(v, cl["amount"]) for cl in claims) \
+                and not any(cl["currency"] in (None, fam) and _close(v, cl["amount"]) for cl in claims)
+            qs_clause = quantities(c["clause"])
+            if wrong_ccy:
+                # a cart or order total given in ONE currency does not support
+                # the same number written in another
+                same = _units_all(fam)
+                if not (any(_close(v, u * q) for u in same for q in [1] + qs_clause + quantities(comment))
+                        or any(_close(v, x + y) for x in same for y in same)):
+                    was = next(cl["currency"] for cl in claims
+                               if cl["currency"] and cl["currency"] != fam and _close(v, cl["amount"]))
+                    text = f"{fam} {_fmt(v)} is a total the order gave in {was}, written with the wrong currency"
+                    if text not in out:
+                        out.append(text)
+                continue
+            if row is not None:
+                # A total said OF an item is that item's: what the cart holds
+                # of it (its quantity there), or the quantity the clause
+                # states — and, when the clause names several rows, theirs
+                # together. Never another item's cart total.
+                unit = _unit(row, fam)
+                if unit is None:
+                    continue
+                named_here = products_named(c["clause"], rows) or [row]
+                allowed: set[float] = set()
+                mine = _line_total(row, fam)
+                if mine is not None:
+                    allowed.add(mine)
+                    allowed |= {round(u * q, 2) for u in unit for q in qs_clause}
+                else:
+                    allowed |= {round(u * q, 2) for u in unit for q in [1] + qs_clause + quantities(comment)}
+                if len(named_here) > 1:
+                    parts = []
+                    for p in named_here:
+                        lt = _line_total(p, fam)
+                        parts.append({lt} if lt is not None else (_unit(p, fam) or set()))
+                    if all(parts):
+                        import itertools
+                        for combo in itertools.islice(itertools.product(*[sorted(x)[:3] for x in parts]), 81):
+                            allowed.add(round(sum(combo), 2))
+                allowed |= {round(a + fee, 2) for a in list(allowed) for fee in fees if fee <= 0.25 * a}
+                if not any(_close(v, a) for a in allowed):
+                    holds = ", ".join(sorted({str(cl["item"]) for cl in cart_lines})[:3])
+                    text = (f"{fam} {_fmt(v)} is given as the total for '{row.get('name')}'"
+                            + (f", but the cart holds {holds}" if holds and mine is None else "")
+                            + " — a total is for the items and quantities actually in the order")
+                    if text not in out:
+                        out.append(text)
+                continue
+            # A bare total, with a cart or an order behind it: the cart's own
+            # total or one of its lines — never one item's price passed off
+            # as the whole.
+            totals = [cl["amount"] for cl in claims if cl["role"] == "total" and cl["currency"] in (None, fam)]
+            if totals:
+                ok_set = set(totals) | {cl["amount"] for cl in cart_lines
+                                        if cl["role"] == "line" and cl["currency"] in (None, fam)}
+                ok_set |= {round(a + fee, 2) for a in list(ok_set) for fee in fees if fee <= 0.25 * a}
+                units = {cl["amount"] for cl in cart_lines if cl["role"] == "unit"} | _units_all(fam)
+                if not any(_close(v, a) for a in ok_set) and any(_close(v, u) for u in units):
+                    text = (f"{fam} {_fmt(v)} is one item's price, given as the total — the order's "
+                            f"total is {fam} {_fmt(max(totals))}")
+                    if text not in out:
+                        out.append(text)
+            continue
+        if role in ("deposit", "budget"):
+            continue
+        if role == "each" and row is None and len(named_all) == 1:
+            row = named_all[0]
+        if row is None and role == "item" and fam not in _HOUSE_FAMILIES and (fx or {}).get(fam):
+            # Their own money at the verified rate, said of no named row: it
+            # must be a row's price (or the order's total) AT THAT RATE — not
+            # a number that happens to be some row's price in another currency.
+            base = _units_all(fam)
+            try:
+                rate = float(fx[fam])
+            except (TypeError, ValueError):
+                rate = 0.0
+            if rate > 0:
+                base |= {round(cl["amount"] * rate, 2) for cl in claims
+                         if cl["currency"] in (None, "USD") and cl["role"] in ("total", "line", "unit")}
+            qs = quantities(c["clause"]) + quantities(comment)
+            if base and not (any(_close(v, b * q) or _close(v, b * q / 2) for b in base for q in [1] + qs)
+                             or any(_close(v, x + y) for x in base for y in base)
+                             or any(cl["currency"] == fam and _close(v, cl["amount"]) for cl in claims)):
+                text = (f"{fam} {_fmt(v)} is not any price looked up at the rate given "
+                        f"(1 USD = {rate:g} {fam}) — convert from the USD price only")
+                if text not in out:
+                    out.append(text)
+            continue
+        if row is None:
+            if role == "each":
+                # a price each for no named row: some row's unit price, or a tool's
+                units = _units_all(fam)
+                if not (any(_close(v, u) for u in units)
+                        or any(cl["role"] == "unit" and _close(v, cl["amount"])
+                               and cl["currency"] in (None, fam) for cl in claims)):
+                    text = (f"{fam} {_fmt(v)} each is not the unit price of any row looked up — "
+                            "a price EACH is one item's own hub price, never a total")
+                    if text not in out:
+                        out.append(text)
+            continue
+        unit = _unit(row, fam)
+        if unit is None:
+            continue                      # nothing says what it costs in that currency: the pool's
+        ok = any(_close(v, u) for u in unit)
+        if not ok and role == "item":
+            # a stated quantity of it, it with another row the clause speaks of
+            # ("the tray with the cups is…"), or it plus a known fee
+            qs = quantities(c["clause"]) + quantities(comment)
+            low_clause = c["clause"].lower()
+            others: set[float] = set()
+            for p in rows:
+                if p is row:
+                    continue
+                words = {w for w in re.findall(r"[a-z]+", str(p.get("name") or "").lower())
+                         if w not in _NAME_NOISE and len(w) > 2}
+                mine = {w for w in re.findall(r"[a-z]+", str(row.get("name") or "").lower())}
+                if any(w in low_clause for w in (words - mine)):
+                    others |= (_unit(p, fam) or set())
+            for u in unit:
+                if any(_close(v, u * q) for q in qs) \
+                        or any(_close(v, u + o) for o in others) \
+                        or any(fee <= 0.25 * u and _close(v, u + fee) for fee in fees):
+                    ok = True
+                    break
+        # a price EACH is a unit price: the cart's unit, a granted offer — never a line total
+        roles = ("unit",) if role == "each" else ("unit", "line", "quotation")
+        if ok or _tool_says(row, fam, v, roles) or _said_before(row, fam, v):
+            continue
+        name = row.get("name")
+        other_fam = next((of for of, vals in fams_of[id(row)].items()
+                          if of != fam and any(_close(v, x) for x in vals)), None)
+        other_row = next((p for p in rows if p is not row and not _same_item(p.get("name"), name)
+                          and any(_close(v, x) for x in (_unit(p, fam) or set()))), None)
+        own = ", ".join(f"{fam} {_fmt(u)}" for u in sorted(unit)[:2])
+        if role == "each":
+            text = (f"{fam} {_fmt(v)} each is not the unit price of '{name}' ({own}) — "
+                    "a price EACH is one item's own hub price, never a total")
+        elif other_fam:
+            text = (f"{fam} {_fmt(v)} is the {other_fam} price of '{name}', written with the wrong "
+                    f"currency — in {fam} it is {own}")
+        elif other_row is not None:
+            text = (f"{fam} {_fmt(v)} is the price of '{other_row.get('name')}', given for "
+                    f"'{name}' — its own hub price is {own}")
+        else:
+            text = (f"{fam} {_fmt(v)} is given as the price of '{name}', whose hub price is {own} — "
+                    "no cart line, recorded offer or earlier quote for this item says otherwise")
+        if text not in out:
+            out.append(text)
+    return out
+
+
 def two_currencies(answer: str, comment: str = "") -> list[str]:
     """ONE currency per reply (owner, 2026-09-05): the families of money in it
     — except the one THEY asked for by name ("in rands?"), which may stand
@@ -1482,7 +1933,7 @@ def rule_findings(comment: str, answer: str, seen: list,
                   known_text: str = "", fx: dict | None = None,
                   currency: str = "USD", mode: str = "dm", allow=(),
                   post_product: str = "", post_caption: str = "",
-                  campaign: bool = False) -> list[dict]:
+                  campaign: bool = False, promise: dict | None = None) -> list[dict]:
     """The deterministic findings on a draft, each with its weight:
     {"kind", "text", "hard"}. HARD findings — a figure from nowhere, the
     wrong item priced, a link no tool gave, an order status with no source —
@@ -1496,6 +1947,8 @@ def rule_findings(comment: str, answer: str, seen: list,
         | {round(v, 2) for v in money_figures(comment)}
     bad = unverified_figures(answer, seen, comment, known_figures, facts=facts, fx=fx,
                              currency=currency)
+    if bad and promise:
+        bad = _unverified_after_promise(bad, answer, seen, fx, promise)
     if bad:
         looked = ", ".join(f"{p.get('name')} (KES {p.get('price')} / USD {p.get('price_usd')})"
                            for p in (seen or [])[:6]) or "no hub row was looked up"
@@ -1503,6 +1956,12 @@ def rule_findings(comment: str, answer: str, seen: list,
                     "text": "unverified figure(s) " + ", ".join(_fmt(f) for f in bad)
                     + " — not the hub price of any row looked up this turn, nor a figure "
                     "any tool returned: " + looked})
+    if not bad:
+        # the pool passed every figure: is each on ITS item, under ITS mark?
+        for t in misbound_figures(answer, seen, comment, tool_results=tool_results,
+                                  transcript=transcript, known=set(known_figures or ()),
+                                  fx=fx, promise=promise):
+            out.append({"kind": "binding", "hard": True, "text": t})
     fams = two_currencies(answer, comment)
     if fams:
         out.append({"kind": "currency", "hard": False,
@@ -1980,7 +2439,7 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                        known_text: str = "", fx: dict | None = None,
                        model_review: bool = True, allow=(),
                        post_caption: str = "", campaign: bool = False,
-                       house_facts: str = "") -> dict:
+                       house_facts: str = "", promise: dict | None = None) -> dict:
     """DOUBLE VERIFICATION of one draft: the rules (deterministic) AND the
     reviewer (a model's reading) both read it, and their findings merge —
     {"ok", "issues", "hard", "soft", "by"}. `hard` are the findings that may
@@ -1992,7 +2451,7 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                              tool_results=tool_results, transcript=transcript,
                              known_text=known_text, fx=fx, currency=currency, mode=mode,
                              allow=allow, post_product=post_product, post_caption=post_caption,
-                             campaign=campaign)
+                             campaign=campaign, promise=promise)
     hard = [f["text"] for f in findings if f["hard"]]
     soft = [f["text"] for f in findings if not f["hard"]]
     by = "rules" if findings else ""

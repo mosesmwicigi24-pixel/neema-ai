@@ -1578,13 +1578,22 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
         if extra_known:
             house_facts += "\nTHIS TURN'S NOTES: " + " ".join(str(extra_known).split())[:2400]
 
+    # The offer this customer was actually granted, as recorded: the one
+    # earlier price the rules honour without a tool result this turn.
+    _promise = None
+    try:
+        from app.services import promotions as _promo_gate
+        _promise = await _promo_gate.granted_promise(redis, channel, key)
+    except Exception:
+        _promise = None
+
     async def _verdict(text: str, model: bool = True) -> dict:
         return await _rv.review_reply(
             user_text, text, seen, post_product=post_product, currency=currency,
             known_figures=known, redis=redis, transcript=transcript, tool_results=tool_log,
             mode=mode, known_text=known_text, fx=fx,
             model_review=model and not (plain and _rv.plain_draft(text, seen)), allow=allow,
-            house_facts=house_facts,
+            house_facts=house_facts, promise=_promise,
             post_caption=post_caption, campaign=campaign)
 
     v1 = await _verdict(reply)

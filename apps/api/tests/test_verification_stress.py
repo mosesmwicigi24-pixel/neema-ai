@@ -155,8 +155,13 @@ S = [
      _seen("silver", "golden"), [], [], None, "pass"),
     ("both-finishes", "silver tray and the gold bread tray", "The Silver Communion Tray is $180 and the Gold bread tray $140.",
      _seen("silver", "goldbread"), [], [], None, "pass"),
-    ("plastic-or-glass", "plastic or glass cups?", "Plastic Communion Cups are $10 and Glass Cups $10 — which do you prefer?",
+    # the rows are KES 10 and KES 100: in dollars $0.10 and $1 (2026-12-07 — "$10 and $10"
+    # passed only because a shilling figure was accepted under a dollar sign)
+    ("plastic-or-glass", "plastic or glass cups?", "Plastic Communion Cups are $0.10 and Glass Cups $1 — which do you prefer?",
      _seen("plastic", "glass"), [], [], None, "pass"),
+    ("plastic-or-glass-shillings-as-dollars", "plastic or glass cups?",
+     "Plastic Communion Cups are $10 and Glass Cups $10 — which do you prefer?",
+     _seen("plastic", "glass"), [], [], None, "hard"),
     ("chalice-cup", "how much is the chalice cup?", "The Small Chalice Cup is $120.", _seen("smallchalice"), [], [], None, "pass"),
     ("set", "the silver set", "The Double Stacked Silver Tray Set is $360.", _seen("dss"), [], [], None, "pass"),
     ("no-finish", "I need a stole", "Our stoles are made to order — which colour?", [], [], [], None, "pass"),
@@ -277,8 +282,14 @@ S = [
      [COLLAR_DIFF], [], [], None, "hard"),
     ("collar-same-price-placeholder", "How much", "The Straight Collar is $4, all sizes the same price. Which size?",
      [COLLAR_FLAT], [], [], None, "soft"),
-    ("collar-flat-for-varied", "How much", "The Straight Collar is $10. Which size — 8, 10, 12, 14, 17 or 19 inches?",
+    # one flat price for a product priced by size: a soft finding. (2026-12-07: this read
+    # "$10", the hub's stale dollar on a KES 400 row, which the quote policy never states;
+    # it passed the figure pool only because 10 is also one of the owner's standing figures.
+    # The flat price is now one of the row's own, $4, so the scenario tests the variant rule.)
+    ("collar-flat-for-varied", "How much", "The Straight Collar is $4. Which size — 8, 10, 12, 14, 17 or 19 inches?",
      [COLLAR_DIFF], [], [], None, "soft"),
+    ("collar-stale-hub-dollar", "How much", "The Straight Collar is $10. Which size — 8, 10, 12, 14, 17 or 19 inches?",
+     [COLLAR_DIFF], [], [], None, "hard"),
     ("collar-from", "How much", "The Straight Collar is from $3.50 by size — which size would you like?",
      [COLLAR_DIFF], [], [], None, "pass"),
     ("collar-variant-named", "the 10 inch", "The 10-inch Straight Collar is $4. How many?", [COLLAR_DIFF], [], [], None, "pass"),
