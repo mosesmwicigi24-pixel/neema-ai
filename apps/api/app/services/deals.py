@@ -209,7 +209,8 @@ def snapshot_items(items: list) -> list[dict]:
 
 
 async def scribe_update(db, key: str, channel: str, reply: str,
-                        inbound_text: str = "", tools: list | None = None) -> None:
+                        inbound_text: str = "", tools: list | None = None,
+                        *, quote: list[dict] | None = None) -> None:
     """File the turn: cart → items/title/stage, promises (Neema's own AND the
     customer's stated timeline) → blocking/next_action + a planned-action row
     the B2 scheduler executes. A reply that PRICED a stock item (from this
@@ -230,7 +231,8 @@ async def scribe_update(db, key: str, channel: str, reply: str,
         items = list((cart or {}).get("items") or [])
         promise = detect_own_promise(reply)
         cust = detect_customer_promise(inbound_text)
-        quote = quote_followup.extract_quote(tools, reply)
+        if quote is None:
+            quote = quote_followup.extract_quote(tools, reply)
 
         from app.services import customer_state
         reading = customer_state.floor(inbound_text)

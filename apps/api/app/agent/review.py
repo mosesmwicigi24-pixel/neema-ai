@@ -193,7 +193,7 @@ def _row_figures(p: dict, currency: str = "USD") -> set[float]:
 _NOT_MONEY_KEYS = frozenset({
     "id", "ids", "idx", "index", "n", "count", "qty", "quantity", "pack", "pack_size",
     "stock", "in_stock", "page", "pages", "per_page", "offset", "limit",
-    "hub_product_id", "product_id", "order_id", "conversation_id", "person_id", "deal_id",
+    "hub_product_id", "product_id", "variant_id", "order_id", "conversation_id", "person_id", "deal_id",
     "sku", "phone", "wa_id", "external_id", "year", "month", "day", "hour", "minute",
     "size", "sizes", "width", "height", "length", "weight", "cm", "inches", "age",
     "items_count", "attempt", "tries", "version", "ttl", "seconds", "ms", "days",

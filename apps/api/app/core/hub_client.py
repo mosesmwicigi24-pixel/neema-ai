@@ -777,10 +777,12 @@ async def push_pending_order(
             again.raise_for_status()
             more = again.json()
             if more.get("order_id") == data.get("order_id"):
-                data = {**data, **{k: more.get(k) for k in ("public_url", "public_token")
+                data = {**data, **{k: more.get(k) for k in ("public_url", "public_token", "order")
                                    if more.get(k)}}
 
+    saved_order = data.get("order")
     return {
+        "hub_order_items": saved_order.get("items") if isinstance(saved_order, dict) else None,
         "order_id": data.get("order_id"),
         "order_number": data.get("order_number"),
         "total_amount": data.get("total_amount"),

@@ -32,6 +32,8 @@ import asyncio
 import hashlib
 import logging
 import uuid
+from collections import Counter
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from datetime import datetime, timedelta, timezone
 
 _log = logging.getLogger("neema.checkout")
@@ -128,6 +130,60 @@ def expected_ratio(pushed: dict) -> float:
                 pct = 0.0
         charged += amount * (1 - min(max(pct, 0.0), 100.0) / 100.0)
     return (charged / full) if full > 0 else 1.0
+
+
+def _line_id(line: dict) -> tuple[str, str]:
+    return str(line.get("product_id") or ""), str(line.get("variant_id") or "")
+
+
+def quote_for_cart(lines: list[dict], quote: list[dict], currency: str) -> list[dict]:
+    """Use the quoted terms only for the customer’s selected lines."""
+    quoted = {
+        (_line_id(row), row["quantity"]): row for row in quote
+        if row.get("product_id") and row.get("currency") == currency
+    }
+    matched = [quoted.pop((_line_id(row), row["quantity"]), None) for row in lines]
+    return matched if all(matched) else []
+
+
+def check_order_lines(expected: list[dict], pushed: dict, *, quote_prices: bool) -> str | None:
+    """Check what Hub saved, including its effective price after line discounts."""
+    saved = pushed.get("hub_order_items")
+    if not isinstance(saved, list) or not saved:
+        return "unreadable"
+
+    def summarize(lines: list[dict], *, hub: bool) -> tuple[Counter, Counter]:
+        counts, values = Counter(), Counter()
+        for line in lines:
+            key = _line_id(line)
+            qty = int(line["quantity"])
+            unit = Decimal(str(line["unit_price"]))
+            if not key[0] or qty < 1 or Decimal(str(line["quantity"])) != qty or not unit.is_finite() or unit < 0:
+                raise ValueError("invalid order line")
+            if hub:
+                net = unit * qty - Decimal(str(line["discount_amount"]))
+            else:
+                pct = discounts.get(key, Decimal(0))
+                net = unit * qty * (Decimal(1) - pct / Decimal(100))
+            counts[key] += qty
+            values[key] += int((net * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        return counts, values
+
+    try:
+        discounts = {
+            _line_id(line): Decimal(str(line["discount_value"]))
+            for line in pushed.get("lines") or []
+            if not quote_prices and line.get("discount_type") == "percent"
+        }
+        expected_counts, expected_values = summarize(expected, hub=False)
+        saved_counts, saved_values = summarize(saved, hub=True)
+    except (AttributeError, InvalidOperation, KeyError, OverflowError, TypeError, ValueError):
+        return "unreadable"
+    if expected_counts != saved_counts:
+        return "items"
+    if expected_values != saved_values:
+        return "line_prices"
+    return None
 
 
 def verify_total(accepted_total, accepted_currency: str, hub_total, hub_currency, *,
@@ -432,6 +488,6 @@ async def awaiting_total(db, channel: str, key: str) -> dict | None:
     accepted and has not been confirmed by them yet."""
     done = await store().last_placed(db, channel, key)
     rv = (done or {}).get("review") or {}
-    if done is not None and rv.get("kind") == "amount" and not rv.get("confirmed_at"):
+    if done is not None and rv.get("kind") in ("amount", "order_lines") and not rv.get("confirmed_at"):
         return done
     return None

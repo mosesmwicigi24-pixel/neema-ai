@@ -341,8 +341,8 @@ def test_the_text_uses_only_quoted_figures_and_asks_one_question():
     from app.services import quote_followup as qf
     quote = qf.extract_quote(TOOLS, "The Aluminium Tray is KES 7,000 and the Brass Chalice "
                                     "KES 4,500. The cassock is made to order.")
-    assert quote == [{"name": "Aluminium Tray", "price": 7000, "currency": "KES"},
-                     {"name": "Brass Chalice", "price": 4500, "currency": "KES"}]
+    assert quote == [{"name": "Aluminium Tray", "price": 7000, "currency": "KES", "quantity": 1},
+                     {"name": "Brass Chalice", "price": 4500, "currency": "KES", "quantity": 1}]
     en = qf.compose(quote, name="Grace")
     assert en == ("Hi Grace 🙏 Just following up on the Aluminium Tray at KES 7,000 and the "
                   "Brass Chalice at KES 4,500 I shared earlier. Shall I reserve them for you?")
@@ -366,7 +366,7 @@ def test_dollars_stay_dollars_and_nothing_unquoted_is_picked_up():
         {"name": "Silver Tray", "made_to_order": False, "price": 70, "currency": "USD",
          "match": "partial"}]}}]
     q = qf.extract_quote(usd, "The 8-inch collar is $3.50. Silver tray $70?")
-    assert q == [{"name": "Clergy Collar (8 inch)", "price": 3.5, "currency": "USD"}]
+    assert q == [{"name": "Clergy Collar (8 inch)", "price": 3.5, "currency": "USD", "quantity": 1}]
     assert "$3.50" in qf.compose(q)
     # a bare number is not a price; a figure no tool returned is never used
     assert qf.extract_quote(TOOLS, "We have 7000 in stock, and the tray is KES 6,500") == []
@@ -408,7 +408,7 @@ def test_a_same_priced_item_the_reply_never_named_is_not_the_quote():
         {"name": "Round Collar Shirt", "made_to_order": False, "price": 4500, "currency": "KES"},
         {"name": "Cassock Set", "made_to_order": False, "price": 20000, "currency": "KES"}]}}]
     q = qf.extract_quote(tools, "You mean our Round Collar Shirt, cut for bishops — KES 4,500.")
-    assert q == [{"name": "Round Collar Shirt", "price": 4500, "currency": "KES"}]
+    assert q == [{"name": "Round Collar Shirt", "price": 4500, "currency": "KES", "quantity": 1}]
     assert qf.extract_quote(tools, "The Premium skirt suit is KES 20,000.") == []
     # an alias in brackets or after a slash names it too
     tools2 = [{"tool": "search_catalog", "out": {"currency": "KES", "results": [
