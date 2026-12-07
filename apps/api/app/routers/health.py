@@ -65,6 +65,14 @@ async def health(request: Request):
             await hub_health.read(getattr(request.app.state, "redis", None)))
     except Exception:
         pass
+    # Catalogue photos that show another kind of item than their product
+    # (services/catalog_photo_guard): the product, which photo, what it shows.
+    try:
+        from app.services import catalog_photo_guard
+        out["catalog_photos"] = await catalog_photo_guard.health_view(
+            getattr(request.app.state, "redis", None))
+    except Exception:
+        pass
     # THE GATE BEFORE POSTING (owner, 2026-09-25): what the reviewer did today
     # — replies passed, rewritten once, held back for a colleague.
     try:

@@ -3617,17 +3617,20 @@ async def _send_product_cards(args: dict, ctx: ToolContext) -> dict:
         seen.add(p.get("slug"))
         price = _to_display(p.get("price"), ctx, p.get("price_usd"),
                             prices=p.get("prices"))
+        # A photo that shows another kind of item (a chasuble on "White
+        # Cassock", owner 2026-12-07) is never sent: the next good photo, or none.
+        from app.services.catalog_photo_guard import clean_photos
+        _card_img, _gallery = await clean_photos(ctx.redis, p)
         cards.append({
             "name": p.get("name"),
             "price_text": _fmt_price(price, ctx.currency),
-            "image": p.get("thumbnail_url") or p.get("image_url"),
+            "image": _card_img,
             "url": _product_url(p.get("slug")),   # Bethany House storefront product page
             "slug": p.get("slug"),
             # The FULL hub gallery (owner's rule, 2026-08-18: "products with
             # several images should share images as a bunch") — ordered,
             # primary first. Only consumed when a single product is shown.
-            "gallery": [im.get("url") for im in (p.get("images") or [])
-                        if im.get("url")],
+            "gallery": _gallery,
         })
 
     if not cards:
