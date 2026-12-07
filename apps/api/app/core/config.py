@@ -511,6 +511,13 @@ class Settings(BaseSettings):
     # REVIEW_MODEL_LIGHT=claude-haiku-4-5.
     review_model_main: str = "claude-sonnet-5"
     review_model_light: str = "claude-haiku-5-5"
+    # The reviewer model reads what the writer was told for this market (payment,
+    # delivery, location, lead times) and this turn's notes, so a true statement
+    # from them is not failed as "invented" (owner, 2026-12-07). False = as before.
+    review_house_facts: bool = True
+    # The ONE rewrite is read again by the rules only; the reviewer model does not
+    # read it a second time (its findings never held a reply). True = as before.
+    review_second_pass: bool = False
     model_fallbacks: str = "claude-sonnet-5-5:claude-sonnet-5,claude-haiku-5-5:claude-haiku-4-5"
     tier2_model_routing: bool = True  # route trivial turns to tier2_model_light; False = always tier2_model
     tier2_max_iterations: int = 8    # max tool-call loops per turn (runaway guard)
