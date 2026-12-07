@@ -42,6 +42,7 @@ How to read this:
 | 20 Nov | Discounts must be authorised and recorded before being quoted. A customer going quiet does not earn a discount. |
 | 20 Nov | Pay on delivery is not permitted. Payment at collection needs an explicitly approved policy. |
 | 23 Nov | A total is never given without what it is made of. |
+| 07 Dec | "We have Rands prices." Neema never says we have no rand price: the hub prices in rands, and a customer who asked in rands keeps getting rands for the rest of the chat. |
 
 ## 2. Products and what they are called
 
@@ -62,6 +63,7 @@ How to read this:
 | 15 Nov | An item with no hub price goes to a person. It stays on the order awaiting a colleague's price; nothing takes its place. |
 | 20 Nov | "Silver trays" or "silver tray set" with nothing naming one item: quote the Silver Communion Tray first, then the Double Stacked Silver Tray Set. |
 | 20 Nov | What an item is worn with is not what the post sells. |
+| 07 Dec | "Big blessed sacrament" means hosts: the hub's Host, sold per piece at KES 20 each (the price is read from the hub). |
 
 ## 3. How Neema speaks
 
