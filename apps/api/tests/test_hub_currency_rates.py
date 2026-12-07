@@ -93,3 +93,42 @@ def test_the_current_rate_is_read_from_the_newest_products():
     assert fx.hub_kes_per_unit(old + new)["ZMW"] == 7.14
     assert fx.hub_kes_per_unit(new + old)["ZMW"] == 7.14          # whatever order they arrive in
     assert fx.hub_kes_per_unit(old)["ZMW"] == 5.0                 # only old rows: that is all the hub shows
+
+
+# ── Owner, 2026-12-07: "We have Rands prices" ────────────────────────────────
+# Neema told a customer "we don't have a rand price. Orders are charged in US
+# dollars": the rate rode only on the one message that named the currency.
+
+def test_a_currency_asked_earlier_in_the_chat_is_still_the_one_asked():
+    chat = [
+        {"role": "user", "content": "How much is the cassock in rands?"},
+        {"role": "assistant", "content": "The Cassock is $130, that is 2,000 ZAR."},
+        {"role": "user", "content": [{"type": "text", "text": "and the staff?"}]},
+    ]
+    assert fx.currency_asked("and the staff?") is None
+    assert fx.asked_before(chat) == "ZAR"
+    # the newest ask wins; our own words are never read as their ask
+    assert fx.asked_before(chat + [{"role": "user", "content": "in pounds please"}]) == "GBP"
+    assert fx.asked_before([{"role": "assistant", "content": "that is 2,000 rands"}]) is None
+    assert fx.asked_before([]) is None and fx.asked_before(None) is None
+    # an ask that has scrolled out of the recent turns is not carried for ever
+    old = [{"role": "user", "content": "in rands?"}] + [{"role": "user", "content": "ok"}] * 12
+    assert fx.asked_before(old) is None
+
+
+def test_the_rate_is_on_hand_for_a_customer_whose_money_the_hub_prices_in():
+    rates = fx.hub_rates(CATALOG, 100)
+    line = fx.standing_line("ZAR", rates["ZAR"], 6.5)
+    assert "WE PRICE IN ZAR" in line and "KES 6.5 = 1 ZAR" in line and "$130 = 2,000 ZAR" in line
+    assert "Never say we have no ZAR price" in line
+    assert "Keep quoting in USD" in line                      # USD still leads until they ask
+
+
+def test_the_turn_carries_the_ask_and_keeps_the_rate_on_hand():
+    from app.agent import runtime
+    src = inspect.getsource(runtime.run_turn)
+    assert "_fx.asked_before(messages)" in src
+    assert "_fx.standing_line(" in src
+    # only a currency the hub prices in gets the standing rate; no public feed
+    standing = src.split("if _fx_code and _fx_standing:")[1].split("elif _fx_code:")[0]
+    assert "hub_kes_per_unit" in standing and "_fx.rates(redis)" not in standing

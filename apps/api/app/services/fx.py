@@ -67,6 +67,24 @@ def currency_asked(text: str | None) -> str | None:
     return None
 
 
+def asked_before(messages: list | None, last: int = 12) -> str | None:
+    """The currency the customer named in one of their recent messages — the
+    newest wins. A person who asked "how much in rands?" and then writes "and
+    the staff?" is still asking in rands (owner, 2026-12-07: Neema answered
+    "we don't have a rand price" on the follow-up, though the hub prices in
+    rands). Reads the customer's own turns only, never ours."""
+    mine = [m for m in (messages or []) if isinstance(m, dict) and m.get("role") == "user"]
+    for m in reversed(mine[-last:]):
+        c = m.get("content")
+        if isinstance(c, list):
+            c = " ".join(str(b.get("text") or "") for b in c
+                         if isinstance(b, dict) and b.get("type") == "text")
+        code = currency_asked(c if isinstance(c, str) else "")
+        if code:
+            return code
+    return None
+
+
 _KEY = "fx:usd"
 _STALE_KEY = "fx:usd:stale"
 _mem: dict = {"at": 0.0, "rates": {}}
@@ -246,6 +264,20 @@ def hub_line(code: str, rate: float, kes_per: float) -> str:
             f"price you are quoting and round to the whole {code}: e.g. $130 = {eg:,} {code}. "
             "This is our own price, not a market rate: do not say \"today's rate\" or "
             "\"approximately\", and never promise to confirm it.)")
+
+
+def standing_line(code: str, rate: float, kes_per: float) -> str:
+    """What the writer is told on every turn with a customer whose own
+    country's money the HUB prices in, when they have not asked for it: the
+    rate is on hand, so "we don't have a rand price" is never said (owner,
+    2026-12-07: "We have Rands prices"). USD stays the price that leads."""
+    eg = round(convert_usd(130, rate))
+    return (f"\n\n(This customer's own money is {code}, and WE PRICE IN {code}. OUR RATE, set "
+            f"by Bethany House: KES {kes_per:g} = 1 {code} (that is 1 USD = {rate:.4f} {code}). "
+            f"Keep quoting in USD as you do; the moment they ask for a price in {code}, give "
+            f"it: convert from the USD price you are quoting and round to the whole {code}, "
+            f"e.g. $130 = {eg:,} {code}. Never say we have no {code} price, never call it "
+            "\"today's rate\" or \"approximately\", and never promise to confirm it.)")
 
 
 def convert_usd(usd: float, rate: float) -> float:
