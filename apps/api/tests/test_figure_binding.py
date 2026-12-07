@@ -180,9 +180,110 @@ def test_a_price_said_earlier_supports_the_same_item_only():
                    {"role": "assistant", "content": "The Silver Communion Tray is $180."}]
     assert _kinds("The Golden Communion Tray is $180.", transcript=silver_said) == CAUGHT
     assert _kinds("The Golden Communion Tray is $220.", transcript=silver_said) == []
-    # a price a colleague already gave for THIS item is repeated freely
-    gold_said = [{"role": "assistant", "content": "For your parish the Golden Communion Tray is $200."}]
-    assert _kinds("As agreed, the Golden Communion Tray is $200.", transcript=gold_said) == []
+    # a price a HUMAN colleague gave for this item is honoured (the history marks their lines)
+    colleague = [{"role": "assistant", "content":
+                  "[TEAM — a human colleague sent this]: For your parish the Golden Communion Tray is $200."}]
+    assert _kinds("As agreed, the Golden Communion Tray is $200.", transcript=colleague) == []
+
+
+# ── second review (7 Dec): the four failures reproduced on 57fc3d0e ─────────
+
+TWO_GOLD = [{"tool": "get_cart", "input": {}, "out": {
+    "items": [{"name": "Golden Communion Tray", "qty": 2, "unit_price": 220.0}],
+    "total": 440.0, "currency": "USD"}}]
+ONE_GOLD = [{"tool": "get_cart", "input": {}, "out": {
+    "items": [{"name": "Golden Communion Tray", "qty": 1, "unit_price": 220.0}],
+    "total": 220.0, "currency": "USD"}}]
+ONE_SILVER = [{"tool": "get_cart", "input": {}, "out": {
+    "items": [{"name": "Silver Communion Tray", "qty": 1, "unit_price": 180.0}],
+    "total": 180.0, "currency": "USD"}}]
+BOTH = [{"tool": "get_cart", "input": {}, "out": {
+    "items": [{"name": "Silver Communion Tray", "qty": 1, "unit_price": 180.0},
+              {"name": "Golden Communion Tray", "qty": 1, "unit_price": 220.0}],
+    "total": 400.0, "currency": "USD"}}]
+TWO = "How much for two golden communion trays?"
+
+
+def test_each_is_the_carts_unit_price_and_the_total_is_its_total():
+    """A cart of two trays at USD 220 each used to allow "USD 440 each"."""
+    assert _kinds("The Golden Communion Tray is USD 440 each.", comment=TWO, tool_results=TWO_GOLD) == CAUGHT
+    assert _kinds("They are USD 440 each.", comment=TWO, tool_results=TWO_GOLD) == CAUGHT
+    assert _kinds("The Golden Communion Tray is USD 220 each, USD 440 in total.",
+                  comment=TWO, tool_results=TWO_GOLD) == []
+    assert _kinds("The Golden Communion Tray is USD 220 each.", comment=TWO, tool_results=TWO_GOLD) == []
+    assert _kinds("Your total is USD 440.", comment=TWO, tool_results=TWO_GOLD) == []
+    # swapped: neither half stands
+    swapped = rv.rule_findings(TWO, "The Golden Communion Tray is USD 440 each, USD 220 in total.",
+                               ROWS, set(), currency="USD", tool_results=TWO_GOLD)
+    texts = " | ".join(f["text"] for f in swapped)
+    assert "440 each" in texts and "given as the total" in texts
+
+
+RANDS = "How much is the golden communion tray in rands?"
+RATE = {"ZAR": 16.43}                       # the verified rate the turn carries (services/fx)
+
+
+def test_a_correct_conversion_passes_with_or_without_the_name_repeated():
+    """USD 220 at 16.43 is R3,614.60. Repeating the item's name beside the
+    rand figure used to hold a reply that main accepted."""
+    assert round(GOLD["prices"]["USD"] * RATE["ZAR"], 2) == 3614.60
+    assert "ZAR" not in GOLD["prices"]              # the hub snapshot does not price it in rands
+    plain = "The Golden Communion Tray is $220, which is R3,614.60."
+    named = "The Golden Communion Tray is $220. In rands the Golden Communion Tray is R3,614.60."
+    assert _kinds(plain, comment=RANDS, fx=RATE) == []
+    assert _kinds(named, comment=RANDS, fx=RATE) == []
+    assert _kinds("In rands the Golden Communion Tray is R3,615.", comment=RANDS, fx=RATE) == []   # whole rand
+    # an incorrect conversion is held either way
+    assert _kinds("The Golden Communion Tray is $220, which is R3,000.", comment=RANDS, fx=RATE) != []
+    wrong = _kinds("The Golden Communion Tray is $220. In rands the Golden Communion Tray is R3,000.",
+                   comment=RANDS, fx=RATE)
+    assert wrong and all(hard for _k, hard in wrong)
+    # the silver tray's conversion on the gold tray
+    assert _kinds("In rands the Golden Communion Tray is R2,957.40.", comment=RANDS, fx=RATE) == CAUGHT
+
+
+def test_an_earlier_mistake_of_neemas_does_not_approve_itself():
+    """History is continuity, not evidence."""
+    old_mistake = [{"role": "user", "content": "how much is the golden tray?"},
+                   {"role": "assistant", "content": "The Golden Communion Tray is USD 180."},
+                   {"role": "user", "content": "What is the current price of the golden communion tray?"}]
+    assert _kinds("The Golden Communion Tray is USD 180.", transcript=old_mistake) == CAUGHT
+    assert _kinds("The Golden Communion Tray is USD 220.", transcript=old_mistake) == []
+
+
+def test_a_recorded_offer_is_still_honoured_on_a_later_turn():
+    """The grant is on record (promotions.granted_promise): 10% on the gold
+    tray is USD 198, with no tool called this turn."""
+    promise = {"name": "Advent offer", "percent": 10, "at": "2026-12-01", "product": "Golden Communion Tray"}
+    earlier = [{"role": "assistant", "content": "With the Advent offer the Golden Communion Tray is USD 198."},
+               {"role": "user", "content": "ok, is that still the price?"}]
+    said = "Yes, the Golden Communion Tray is still USD 198 for you."
+    assert round(GOLD["prices"]["USD"] * 0.9, 2) == 198.0
+    assert _kinds(said, transcript=earlier, promise=promise) == []
+    assert _kinds(said, transcript=earlier) != []                     # said before, never granted
+    # the grant is 10%: any other figure is not it
+    assert _kinds("Yes, the Golden Communion Tray is still USD 180 for you.",
+                  transcript=earlier, promise=promise) == CAUGHT
+    # a grant scoped to other goods does not cover the tray
+    scoped = dict(promise, scope="products", covers=["SOME-OTHER-SKU"])
+    assert _kinds(said, transcript=earlier, promise=scoped) != []
+
+
+def test_a_total_said_of_an_item_is_that_items_in_the_cart():
+    said = "Your total for the Golden Communion Tray is USD 180."
+    assert _kinds(said, tool_results=ONE_SILVER) == CAUGHT            # the silver tray's cart total
+    assert _kinds(said, tool_results=ONE_GOLD) == CAUGHT              # the cart says 220
+    assert _kinds("Your total for the Golden Communion Tray is USD 220.", tool_results=ONE_GOLD) == []
+    assert _kinds("Your total for the Golden Communion Tray is USD 440.", comment=TWO,
+                  tool_results=TWO_GOLD) == []
+    assert _kinds("Your total for the Golden Communion Tray is USD 220.", comment=TWO,
+                  tool_results=TWO_GOLD) == CAUGHT                    # two are in the cart
+    both = "Your total for the Silver Communion Tray and the Golden Communion Tray is USD 400."
+    assert _kinds(both, tool_results=BOTH) == []
+    assert _kinds("Your total for the Golden Communion Tray is USD 400.", tool_results=BOTH) == CAUGHT
+    assert _kinds("Your total is USD 400.", tool_results=BOTH) == []
+    # one line passed off as the whole
+    assert _kinds("Your total is USD 180.", comment="what is my total?", tool_results=BOTH) == CAUGHT
 
 
 # ── 3. the customer's budget is theirs, never the price ──────────────────────
@@ -201,7 +302,8 @@ def test_a_figure_from_nowhere_is_still_the_older_finding():
 
 # ── at the reply gate ────────────────────────────────────────────────────────
 
-def _gate(monkeypatch, draft, rewrite, comment=ASK, tool_log=None, reviewer_ok=False):
+def _gate(monkeypatch, draft, rewrite, comment=ASK, tool_log=None, reviewer_ok=False,
+          transcript=None, fx=None):
     async def reviewer(*a, **kw):
         return {"ok": True, "issues": []} if reviewer_ok else \
             {"ok": False, "issues": ['3: "..." — did not say where we are']}
@@ -216,10 +318,10 @@ def _gate(monkeypatch, draft, rewrite, comment=ASK, tool_log=None, reviewer_ok=F
     monkeypatch.setattr(runtime, "_facts_for_ask", facts)
     ctx = types.SimpleNamespace(seen_products=list(ROWS))
     return asyncio.run(runtime._gate_turn_reply(
-        draft, user_text=comment, transcript=[{"role": "user", "content": comment}],
+        draft, user_text=comment, transcript=transcript or [{"role": "user", "content": comment}],
         tool_log=list(tool_log or []), ctx=ctx, currency="USD", channel="whatsapp",
         public_comment=False, llm=_LLM(), sys_blocks=["RULES", "MARKET", "CUSTOMER"],
-        redis=None, db=None, key="k"))
+        redis=None, db=None, key="k", fx=fx))
 
 
 def test_a_bad_rewrite_does_not_replace_a_correct_draft(monkeypatch):
@@ -267,6 +369,54 @@ def test_the_valid_total_deposit_and_budget_replies_pass_the_gate_untouched(monk
     reply, held, outcome = _gate(monkeypatch, draft, "SHOULD NOT BE USED", comment=comment,
                                  tool_log=tools, reviewer_ok=True)
     assert (reply, outcome, held) == (draft, "pass", [])
+
+
+@pytest.mark.parametrize("draft, comment, tools, kw", [
+    ("The Golden Communion Tray is USD 440 each.", TWO, TWO_GOLD, {}),
+    ("Your total for the Golden Communion Tray is USD 180.", ASK, ONE_SILVER, {}),
+    ("The Golden Communion Tray is USD 180.", "What is the current price of the golden communion tray?", None,
+     {"transcript": [{"role": "user", "content": "how much is the golden tray?"},
+                     {"role": "assistant", "content": "The Golden Communion Tray is USD 180."},
+                     {"role": "user", "content": "What is the current price of the golden communion tray?"}]}),
+])
+def test_at_the_gate_the_second_reviews_failures_are_rewritten(monkeypatch, draft, comment, tools, kw):
+    right = "The Golden Communion Tray is $220."
+    reply, held, outcome = _gate(monkeypatch, draft, right, comment=comment, tool_log=tools,
+                                 reviewer_ok=True, **kw)
+    assert (reply, outcome, held) == (right, "rewritten", [])
+
+
+@pytest.mark.parametrize("draft, comment, tools, fx", [
+    ("The Golden Communion Tray is USD 220 each, USD 440 in total.", TWO, TWO_GOLD, None),
+    ("The Golden Communion Tray is $220. In rands the Golden Communion Tray is R3,614.60.", RANDS, None, RATE),
+    ("Your total for the Silver Communion Tray and the Golden Communion Tray is USD 400.", "my total?", BOTH, None),
+])
+def test_at_the_gate_the_right_replies_of_the_second_review_pass_untouched(monkeypatch, draft, comment, tools, fx):
+    reply, held, outcome = _gate(monkeypatch, draft, "SHOULD NOT BE USED", comment=comment,
+                                 tool_log=tools, reviewer_ok=True, fx=fx)
+    assert (reply, outcome, held) == (draft, "pass", [])
+
+
+def test_at_the_gate_a_recorded_offer_is_read_from_the_record(monkeypatch):
+    async def promise(redis, channel, key):
+        return {"name": "Advent offer", "percent": 10, "at": "2026-12-01"}
+    from app.services import promotions
+    monkeypatch.setattr(promotions, "granted_promise", promise)
+    said = "Yes, the Golden Communion Tray is still USD 198 for you."
+    chat = [{"role": "user", "content": "any offer on the golden communion tray?"},
+            {"role": "assistant", "content": "With the Advent offer the Golden Communion Tray is USD 198."},
+            {"role": "user", "content": "ok, is that still the price?"}]
+    reply, held, outcome = _gate(monkeypatch, said, "SHOULD NOT BE USED", reviewer_ok=True,
+                                 comment="ok, is that still the price?", transcript=chat)
+    assert (reply, outcome, held) == (said, "pass", [])
+
+    # the same chat with nothing on record: the earlier line alone does not carry it
+    async def nothing(redis, channel, key):
+        return None
+    monkeypatch.setattr(promotions, "granted_promise", nothing)
+    reply, held, outcome = _gate(monkeypatch, said, "The Golden Communion Tray is $220.", reviewer_ok=True,
+                                 comment="ok, is that still the price?", transcript=chat)
+    assert (reply, outcome) == ("The Golden Communion Tray is $220.", "rewritten")
 
 
 def test_at_the_gate_a_cart_line_for_another_item_does_not_carry_a_wrong_price(monkeypatch):

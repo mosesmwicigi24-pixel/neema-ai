@@ -552,9 +552,13 @@ def amount_claims(text: str, rows: list) -> list[dict]:
     return out
 
 
+_TEAM_MARK = "[TEAM — a human colleague sent this]"
+
+
 def misbound_figures(answer: str, seen: list, comment: str = "",
                      tool_results: list | None = None, transcript: list | None = None,
-                     known: set[float] | frozenset[float] = frozenset()) -> list[str]:
+                     known: set[float] | frozenset[float] = frozenset(),
+                     fx: dict | None = None, promise: dict | None = None) -> list[str]:
     """Amounts the pool would pass that are NOT what the reply says they are.
     Read only for an item's price and a price each; a total, a deposit and
     the customer's budget are never findings here."""
@@ -565,22 +569,74 @@ def misbound_figures(answer: str, seen: list, comment: str = "",
     claims = tool_claims(tool_results)
     fees = [float(k) for k in (known or ()) if k and float(k) > 0]
     # the same price said for the same item earlier (a colleague's price, an offer already given)
+    # History gives CONTINUITY, not evidence: a price Neema herself said
+    # earlier supports nothing (an old mistake would re-approve itself). The
+    # one voice in the chat that is evidence is a HUMAN colleague's — the
+    # line the history marks as theirs (runtime._history).
     earlier: list[tuple[str, str, float]] = []
-    for role, t in transcript_text(transcript, limit=40):
-        if role != "assistant":
+    for m in transcript or []:
+        if not isinstance(m, dict) or m.get("role") != "assistant" or not isinstance(m.get("content"), str):
             continue
-        for c in amount_claims(t, rows):
-            if c["row"] is not None and c["role"] in ("item", "each"):
-                earlier.append((str(c["row"].get("name")), c["fam"], c["v"]))
+        for line in m["content"].split("\n"):
+            if _TEAM_MARK not in line:
+                continue
+            for c in amount_claims(line.split(_TEAM_MARK, 1)[1], rows):
+                if c["row"] is not None and c["role"] in ("item", "each"):
+                    earlier.append((str(c["row"].get("name")), c["fam"], c["v"]))
+    # the offer this customer was actually granted, as recorded (promotions.granted_promise)
+    pct = 0.0
+    try:
+        pct = float((promise or {}).get("percent") or 0)
+    except (TypeError, ValueError):
+        pct = 0.0
     named_all = products_named(answer, rows)
     out: list[str] = []
 
-    def _unit(row: dict, fam: str) -> set[float]:
+    def _unit(row: dict, fam: str) -> set[float] | None:
+        """This row's unit prices IN that currency: the hub's own, the USD
+        price at the verified rate for a currency they asked for, and the
+        recorded offer on either. None when nothing can say — the amount is
+        then left to the pool."""
         f = fams_of[id(row)]
-        if fam in f:
-            return f[fam]
-        # a currency the hub does not price this row in: any of its figures
-        return set().union(*f.values()) if f else set()
+        out_: set[float] = set(f.get(fam, set()))
+        try:
+            rate = float((fx or {}).get(fam) or 0)
+        except (TypeError, ValueError):
+            rate = 0.0
+        if rate > 0:
+            out_ |= {round(u * rate, 2) for u in f.get("USD", set())}
+        if not out_:
+            return None
+        if pct > 0:
+            try:
+                from app.services import promotions as _promo
+                if _promo.promise_covers(promise, row):
+                    for u in list(out_):
+                        off = _promo.offer_price({"percent": pct, "name": (promise or {}).get("name") or "",
+                                                  "scope": "all"}, u)
+                        if off is not None:
+                            out_.add(round(float(off), 2))
+            except Exception:
+                pass
+        return out_
+
+    def _units_all(fam: str, skip: dict | None = None) -> set[float]:
+        acc: set[float] = set()
+        for p in rows:
+            if p is skip:
+                continue
+            acc |= (_unit(p, fam) or set())
+        return acc
+
+    cart_lines = [cl for cl in claims if cl["role"] in ("unit", "line") and cl["item"]]
+
+    def _line_total(row: dict, fam: str) -> float | None:
+        """What the cart holds of this row, in that currency: its line total."""
+        got = [cl for cl in cart_lines if cl["currency"] in (None, fam) and _same_item(cl["item"], row.get("name"))]
+        if not got:
+            return None
+        line = [cl["amount"] for cl in got if cl["role"] == "line"]
+        return max(line) if line else got[0]["amount"]
 
     def _tool_says(row: dict, fam: str, v: float, roles: tuple) -> bool:
         return any(c["role"] in roles and _close(v, c["amount"])
@@ -594,21 +650,68 @@ def misbound_figures(answer: str, seen: list, comment: str = "",
     for c in amount_claims(answer, rows):
         fam, v, role, row = c["fam"], c["v"], c["role"], c["row"]
         if role == "total":
-            # A total stands on the pool — but a cart or order total the tools
-            # gave in ONE currency does not support the same number written
-            # in another.
-            if fam in _HOUSE_FAMILIES and any(
-                    cl["currency"] and cl["currency"] != fam and _close(v, cl["amount"]) for cl in claims) \
-                    and not any(cl["currency"] in (None, fam) and _close(v, cl["amount"]) for cl in claims):
-                same = set().union(*[_unit(p, fam) for p in rows if fam in fams_of[id(p)]] or [set()])
-                qs = quantities(c["clause"]) + quantities(comment)
-                derivable = any(_close(v, u * q) for u in same for q in [1] + qs) \
-                    or any(_close(v, x + y) for x in same for y in same)
-                if not derivable:
+            wrong_ccy = fam in _HOUSE_FAMILIES and any(
+                cl["currency"] and cl["currency"] != fam and _close(v, cl["amount"]) for cl in claims) \
+                and not any(cl["currency"] in (None, fam) and _close(v, cl["amount"]) for cl in claims)
+            qs_clause = quantities(c["clause"])
+            if wrong_ccy:
+                # a cart or order total given in ONE currency does not support
+                # the same number written in another
+                same = _units_all(fam)
+                if not (any(_close(v, u * q) for u in same for q in [1] + qs_clause + quantities(comment))
+                        or any(_close(v, x + y) for x in same for y in same)):
                     was = next(cl["currency"] for cl in claims
                                if cl["currency"] and cl["currency"] != fam and _close(v, cl["amount"]))
-                    text = (f"{fam} {_fmt(v)} is a total the order gave in {was}, written with the "
-                            f"wrong currency")
+                    text = f"{fam} {_fmt(v)} is a total the order gave in {was}, written with the wrong currency"
+                    if text not in out:
+                        out.append(text)
+                continue
+            if row is not None:
+                # A total said OF an item is that item's: what the cart holds
+                # of it (its quantity there), or the quantity the clause
+                # states — and, when the clause names several rows, theirs
+                # together. Never another item's cart total.
+                unit = _unit(row, fam)
+                if unit is None:
+                    continue
+                named_here = products_named(c["clause"], rows) or [row]
+                allowed: set[float] = set()
+                mine = _line_total(row, fam)
+                if mine is not None:
+                    allowed.add(mine)
+                    allowed |= {round(u * q, 2) for u in unit for q in qs_clause}
+                else:
+                    allowed |= {round(u * q, 2) for u in unit for q in [1] + qs_clause + quantities(comment)}
+                if len(named_here) > 1:
+                    parts = []
+                    for p in named_here:
+                        lt = _line_total(p, fam)
+                        parts.append({lt} if lt is not None else (_unit(p, fam) or set()))
+                    if all(parts):
+                        import itertools
+                        for combo in itertools.islice(itertools.product(*[sorted(x)[:3] for x in parts]), 81):
+                            allowed.add(round(sum(combo), 2))
+                allowed |= {round(a + fee, 2) for a in list(allowed) for fee in fees if fee <= 0.25 * a}
+                if not any(_close(v, a) for a in allowed):
+                    holds = ", ".join(sorted({str(cl["item"]) for cl in cart_lines})[:3])
+                    text = (f"{fam} {_fmt(v)} is given as the total for '{row.get('name')}'"
+                            + (f", but the cart holds {holds}" if holds and mine is None else "")
+                            + " — a total is for the items and quantities actually in the order")
+                    if text not in out:
+                        out.append(text)
+                continue
+            # A bare total, with a cart or an order behind it: the cart's own
+            # total or one of its lines — never one item's price passed off
+            # as the whole.
+            totals = [cl["amount"] for cl in claims if cl["role"] == "total" and cl["currency"] in (None, fam)]
+            if totals:
+                ok_set = set(totals) | {cl["amount"] for cl in cart_lines
+                                        if cl["role"] == "line" and cl["currency"] in (None, fam)}
+                ok_set |= {round(a + fee, 2) for a in list(ok_set) for fee in fees if fee <= 0.25 * a}
+                units = {cl["amount"] for cl in cart_lines if cl["role"] == "unit"} | _units_all(fam)
+                if not any(_close(v, a) for a in ok_set) and any(_close(v, u) for u in units):
+                    text = (f"{fam} {_fmt(v)} is one item's price, given as the total — the order's "
+                            f"total is {fam} {_fmt(max(totals))}")
                     if text not in out:
                         out.append(text)
             continue
@@ -616,12 +719,33 @@ def misbound_figures(answer: str, seen: list, comment: str = "",
             continue
         if role == "each" and row is None and len(named_all) == 1:
             row = named_all[0]
+        if row is None and role == "item" and fam not in _HOUSE_FAMILIES and (fx or {}).get(fam):
+            # Their own money at the verified rate, said of no named row: it
+            # must be a row's price (or the order's total) AT THAT RATE — not
+            # a number that happens to be some row's price in another currency.
+            base = _units_all(fam)
+            try:
+                rate = float(fx[fam])
+            except (TypeError, ValueError):
+                rate = 0.0
+            if rate > 0:
+                base |= {round(cl["amount"] * rate, 2) for cl in claims
+                         if cl["currency"] in (None, "USD") and cl["role"] in ("total", "line", "unit")}
+            qs = quantities(c["clause"]) + quantities(comment)
+            if base and not (any(_close(v, b * q) or _close(v, b * q / 2) for b in base for q in [1] + qs)
+                             or any(_close(v, x + y) for x in base for y in base)
+                             or any(cl["currency"] == fam and _close(v, cl["amount"]) for cl in claims)):
+                text = (f"{fam} {_fmt(v)} is not any price looked up at the rate given "
+                        f"(1 USD = {rate:g} {fam}) — convert from the USD price only")
+                if text not in out:
+                    out.append(text)
+            continue
         if row is None:
             if role == "each":
                 # a price each for no named row: some row's unit price, or a tool's
-                units = set().union(*[_unit(p, fam) for p in rows])
+                units = _units_all(fam)
                 if not (any(_close(v, u) for u in units)
-                        or any(cl["role"] in ("unit", "quotation") and _close(v, cl["amount"])
+                        or any(cl["role"] == "unit" and _close(v, cl["amount"])
                                and cl["currency"] in (None, fam) for cl in claims)):
                     text = (f"{fam} {_fmt(v)} each is not the unit price of any row looked up — "
                             "a price EACH is one item's own hub price, never a total")
@@ -629,6 +753,8 @@ def misbound_figures(answer: str, seen: list, comment: str = "",
                         out.append(text)
             continue
         unit = _unit(row, fam)
+        if unit is None:
+            continue                      # nothing says what it costs in that currency: the pool's
         ok = any(_close(v, u) for u in unit)
         if not ok and role == "item":
             # a stated quantity of it, it with another row the clause speaks of
@@ -643,22 +769,22 @@ def misbound_figures(answer: str, seen: list, comment: str = "",
                          if w not in _NAME_NOISE and len(w) > 2}
                 mine = {w for w in re.findall(r"[a-z]+", str(row.get("name") or "").lower())}
                 if any(w in low_clause for w in (words - mine)):
-                    others |= _unit(p, fam)
+                    others |= (_unit(p, fam) or set())
             for u in unit:
                 if any(_close(v, u * q) for q in qs) \
                         or any(_close(v, u + o) for o in others) \
                         or any(fee <= 0.25 * u and _close(v, u + fee) for fee in fees):
                     ok = True
                     break
-        if ok or _tool_says(row, fam, v, ("unit", "line", "quotation")) or _said_before(row, fam, v):
+        # a price EACH is a unit price: the cart's unit, a granted offer — never a line total
+        roles = ("unit",) if role == "each" else ("unit", "line", "quotation")
+        if ok or _tool_says(row, fam, v, roles) or _said_before(row, fam, v):
             continue
         name = row.get("name")
-        if fam in _HOUSE_FAMILIES and fam not in fams_of[id(row)]:
-            continue                      # no hub price in that currency to hold it to
         other_fam = next((of for of, vals in fams_of[id(row)].items()
                           if of != fam and any(_close(v, x) for x in vals)), None)
         other_row = next((p for p in rows if p is not row and not _same_item(p.get("name"), name)
-                          and any(_close(v, x) for x in fams_of[id(p)].get(fam, set()))), None)
+                          and any(_close(v, x) for x in (_unit(p, fam) or set()))), None)
         own = ", ".join(f"{fam} {_fmt(u)}" for u in sorted(unit)[:2])
         if role == "each":
             text = (f"{fam} {_fmt(v)} each is not the unit price of '{name}' ({own}) — "
@@ -1790,7 +1916,7 @@ def rule_findings(comment: str, answer: str, seen: list,
                   known_text: str = "", fx: dict | None = None,
                   currency: str = "USD", mode: str = "dm", allow=(),
                   post_product: str = "", post_caption: str = "",
-                  campaign: bool = False) -> list[dict]:
+                  campaign: bool = False, promise: dict | None = None) -> list[dict]:
     """The deterministic findings on a draft, each with its weight:
     {"kind", "text", "hard"}. HARD findings — a figure from nowhere, the
     wrong item priced, a link no tool gave, an order status with no source —
@@ -1814,7 +1940,8 @@ def rule_findings(comment: str, answer: str, seen: list,
     if not bad:
         # the pool passed every figure: is each on ITS item, under ITS mark?
         for t in misbound_figures(answer, seen, comment, tool_results=tool_results,
-                                  transcript=transcript, known=set(known_figures or ())):
+                                  transcript=transcript, known=set(known_figures or ()),
+                                  fx=fx, promise=promise):
             out.append({"kind": "binding", "hard": True, "text": t})
     fams = two_currencies(answer, comment)
     if fams:
@@ -2293,7 +2420,7 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                        known_text: str = "", fx: dict | None = None,
                        model_review: bool = True, allow=(),
                        post_caption: str = "", campaign: bool = False,
-                       house_facts: str = "") -> dict:
+                       house_facts: str = "", promise: dict | None = None) -> dict:
     """DOUBLE VERIFICATION of one draft: the rules (deterministic) AND the
     reviewer (a model's reading) both read it, and their findings merge —
     {"ok", "issues", "hard", "soft", "by"}. `hard` are the findings that may
@@ -2305,7 +2432,7 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                              tool_results=tool_results, transcript=transcript,
                              known_text=known_text, fx=fx, currency=currency, mode=mode,
                              allow=allow, post_product=post_product, post_caption=post_caption,
-                             campaign=campaign)
+                             campaign=campaign, promise=promise)
     hard = [f["text"] for f in findings if f["hard"]]
     soft = [f["text"] for f in findings if not f["hard"]]
     by = "rules" if findings else ""
