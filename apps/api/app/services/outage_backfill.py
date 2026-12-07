@@ -83,13 +83,15 @@ def _ts(v) -> float:
     return v.timestamp()
 
 
-def select(rows: list, *, now: float, cutoff: float = CUTOFF.timestamp(),
+def select(rows: list, *, now: float, cutoff: float | None = None,
            window_s: float = WINDOW_H * 3600) -> dict:
     """One commenter's rows (oldest first) → what to adopt. Pure.
 
     Each row: {dir, sender, cid, reply_to, post, text, at, has_state, note}.
     Returns {"adopt": {post_id: [comment ids]}, "skipped": {reason: n}}.
     """
+    if cutoff is None:          # read at call time, not frozen when the module loaded
+        cutoff = CUTOFF.timestamp()
     skipped = {"a_colleague_replied_since": 0, "neema_answered_since": 0, "older_than_the_window": 0}
     replies: dict = {}
     staff_at = 0.0
