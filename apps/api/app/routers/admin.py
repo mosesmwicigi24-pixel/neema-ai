@@ -272,6 +272,7 @@ async def list_conversations(
     q: str | None = None,
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
+    queue: str = "all", owner: str = "all",
 ):
     """The inbox, one page of PEOPLE at a time.
 
@@ -290,10 +291,10 @@ async def list_conversations(
 
     conditions = _inbox_conditions(
         agent_id=agent.id if agent else None,
-        tab=tab, channel=channel, mode=mode, tag=tag, q=q,
+        tab=tab, channel=channel, mode=mode, tag=tag, q=q, owner=owner, queue=queue,
     )
     keys, nxt = await _inbox_page(db, limit=limit, cursor=cursor, conditions=conditions)
-    ids = await _conversations_for_rows(db, keys)
+    ids = await _conversations_for_rows(db, keys, conditions if queue != "all" or owner != "all" else ())
     return {"items": await _conversation_rows(db, conv_ids=ids), "next_cursor": nxt}
 
 
@@ -571,6 +572,27 @@ async def mark_pacing_event(
     return {"ok": True, "id": str(ev.id), "owner_mark": ev.owner_mark, "owner_note": ev.owner_note}
 
 
+@router.get("/conversations/payment-review")
+async def inbox_payment_review(
+    request: Request, before: int | None = None, verify: bool = False,
+    db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent),
+):
+    from app.core.permissions import permissions_of
+    from app.services.inbox_payments import payment_page
+
+    if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order access required")
+    page = await payment_page(db, getattr(request.app.state, "redis", None), before, verify)
+    ids = {UUID(r["conversation_id"]) for r in page["items"]}
+    profiles = {str(c["id"]): c for c in await _conversation_rows(db, conv_ids=list(ids))}
+    visible = []
+    for row in page["items"]:
+        profile = profiles.get(row["conversation_id"])
+        if profile:
+            visible.append({**row, **{k: profile.get(k) for k in ("channel", "name", "avatar_url", "country_iso")}})
+    return {**page, "items": visible}
+
+
 @router.get("/conversations/summary")
 async def conversations_summary(
     db: AsyncSession = Depends(get_db),
@@ -648,8 +670,15 @@ async def conversations_summary(
         .distinct()
     )).scalars().all()
 
+    counts = func.count(func.distinct(row_key))
+    total, needs, due = (await db.execute(select(
+        counts,
+        counts.filter(*_inbox_conditions(agent_id=agent.id, queue="needs")),
+        counts.filter(*_inbox_conditions(agent_id=agent.id, queue="due")),
+    ))).one()
     return {
         # The Unread tab counts inbox ROWS, like the chips ("5 chats → 5").
+        "total": int(total), "needs": int(needs), "due": int(due),
         "unread":          int(chats_all),
         "human":           int(human_n),
         "yours":           int(yours_n),
@@ -873,7 +902,7 @@ def _unread_conv_ids():
 _TABS = ("all", "unread", "read", "human", "yours")
 
 
-def _inbox_conditions(*, agent_id, tab=None, channel=None, mode=None, tag=None, q=None) -> list:
+def _inbox_conditions(*, agent_id, owner="all", queue="all", tab=None, channel=None, mode=None, tag=None, q=None) -> list:
     """The inbox filters, evaluated per CONVERSATION. A person's row appears
     when any of their threads qualifies — the client then shows the qualifying
     siblings, exactly as it filtered the full list before."""
@@ -895,6 +924,25 @@ def _inbox_conditions(*, agent_id, tab=None, channel=None, mode=None, tag=None, 
     elif tab == "yours":
         conds.append(Conversation.intercept_mode == InterceptMode.human)
         conds.append(Conversation.assigned_agent_id == agent_id)
+
+    if owner not in ("all", "human", "yours", "team") or queue not in ("all", "needs", "due"):
+        raise HTTPException(status_code=400, detail="Unknown inbox filter")
+    if owner != "all":
+        conds.append(Conversation.intercept_mode == InterceptMode.human)
+        if owner == "yours":
+            conds.append(Conversation.assigned_agent_id == agent_id)
+        elif owner == "team":
+            conds.append(Conversation.assigned_agent_id.is_not(None))
+            conds.append(Conversation.assigned_agent_id != agent_id)
+    if queue == "needs":
+        conds.extend([Conversation.intercept_mode == InterceptMode.human,
+                      or_(Conversation.assigned_agent_id.is_(None), Conversation.assigned_agent_id == agent_id),
+                      Conversation.id.in_(_unread_conv_ids())])
+    elif queue == "due":
+        from app.models.agent_action import AgentAction
+        conds.append(Conversation.id.in_(select(AgentAction.conversation_id).where(
+            AgentAction.status.in_(("planned", "needs_approval")), AgentAction.due_at <= func.now(),
+        )))
 
     if channel and channel != "all":
         conds.append(Conversation.channel == channel)
@@ -928,7 +976,7 @@ def _inbox_conditions(*, agent_id, tab=None, channel=None, mode=None, tag=None, 
     return conds
 
 
-async def _conversations_for_rows(db: AsyncSession, row_keys: list[str]) -> list:
+async def _conversations_for_rows(db: AsyncSession, row_keys: list[str], conditions=()) -> list:
     """Every conversation behind these inbox rows — ALL of a person's threads,
     so the client's per-person collapse is complete within the page."""
     from sqlalchemy import or_
@@ -941,7 +989,7 @@ async def _conversations_for_rows(db: AsyncSession, row_keys: list[str]) -> list
         clauses.append(Conversation.id.in_(solos))
     if not clauses:
         return []
-    return list((await db.execute(select(Conversation.id).where(or_(*clauses)))).scalars().all())
+    return list((await db.execute(select(Conversation.id).where(or_(*clauses), *conditions))).scalars().all())
 
 
 async def _conversation_rows(

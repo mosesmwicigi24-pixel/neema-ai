@@ -445,6 +445,8 @@ export const conversationsApi = {
     page: (p: InboxQuery & { limit: number; cursor?: string | null }) => {
         const q = new URLSearchParams({ limit: String(p.limit) });
         if (p.cursor)                        q.set("cursor", p.cursor);
+        if (p.queue && p.queue !== "all") q.set("queue", p.queue);
+        if (p.owner && p.owner !== "all") q.set("owner", p.owner);
         if (p.tab && p.tab !== "all")        q.set("tab", p.tab);
         if (p.channel && p.channel !== "all") q.set("channel", p.channel);
         if (p.mode && p.mode !== "all")      q.set("mode", p.mode);
@@ -462,6 +464,9 @@ export const conversationsApi = {
     },
 
     /** Every inbox badge, counted by the server over ALL conversations. */
+    paymentReview: (verify: boolean, before?: number) =>
+        get<{items: PaymentEvidence[]; incomplete: boolean; before: number | null}>(
+            `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`),
     summary: () => get<InboxSummary>(`/admin/conversations/summary`),
 
     /** The person-scoped journey ledger the Activity Log panel renders. */
@@ -1485,7 +1490,24 @@ export const rolesApi = {
 // ── Data mappers (API → UI types) ─────────────────────────────────────────────
 
 /** The inbox's server-side filters. Mirrors GET /admin/conversations. */
+export interface PaymentEvidence {
+    person: string;
+    conversation_id: string;
+    channel: string;
+    name?: string;
+    avatar_url?: string;
+    country_iso?: string;
+    at: string;
+    quote?: string | null;
+    reference?: string | null;
+    order?: string;
+    amount?: string;
+    currency?: string;
+}
+
 export interface InboxQuery {
+    owner?: "all" | "human" | "yours" | "team";
+    queue?: "all" | "needs" | "due";
     tab?: "all" | "unread" | "read" | "human" | "yours";
     channel?: string;
     mode?: string;
@@ -1495,6 +1517,7 @@ export interface InboxQuery {
 
 /** GET /admin/conversations/summary — every badge, in the inbox's own units. */
 export interface InboxSummary {
+    total?: number; needs?: number; due?: number;
     /** conversations with an unread message (the Unread tab) */
     unread: number;
     /** human-held (Human tab, "N live", the sidebar badge) */

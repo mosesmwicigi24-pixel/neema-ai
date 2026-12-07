@@ -623,6 +623,7 @@ export default function NeemaDashboard(): React.ReactElement {
                 openConvKey={openConvKey}
                 onConsumeOpenConvKey={() => setOpenConvKey(null)}
                 freshLoaded={inbox.freshLoaded}
+                canSeePayments={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.VIEW_ORDERS)}
                 inbox={inbox}
                 onMobileThreadOpen={setMobileThreadOpen}
                 {...viewProps}
@@ -745,7 +746,10 @@ export default function NeemaDashboard(): React.ReactElement {
             <div className="flex flex-col flex-1 overflow-hidden">
                 {isMobile && !hideMobileHeader && (
                     <MobileHeader
-                        navItems={baseNavItems}
+                        navItems={desktopNavItems}
+                        navigate={setView}
+                        notifications={notifications}
+                        openThread={id => openConversationFor({ key: id, conversationId: id })}
                         view={view}
                         theme={theme}
                         setTheme={setTheme}

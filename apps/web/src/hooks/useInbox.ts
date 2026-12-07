@@ -46,7 +46,7 @@ const LEGACY_SNAP = "neema:snap:conversations";
 const DEFAULT_FILTERS: InboxQuery = { tab: "all", channel: "all", mode: "all", tag: null, q: "" };
 
 const filterKeyOf = (f: InboxQuery) =>
-    JSON.stringify([f.tab ?? "all", f.channel ?? "all", f.mode ?? "all", f.tag ?? null, (f.q ?? "").trim()]);
+    JSON.stringify([f.owner ?? "all", f.queue ?? "all", f.tab ?? "all", f.channel ?? "all", f.mode ?? "all", f.tag ?? null, (f.q ?? "").trim()]);
 const DEFAULT_KEY = filterKeyOf(DEFAULT_FILTERS);
 
 const byRecency = (a: Conversation, b: Conversation) =>

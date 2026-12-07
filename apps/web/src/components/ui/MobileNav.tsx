@@ -1,4 +1,6 @@
 import React from "react";
+import { Menu, X } from "lucide-react";
+import type { AgentNotification } from "@/lib/websocket";
 import { cn } from "@/lib/utils";
 import type { NavItem, ThemeMode, ViewId } from "@/types";
 
@@ -7,6 +9,9 @@ interface MobileHeaderProps {
     view: ViewId;
     theme: ThemeMode;
     setTheme: React.Dispatch<React.SetStateAction<ThemeMode>>;
+    navigate: (view: ViewId) => void;
+    openThread: (id: string) => void;
+    notifications: AgentNotification[];
     notificationCount?: number;
     onClearNotifications?: () => void;
 }
@@ -16,12 +21,43 @@ export function MobileHeader({
     view,
     theme,
     setTheme,
+    navigate, openThread, notifications,
     notificationCount = 0,
     onClearNotifications,
 }: MobileHeaderProps): React.ReactElement {
+    const menu = React.useRef<HTMLDialogElement>(null);
+    const alerts = React.useRef<HTMLDialogElement>(null);
     const current = navItems.find((n) => n.id === view);
     return (
         <header className="fixed top-0 left-0 right-0 z-50 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 flex items-center px-4 gap-3">
+            <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
+                aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}><Menu size={19}/></button>
+            <dialog ref={menu} aria-label="Workspace" className="m-0 h-dvh max-h-dvh w-72 max-w-[90vw] p-4 bg-[#101b30] text-white backdrop:bg-black/30">
+                <div className="flex items-center justify-between mb-4 pl-3">
+                    <strong>Neema</strong>
+                    <button aria-label="Close menu" className="p-3" onClick={()=>menu.current?.close()}><X size={18}/></button>
+                </div>
+                {navItems.map(item=><button key={item.id} aria-current={item.id===view?"page":undefined}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm aria-[current=page]:bg-amber-400 aria-[current=page]:text-gray-950"
+                    onClick={()=>{menu.current?.close(); navigate(item.id as ViewId);}}>
+                    {item.icon}{item.label}{!!item.badge && <span className="ml-auto">{item.badge}</span>}
+                </button>)}
+            </dialog>
+            <dialog ref={alerts} aria-label="Notifications" className="m-auto mt-[64px] w-[94vw] max-w-sm max-h-[75dvh] rounded-2xl p-4 bg-white text-gray-900 dark:bg-gray-900 dark:text-white backdrop:bg-black/30">
+                <div className="flex items-center justify-between">
+                    <strong>Notifications</strong>
+                    <button aria-label="Close notifications" className="p-3" onClick={()=>alerts.current?.close()}><X size={18}/></button>
+                </div>
+                {notificationCount > 0 && <button onClick={onClearNotifications} className="text-sm py-2 underline">Mark all read</button>}
+                {!notifications.length && <p className="text-sm py-4">No new notifications this session.</p>}
+                {notifications.map((n,i)=>{
+                    const id = n.conversationId || n.conv_id;
+                    return <div key={i} className="border-t py-3 text-sm break-words">
+                        <strong>{n.title}</strong><p>{n.body}</p>
+                        {id && <button className="py-2 underline" onClick={()=>{alerts.current?.close(); openThread(id);}}>Open conversation</button>}
+                    </div>;
+                })}
+            </dialog>
             <div className="w-7 h-7 rounded-lg bg-amber-500 flex items-center justify-center flex-shrink-0">
                 <svg
                     className="w-4 h-4 text-white"
@@ -40,15 +76,14 @@ export function MobileHeader({
             <span className="font-semibold text-gray-900 dark:text-white text-sm">
                 Neema
             </span>
-            <span className="text-gray-300 dark:text-gray-600">·</span>
-            <span className="text-sm text-gray-500 dark:text-gray-400 font-medium">
-                {current?.label}
-            </span>
+            {view !== "conversations" && <span className="text-sm text-gray-500 dark:text-gray-400 font-medium">
+                · {current?.label}
+            </span>}
             <div className="ml-auto flex items-center gap-1">
                 {onClearNotifications && (
                     <button
-                        onClick={onClearNotifications}
-                        aria-label="Clear notifications"
+                        onClick={()=>alerts.current?.showModal()}
+                        aria-label="Notifications"
                         className="relative w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all"
                     >
                         <svg
@@ -72,6 +107,7 @@ export function MobileHeader({
                     </button>
                 )}
                 <button
+                    aria-label={theme === "light" ? "Dark mode" : "Light mode"}
                     onClick={() =>
                         setTheme((t) => (t === "light" ? "dark" : "light"))
                     }

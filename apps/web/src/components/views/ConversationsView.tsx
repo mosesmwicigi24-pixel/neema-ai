@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
+import { SunriseTabs, ChannelIcon, Country, PaymentList, PaymentSearch, StatusFilters, usePayments, type Owner, type Queue, type Read } from "./SunriseInbox";
+import sunrise from "./SunriseInbox.module.css";
 import { Avatar } from "@/components/ui/Avatar";
 import {
     InterceptBadge,
@@ -1052,6 +1054,7 @@ interface ConversationsViewProps extends SharedViewProps {
     // ever loaded); inbox.visibleIds says which of them the current filters'
     // server pages returned — that, not the cache, is what the list shows.
     inbox?: Inbox;
+    canSeePayments?: boolean;
     /** Tells the page a chat is open on a phone, so it can drop its own
      *  "Neema · Inbox" bar and give the conversation that row. */
     onMobileThreadOpen?: (open: boolean) => void;
@@ -1108,6 +1111,7 @@ export function ConversationsView({
     onConsumeOpenConvKey,
     freshLoaded,
     inbox,
+    canSeePayments = false,
     onMobileThreadOpen,
 }: ConversationsViewProps): React.ReactElement {
     const [activeConvId, setActiveConvId] = useState<string>("");
@@ -1132,9 +1136,12 @@ export function ConversationsView({
     // cleared — the hold would fire after the finger already lifted.
     const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const [readFilter, setReadFilter] = useState<"all" | "unread" | "read" | "human" | "yours">(
-        "all",
-    );
+    const [readFilter, setReadFilter] = useState<Read>("all");
+    const [owner, setOwner] = useState<Owner>("all");
+    const [queue, setQueue] = useState<Queue>("all");
+    const [paymentSearch, setPaymentSearch] = useState("");
+    const paymentView = canSeePayments && (queue === "pending" || queue === "paid");
+    const work = queue === "needs" || queue === "due" ? queue : "all";
     const [searchQ, setSearchQ] = useState<string>("");
     const [replyText, setReplyText] = useState<string>("");
     // Reply-box translate toggle (per conversation): the human types English,
@@ -2510,6 +2517,7 @@ export function ConversationsView({
     // over a paged list, they would be counts of one page. The chips and the
     // Unread tab count unread CHATS (inbox rows), not messages.
     const summary = inbox?.summary ?? null;
+    const payments = usePayments(canSeePayments ? currentAgentId : undefined, paymentView);
     const channelCounts = useMemo(() => CHANNEL_TABS.reduce<Record<string, number>>(
         (acc, tab) => {
             // Unread CHATS, not messages (owner, 2026-11-04: "if there are 5
@@ -2543,12 +2551,12 @@ export function ConversationsView({
     const setInboxFilters = inbox?.setFilters;
     useEffect(() => {
         setInboxFilters?.({
-            tab: readFilter,
+            tab: readFilter, owner, queue: work,
             channel: channelTab,
             mode: interceptFilter,
             tag: tagFilter === "all" ? null : tagFilter,
         });
-    }, [setInboxFilters, readFilter, channelTab, interceptFilter, tagFilter]);
+    }, [setInboxFilters, readFilter, owner, work, channelTab, interceptFilter, tagFilter]);
     useEffect(() => {
         if (!setInboxFilters) return;
         const t = window.setTimeout(() => setInboxFilters({ q: searchQ }), 300);
@@ -2597,9 +2605,13 @@ export function ConversationsView({
                 return false;
             if (readFilter === "unread" && !(c.unread > 0)) return false;
             if (readFilter === "read" && c.unread > 0) return false;
-            if (readFilter === "human" && c.intercept_mode !== "human") return false;
+            if (owner !== "all" && c.intercept_mode !== "human") return false;
+            if (owner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
+            if (work === "needs" && (!c.unread || c.intercept_mode !== "human" ||
+                (c.assigned_agent_id && c.assigned_agent_id !== currentAgentId))) return false;
+            if (work !== "all" && (inbox?.filters.queue !== work || summary?.[work] == null)) return false;
             // "Yours" — held by a human AND that human is me.
-            if (readFilter === "yours" &&
+            if (owner === "yours" &&
                 !(c.intercept_mode === "human" && c.assigned_agent_id === currentAgentId))
                 return false;
             // Paged: the server searched every conversation (names, phone,
@@ -2627,7 +2639,7 @@ export function ConversationsView({
                   ? new Date(b.created_at).getTime()
                   : 0;
             return bTime - aTime;
-        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, searchQ,
+        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, owner, work, inbox?.filters.queue, summary, searchQ,
              currentAgentId]);
 
     // ── Collapse siblings into one row per person ─────────────────────────────
@@ -2671,14 +2683,6 @@ export function ConversationsView({
             };
         });
     }, [filteredConvs]);
-
-    const humanCount = useMemo(() => summary?.human ?? conversations.filter(
-        (c) => c.intercept_mode === "human",
-    ).length, [conversations, summary]);
-
-    const yoursCount = useMemo(() => summary?.yours ?? conversations.filter(
-        (c) => c.intercept_mode === "human" && c.assigned_agent_id === currentAgentId,
-    ).length, [conversations, summary, currentAgentId]);
 
     // ── Bulk selection ────────────────────────────────────────────────────────
     // Picking up ten threads is one click each; handing them back was ten more.
@@ -2769,25 +2773,47 @@ export function ConversationsView({
     useEffect(() => {
         setSelected(new Set());
         anchorRow.current = null;
-    }, [readFilter, channelTab, searchQ, tagFilter]);
+    }, [readFilter, channelTab, searchQ, tagFilter, queue, owner, interceptFilter]);
 
     // ── Render ────────────────────────────────────────────────────────────────
 
+    const opening = useRef(0);
+    const openPayment = async (id: string) => {
+        const request = ++opening.current;
+        try {
+            if (!conversations.some(c => c.id === id)) {
+                const one = mapConversation(await conversationsApi.get(id));
+                if (request !== opening.current || one.id !== id) return;
+                setConversations(prev => prev.some(c => c.id === id) ? prev : [one, ...prev]);
+            }
+            handleSelectConv(id);
+        } catch {
+            if (request === opening.current) onToast("Could not open this conversation.", "error");
+        }
+    };
+    const choose = (next: Queue) => {
+        opening.current++;
+        if (next !== queue) {
+            setOwner("all"); setReadFilter("all"); setInterceptFilter("all");
+            setTagFilter("all"); setShowFilters(false); setSearchQ(""); setPaymentSearch("");
+            setChannelTab("all"); setSelectMode(false); setSelected(new Set());
+        }
+        setQueue(next);
+        setMobilePanel("list");
+    };
+    const tabProps = {queue, choose, payments, allowed: canSeePayments, summary};
     const ConvList = (
         <div
-            className="flex flex-col h-full bg-white"
+            className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             style={{
                 width: isMobile ? "100%" : LIST_WIDTH,
                 minWidth: isMobile ? "100%" : LIST_WIDTH,
                 borderRight: "1px solid #edf0ea",
             }}
         >
-            {/* Header — owner's choice of 2026-11-09 (option B): search and the
-                two tools on one line, the platforms by their full names in a
-                strip that swipes sideways, the status as a quiet tab line.
-                Three slim rows where there were five. */}
-            <div className="px-3 pt-3" style={{ borderBottom: "1px solid #edf0ea" }}>
-                {selectMode ? (
+            <SunriseTabs {...tabProps}/>
+            <div className={sunrise.filters}>
+                {paymentView ? <PaymentSearch value={paymentSearch} change={setPaymentSearch}/> : selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">
                         <h1 className="text-sm font-semibold" style={{ color: "#1c2917", letterSpacing: "-0.01em" }}>
                             {selected.size} selected
@@ -2885,72 +2911,20 @@ export function ConversationsView({
                     </div>
                 )}
 
-                {/* Platforms — full names, a count each, swipe sideways for the rest */}
-                <div className="flex gap-1.5 overflow-x-auto pb-1.5 -mx-3 px-3" style={{ scrollbarWidth: "none" }}>
-                    {CHANNEL_TABS.map((tab) => {
-                        const active = channelTab === tab.id;
-                        const cfg = tab.id === "all" ? null : CHANNEL_CONFIG[tab.id as Channel];
-                        const accent = cfg?.color ?? "#1c2917";
-                        const count = channelCounts[tab.id] ?? 0;
-                        return (
-                            <button
-                                key={tab.id}
-                                onClick={() => setChannelTab(tab.id)}
-                                aria-pressed={active}
-                                className="flex-shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap transition-colors"
-                                style={{
-                                    backgroundColor: active ? "#1f2b17" : "#f5f6f3",
-                                    border: `1px solid ${active ? "#1f2b17" : "#e3e8dc"}`,
-                                    color: active ? "#ffffff" : "#4a5a40",
-                                }}
-                            >
-                                {cfg && (
-                                    <span className="flex items-center justify-center [&>svg]:w-3.5 [&>svg]:h-3.5"
-                                          style={{ color: active ? "#ffffff" : accent }}>
-                                        {cfg.icon}
-                                    </span>
-                                )}
-                                {tab.label}
-                                {count > 0 && (
-                                    <span className="min-w-[18px] h-[16px] px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center leading-none"
-                                          style={active
-                                              ? { backgroundColor: "#ffffff", color: "#1f2b17" }
-                                              : { backgroundColor: cfg ? accent : "#589b31", color: "#ffffff" }}>
-                                        {count}
-                                    </span>
-                                )}
-                            </button>
-                        );
-                    })}
+                <div className={sunrise.channels} role="group" aria-label="Channels">
+                    {CHANNEL_TABS.map(({id, label}) => (
+                        <button key={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
+                            aria-label={id === "all" ? "All channels" : label}>
+                            <ChannelIcon channel={id}/>
+                            {id === "whatsapp" ? "WhatsApp" : label}
+                            {!paymentView && channelCounts[id] > 0 && <small>{channelCounts[id]}</small>}
+                        </button>
+                    ))}
                 </div>
-
-                {/* Status — a quiet tab line, so it does not compete with the platforms */}
-                <div className="flex gap-4 overflow-x-auto -mx-3 px-3" style={{ scrollbarWidth: "none" }}>
-                    {(["all", "unread", "yours", "human", "read"] as const).map((f) => {
-                        const on = readFilter === f;
-                        const n = f === "unread" ? unreadCount : f === "human" ? humanCount : f === "yours" ? yoursCount : 0;
-                        const word = { all: "All", unread: "Unread", yours: "Yours", human: "With a person", read: "Read" }[f];
-                        return (
-                            <button
-                                key={f}
-                                onClick={() => setReadFilter(f)}
-                                aria-pressed={on}
-                                className="flex-shrink-0 pt-1 pb-2 text-xs font-semibold whitespace-nowrap transition-colors"
-                                style={{
-                                    color: on ? "#1c2917" : "#7b8773",
-                                    borderBottom: `2px solid ${on ? (f === "human" ? "#b45309" : "#589b31") : "transparent"}`,
-                                }}
-                            >
-                                {word}
-                                {n > 0 && <span className="ml-1" style={{ color: on ? "#1c2917" : f === "human" ? "#b45309" : "#427425" }}>{n}</span>}
-                            </button>
-                        );
-                    })}
-                </div>
-
+                {!paymentView && <StatusFilters read={readFilter} setRead={setReadFilter} owner={owner} setOwner={setOwner} unread={unreadCount}/>}
                 {/* Extra filters */}
-                {showFilters && (
-                    <div className="mt-2 mb-2 flex gap-1.5 flex-wrap">
+                {!paymentView && showFilters && (
+                    <div className="mt-2 mb-2 flex gap-1.5 flex-wrap overflow-y-auto max-h-32">
                         {/* Tag filter */}
                         {allTags.length > 0 && (
                             <>
@@ -3007,12 +2981,16 @@ export function ConversationsView({
                 )}
             </div>
 
+            {paymentView ? <PaymentList key={queue} payments={payments} paid={queue === "paid"}
+                search={paymentSearch} channel={channelTab} open={openPayment}/> : <>
+            {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
+                work === "needs" ? "Unread human chats assigned to you or unassigned" : "Follow-ups due now or awaiting approval"}</div>}
             {/* Conversation list — paged: the next page of people loads as the
                 list nears its end. */}
             <div
                 ref={listRef}
                 onScroll={onListScroll}
-                className={`flex-1 overflow-y-auto scrollbar-none ${isMobile ? "pb-16" : ""}`}
+                className={`flex-1 overflow-y-auto scrollbar-none ${sunrise.chatList} ${isMobile ? "pb-16" : ""}`}
                 style={{ backgroundColor: "#ffffff" }}
             >
                 {filteredConvs.length === 0 && (
@@ -3106,11 +3084,11 @@ export function ConversationsView({
                                 setSelected(new Set([rowKey]));
                                 anchorRow.current = rowIndex;
                             }}
-                            className="w-full text-left px-4 py-3 transition-colors relative"
+                            className={`w-full text-left px-4 py-3 transition-colors relative ${sunrise.row}`} data-current={isActive || isPicked}
                             style={{
                                 backgroundColor: isPicked ? "#eef6e5" : isActive ? "#fdf6e9" : "transparent",
                                 borderBottom: "1px solid #f2f4ef",
-                                borderLeft: `3px solid ${isPicked ? "#589b31" : isActive ? ROW_ACCENT : hasUnread ? "#fcd98a" : "transparent"}`,
+                                borderLeft: `3px solid ${isPicked ? "#589b31" : isActive ? ROW_ACCENT : "transparent"}`,
                                 // Off-screen rows skip layout + paint entirely —
                                 // scrolling only ever renders the visible slice.
                                 contentVisibility: "auto",
@@ -3149,16 +3127,9 @@ export function ConversationsView({
                                     <Avatar
                                         name={rowName}
                                         src={conv.avatar_url}
-                                        size={38}
+                                        size={45}
                                     />
-                                    {/* Country flag — top right */}
-                                    {(conv as any).country_iso && (
-                                        <img
-                                            src={`https://flagcdn.com/w20/${(conv as any).country_iso.toLowerCase()}.png`}
-                                            alt={(conv as any).country_iso}
-                                            className="absolute -top-0.5 -right-0.5 w-4 h-3 rounded-sm object-cover border border-white shadow-sm"
-                                        />
-                                    )}
+                                    <span className={sunrise.overlay}><ChannelIcon channel={conv.channel}/></span>
                                     {/* Unread pulse dot on avatar */}
                                     {hasUnread && (
                                         <span className="absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full border-2 border-white" style={{ backgroundColor: ROW_ACCENT }} />
@@ -3167,9 +3138,9 @@ export function ConversationsView({
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center justify-between mb-0.5">
                                         <span
-                                            className="text-sm truncate"
+                                            className={`truncate ${sunrise.name}`}
                                             style={{
-                                                fontWeight: hasUnread ? 600 : 500,
+                                                fontWeight: hasUnread ? 750 : 600,
                                                 color: "#1c2917",
                                             }}
                                         >
@@ -3191,11 +3162,7 @@ export function ConversationsView({
                                                 </span>
                                             )}
                                             <span
-                                                className="text-[10px]"
-                                                style={{
-                                                    fontWeight: hasUnread ? 600 : 400,
-                                                    color: hasUnread ? "#427425" : "#b5c9a8",
-                                                }}
+                                                className={sunrise.time} data-unread={hasUnread}
                                             >
                                                 {group.lastAt
                                                     ? timeAgo(group.lastAt)
@@ -3212,7 +3179,7 @@ export function ConversationsView({
                                                 this person. Click loads THAT channel's
                                                 thread. The open one is filled; the rest are
                                                 tinted. A lone channel is just a pill. */}
-                                            {group.siblings.map((sib) => {
+                                            {multi && group.siblings.map((sib) => {
                                                 const scfg = CHANNEL_CONFIG[sib.channel as Channel];
                                                 if (!scfg) return null;
                                                 const open = sib.id === activeConvId;
@@ -3273,53 +3240,16 @@ export function ConversationsView({
                                                     {CUSTOMER_STATE_WORD[rowState]}
                                                 </span>
                                             )}
-                                            {/* Country chip — the flag on the avatar
-                                                says it small; this says it by name. */}
-                                            {(conv as any).country_iso && (
-                                                <span
-                                                    className="text-[10px] font-semibold px-1.5 h-[16px] rounded border inline-flex items-center leading-none"
-                                                    title={`Country: ${countryName((conv as any).country_iso)}`}
-                                                    style={{
-                                                        // Bright brand-orange so the
-                                                        // country reads at a glance.
-                                                        backgroundColor: "#ffedd5",
-                                                        borderColor: "#fdba74",
-                                                        color: "#c2410c",
-                                                    }}
-                                                >
-                                                    <span className="truncate max-w-[96px]">
-                                                        {countryName((conv as any).country_iso)}
-                                                    </span>
-                                                </span>
-                                            )}
-                                            {chipConv.intercept_mode !== "ai" && (
-                                                <div className="flex items-center gap-1">
-                                                    <InterceptBadge
-                                                        mode={
-                                                            chipConv.intercept_mode
-                                                        }
-                                                    />
-                                                    {chipConv.intercept_mode ===
-                                                        "human" &&
-                                                        chipConv.assigned_agent_id && (
-                                                            <span
-                                                                className={`text-[10px] font-medium truncate max-w-[92px] ${
-                                                                    chipConv.assigned_agent_id ===
-                                                                    currentAgentId
-                                                                        ? "text-[#427425]"
-                                                                        : "text-amber-600"
-                                                                }`}
-                                                            >
-                                                                {chipConv.assigned_agent_id ===
-                                                                currentAgentId
-                                                                    ? "● Yours"
-                                                                    : `🔒 ${chipConv.assigned_agent_name?.split(" ")[0] || "Agent"}`}
-                                                            </span>
-                                                        )}
-                                                </div>
-                                            )}
+                                            <Country iso={(conv as any).country_iso}/>
+                                            {chipConv.intercept_mode === "paused" ? <InterceptBadge mode="paused"/> :
+                                                <span className={sunrise.handler}>
+                                                    · {chipConv.intercept_mode === "ai" ? "Neema" :
+                                                        !chipConv.assigned_agent_id ? "Human · Unassigned" :
+                                                        chipConv.assigned_agent_id === currentAgentId ? "You" :
+                                                        chipConv.assigned_agent_name?.split(" ")[0] || "Agent"}
+                                                </span>}
                                             {hasUnread && (
-                                                <span className="min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#589b31" }}>
+                                                <span className="ml-auto min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
                                                     {group.unread > 99
                                                         ? "99+"
                                                         : group.unread}
@@ -3327,9 +3257,9 @@ export function ConversationsView({
                                             )}
                                         </div>
                                         <p
-                                            className="text-xs line-clamp-2 break-words"
+                                            className={`line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
                                             style={{
-                                                color: hasUnread ? "#3d5a30" : "#8a9e80",
+                                                color: hasUnread ? "var(--ink)" : "var(--muted-ink)",
                                                 fontWeight: hasUnread ? 500 : 400,
                                             }}
                                         >
@@ -3392,6 +3322,7 @@ export function ConversationsView({
                     </button>
                 </div>
             )}
+            </>}
         </div>
     );
 
@@ -3452,7 +3383,7 @@ export function ConversationsView({
                             {/* Name, then where they are writing from. On a phone the
                                 name opens the profile (the round button is gone). */}
                             <div
-                                className={`flex-1 min-w-0 ${isMobile ? "cursor-pointer" : ""}`}
+                                className={`flex-1 min-w-0 ${isMobile ? "cursor-pointer" : "md:min-w-32"}`}
                                 onClick={isMobile ? () => setMobileCrmOpen(true) : undefined}
                                 role={isMobile ? "button" : undefined}
                                 title={isMobile ? "View customer profile" : undefined}
@@ -5453,6 +5384,7 @@ export function ConversationsView({
                         ConvList
                     ) : (
                         <div className="flex flex-col flex-1 overflow-hidden pb-16">
+                            <SunriseTabs {...tabProps} thread/>
                             {ThreadPanel}
                         </div>
                     )}
