@@ -645,6 +645,11 @@ class Settings(BaseSettings):
     # chasuble on "White Cassock") is left out of cards and staff are told.
     # "live" leaves it out; "shadow" only tells; "off" skips the reading.
     catalog_photo_guard: str = "live"
+    # MoneyGram / Western Union (services/transfer_details, owner 2026-12-07):
+    # a customer abroad who chooses either, with an order placed, is sent the
+    # owner's instructions word for word. Empty = the owner's text in the code.
+    transfer_details_enabled: bool = True
+    transfer_instructions: str = ""
     # The cassock ladder (owner, 2026-10-30): a cassock priced alone is followed
     # by a second message with the Cassock Set and the Cope & Cassock Set, each
     # at its hub price (services/cassock_ladder). The two hub rows, by slug.

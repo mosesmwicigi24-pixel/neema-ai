@@ -83,8 +83,12 @@ def payment_channels_block(*, kenya: bool = False) -> str:
         # are never offered to them — bank is the only other door at home.
         + ("- Bank transfer (a colleague gives the account details — never invent "
            "them).\n" if kenya else
-           "- Bank transfer, Western Union and MoneyGram (a colleague gives the "
-           "receiving details — never invent them).\n")
+           "- Western Union and MoneyGram: once their order is placed and they "
+           "choose either, our receiving details go to them automatically as a "
+           "separate message right after your reply — never type recipient names, "
+           "numbers or references yourself.\n"
+           "- Bank transfer and Mukuru (a colleague gives the receiving details — "
+           "never invent them).\n")
         + "- When a customer shows a payment to one of these, THANK them, note the "
         "transaction code, and say the team will match it to their order. NEVER call "
         "it a personal number, never say it is not ours, never suggest fraud, a "
@@ -471,6 +475,14 @@ def _render(*, country_iso: str = "", currency: str = "KES",
             "  conversation and keep answering (`handoff_to_human` only if they ask\n"
             "  for a person, or for receiving details you do not hold). Share our\n"
             "  contact lines (OUR OFFICIAL CONTACTS) for quick communication.\n"
+            "- WESTERN UNION / MONEYGRAM (owner, 2026-12-07): when they choose either\n"
+            "  and their order is placed, OUR RECEIVING DETAILS ARE SENT AUTOMATICALLY\n"
+            "  as a separate message right after your reply (with their order number).\n"
+            "  So say only, briefly, that the details follow in the next message — never\n"
+            "  type a recipient name, phone or reference yourself. No order yet: place it\n"
+            "  first (`create_order`), then the details follow. When they later send an\n"
+            "  MTCN or a MoneyGram reference, thank them and say the team will confirm\n"
+            "  receipt — never that the money has arrived.\n"
             "- PAYMENT IS COMPLETED BEFORE DELIVERY — always. We ship only once the\n"
             "  order is fully paid. NEVER say 'no fee before delivery', 'pay on\n"
             "  delivery', or anything that implies we send the goods first and\n"

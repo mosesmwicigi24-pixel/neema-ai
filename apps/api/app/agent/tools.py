@@ -2113,8 +2113,11 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
         result["next_step"] = ("Give the order number and the order link (it shows the amount "
                                "and the payment options for their country); ask which transfer "
                                f"method suits them — {_rails} — and say a "
-                               "colleague confirms the route and the amount with them. Stay in the "
-                               "conversation; never present the KES M-Pesa link as their way to pay.")
+                               "colleague confirms the route and the amount with them. If they have "
+                               "already chosen Western Union or MoneyGram, say the receiving details "
+                               "follow in the next message (they are sent automatically — never type "
+                               "them). Stay in the conversation; never present the KES M-Pesa link "
+                               "as their way to pay.")
     result["client_request_id"] = request_id
     if review:
         await _total_differs(ctx, review, pushed)
