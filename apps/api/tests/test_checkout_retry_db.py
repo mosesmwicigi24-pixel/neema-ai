@@ -57,6 +57,8 @@ class Hub:
         self.refuse = 0                   # answer 422 this many times, saving nothing
         self.on_post = None               # called as each order request arrives
         self.usd = {50: 220}
+        self.transform_saved_items = None
+        self.reply_currency = None
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/customers/search"):
@@ -90,7 +92,7 @@ class Hub:
             # the unique-index branch: the winner's order, WITHOUT public_url / public_token
             self.race_without_link -= 1
             return httpx.Response(200, json={k: v for k, v in order.items()
-                                             if k not in ("public_url", "public_token")} | {"replay": True})
+                                             if k not in ("public_url", "public_token", "order")} | {"replay": True})
         if order is None:
             n = len(self.orders) + 1
             ccy = asked or ("USD" if abroad else "KES")
@@ -99,9 +101,18 @@ class Hub:
                 total = sum(self.usd[ln["product_id"]] * ln["quantity"] for ln in lines)
             else:
                 total = sum(ln["unit_price"] * ln["quantity"] for ln in lines)
+            saved_items = [
+                {"product_id": line["product_id"], "variant_id": line.get("variant_id"),
+                 "quantity": line["quantity"],
+                 "unit_price": self.usd[line["product_id"]] if ccy == "USD" else line["unit_price"],
+                 "discount_amount": 0}
+                for line in lines
+            ]
+            if self.transform_saved_items:
+                self.transform_saved_items(saved_items)
             order = {"order_id": n, "order_number": f"WA-{n}",
                      "total_amount": self.total if self.total is not None else total,
-                     "currency_code": ccy, "public_url": f"https://hub/order/tok{n}",
+                     "currency_code": self.reply_currency or ccy, "order": {"items": saved_items}, "public_url": f"https://hub/order/tok{n}",
                      "public_token": f"tok{n}"}
             self.orders.append(order)
             self.reserved += sum(ln["quantity"] for ln in lines)
@@ -164,7 +175,7 @@ def rig(fresh_db, monkeypatch):  # noqa: F811
         return {"items": []}
 
     async def fake_catalog(db_, redis_):
-        return [TRAY]
+        return state.get("catalog", [TRAY])
 
     async def fake_identity(ctx):
         return WA, "Joy", state.get("person_id")
@@ -641,7 +652,9 @@ def test_the_hubs_race_answer_without_a_link_is_asked_again_for_it(rig):
     att = asyncio.run(lost_the_race())
     rig.hub.by_request[att["client_request_id"]] = {
         "order_id": 1, "order_number": "WA-1", "total_amount": 44000, "currency_code": "KES",
-        "public_url": "https://hub/order/tok1", "public_token": "tok1"}
+        "public_url": "https://hub/order/tok1", "public_token": "tok1",
+        "order": {"items": [{"product_id": 50, "variant_id": None, "quantity": 2,
+                             "unit_price": 22000, "discount_amount": 0}]}}
     rig.hub.orders.append(rig.hub.by_request[att["client_request_id"]])
     rig.hub.race_without_link = 1
     out = _order(rig)
@@ -695,3 +708,146 @@ def test_a_changed_recipient_is_a_different_checkout(rig):
     assert a != checkout.fingerprint(WA, CART, "KES", {"recipient_name": "Sr. Agnes"})
     assert a != checkout.fingerprint(WA, CART, "USD", {"recipient_name": "Rev. Otieno"})
     assert a == checkout.fingerprint(WA, list(reversed(CART)), "KES", {"recipient_name": "Rev. Otieno"})
+
+
+def _accept_variant_quote(rig, monkeypatch, *, unknown=False):
+    """Exercise the reply gate, provider acceptance, inbox save and real scribe."""
+    from app.agent import review, runtime
+    from app.services import customer_state, messaging
+
+    tray = dict(TRAY, variants=[
+        {"variant_id": 501, "sku": "TRAY-GOLD", "name": "Gold",
+         "label": "Golden Communion Tray — Gold", "price_kes": 22000, "price_usd": 220,
+         "prices": {"KES": 22000, "USD": 220}, "in_stock": True},
+        {"variant_id": 502, "sku": "TRAY-SILVER", "name": "Silver",
+         "label": "Golden Communion Tray — Silver", "price_kes": 22000, "price_usd": 220,
+         "prices": {"KES": 22000, "USD": 220}, "in_stock": True},
+    ])
+    rig.state["catalog"] = [tray]
+    rig.state["cart"] = [dict(CART[0], sku="TRAY-SILVER", name="Golden Communion Tray — Silver",
+                              variant_id=502)]
+    monkeypatch.setattr(rig.settings, "quote_follow_up_enabled", True)
+    monkeypatch.setattr(customer_state, "note_llm", lambda: None)
+
+    accepted = "Two of the Golden Communion Tray — Silver are KES 22,000 each."
+    question = "How much for two of the Golden Communion Tray in silver?"
+    sent = []
+
+    async def post(recipient, text):
+        sent.append(text)
+        if unknown:
+            raise messaging.SendOutcomeUnknown("provider acknowledgement lost")
+        return "wamid.quoted-price"
+
+    async def review_pass(*args, **kwargs):
+        return {"ok": True, "issues": []}
+
+    async def generated_turn(db, redis, key, text, llm, *, turn_facts, **kwargs):
+        ctx = rig.tools.ToolContext(db=db, redis=redis, wa_id=key, currency="KES", read_only=True)
+        out = await rig.tools.run_tool("search_catalog", {"query": TRAY["name"]}, ctx)
+        log = [{"tool": "search_catalog", "input": {"query": TRAY["name"]}, "out": out}]
+        reply, held, outcome = await runtime._gate_turn_reply(
+            accepted, user_text=text, transcript=[{"role": "user", "content": text}], tool_log=log,
+            ctx=ctx, currency="KES", channel="whatsapp", public_comment=False, llm=llm,
+            sys_blocks=["rules", "market"], redis=redis, db=db, key=key,
+        )
+        assert outcome == "pass" and not held and reply == accepted
+        turn_facts["tools"] = log
+        return reply
+
+    monkeypatch.setattr(messaging, "_send_waba", post)
+    monkeypatch.setattr(review, "reviewer_verdict", review_pass)
+    monkeypatch.setattr(runtime, "build_llm", lambda **kwargs: None)
+    monkeypatch.setattr(runtime, "run_turn", generated_turn)
+    _says(rig, question, seconds_ahead=-60)
+    assert asyncio.run(runtime._run_and_send(rig.redis, WA, question, hold_line=False))
+    assert sent == [accepted]
+    outbound = _sql(rig, "SELECT text, raw_meta FROM messages WHERE direction = 'outbound'")
+    assert outbound[0][0] == accepted
+    return outbound[0][1]
+
+
+@pytest.mark.parametrize("change", [
+    None, "variant", "quantity", "currency", "price", "repriced", "retry", "cart_variant", "followup_sent",
+])
+def test_accepted_quote_saved_followup_and_hub_checkout_use_the_same_line(rig, monkeypatch, change):
+    meta = _accept_variant_quote(rig, monkeypatch)
+    assert meta["verified_quote"] == [
+        {"name": "Golden Communion Tray — Silver", "product_id": 50, "variant_id": 502,
+         "sku": "TRAY-SILVER", "quantity": 2, "currency": "KES", "price": 22000}
+    ]
+    drafts = _sql(rig, "SELECT draft FROM agent_actions WHERE kind = 'quote_follow_up'")
+    assert len(drafts) == 1
+    assert "2 × Golden Communion Tray — Silver at KES 22,000 each" in drafts[0][0]
+
+    if change == "variant":
+        rig.hub.transform_saved_items = lambda items: items[0].update(variant_id=501)
+    elif change == "quantity":
+        rig.hub.transform_saved_items = lambda items: items[0].update(quantity=1)
+    elif change == "currency":
+        rig.hub.reply_currency = "USD"
+    elif change == "price":
+        rig.hub.transform_saved_items = lambda items: items[0].update(unit_price=23000)
+    elif change == "repriced":
+        rig.state["cart"][0]["unit_price"] = 23000
+        variant = rig.state["catalog"][0]["variants"][1]
+        variant["price_kes"] = 23000
+        variant["prices"] = {**variant["prices"], "KES": 23000}
+    elif change == "retry":
+        rig.hub.lose_answers = 1
+    elif change == "cart_variant":
+        rig.state["cart"][0].update(variant_id=501, sku="TRAY-GOLD", name="Golden Communion Tray — Gold")
+
+    if change == "followup_sent":
+        from app.models.agent_action import AgentAction
+        from app.models.conversation import Conversation
+        from app.services import actions
+        from sqlalchemy import select
+
+        async def send_followup():
+            async with rig.maker() as db:
+                conv = await db.get(Conversation, rig.conv_id)
+                action = (await db.scalars(select(AgentAction).where(
+                    AgentAction.conversation_id == conv.id, AgentAction.kind == "quote_follow_up"
+                ))).one()
+                await actions._send(db, rig.redis, conv, action.draft, action=action)
+
+        asyncio.run(send_followup())
+        last = _sql(rig, "SELECT raw_meta FROM messages WHERE direction = 'outbound' "
+                          "ORDER BY created_at DESC LIMIT 1")[0][0]
+        assert last["verified_quote"] == meta["verified_quote"]
+
+    _says(rig, "Yes, please order those two in silver.", seconds_ahead=-1)
+    result = _order(rig)
+    if change == "cart_variant":
+        assert not rig.hub.posts and result["order_placed"] is False
+        assert "cart differs" in result["error"]
+    elif change in ("variant", "quantity", "price"):
+        assert result["order_lines_unconfirmed"] and "order_url" not in result
+        _says(rig, "Yes, proceed.", seconds_ahead=3)
+        assert "order_url" not in _order(rig)
+        assert len(rig.hub.orders) == 1
+    elif change == "currency":
+        assert result["link_held"] and "order_url" not in result
+        assert _order_rows(rig)[0][3]["link_held"] == "currency"
+    elif change == "repriced":
+        assert result["total_changed"]["accepted"] == "KES 44,000"
+        assert result["total_changed"]["order_total"] == "KES 46,000"
+        assert "order_url" not in result and "order_url" not in _order(rig)
+    else:
+        order = rig.hub.orders[0]
+        assert order["currency_code"] == "KES" and order["total_amount"] == 44000
+        assert order["order"]["items"] == [
+            {"product_id": 50, "variant_id": 502, "quantity": 2, "unit_price": 22000, "discount_amount": 0}
+        ]
+        assert result["order_url"] and result["quoted_total"] == 44000
+        assert len(rig.hub.orders) == 1 and rig.hub.reserved == 2
+        if change == "retry":
+            assert len(rig.hub.posts) == 2
+            assert rig.hub.posts[0]["client_request_id"] == rig.hub.posts[1]["client_request_id"]
+
+
+def test_unconfirmed_provider_delivery_cannot_plan_the_quote_followup(rig, monkeypatch):
+    meta = _accept_variant_quote(rig, monkeypatch, unknown=True)
+    assert meta["delivery"]["status"] == "unknown" and "verified_quote" not in meta
+    assert _sql(rig, "SELECT draft FROM agent_actions WHERE kind = 'quote_follow_up'") == []

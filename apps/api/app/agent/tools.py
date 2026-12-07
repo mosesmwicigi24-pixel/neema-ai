@@ -889,6 +889,7 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
         row = {
             "name": p.get("name"),
             "sku": p.get("sku"),
+            "product_id": p.get("hub_product_id"),
             "category": p.get("category"),
             "made_to_order": mto,
             # Stock is an internal SOURCING concern, never a sales answer: the
@@ -1077,7 +1078,7 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                 # ONE name for a variant (core/variants): quote it and pass it
                 # (or the SKU) to the cart exactly as shown.
                 row["variants"].append({"label": _lab, "options": _opts, "sku": v.get("sku"),
-                                        "price": _vp})
+                                        "variant_id": v.get("variant_id"), "price": _vp})
             # A size L cassock is in the offer exactly as much as the size S.
             # Each variant carries its own held figure; `price` stays list here
             # too, for the same reason it does above.
@@ -1715,8 +1716,9 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # EVERY line resolves to a hub row BEFORE anything is created (owner,
     # 2026-09-26): a line that did not match used to be dropped quietly, the
     # rest ordered and the whole cart cleared — paid for less than agreed.
-    unmatched = [str(it.get("name") or it.get("product") or "item") for it in cart["items"]
-                 if not hub_client.resolve_hub_line(it, catalog)]
+    resolved = [hub_client.resolve_hub_line(item, catalog) for item in cart["items"]]
+    unmatched = [str(item.get("name") or item.get("product") or "item")
+                 for item, line in zip(cart["items"], resolved) if line is None]
     if unmatched:
         return {"error": "no order was created — these cart lines could not be matched to a "
                          "hub product: " + ", ".join(unmatched),
@@ -1785,7 +1787,36 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
 
     # The total as QUOTED, in the customer's own currency — what they will hear;
     # the hub's figure below is the hub's own currency.
-    _q_items, quoted_total = await _cart_display(cart, ctx)
+    shown_items, quoted_total = await _cart_display(cart, ctx)
+    accepted_lines = [
+        {**{key: line.get(key) for key in ("product_id", "variant_id", "quantity")},
+         "unit_price": item["unit_price"]}
+        for item, line in zip(shown_items, resolved)
+    ]
+    quote_prices = False
+    try:
+        from app.services import quote_followup
+
+        quote = await quote_followup.latest_for_checkout(ctx.db, ctx.channel, str(ctx.wa_id))
+    except Exception:
+        _log.warning("accepted quote not read for checkout", exc_info=True)
+        quote = []
+    if quote and all(row.get("product_id") for row in quote):
+        selection = _checkout.quote_for_cart(accepted_lines, quote, ctx.currency)
+        if not selection:
+            return {
+                "error": "no order was created — the cart differs from the last quote",
+                "order_placed": False,
+                "next_step": ("Show the current cart with the exact items, quantities, currency and "
+                              "total, and ask the customer to confirm it before placing the order."),
+            }
+        accepted_lines = [
+            {**{key: row.get(key) for key in ("product_id", "variant_id", "quantity")},
+             "unit_price": row["price"]}
+            for row in selection
+        ]
+        quoted_total = money.exact(sum(row["unit_price"] * row["quantity"] for row in accepted_lines))
+        quote_prices = True
 
     # CAN THE HUB BILL THEM IN WHAT THEY AGREED? Asked before anything is
     # created, by the hub's own rule (services/checkout.billing): an order in
@@ -1806,7 +1837,8 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
                     "accepted_total": quoted_total, "accepted_currency": ctx.currency,
                     "delivery": delivery or None,
                     "request": json.loads(json.dumps(
-                        {"items": cart["items"], "notes": order_note, "country_iso": country_iso,
+                        {"items": cart["items"], "accepted_lines": accepted_lines, "quote_prices": quote_prices,
+                         "notes": order_note, "country_iso": country_iso,
                          "source_channel": ctx.channel, "buyer_first_name": first_name},
                         default=str))})
         if how == "superseded":
@@ -1838,6 +1870,11 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
                          "return the same order, never a second one.")}
 
     request_id = attempt["client_request_id"]
+    original = attempt.get("request") or {}
+    if original.get("accepted_lines"):
+        accepted_lines = original["accepted_lines"]
+        quote_prices = original.get("quote_prices", False)
+        quoted_total = attempt["accepted_total"]
     pushed, _exc = None, None
     for _try in range(2):
         try:
@@ -1931,7 +1968,17 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # the customer said yes to — checked before any link is given.
     review = _checkout.verify_total(
         quoted_total, ctx.currency, pushed.get("total_amount"), pushed.get("currency_code"),
-        ratio=_checkout.expected_ratio(pushed))
+        ratio=1.0 if quote_prices else _checkout.expected_ratio(pushed))
+    if "hub_order_items" in pushed:
+        line_issue = _checkout.check_order_lines(accepted_lines, pushed, quote_prices=quote_prices)
+        # A price-only change can use the existing revised-total confirmation.
+        # Item/quantity changes and offsetting price changes require staff.
+        if line_issue in ("items", "unreadable") or (line_issue == "line_prices" and not review):
+            review = {
+                "kind": "order_lines", "line_issue": line_issue,
+                "accepted": {"total": quoted_total, "currency": ctx.currency},
+                "hub": {"total": pushed.get("total_amount"), "currency": pushed.get("currency_code")},
+            }
     _order_state = {"checkout": {
         "client_request_id": request_id,
         "accepted": {"total": quoted_total, "currency": ctx.currency},
@@ -2164,7 +2211,13 @@ def _shown_result(result: dict, review: dict | None) -> dict:
     acc, hub = rv.get("accepted") or {}, rv.get("hub") or {}
     out["link_held"] = True
     out.pop("say_total_as", None)
-    if rv.get("kind") == "amount":
+    if rv.get("kind") == "order_lines":
+        out["order_lines_unconfirmed"] = True
+        out["next_step"] = (
+            "The order was recorded, but its lines could not be verified against the confirmed items, "
+            "quantities and prices. Give no link or payment instructions. Say a colleague is checking "
+            "the order and will confirm here. A yes to the total cannot release this link.")
+    elif rv.get("kind") == "amount":
         expected = rv.get("expected", acc.get("total"))
         diff = rv.get("difference") or 0
         order_total, diff_ccy = _fmt_money(hub.get("currency"), hub.get("total")), hub.get("currency")
@@ -2201,7 +2254,11 @@ async def _total_differs(ctx: ToolContext, review: dict, pushed: dict) -> None:
     num = pushed.get("order_number")
     a = _fmt_money(acc.get("currency"), review.get("expected", acc.get("total")))
     h = _fmt_money(hub.get("currency"), hub.get("total")) if hub.get("currency") else "an unreadable total"
-    if review.get("kind") == "amount":
+    if review.get("kind") == "order_lines":
+        text = (f"⚠️ ORDER #{num}: the saved items, quantities or prices could not be verified "
+                "against the confirmed quote. The payment link is held. Compare the Hub order "
+                "with the conversation before taking payment.")
+    elif review.get("kind") == "amount":
         text = (f"⚠️ ORDER #{num}: the customer accepted {a}; the hub's order is {h}. Neema has told "
                 "them the two figures and asked them to confirm the revised total — no link goes "
                 "out until they do. Please check the order's prices.")
@@ -2248,6 +2305,10 @@ async def _revised_total_step(ctx: ToolContext) -> dict | None:
         if waiting is None:
             return None
         review = dict(waiting.get("review") or {})
+        if review.get("kind") == "order_lines":
+            result = _shown_result(dict(waiting.get("result") or {}), review)
+            result["already_created"] = True
+            return result
         _hub_total = (review.get("hub") or {}).get("total")
         shown, words = await _checkout.store().said_after_shown(
             ctx.db, ctx.channel, str(ctx.wa_id), waiting.get("completed_at") or _checkout.now(),
@@ -4193,6 +4254,8 @@ async def _apply_offer(args: dict, ctx: ToolContext) -> dict:
                              "its normal price; nothing has been promised")
         return out
     out["product"] = matched_name
+    out["product_id"] = p.get("hub_product_id")
+    out["variant_id"] = (line or {}).get("variant_id") if line and line.get("product_id") == out["product_id"] else None
     out["list_price"] = listed
     out["offer_price"] = off
     out["currency"] = ctx.currency

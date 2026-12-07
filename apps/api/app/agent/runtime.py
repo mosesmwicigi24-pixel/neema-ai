@@ -3613,11 +3613,14 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 # never resend (audit, 2026-11-05).
                 wamid, unknown = None, str(exc)[:120]
                 _log.warning("reply to %s: outcome unknown (%s) — recorded, not resent", wa_id, unknown)
+            from app.services import quote_followup
+            quote = quote_followup.accepted_quote(facts.get("tools"), reply) if not unknown and wamid else []
+            reply_meta = {"delivery": {"status": "unknown", "error": unknown}} if unknown else {}
+            if quote:
+                reply_meta[quote_followup.QUOTE_META] = quote
             async with AsyncSessionLocal() as db2:
                 await svc.save_outbound_message(
-                    db2, redis, wa_id, reply, waba_msg_id=wamid,
-                    raw_meta=({"delivery": {"status": "unknown", "error": unknown}}
-                              if unknown else None))
+                    db2, redis, wa_id, reply, waba_msg_id=wamid, raw_meta=reply_meta or None)
             if facts.get("follow_up") and not unknown:
                 # Its own message, a beat after the reply (the cassock ladder).
                 await asyncio.sleep(FOLLOW_UP_DELAY_S)
@@ -3635,7 +3638,7 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 from app.services.deals import scribe_update
                 async with AsyncSessionLocal() as db3:
                     await scribe_update(db3, wa_id, "whatsapp", reply, inbound_text=text,
-                                        tools=facts.get("tools"))
+                                        tools=facts.get("tools"), quote=quote)
             except Exception:
                 pass
             return True
@@ -4034,11 +4037,15 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 unknown = str(exc)[:120]
                 _log.warning("reply on %s to %s: outcome unknown (%s) — recorded, not resent",
                              channel, external_id, unknown)
+            from app.services import quote_followup
+            quote = quote_followup.accepted_quote(facts.get("tools"), reply) if not unknown else []
+            if quote:
+                reply_meta[quote_followup.QUOTE_META] = quote
+            if unknown:
+                reply_meta["delivery"] = {"status": "unknown", "error": unknown}
             async with AsyncSessionLocal() as db2:
                 await svc.save_outbound_channel_message(
-                    db2, redis, channel, external_id, reply,
-                    raw_meta=({**reply_meta, "delivery": {"status": "unknown", "error": unknown}}
-                              if unknown else reply_meta or None))
+                    db2, redis, channel, external_id, reply, raw_meta=reply_meta or None)
             if facts.get("follow_up") and not unknown and not facts.get("private_reply_choices"):
                 await asyncio.sleep(FOLLOW_UP_DELAY_S)
                 await send_to_channel(channel, external_id, facts["follow_up"], page_id=page_id)
@@ -4054,7 +4061,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 from app.services.deals import scribe_update
                 async with AsyncSessionLocal() as db3:
                     await scribe_update(db3, external_id, channel, reply, inbound_text=text,
-                                        tools=facts.get("tools"))
+                                        tools=facts.get("tools"), quote=quote)
             except Exception:
                 pass
             return True

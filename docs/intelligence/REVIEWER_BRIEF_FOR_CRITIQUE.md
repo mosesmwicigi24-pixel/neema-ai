@@ -201,7 +201,8 @@ price under the wrong currency mark. Draft PR #428 changes the rules to check ea
 what the reply says it is: an item's price, a price each, a combined total, a deposit or the
 customer's budget, with a cart line, order total or recorded offer supporting only the matching
 claim, item and currency. See `tests/test_figure_binding.py`. The follow-up's own reading of a quote
-and the checkout comparison are still open (`tests/test_quote_carried_open.py`).
+and Hub checkout comparison are covered by regression tests in the follow-up draft
+(`tests/test_quote_binding.py` and `tests/test_checkout_retry_db.py`).
 
 ## 10. Questions we would most like answered
 

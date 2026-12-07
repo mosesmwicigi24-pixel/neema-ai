@@ -569,6 +569,14 @@ async def _send(db, redis, conv, text: str, action=None, shadow: list | None = N
         meta["shadow"] = list(shadow)          # what enforce mode would have done
     if getattr(action, "source", None):
         meta["planner"] = action.source
+    quote = []
+    if getattr(action, "kind", None) == "quote_follow_up":
+        from app.services import quote_followup
+
+        try:
+            quote = await quote_followup.verified_followup_quote(db, conv, text)
+        except Exception:
+            _log.warning("follow-up quote could not be linked to its accepted reply", exc_info=True)
     if conv.channel == "whatsapp":
         try:
             wamid = await svc._send_waba(recipient, text)
@@ -580,11 +588,15 @@ async def _send(db, redis, conv, text: str, action=None, shadow: list | None = N
             except Exception as rec_exc:
                 _log.error("unknown-outcome follow-up to %s not recorded: %s", recipient, rec_exc)
             raise
+        if quote and wamid:
+            meta[quote_followup.QUOTE_META] = quote
         record = svc.save_outbound_message(db, redis, recipient, text, waba_msg_id=wamid,
                                            raw_meta=meta)
     else:
         from app.services.meta_send import send_to_channel
         await send_to_channel(conv.channel, recipient, text)
+        if quote:
+            meta[quote_followup.QUOTE_META] = quote
         record = svc.save_outbound_channel_message(db, redis, conv.channel, recipient, text,
                                                    raw_meta=meta)
     try:

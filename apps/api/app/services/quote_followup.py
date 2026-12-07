@@ -47,118 +47,192 @@ WINDOW_MARGIN = timedelta(hours=1)
 CHANNELS = ("whatsapp", "messenger", "instagram")
 MAX_ITEMS = 3
 
-# A figure the reply SAYS as money: "KES 7,000", "Ksh 7000", "$70", "$4.50",
-# "7,000/=", "7000 shillings". Bare numbers ("2 trays", "size 42") are not quotes.
-_MONEY_RE = re.compile(
-    r"(?:\b(?:kes|kshs?|ksh\.|sh|usd|zmw)\.?\s*|\$\s*)(\d[\d,]*(?:\.\d+)?)"
-    r"|(\d[\d,]*(?:\.\d+)?)\s*(?:/=|\b(?:kes|kshs?|shillings?|bob|usd|dollars?|zmw)\b)",
-    re.IGNORECASE)
+QUOTE_META = "verified_quote"
+_CLAUSE_BREAK = re.compile(r"(?<=[.!?])\s+|[;\n]")
+_SIZE_WORDS = frozenset({"small", "medium", "large", "xl", "xxl"})
+_FINISH_WORDS = frozenset({"gold", "silver", "black", "white", "red", "blue", "purple"})
+_STOP_WORDS = frozenset({"the", "a", "an", "of", "and", "with", "for", "or"})
 
 
-def _reply_figures(reply: str) -> list[float]:
-    out = []
-    for m in _MONEY_RE.finditer(reply or ""):
-        raw = (m.group(1) or m.group(2) or "").replace(",", "")
-        try:
-            out.append(float(raw))
-        except ValueError:
-            pass
-    return out
+def _tokens(text: str) -> list[str]:
+    words = re.findall(r"[^\W_]+", text.casefold())
+    return ["gold" if w == "golden" else w[:-1] if len(w) > 3 and w.endswith("s") else w
+            for w in words]
 
 
-def _positive(v) -> float | None:
-    x = money.exact(v)
-    return float(x) if isinstance(x, (int, float)) and x > 0 else None
+def _stock_rows(tools: list) -> list[dict]:
+    rows = []
+    for entry in tools:
+        result = entry.get("out")
+        if entry.get("tool") != "search_catalog" or not isinstance(result, dict):
+            continue
+        for row in result.get("results") or []:
+            if not isinstance(row, dict) or not row.get("name") or row.get("made_to_order") or row.get("match") == "partial":
+                continue
+            currency = str(row.get("currency") or result.get("currency") or "").upper()
+            if not currency:
+                continue
+            for variant in row.get("variants") or [{}]:
+                label = variant.get("label")
+                rows.append({
+                    "name": row["name"],
+                    "label": label,
+                    "product_id": row.get("product_id"),
+                    "variant_id": variant.get("variant_id"),
+                    "sku": variant.get("sku") or row.get("sku"),
+                    "currency": currency,
+                    "price": money.exact((variant if label else row).get("price")),
+                })
+    return rows
 
 
-# Words that describe a product rather than name it: a reply that says "gold
-# coated" and "$200" has not named every gold-coated $200 item.
-_DESCRIPTIVE = {
-    "the", "and", "with", "for", "set", "sets", "piece", "pieces", "inch", "inches",
-    "size", "sized", "medium", "large", "small", "mini", "big", "single", "double",
-    "sided", "regular", "premium", "classic", "gold", "golden", "silver", "coated",
-    "plated", "stainless", "steel", "brass", "black", "white", "red", "blue", "purple",
-    "green", "pink", "navy", "maroon", "cream", "royal",
-}
+def _name_score(text: str, row: dict) -> int:
+    said = _tokens(text)
+    name = _tokens(row["name"])
+    name_words = set(name) - _STOP_WORDS
+    spoken = set(said)
+    label = row["label"]
+    if label:
+        label_words = _tokens(label)
+        label_has_name = label_words[:len(name)] == name
+        if label_has_name and f" {' '.join(label_words)} " in f" {' '.join(said)} ":
+            return 40 + len(label_words)
+        options = set(label_words[len(name):] if label_has_name else label_words) - name_words - _STOP_WORDS
+        if not options or not options <= spoken or not spoken & name_words:
+            return 0
+        return 20 + len(options) + len(spoken & name_words)
+    if f" {' '.join(name)} " in f" {' '.join(said)} ":
+        return 10 + len(name)
+    attributes = name_words & (_FINISH_WORDS | _SIZE_WORDS)
+    if not attributes <= spoken:
+        return 0
+    # Accept reordered Hub names and familiar short names with their finish.
+    overlap = spoken & (name_words - attributes)
+    if len(overlap) >= 2 or (attributes and overlap):
+        return 2 + len(overlap) + len(attributes)
+    # A size by itself can name the other of two explicitly quoted sizes.
+    if attributes & _SIZE_WORDS and spoken <= (_STOP_WORDS | _SIZE_WORDS | {"is", "at", "cost"}):
+        return 1
+    return 0
 
 
-def _stem(w: str) -> str:
-    return w[:-1] if len(w) > 3 and w.endswith("s") else w
+def _find_row(text: str, rows: list[dict]) -> dict | None:
+    matches = [(score, row) for row in rows if (score := _name_score(text, row))]
+    if not matches:
+        return None
+    best = max(score for score, _ in matches)
+    distinct = {
+        (row["product_id"], row["variant_id"], row["sku"], row["name"], row["label"], row["price"]): row
+        for score, row in matches if score == best
+    }
+    return next(iter(distinct.values())) if len(distinct) == 1 else None
 
 
-def _words(text: str) -> set[str]:
-    return {_stem(w) for w in re.findall(r"[a-z]+", (text or "").lower())}
-
-
-def names_item(reply: str, name: str) -> bool:
-    """Does the reply NAME this catalogue item? At least half its naming words
-    (descriptive ones aside) must be in the reply — "the collar" names the
-    Clergy Collar — under its main name or any alias
-    in brackets / after a slash ("Tallit (Prayer Shawl)", "Prayer Shawl /
-    Tallit"). Matching by price alone recorded a "Bishopric Ring" for a reply
-    that quoted a round collar shirt at the same KES 4,500, and a "Cassock
-    Set" for skirt suits at $200 (owner review, 2026-10-29)."""
-    said = _words(reply)
-    base = re.sub(r"\([^)]*\)", " ", name)
-    aliases = re.findall(r"\(([^)]*)\)", name)
-    for form in [p for part in [base, *aliases] for p in part.split("/")]:
-        words = [_stem(w) for w in re.findall(r"[a-z]+", form.lower()) if len(w) >= 3]
-        naming = [w for w in words if w not in _DESCRIPTIVE] or words
-        if naming and 2 * sum(w in said for w in naming) >= len(naming):
-            return True
-    return False
+def _granted_price(tools: list, row: dict) -> float | None:
+    for entry in reversed(tools):
+        result = entry.get("out")
+        if entry.get("tool") != "apply_offer" or not isinstance(result, dict) or result.get("granted") is not True:
+            continue
+        if (result.get("currency") == row["currency"]
+                and result.get("product_id") == row["product_id"]
+                and result.get("variant_id") == row["variant_id"]
+                and row["product_id"] is not None):
+            return money.exact(result.get("offer_price"))
+    return None
 
 
 def extract_quote(tools: list | None, reply: str) -> list[dict]:
-    """[{name, price, currency}] — the stock items this turn's reply priced.
+    """Return only unambiguous stock lines actually priced in the reply."""
+    from app.agent import review
 
-    Ground truth is the turn's own `search_catalog` results: a row counts only
-    when it is a stock item (not made to order), a full match (not a partial
-    one the model was told to confirm first), carries a positive price, and
-    that exact figure appears in the reply AS MONEY, and the reply NAMES the
-    item (names_item) — a price alone matches any item that costs the same.
-    Variants count by their
-    own price; a played offer by its offer price. Nothing is ever inferred
-    from the reply alone — no figure here was not in a tool result."""
-    said = _reply_figures(reply)
-    if not said or not tools:
+    tools = [entry for entry in tools or [] if isinstance(entry, dict)]
+    rows = _stock_rows(tools)
+    if not reply or not rows:
         return []
-    out: list[dict] = []
-    seen: set[str] = set()
-
-    def said_it(price: float) -> bool:
-        return any(abs(price - f) < 0.005 for f in said)
-
-    for entry in tools:
-        if not isinstance(entry, dict) or entry.get("tool") != "search_catalog":
-            continue
-        res = entry.get("out")
-        if not isinstance(res, dict):
-            continue
-        for row in res.get("results") or []:
-            if not isinstance(row, dict) or row.get("made_to_order") or row.get("match") == "partial":
+    quotes = {}
+    for clause in _CLAUSE_BREAK.split(reply):
+        mentions = list(review._MONEY_RE.finditer(clause))
+        for i, mention in enumerate(mentions):
+            start = mentions[i - 1].end() if i else 0
+            stop = mentions[i + 1].start() if i + 1 < len(mentions) else len(clause)
+            before, after = clause[start:mention.start()], clause[mention.end():stop]
+            figures = review.money_with_currency(mention.group())
+            if not figures:
                 continue
-            name = " ".join(str(row.get("name") or "").split())[:80]
-            ccy = str(row.get("currency") or res.get("currency") or "").upper()
-            if not name or not ccy or not names_item(reply, name):
+            currency, amount = figures[0]
+            row = _find_row(before, rows)
+            if row is None and re.match(r"^\s*(?:each\s+)?(?:for|per)\s+", after, re.IGNORECASE):
+                row = _find_row(after, rows)
+            if row is None or row["currency"] != currency:
                 continue
-            candidates: list[tuple[str, float | None]] = [(name, _positive(row.get("price")))]
-            offer = row.get("offer_available")
-            if isinstance(offer, dict):
-                candidates.append((name, _positive(offer.get("offer_price"))))
-            for v in row.get("variants") or []:
-                if isinstance(v, dict) and v.get("label"):
-                    vname = f"{name} ({' '.join(str(v['label']).split())[:40]})"
-                    candidates.append((vname, _positive(v.get("price"))))
-                    if v.get("offer_price") is not None:
-                        candidates.append((vname, _positive(v.get("offer_price"))))
-            for label, price in candidates:
-                if price is None or not said_it(price) or label.lower() in seen:
-                    continue
-                seen.add(label.lower())
-                out.append({"name": label, "price": money.exact(price), "currency": ccy})
-                break                                  # one line per catalogue row
-    return out[:MAX_ITEMS]
+            price_context = f"{before}{mention.group()}{after.split(',')[0]}"
+            claims = review.amount_claims(price_context, [])
+            role = claims[0]["role"] if claims else "item"
+            if role in ("budget", "deposit"):
+                continue
+            quantity_text = re.sub(r"\b\d+\s*[- ]?\s*(?:inch(?:es)?|cm|mm)\b", "", before, flags=re.IGNORECASE)
+            quantity = review.quantities(quantity_text)
+            if not quantity and role in ("total", "each"):
+                quantity = review.quantities(after)
+            if len(quantity) > 1:
+                continue
+            qty = quantity[0] if quantity else 1
+            prices = (row["price"], _granted_price(tools, row))
+            price = next((price for price in prices if price and (
+                money.exact(price * qty) == money.exact(amount)
+                if role == "total" or (qty > 1 and role != "each")
+                else money.exact(price) == money.exact(amount))), None)
+            if price is None:
+                continue
+            name = row["name"]
+            if row["label"]:
+                label = row["label"]
+                name = label if row["name"].casefold() in label.casefold() else f"{name} ({label})"
+            quote = {"name": name, "price": price, "currency": currency, "quantity": qty}
+            quote.update({key: row[key] for key in ("product_id", "variant_id", "sku") if row[key] is not None})
+            identity = (row["product_id"], row["variant_id"], name)
+            # If the same line is quoted at incompatible terms, do not follow it up.
+            if identity not in quotes:
+                quotes[identity] = quote
+            elif quotes[identity] != quote:
+                quotes[identity] = None
+    return [quote for quote in quotes.values() if quote is not None][:MAX_ITEMS]
+
+
+def accepted_quote(tools: list | None, reply: str) -> list[dict]:
+    """Quote planning must never prevent an already-accepted reply from being filed."""
+    try:
+        return extract_quote(tools, reply)
+    except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
+        _log.warning("could not read the quote in an accepted reply", exc_info=True)
+        return []
+
+
+async def latest_for_checkout(db, channel: str, key: str) -> list[dict]:
+    """The last outbound message is the quote the current confirmation can refer to."""
+    from app.models.message import Message, MsgDirection, MsgSender
+
+    contact = Message.wa_id == key if channel == "whatsapp" else Message.external_id == key
+    message = (await db.execute(select(Message).where(
+        Message.channel == channel, contact, Message.direction == MsgDirection.outbound,
+    ).order_by(Message.created_at.desc(), Message.id.desc()).limit(1))).scalars().first()
+    if message is None or message.sender != MsgSender.ai or not isinstance(message.raw_meta, dict):
+        return []
+    quote = message.raw_meta.get(QUOTE_META)
+    return quote if isinstance(quote, list) else []
+
+
+async def verified_followup_quote(db, conv, text: str) -> list[dict]:
+    """Carry the original terms if an unedited quote follow-up is accepted."""
+    from app.models.person import Person
+
+    key = conv.wa_id if conv.channel == "whatsapp" else conv.external_id
+    quote = await latest_for_checkout(db, conv.channel, key)
+    if not quote:
+        return []
+    person = await db.get(Person, conv.person_id) if conv.person_id else None
+    name = first_name(getattr(person, "display_name", None))
+    return quote if text in (compose(quote, name=name), compose(quote, name=name, swahili=True)) else []
 
 
 def _join(parts: list[str], word: str) -> str:
@@ -177,14 +251,20 @@ def compose(quote: list[dict], *, name: str | None = None, swahili: bool = False
     if not items:
         return ""
     hi = f" {name}" if name else ""
-    it = "it" if len(items) == 1 else "them"
-    en_items = _join([f"the {q['name']} at {money.fmt(q['price'], q['currency'])}"
-                      for q in items], "and")
+    it = "it" if len(items) == 1 and items[0].get("quantity", 1) == 1 else "them"
+    def line(q, *, sw=False):
+        qty = q.get("quantity", 1)
+        price = money.fmt(q["price"], q["currency"])
+        if qty == 1:
+            return f"{q['name']} kwa {price}" if sw else f"the {q['name']} at {price}"
+        return (f"{qty} × {q['name']} kwa {price} kila moja" if sw
+                else f"{qty} × {q['name']} at {price} each")
+
+    en_items = _join([line(q) for q in items], "and")
     if not swahili:
         return (f"Hi{hi} 🙏 Just following up on {en_items} I shared earlier. "
                 f"Shall I reserve {it} for you?")
-    sw_items = _join([f"{q['name']} kwa {money.fmt(q['price'], q['currency'])}"
-                      for q in items], "na")
+    sw_items = _join([line(q, sw=True) for q in items], "na")
     return (f"Habari{hi} 🙏 Nafuatilia tu bei niliyokutajia: {sw_items}. Nikuwekee?\n"
             f"(Just following up on {en_items} — shall I reserve {it} for you?)")
 
