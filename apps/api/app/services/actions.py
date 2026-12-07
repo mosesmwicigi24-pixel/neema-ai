@@ -1168,6 +1168,18 @@ async def actions_loop(redis) -> None:
                         await run_checks(db, redis)
             except Exception as exc:
                 _log.warning("selfcheck tick failed: %s", exc)
+            # Catalogue photos (services/catalog_photo_guard): every new hub
+            # photo read once for what it shows; hourly, leader-only.
+            try:
+                guard_key = "catphoto:run:" + datetime.now(timezone.utc).strftime("%Y%m%d%H")
+                if await redis.set(guard_key, "1", nx=True, ex=3600):
+                    from app.services import catalog_photo_guard
+                    from app.services.messaging import catalog_items
+                    async with AsyncSessionLocal() as db:
+                        catalog = await catalog_items(db, redis)
+                    await catalog_photo_guard.audit(redis, catalog)
+            except Exception as exc:
+                _log.info("catalogue photo guard tick skipped: %s", exc)
             # Learning loops (plan D): 03:00 self-QA, 08:00 standup,
             # Sunday 07:00 weekly distillation — daily-guarded, leader-only.
             try:

@@ -3628,6 +3628,21 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 async with AsyncSessionLocal() as db2b:
                     await svc.save_outbound_message(db2b, redis, wa_id, facts["follow_up"],
                                                     waba_msg_id=wamid2)
+            if not unknown:
+                # MoneyGram / Western Union chosen with an order placed: the
+                # owner's instructions, word for word (services/transfer_details).
+                from app.services import transfer_details
+
+                async def _xsend(t):
+                    await asyncio.sleep(FOLLOW_UP_DELAY_S)
+                    return await svc._send_waba(wa_id, t)
+
+                async def _xsave(t, wid):
+                    async with AsyncSessionLocal() as _dbx:
+                        await svc.save_outbound_message(_dbx, redis, wa_id, t, waba_msg_id=wid)
+                async with AsyncSessionLocal() as db2c:
+                    await transfer_details.after_reply(db2c, redis, "whatsapp", wa_id, text,
+                                                       send=_xsend, save=_xsave)
             await mark_closer_answered(redis, "whatsapp", wa_id, text, reply)
             _log.info("tier2 replied to %s (%d chars)", wa_id, len(reply))
             # She answered — so whatever a person was told to go and fix is fixed.
@@ -4052,6 +4067,20 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 async with AsyncSessionLocal() as db2b:
                     await svc.save_outbound_channel_message(db2b, redis, channel, external_id,
                                                             facts["follow_up"])
+            if not unknown and not facts.get("private_reply_choices"):
+                # MoneyGram / Western Union (services/transfer_details): DMs only.
+                from app.services import transfer_details
+
+                async def _xsend(t):
+                    await asyncio.sleep(FOLLOW_UP_DELAY_S)
+                    return await send_to_channel(channel, external_id, t, page_id=page_id)
+
+                async def _xsave(t, _wid):
+                    async with AsyncSessionLocal() as _dbx:
+                        await svc.save_outbound_channel_message(_dbx, redis, channel, external_id, t)
+                async with AsyncSessionLocal() as db2c:
+                    await transfer_details.after_reply(db2c, redis, channel, external_id, text,
+                                                       send=_xsend, save=_xsave)
             await mark_closer_answered(redis, channel, external_id, text, reply)
             _log.info("tier2 replied on %s to %s (%d chars)", channel, external_id, len(reply))
             from app.services.agent_health import record_turn_success

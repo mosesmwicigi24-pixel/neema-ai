@@ -639,6 +639,17 @@ class Settings(BaseSettings):
     # The model that reads a customer photo — once per image, cached. Empty =
     # tier2_model_vision, then tier2_model.
     photo_check_model: str = ""
+    # The catalogue photo guard (services/catalog_photo_guard, owner 2026-12-07:
+    # "don't mix up the chasubles with cassocks"): each hub photo is read once
+    # for the kind of item it shows; a photo that cannot be its product (a
+    # chasuble on "White Cassock") is left out of cards and staff are told.
+    # "live" leaves it out; "shadow" only tells; "off" skips the reading.
+    catalog_photo_guard: str = "live"
+    # MoneyGram / Western Union (services/transfer_details, owner 2026-12-07):
+    # a customer abroad who chooses either, with an order placed, is sent the
+    # owner's instructions word for word. Empty = the owner's text in the code.
+    transfer_details_enabled: bool = True
+    transfer_instructions: str = ""
     # The cassock ladder (owner, 2026-10-30): a cassock priced alone is followed
     # by a second message with the Cassock Set and the Cope & Cassock Set, each
     # at its hub price (services/cassock_ladder). The two hub rows, by slug.
