@@ -137,8 +137,14 @@ def test_the_rules_catch_both_live_replies():
     assert rv.rule_issues(GOLD_ASK, "Welcome Silibaziso 🙏 The Golden Communion Tray is $220 — gold-plated, "
                           "holds 40 cups. No shop in South Africa yet; we deliver there by DHL from "
                           "Nairobi. How many trays?", [GOLDEN]) == []
+    # (2026-12-07: this right reply used to read "$10 and $10". The fixture rows are
+    # KES 10 and KES 100, so in dollars they are $0.10 and $1 at the house rate — "$10"
+    # passed only because the shilling figure 10 was accepted under a dollar sign,
+    # which is the fault the binding check now catches.)
+    assert rv.rule_issues(CUPS_ASK, "We are in Nairobi, Kenya 🙏 Yes — Plastic Communion Cups are $0.10 and "
+                          "Glass Cups $1. How many do you need?", [PLASTIC, GLASS]) == []
     assert rv.rule_issues(CUPS_ASK, "We are in Nairobi, Kenya 🙏 Yes — Plastic Communion Cups are $10 and "
-                          "Glass Cups $10. How many do you need?", [PLASTIC, GLASS]) == []
+                          "Glass Cups $10. How many do you need?", [PLASTIC, GLASS]) != []
 
 
 def test_a_where_question_must_be_answered_but_a_mention_of_a_place_is_not_one():

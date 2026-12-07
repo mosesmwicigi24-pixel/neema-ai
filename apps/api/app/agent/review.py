@@ -369,6 +369,166 @@ def unverified_figures(answer: str, seen: list, comment: str = "",
     return [f for f in figures if not any(_close(f, a) for a in allowed)]
 
 
+# ── a figure belongs to ITS item, in ITS currency ───────────────────────────
+# The figure check above is a pool: any number in the reply passes when it is
+# the price of ANY row looked up, in ANY currency. Reproduced 2026-12-07 with
+# synthetic rows: "The Golden Communion Tray is $180" (the Silver's price)
+# and "The Golden Communion Tray is KES 220" (its USD price with a shilling
+# mark) both passed, and a rewrite that swapped a right price for a wrong one
+# was accepted. These two readings keep the figure with its row and its mark.
+
+_HOUSE_FAMILIES = ("KES", "USD", "ZMW")
+_PRICE_TOOLS = frozenset({"apply_offer", "get_cart", "update_cart", "create_order",
+                          "check_order_status", "prepare_quotation", "whatsapp_checkout_link"})
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+|;|\s+[—–]\s+|,\s*(?:or|and|but|while|na|au)\s+|\s+or\s+",
+                              re.IGNORECASE)
+_NAME_NOISE = frozenset({"the", "a", "an", "of", "for", "with", "and", "set", "communion", "in", "pcs",
+                         "pieces", "size", "small", "medium", "large"})
+
+
+def _family_figures(p: dict) -> dict[str, set[float]]:
+    """ONE row's prices by the currency they are prices IN — its KES, the USD
+    the writer was shown (usd_quote), and each other currency the hub prices
+    it in. Variants and a set's own rows included."""
+    out: dict[str, set[float]] = {}
+    usd_rate = float(settings.usd_kes_rate or 100)
+
+    def _add(kes, usd, prices):
+        k = _num(kes) or _num((prices or {}).get("KES"))
+        if k:
+            out.setdefault("KES", set()).add(round(k, 2))
+        u = _num(usd) or _num((prices or {}).get("USD"))
+        q = usd_quote(k, u, usd_rate) if (k or u) else None
+        if q:
+            out.setdefault("USD", set()).add(round(float(q), 2))
+        for cur, v in (prices or {}).items():
+            c, f = str(cur).upper(), _num(v)
+            if f and c not in ("KES", "USD"):
+                out.setdefault(c, set()).add(round(f, 2))
+
+    _add(p.get("price") or p.get("price_kes"), p.get("price_usd"), p.get("prices"))
+    for vr in (p.get("variants") or []):
+        _add(vr.get("price_kes") or vr.get("price"), vr.get("price_usd"), vr.get("prices"))
+    for r in (p.get("bundle_rows") or []):
+        for fam, vals in _family_figures(r).items():
+            out.setdefault(fam, set()).update(vals)
+    return out
+
+
+def _is_multiple(v: float, prices: set[float], qs: list[int]) -> bool:
+    """v is one of the prices, a quantity of it, or half of either (a deposit)."""
+    for b in prices:
+        for q in [1] + list(qs):
+            if _close(v, b * q) or _close(v, b * q / 2):
+                return True
+    return False
+
+
+def _name_words(name: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]+", (name or "").lower()) if w not in _NAME_NOISE and len(w) > 2}
+
+
+def _bound_in_clause(clause: str, named: list, fam_of: list, explained, comment: str) -> list[str]:
+    """Each figure is read with the row whose name it DIRECTLY follows (within
+    60 characters, with no other row's name and no other figure between): it
+    must not be ANOTHER row's price while not being that row's own. A figure
+    further on ("…is $220, a little above your $180") is bound to nothing and
+    is left to the pool."""
+    low = " ".join(clause.lower().split())
+    spans: list[tuple[int, int, dict]] = []
+    for p in named:
+        n = " ".join(str(p.get("name") or "").lower().split())
+        for m in re.finditer(re.escape(n), low):
+            spans.append((m.start(), m.end(), p))
+    spans.sort(key=lambda x: x[0])
+    money = [(m.start(), m) for m in _MONEY_RE.finditer(low)]
+    out: list[str] = []
+    qs = quantities(clause) + quantities(comment)
+    for pos, m in money:
+        before = [sp for sp in spans if sp[1] <= pos]
+        if not before:
+            continue
+        _s0, e0, r = before[-1]
+        if pos - e0 > 60 or any(e0 <= mp < pos for mp, _m in money):
+            continue
+        got = money_with_currency(m.group(0))
+        if not got:
+            continue
+        fam, v = got[0]
+        r_all: set[float] = set()
+        for vals in _family_figures(r).values():
+            r_all |= vals
+        if _is_multiple(v, r_all | _row_figures(r, "ZMW"), qs) or explained(v):
+            continue
+        r_name = str(r.get("name")).strip().lower()
+        for q, fams in fam_of:
+            if q is r or str(q.get("name")).strip().lower() == r_name:
+                continue
+            if not any(_close(v, x) for x in fams.get(fam, set())):
+                continue
+            # the other row is spoken of between the name and the figure
+            # ("the Golden Communion Tray, or the silver one at $180")
+            between = low[e0:pos]
+            if q not in named and any(w in between for w in
+                                      (_name_words(q.get("name")) - _name_words(r.get("name")))):
+                continue
+            out.append(f"{fam} {_fmt(v)} is the price of '{q.get('name')}', given for "
+                       f"'{r.get('name')}' — quote each item at its own hub price")
+            break
+    return out
+
+
+def misbound_figures(answer: str, seen: list, comment: str = "",
+                     facts: set[float] | frozenset[float] = frozenset(),
+                     known: set[float] | frozenset[float] = frozenset()) -> list[str]:
+    """Figures the pool would pass that sit on the WRONG item or under the
+    WRONG currency mark. Deliberately narrow, so a right reply is never
+    caught: each finding needs the figure to BE another row's price (or this
+    row's price in another currency) and to be explained by nothing else —
+    not this row's own price, a quantity or half of it, a number a tool
+    returned, a figure already said, or the owner's own figures."""
+    rows = [p for p in (seen or []) if isinstance(p, dict) and p.get("name")]
+    if not rows or not answer:
+        return []
+    fam_of = [(p, _family_figures(p)) for p in rows]
+    other_known = {round(float(f), 2) for f in (set(facts or ()) | set(known or ()))}
+
+    def _explained(v: float) -> bool:
+        return any(_close(v, f) for f in other_known)
+
+    out: list[str] = []
+    qs_all = quantities(comment) + quantities(answer)
+    # 1. THE CURRENCY MARK: a house-currency figure that is no row's price in
+    #    that currency, but IS a row's price in another.
+    for fam, v in money_with_currency(answer):
+        if fam not in _HOUSE_FAMILIES or _explained(v):
+            continue
+        same: set[float] = set()
+        for _p, fams in fam_of:
+            same |= fams.get(fam, set())
+        if _is_multiple(v, same, qs_all):
+            continue
+        hit = next(((p, of) for p, fams in fam_of for of, vals in fams.items()
+                    if of != fam and any(_close(v, x) for x in vals)), None)
+        if hit:
+            text = (f"{fam} {_fmt(v)} is the {hit[1]} price of '{hit[0].get('name')}', written with the "
+                    f"wrong currency — its {fam} price is the hub's {fam} figure for that row")
+            if text not in out:
+                out.append(text)
+    # 2. THE ITEM: a figure is read with the row whose name it DIRECTLY
+    #    follows. It must not be another row's price while not this row's own.
+    for clause in _CLAUSE_SPLIT_RE.split(answer):
+        if not clause or not clause.strip():
+            continue
+        named = products_named(clause, rows)
+        if not named:
+            continue
+        for text in _bound_in_clause(clause, named, fam_of, _explained, comment):
+            if text not in out:
+                out.append(text)
+    return out
+
+
 def two_currencies(answer: str, comment: str = "") -> list[str]:
     """ONE currency per reply (owner, 2026-09-05): the families of money in it
     — except the one THEY asked for by name ("in rands?"), which may stand
@@ -1503,6 +1663,17 @@ def rule_findings(comment: str, answer: str, seen: list,
                     "text": "unverified figure(s) " + ", ".join(_fmt(f) for f in bad)
                     + " — not the hub price of any row looked up this turn, nor a figure "
                     "any tool returned: " + looked})
+    if not bad:
+        # the pool passed every figure: is each on ITS item, under ITS mark?
+        # Explained only by what an ORDER tool returned (a cart, an order, a
+        # recorded offer) or the owner's own figures — never by the catalogue
+        # search (it returns every row's price), a figure said earlier, or
+        # the customer's own number ("my budget is $180").
+        _order_facts = figures_in_results(
+            [e for e in (tool_results or []) if (e or {}).get("tool") in _PRICE_TOOLS])
+        for t in misbound_figures(answer, seen, comment, facts=_order_facts,
+                                  known=set(known_figures or ())):
+            out.append({"kind": "binding", "hard": True, "text": t})
     fams = two_currencies(answer, comment)
     if fams:
         out.append({"kind": "currency", "hard": False,

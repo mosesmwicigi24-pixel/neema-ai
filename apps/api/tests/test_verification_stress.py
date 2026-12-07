@@ -155,8 +155,13 @@ S = [
      _seen("silver", "golden"), [], [], None, "pass"),
     ("both-finishes", "silver tray and the gold bread tray", "The Silver Communion Tray is $180 and the Gold bread tray $140.",
      _seen("silver", "goldbread"), [], [], None, "pass"),
-    ("plastic-or-glass", "plastic or glass cups?", "Plastic Communion Cups are $10 and Glass Cups $10 — which do you prefer?",
+    # the rows are KES 10 and KES 100: in dollars $0.10 and $1 (2026-12-07 — "$10 and $10"
+    # passed only because a shilling figure was accepted under a dollar sign)
+    ("plastic-or-glass", "plastic or glass cups?", "Plastic Communion Cups are $0.10 and Glass Cups $1 — which do you prefer?",
      _seen("plastic", "glass"), [], [], None, "pass"),
+    ("plastic-or-glass-shillings-as-dollars", "plastic or glass cups?",
+     "Plastic Communion Cups are $10 and Glass Cups $10 — which do you prefer?",
+     _seen("plastic", "glass"), [], [], None, "hard"),
     ("chalice-cup", "how much is the chalice cup?", "The Small Chalice Cup is $120.", _seen("smallchalice"), [], [], None, "pass"),
     ("set", "the silver set", "The Double Stacked Silver Tray Set is $360.", _seen("dss"), [], [], None, "pass"),
     ("no-finish", "I need a stole", "Our stoles are made to order — which colour?", [], [], [], None, "pass"),
