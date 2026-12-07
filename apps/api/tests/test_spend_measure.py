@@ -188,3 +188,27 @@ def test_a_rejection_is_tallied_by_the_check_the_reviewer_named():
                                kinds=["reviewer", "reviewer-wrong_figure"], model="claude-sonnet-5-5"))
     assert review.verdict_view(_run(review.read_verdicts(r)))["findings"] == {
         "reviewer": 1, "reviewer-wrong_figure": 1}
+
+
+def test_an_invented_finding_also_says_what_was_called_invented():
+    """Owner, 2026-12-07: "check why invented is the top reviewer reason" —
+    the one word could not say which kind."""
+    from app.agent import review
+    cases = {
+        "INVENTED — says it has shipped, no tool result supports it": "invented_status",
+        "invented availability: nothing says it is in stock": "invented_stock",
+        "unsupported claim: delivery in 3 days is not in any row": "invented_delivery",
+        "not supported: M-Pesa till number appears in no tool result": "invented_payment",
+        "invented exchange rate for rands": "invented_rate",
+        "unsupported claim that the set comes with a stole": "invented_contents",
+        "invented fabric — no row names the material": "invented_attribute",
+        "unsupported claim about a branch in Lusaka": "invented_place",
+        "fabricated: claims to see the photo": "invented_photo",
+        "invented — a colleague will call them today": "invented_person",
+        "invented": "invented_unnamed",
+    }
+    for issue, sub in cases.items():
+        assert review.reviewer_reasons([issue]) == ["invented", sub], issue
+    # the plain count is unchanged, and other checks gain nothing
+    assert review.reviewer_reasons(["wrong figure: $45 is not the hub price"]) == ["wrong_figure"]
+    assert review.reviewer_reasons(["invented stock", "invented stock again"]) == ["invented", "invented_stock"]
