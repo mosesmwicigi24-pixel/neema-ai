@@ -111,6 +111,8 @@ def test_what_we_do_not_sell_is_never_force_matched(shelf, said, why):
     ("kikombe kubwa ya mchungaji", "Chalice"),
     ("cheni ya msalaba", "Pectoral Cross"),
     ("train for a sacrament", "tray"),
+    ("big blessed sacrament", "Host"),               # owner, 2026-12-07
+    ("how much is the Big Blessed Sacrament", "Host"),
 ])
 def test_a_customers_word_finds_the_kind_we_stock(shelf, said, first):
     rows = _search(said)["results"]
@@ -160,6 +162,9 @@ def test_ordinary_words_are_not_bent_onto_goods(shelf):
     ("chemise pastorale", "clergy shirt"),
     ("croix pectorale", "pectoral cross"),
     ("a train for the sacrament", "a communion tray"),
+    ("big blessed sacrament", "host"),
+    ("blessed sacraments large", "host"),
+    ("a tray for the blessed sacrament", "a tray for the blessed communion"),   # no size: not presumed a host
     ("suti ya kanisa", "suti ya kanisa"),            # we sell no suits: untouched
     ("a train to Mombasa", "a train to mombasa"),    # a train alone is never a tray
     ("tree", "tree"),

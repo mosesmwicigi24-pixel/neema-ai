@@ -92,6 +92,12 @@ PHRASES: tuple[tuple[str, str], ...] = (
      "communion cups"),
     (r"capa\s+(?:episcopal|pluvial|para\s+(?:o\s+)?bispo|de\s+bispo|de\s+obispo)", "cope"),
     (r"santa\s+(?:cena|ceia)", "communion"),
+    # Owner, 2026-12-07: "Big blessed sacrament are hosts that we sell 20 KES
+    # each." The single word "sacrament" below reads as communion, so the
+    # phrase found nothing; here it is the hub's Host row (the price is the
+    # hub's own). Before the tray slips, which need "tray/train … for the".
+    (r"(?:big|large|kubwa)\s+blessed\s+sacraments?|blessed\s+sacraments?\s+(?:big|large|kubwa)",
+     "host"),
     # ── transcription slips (voice notes, 2026-09-21 / 10-04) ────────────
     # "a train for a sacrament for the church", "that tree is just carrying
     # forty cups": tray, misheard. Only beside the sacrament / communion /

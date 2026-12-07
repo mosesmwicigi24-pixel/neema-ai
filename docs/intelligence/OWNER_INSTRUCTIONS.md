@@ -62,6 +62,7 @@ How to read this:
 | 15 Nov | An item with no hub price goes to a person. It stays on the order awaiting a colleague's price; nothing takes its place. |
 | 20 Nov | "Silver trays" or "silver tray set" with nothing naming one item: quote the Silver Communion Tray first, then the Double Stacked Silver Tray Set. |
 | 20 Nov | What an item is worn with is not what the post sells. |
+| 07 Dec | "Big blessed sacrament" means hosts: the hub's Host, sold per piece at KES 20 each (the price is read from the hub). |
 
 ## 3. How Neema speaks
 
