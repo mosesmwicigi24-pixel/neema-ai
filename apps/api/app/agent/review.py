@@ -1710,14 +1710,42 @@ _REASONS: tuple[tuple[str, re.Pattern], ...] = tuple((slug, re.compile(rx, re.IG
 ))
 
 
+# WHAT was called invented (owner, 2026-12-07: "check why invented is the top
+# reviewer reason" — 76 of 107 rejections in the first hour, and the one word
+# could not say which kind). The reviewer is given the hub rows, the tools'
+# results and the conversation, but not the writer's standing rules, so a
+# true delivery time, payment route or rate can read to it as "unsupported";
+# these sub-counts show which, before anything is changed.
+_INVENTED_KINDS: tuple[tuple[str, re.Pattern], ...] = tuple((slug, re.compile(rx, re.IGNORECASE)) for slug, rx in (
+    ("status", r"shipped|on its way|dispatched|order status|payment (?:was )?received|has been paid|tracking"),
+    ("stock", r"availab|in stock|out of stock|\bstock\b|ready[- ]made|ready to (?:ship|collect)"),
+    ("delivery", r"deliver|shipping|courier|dhl|lead time|\bdays?\b|\bweeks?\b|arriv|timeline|turnaround"),
+    ("payment", r"m-?pesa|paybill|till|bank|western union|payment (?:method|option|route|channel|link)|"
+                r"instal?ment|deposit|pay(?:ing)? "),
+    ("rate", r"exchange rate|\brate\b|conversion|converted|rand|zar\b|kwacha|naira|pounds?"),
+    ("contents", r"comes with|includes?|included|contents|pieces in|what the set|in the set"),
+    ("attribute", r"colou?r|\bfabrics?\b|material|\bsize|capacity|pack|feature|quality|weight|dimension"),
+    ("place", r"located|location|branch|shop in|store in|address|office"),
+    ("photo", r"photo|picture|image|video|link|post\b"),
+    ("person", r"colleague|team|staff|someone will|will call|will contact"),
+))
+
+
 def reviewer_reasons(issues: list[str] | None) -> list[str]:
     """The checks a rejection names, as slugs, most specific first; ["other"]
-    when its words name none."""
+    when its words name none. An "invented" finding is also named by what was
+    called invented ("invented_delivery", "invented_stock", …), so the count
+    can point at a cause."""
     out: list[str] = []
     for issue in issues or []:
-        hit = next((slug for slug, rx in _REASONS if rx.search(issue or "")), "other")
+        text = issue or ""
+        hit = next((slug for slug, rx in _REASONS if rx.search(text)), "other")
         if hit not in out:
             out.append(hit)
+        if hit == "invented":
+            sub = "invented_" + next((k for k, rx in _INVENTED_KINDS if rx.search(text)), "unnamed")
+            if sub not in out:
+                out.append(sub)
     return out
 
 
