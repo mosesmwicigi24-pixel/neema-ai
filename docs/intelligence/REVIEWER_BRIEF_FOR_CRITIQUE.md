@@ -16,6 +16,11 @@ read. Paths are relative to `apps/api/`.
 
 Please separate what you verified in the code from what you infer.
 
+**Decided by the owner on 7 December, after this brief was first written:** the reviewer stays. Keep
+the reviewer model and every existing factual, authorization and payment gate. Proposals may change
+what the reviewer is given, what it returns, when the stronger model is used and what a rewrite is
+checked against; they may not remove it.
+
 ## 2. The system in one paragraph
 
 Neema is a sales assistant for Bethany House (clergy wear, communion ware, church supplies). She
@@ -180,8 +185,7 @@ reviewer's wording is not stored. No offline evaluation was run before #427 went
    in place of the whole market block, which is written as instructions for the writer.
 3. Cap or restructure the reviewer's output (a strict short form, or structured output).
 4. Narrow when the stronger reviewer model is used; move more turns to the light model.
-5. Review only drafts that carry risk (a figure, a stock or status claim, a payment statement) and
-   let the deterministic rules cover the rest.
+5. (Withdrawn: the owner's decision is to keep the reviewer on the turns it reads today.)
 6. Fix only the sentence at fault with the light model, in place of regenerating the whole reply
    on the writer model.
 7. Prevent the error at the source: change the writer's instructions or tool outputs for the top
@@ -190,10 +194,20 @@ reviewer's wording is not stored. No offline evaluation was run before #427 went
 9. Build a graded sample of drafts and verdicts to measure the reviewer's false-alarm rate, and use
    it as the fixed test set for every later change.
 
+## 9a. Since this brief: the first fix
+
+The outside audit reproduced that the deterministic rules accepted a price on the wrong item and a
+price under the wrong currency mark. Draft PR #428 changes the rules to check each amount against
+what the reply says it is: an item's price, a price each, a combined total, a deposit or the
+customer's budget, with a cart line, order total or recorded offer supporting only the matching
+claim, item and currency. See `tests/test_figure_binding.py`. The follow-up's own reading of a quote
+and the checkout comparison are still open (`tests/test_quote_carried_open.py`).
+
 ## 10. Questions we would most like answered
 
-1. Should the reviewer model exist at all for most turns, or should the deterministic rules plus a
-   narrow model check on figures and status claims replace it?
+1. The reviewer stays (owner's decision). Within that: which checks belong to the deterministic
+   rules and which to the reviewer model, so that neither repeats the other and the model is asked
+   only what a rule cannot decide?
 2. Is "give the reviewer the writer's instructions" sound, or does it invite the reviewer to enforce
    the writer's style rules and to accept anything the instructions merely mention?
 3. What is the cheapest reliable way to verify a figure in a draft against Hub rows without a model?

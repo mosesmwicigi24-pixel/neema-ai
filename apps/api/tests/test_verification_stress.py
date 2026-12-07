@@ -282,8 +282,14 @@ S = [
      [COLLAR_DIFF], [], [], None, "hard"),
     ("collar-same-price-placeholder", "How much", "The Straight Collar is $4, all sizes the same price. Which size?",
      [COLLAR_FLAT], [], [], None, "soft"),
-    ("collar-flat-for-varied", "How much", "The Straight Collar is $10. Which size — 8, 10, 12, 14, 17 or 19 inches?",
+    # one flat price for a product priced by size: a soft finding. (2026-12-07: this read
+    # "$10", the hub's stale dollar on a KES 400 row, which the quote policy never states;
+    # it passed the figure pool only because 10 is also one of the owner's standing figures.
+    # The flat price is now one of the row's own, $4, so the scenario tests the variant rule.)
+    ("collar-flat-for-varied", "How much", "The Straight Collar is $4. Which size — 8, 10, 12, 14, 17 or 19 inches?",
      [COLLAR_DIFF], [], [], None, "soft"),
+    ("collar-stale-hub-dollar", "How much", "The Straight Collar is $10. Which size — 8, 10, 12, 14, 17 or 19 inches?",
+     [COLLAR_DIFF], [], [], None, "hard"),
     ("collar-from", "How much", "The Straight Collar is from $3.50 by size — which size would you like?",
      [COLLAR_DIFF], [], [], None, "pass"),
     ("collar-variant-named", "the 10 inch", "The 10-inch Straight Collar is $4. How many?", [COLLAR_DIFF], [], [], None, "pass"),
