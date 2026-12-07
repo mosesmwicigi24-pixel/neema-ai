@@ -1565,12 +1565,26 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
     # nothing and cost a call every time (cost audit, 2026-09-26).
     plain = (closer or greeting) and _rv.plain_draft(reply, seen)
 
-    async def _verdict(text: str) -> dict:
+    # WHAT THE WRITER WAS TOLD, for the reviewer (owner, 2026-12-07): this
+    # market's block (payment, delivery, location), the making times and this
+    # turn's notes (a rate, a shared link). Not the 27,000-token rules: the
+    # market block is where the facts a reply states without a tool live.
+    house_facts = ""
+    if isinstance(sys_blocks, list) and len(sys_blocks) >= 2:
+        house_facts = str(sys_blocks[1] or "")
+        _lead = (settings.production_lead_time or "").strip()
+        if _lead:
+            house_facts += "\nMAKING TIMES (made-to-order items): " + _lead
+        if extra_known:
+            house_facts += "\nTHIS TURN'S NOTES: " + " ".join(str(extra_known).split())[:2400]
+
+    async def _verdict(text: str, model: bool = True) -> dict:
         return await _rv.review_reply(
             user_text, text, seen, post_product=post_product, currency=currency,
             known_figures=known, redis=redis, transcript=transcript, tool_results=tool_log,
             mode=mode, known_text=known_text, fx=fx,
-            model_review=not (plain and _rv.plain_draft(text, seen)), allow=allow,
+            model_review=model and not (plain and _rv.plain_draft(text, seen)), allow=allow,
+            house_facts=house_facts,
             post_caption=post_caption, campaign=campaign)
 
     v1 = await _verdict(reply)
@@ -1626,7 +1640,10 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
             except Exception:
                 pass
     if second:
-        v2 = await _verdict(second)
+        # The rewrite is read by the RULES; the reviewer model does not read it
+        # a second time unless settings.review_second_pass (owner, 2026-12-07:
+        # its findings never held a reply, and it ran 1.6 times per reply).
+        v2 = await _verdict(second, model=bool(settings.review_second_pass))
         if v2["ok"]:
             await _record("rewritten")
             return second, [], "rewritten"

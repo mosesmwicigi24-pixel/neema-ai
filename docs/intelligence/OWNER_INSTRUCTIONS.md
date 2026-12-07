@@ -214,6 +214,7 @@ How to read this:
 | 20 Nov | The policy layer: company rules must not depend on the model "remembering or voluntarily obeying an instruction". |
 | 23 Nov | The six critical policies now hold a message; they can be returned to record-only by a setting. |
 | 06 Dec | Cut token cost "without reducing intelligence", "without losing the human touch and the accuracy of the entire system". |
+| 07 Dec | The reviewer: think wide and far, build better solutions. It is given the same facts as the writer, names the check and the words at fault, and does not read a rewrite a second time. |
 
 ## 13. How the owner wants the work done
 

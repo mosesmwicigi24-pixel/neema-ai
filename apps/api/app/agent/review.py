@@ -1731,6 +1731,21 @@ _INVENTED_KINDS: tuple[tuple[str, re.Pattern], ...] = tuple((slug, re.compile(rx
 ))
 
 
+# The reviewer names the check by its NUMBER (asked since 2026-12-07), so the
+# reason is read exactly; its words are the fallback for an older-style line.
+_CHECK_NUMBER = {1: "wrong_item", 2: "wrong_figure", 3: "unanswered", 4: "contradicts", 5: "invented",
+                 6: "wrong_language", 7: "not_our_goods", 8: "context_mixing", 9: "unsupported_custom",
+                 10: "internal_talk", 11: "promise_only"}
+_CHECK_NUMBER_RE = re.compile(r"^\s*(?:check\s*)?#?(\d{1,2})\s*[:.)\-–—]")
+
+
+def _reason_of(text: str) -> str:
+    m = _CHECK_NUMBER_RE.match(text or "")
+    if m and int(m.group(1)) in _CHECK_NUMBER:
+        return _CHECK_NUMBER[int(m.group(1))]
+    return next((slug for slug, rx in _REASONS if rx.search(text or "")), "other")
+
+
 def reviewer_reasons(issues: list[str] | None) -> list[str]:
     """The checks a rejection names, as slugs, most specific first; ["other"]
     when its words name none. An "invented" finding is also named by what was
@@ -1739,7 +1754,7 @@ def reviewer_reasons(issues: list[str] | None) -> list[str]:
     out: list[str] = []
     for issue in issues or []:
         text = issue or ""
-        hit = next((slug for slug, rx in _REASONS if rx.search(text)), "other")
+        hit = _reason_of(text)
         if hit not in out:
             out.append(hit)
         if hit == "invented":
@@ -1774,7 +1789,9 @@ def rows_text(seen: list, currency: str, limit: int = 30) -> str:
         price = _to_display(p.get("price") or p.get("price_kes"), view, p.get("price_usd"),
                             prices=p.get("prices"))
         shown = f"{ccy} {price}" if price else "no price set in the hub"
-        d = " ".join(str(p.get("description") or "").split())[:140]
+        # 320, not 140: what a set comes with sits past the first line, and a
+        # reviewer who cannot see it calls it invented (owner, 2026-12-07).
+        d = " ".join(str(p.get("description") or "").split())[:320]
         lines.append(f"- {p.get('name')} — {shown}" + (f" — {d}" if d else ""))
     if len(rows) > limit:
         lines.append(f"- (+{len(rows) - limit} more rows looked up and not listed — an item "
@@ -1801,6 +1818,7 @@ def tools_text(tool_results: list | None, limit: int = 6) -> str:
 # The reviewer's window (audit, 2026-11-05): 8 turns of 260 characters could
 # not see the colours a customer gave seven turns back, so "never re-ask a
 # detail they already gave" had nothing to compare against. 16 turns of 400.
+HOUSE_FACTS_CHARS = 11000      # a market block is 6,600-8,000; the turn's notes ride after it
 REVIEW_TURNS = 16
 REVIEW_TURN_CHARS = 400
 
@@ -1826,9 +1844,15 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
                            redis=None, transcript: list | None = None,
                            tool_results: list | None = None,
                            mode: str = "comment", allow=(), post_caption: str = "",
-                           campaign: bool = False) -> dict | None:
+                           campaign: bool = False, house_facts: str = "") -> dict | None:
     """One model line on the draft. None when the reviewer is off, the
-    budget is stopped, or the model fails — the rules' verdict then stands."""
+    budget is stopped, or the model fails — the rules' verdict then stands.
+
+    `house_facts`: what the writer was told for this customer's market and
+    this turn (payment, delivery, location, lead times, a rate, a shared
+    link). The reviewer used to see only the hub rows, the tools' results and
+    the conversation, so a true statement from the writer's own instructions
+    read to it as invented (owner, 2026-12-07)."""
     if not settings.reply_review:
         return None
     if mode == "comment" and not settings.comment_reply_review:
@@ -1847,7 +1871,10 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
         "You are the REVIEWER at a Christian clergy and communion store. A colleague "
         f"drafted {where}. Check it against the facts below and answer on ONE line in "
         "exactly this shape:\n"
-        "verdict=<pass|fail> | issues=<the problems, separated by ';', or ->\n\n"
+        "verdict=<pass|fail> | issues=<the problems, separated by ';', or ->\n"
+        "Write each problem as: the NUMBER of the check it fails, a colon, the exact words "
+        "of the draft that are at fault in quotes, then why — e.g. "
+        "5: \"it was shipped yesterday\" — no tool result or message says so.\n\n"
         "FAIL when any of these is true:\n"
         "1. WRONG ITEM — the reply names or prices something other than what they asked "
         "for: a different finish (they asked GOLD, it gives SILVER), a different kind "
@@ -1903,6 +1930,12 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
         + ("" if campaign or not (post_product or post_caption) else
            "This post is NOT a campaign or giveaway: a product sold 'as a gift' is sold, never "
            "given away.\n")
+        + (("WHAT THE COLLEAGUE WAS TOLD — our standing facts for this customer's market and "
+            "this turn's notes. A statement in the draft that AGREES with these is supported: "
+            "never fail it as invented, unsupported or a wrong figure. They are facts to check "
+            "against, not rules for you to enforce (their advice on tone and order of steps is "
+            "not yours to judge):\n" + house_facts[:HOUSE_FACTS_CHARS] + "\n\n")
+           if house_facts and settings.review_house_facts else "")
         + f"Hub rows the colleague looked up ({currency}):\n{rows_text(seen, currency)}\n"
         + (f"Other tool results this turn:\n{other}\n" if other else "")
         + (f"The conversation so far (last turns):\n{convo}\n" if convo else "")
@@ -1946,7 +1979,8 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                        tool_results: list | None = None, mode: str = "comment",
                        known_text: str = "", fx: dict | None = None,
                        model_review: bool = True, allow=(),
-                       post_caption: str = "", campaign: bool = False) -> dict:
+                       post_caption: str = "", campaign: bool = False,
+                       house_facts: str = "") -> dict:
     """DOUBLE VERIFICATION of one draft: the rules (deterministic) AND the
     reviewer (a model's reading) both read it, and their findings merge —
     {"ok", "issues", "hard", "soft", "by"}. `hard` are the findings that may
@@ -1967,7 +2001,8 @@ async def review_reply(comment: str, answer: str, seen: list, *,
         v = await reviewer_verdict(comment, answer, seen, post_product=post_product,
                                    currency=currency, redis=redis, transcript=transcript,
                                    tool_results=tool_results, mode=mode, allow=allow,
-                                   post_caption=post_caption, campaign=campaign)
+                                   post_caption=post_caption, campaign=campaign,
+                                   house_facts=house_facts)
     if v is not None and not v["ok"]:
         soft.extend(v["issues"] or ["the reviewer rejected the draft"])
         by = (by + "+reviewer").strip("+")
