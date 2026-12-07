@@ -64,7 +64,7 @@ def rig(fresh_db, monkeypatch):  # noqa: F811
 
     eng = sa.create_engine(fresh_db)
     with eng.begin() as c:
-        c.execute(sa.text("TRUNCATE intercepts, order_events, conversations CASCADE"))
+        c.execute(sa.text("TRUNCATE checkout_attempts, intercepts, order_events, conversations CASCADE"))
     eng.dispose()
     url = fresh_db.replace("postgresql+psycopg2://", "postgresql+asyncpg://")
     maker = async_sessionmaker(create_async_engine(url, poolclass=NullPool),
@@ -212,7 +212,9 @@ def test_a_retry_of_the_same_cart_does_not_ring_twice(rig):
 def test_a_placed_order_is_unchanged(rig):
     rig.state["hub"] = lambda r: httpx.Response(200, json={
         "order_id": 9, "order_number": "WA-9", "total_amount": 44000, "currency_code": "KES",
-        "public_url": "https://hub/order/tok9", "public_token": "tok9"})
+        "public_url": "https://hub/order/tok9", "public_token": "tok9",
+        "order": {"items": [{"product_id": 50, "variant_id": None, "quantity": 2,
+                             "unit_price": 22000, "discount_amount": 0}]}})
     out = _order(rig)
     assert out["ok"] is True and out["order_number"] == "WA-9" and "error" not in out
     assert out["say_total_as"] == "KES 44,000"
@@ -220,3 +222,16 @@ def test_a_placed_order_is_unchanged(rig):
     assert mode == "ai" and flags == []
     assert _alerts(rig) == []
     assert rig.state["cleared"] == 1
+
+
+
+def test_a_placed_order_without_saved_lines_holds_the_payment_link(rig):
+    rig.state["hub"] = lambda r: httpx.Response(200, json={
+        "order_id": 9, "order_number": "WA-9", "total_amount": 44000, "currency_code": "KES",
+        "public_url": "https://hub/order/tok9", "public_token": "tok9"})
+    out = _order(rig)
+    assert out["ok"] is True and out["order_number"] == "WA-9"
+    assert out["order_lines_unconfirmed"] is True
+    assert "order_url" not in out and "payment_url" not in out
+    assert rig.state["cleared"] == 1
+    assert rig.state["posts"] == 1
