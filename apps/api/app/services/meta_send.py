@@ -243,6 +243,32 @@ async def reply_to_comment(comment_id: str, text: str, page_id: str | None = Non
     return str(reply_id) if reply_id else None
 
 
+async def reply_to_comment_with_photo(comment_id: str, image_url: str, caption: str | None = None,
+                                      page_id: str | None = None,
+                                      channel: str = "facebook") -> str | None:
+    """A PHOTO posted under a Facebook comment (owner, 2026-12-07: a colleague's
+    photo in a comment thread failed with "upload-media → 500"). Facebook takes
+    a picture on a comment reply as `attachment_url` on `/{comment-id}/comments`;
+    the caption, if any, rides as its `message` and obeys the same no-links rule
+    as every public reply. Instagram's comment replies take text only, so a
+    photo there is refused with a reason the inbox can show."""
+    if channel == "instagram":
+        raise ValueError("Instagram comment replies can't carry a photo — "
+                         "send it in a direct message instead.")
+    from app.core.media_urls import sign_for_meta
+    body: dict = {"attachment_url": sign_for_meta(image_url)}
+    if caption:
+        safe, removed = sanitize_public_comment(caption)
+        if removed:
+            _log.warning("stripped %d link(s) from a public photo caption on %s", len(removed), comment_id)
+        if safe.strip():
+            body["message"] = safe
+    posted = await _graph_post(f"{comment_id}/comments", body, "photo reply to comment",
+                               page_id=page_id)
+    reply_id = (posted or {}).get("id")
+    return str(reply_id) if reply_id else None
+
+
 async def like_comment(comment_id: str, page_id: str | None = None,
                        channel: str = "facebook") -> bool:
     """The Page's Like on a comment (`POST /{comment-id}/likes`) — the reaction

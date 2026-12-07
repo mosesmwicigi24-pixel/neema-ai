@@ -493,9 +493,44 @@ async def _deliver_agent_reply(db: AsyncSession, conv: Conversation, text: str,
     `quoted` is the message being replied to: on WhatsApp we pass its platform id
     as the native reply context so the customer sees the quote."""
     channel = conv.channel or "whatsapp"
+    target = await _comment_target(db, conv, quoted)
+    if target is not None:
+        comment_id, page_id = target
+        from app.services.meta_send import reply_to_comment
+        # Instagram replies on a different edge (/replies) than Facebook
+        # (/comments) — pass the channel or an IG comment reply 400s.
+        page = {"page_id": page_id} if page_id else {}
+        provider_id = await reply_to_comment(comment_id, text, channel=channel, **page)
+        # WHICH comment this answered, for the caller's record (a transient
+        # mark on the loaded row; never a column)
+        try:
+            conv._replied_comment_id = comment_id
+            conv._replied_comment_page = page_id
+        except Exception:
+            pass
+        return provider_id
+    context_wamid = None
+    if channel not in META_CHANNELS and quoted is not None:
+        context_wamid = getattr(quoted, "waba_msg_id", None)   # customer's wamid, if we have it
+    win = await messaging_window(db, conv)
+    # Past 24h a Meta DM only goes out under the HUMAN_AGENT tag. This path is
+    # human-only by definition, so claiming it is honest — and it's the whole
+    # difference between "can't reply for 6 more days" and answering now.
+    return await send_to_channel(channel, conv.external_id or conv.wa_id, text,
+                                 context_wamid=context_wamid,
+                                 human_agent=(win.get("mode") == "human_agent"))
+
+
+async def _comment_target(db: AsyncSession, conv: Conversation,
+                          quoted: "Message | None" = None) -> "tuple[str, str | None] | None":
+    """(comment id, page id) when a colleague's send on this conversation must go
+    under a COMMENT rather than into a DM — the rule `_deliver_agent_reply`
+    has applied to text since the original comment 500; photos follow it too
+    (2026-12-07). None means the normal transport (a DM, WhatsApp)."""
+    channel = conv.channel or "whatsapp"
     latest_in = await _latest_inbound(db, conv.id)
     has_ctx = bool(getattr(latest_in, "comment_context", None))
-    comment_id = latest_in.waba_msg_id if latest_in else None
+    comment_id = getattr(latest_in, "waba_msg_id", None) if latest_in else None
     # THE COMMENT THE COLLEAGUE CHOSE (fourth review): when they replied to a
     # particular comment in the thread, the public reply goes under THAT one
     # — not under whatever the person wrote last — and that one is resolved.
@@ -515,31 +550,11 @@ async def _deliver_agent_reply(db: AsyncSession, conv: Conversation, text: str,
     # (which IS the comment thread) and for commenters with no DM open at all
     # (a Send-API DM to them 400s — the original 500 this guard fixed).
     is_comment = (channel == "facebook") or (has_ctx and not dm_possible)
-    if is_comment and comment_id:
-        from app.services.meta_send import reply_to_comment
-        # Instagram replies on a different edge (/replies) than Facebook
-        # (/comments) — pass the channel or an IG comment reply 400s.
-        source = quoted if quoted is not None and getattr(quoted, "waba_msg_id", None) == comment_id else latest_in
-        page_id = (getattr(source, "comment_context", None) or {}).get("page_id")
-        page = {"page_id": page_id} if page_id else {}
-        provider_id = await reply_to_comment(comment_id, text, channel=channel, **page)
-        # WHICH comment this answered, for the caller's record (a transient
-        # mark on the loaded row; never a column)
-        try:
-            conv._replied_comment_id = comment_id
-            conv._replied_comment_page = page_id
-        except Exception:
-            pass
-        return provider_id
-    context_wamid = None
-    if channel not in META_CHANNELS and quoted is not None:
-        context_wamid = getattr(quoted, "waba_msg_id", None)   # customer's wamid, if we have it
-    # Past 24h a Meta DM only goes out under the HUMAN_AGENT tag. This path is
-    # human-only by definition, so claiming it is honest — and it's the whole
-    # difference between "can't reply for 6 more days" and answering now.
-    return await send_to_channel(channel, conv.external_id or conv.wa_id, text,
-                                 context_wamid=context_wamid,
-                                 human_agent=(win.get("mode") == "human_agent"))
+    if not (is_comment and comment_id):
+        return None
+    source = quoted if quoted is not None and getattr(quoted, "waba_msg_id", None) == comment_id else latest_in
+    page_id = (getattr(source, "comment_context", None) or {}).get("page_id")
+    return str(comment_id), page_id
 
 
 _REPLY_ID_TTL = 600
@@ -957,22 +972,57 @@ async def send_agent_media(
     # (whose send takes the chat over first).
     await _refuse_if_held_by_other(db, conv, agent)
     await _takeover_if_needed(db, conv_id, conv, agent, redis)
-    if channel in META_CHANNELS:
-        # Messenger / Instagram / Facebook DM — send via the Meta Send API
-        # (attachment by URL), acting as the page that owns this contact.
-        from app.services.meta_send import send_meta_media, page_of_contact
-        recipient = conv.external_id or conv.wa_id
-        page_id = await page_of_contact(channel, recipient)
-        # Past 24h the attachment needs the HUMAN_AGENT tag exactly like text —
-        # this is a person sending, so claiming it is honest (the banner already
-        # promises "you can still reply as a human agent"; the photo must keep
-        # that promise too).
-        win = await messaging_window(db, conv)
-        await send_meta_media(recipient, media_type, media_url, caption, page_id=page_id,
-                              human_agent=(win.get("mode") == "human_agent"))
-    else:
-        wa_id = conv.wa_id.lstrip("+")
-        await _send_waba_media(wa_id, media_type, media_url, caption, filename)
+    from fastapi import HTTPException
+    comment_context = None
+    try:
+        target = await _comment_target(db, conv) if channel in META_CHANNELS else None
+        if target is not None:
+            # A COMMENT thread (owner, 2026-12-07: "upload-media → 500" on a
+            # photo sent in a Facebook comment thread). The commenter may have
+            # no DM open, and a Send-API DM to them is refused — the same 500
+            # text replies were cured of. The photo goes under the comment,
+            # as text does; only a photo can.
+            if media_type != "image":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only a photo can go under a comment. Send this file in a "
+                           "Messenger or WhatsApp chat instead.")
+            comment_id, page_id = target
+            from app.services.meta_send import reply_to_comment_with_photo
+            await reply_to_comment_with_photo(comment_id, media_url, caption, page_id=page_id,
+                                              channel=channel)
+            comment_context = {"reply_to": comment_id, **({"page_id": page_id} if page_id else {})}
+        elif channel in META_CHANNELS:
+            # Messenger / Instagram / Facebook DM — send via the Meta Send API
+            # (attachment by URL), acting as the page that owns this contact.
+            from app.services.meta_send import send_meta_media, page_of_contact
+            recipient = conv.external_id or conv.wa_id
+            page_id = await page_of_contact(channel, recipient)
+            # Past 24h the attachment needs the HUMAN_AGENT tag exactly like text —
+            # this is a person sending, so claiming it is honest (the banner already
+            # promises "you can still reply as a human agent"; the photo must keep
+            # that promise too).
+            win = await messaging_window(db, conv)
+            await send_meta_media(recipient, media_type, media_url, caption, page_id=page_id,
+                                  human_agent=(win.get("mode") == "human_agent"))
+        else:
+            wa_id = conv.wa_id.lstrip("+")
+            await _send_waba_media(wa_id, media_type, media_url, caption, filename)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        # A refused send is the provider's answer, not a crash: the inbox shows
+        # why (it read "upload-media → 500: Internal Server Error"), and the
+        # failure is counted like a colleague's failed text.
+        import logging
+        logging.getLogger("neema.inbox").warning(
+            "agent media delivery failed for conv %s (%s): %s", conv.id, channel, exc)
+        try:
+            from app.services.agent_health import record_turn_failure
+            await record_turn_failure(redis, conv.wa_id or conv.external_id or "?", exc)
+        except Exception:
+            pass
+        raise HTTPException(status_code=502, detail=f"Couldn't send the {media_type}: {str(exc)[:200]}")
 
     preview = caption or filename or f"[{media_type}]"
     msg = Message(
@@ -987,6 +1037,7 @@ async def send_agent_media(
         media_type=media_type,
         media_url=media_url,
         agent_id=agent.id,
+        comment_context=comment_context,
     )
     db.add(msg)
     conv.last_message_at = datetime.now(timezone.utc)
