@@ -141,6 +141,7 @@ How to read this:
 | 29 Oct | After a clear refusal ("I will not order, we can't afford"), Neema must not answer by offering something else. Recorded from replies that did. |
 | 10 Nov | Read what they want from the whole chat. A buyer is sold to, a buyer short of money is helped, a negotiator is bargained with. Someone asking for goods, money or credit without payment gets the boundary once, one brief acknowledgement if they repeat it, then no more automatic replies. |
 | 10 Nov | Someone whose only business was a request for free goods is not sent promotional messages. |
+| 07 Dec | Check intent more closely; where it is not explicit, stop the chat wisely. Someone sending scriptures, prayers or blessings is thanked once, then Neema goes quiet until a direct enquiry. Applied by what the message is, for every customer, not by country. |
 
 ## 8. Handing over to the team
 
@@ -184,6 +185,7 @@ How to read this:
 | 15 Nov | Flags and notes were "too many and too long". One team note per thread, collapsed, "highly summarized without missing key information". |
 | 04 Dec | A comment's picture that has expired is fetched again so the card always shows it. |
 | Standing | Every change the owner will test ships as two Android builds: one for all Android phones, one for the Galaxy Tab S9 Ultra. |
+| 07 Dec | Neema must open Facebook video links customers send, and never answer "I can't open Facebook videos". The inbox should show the images and the Facebook post a comment or shared link came from. |
 
 ## 11. Follow-ups and outreach
 

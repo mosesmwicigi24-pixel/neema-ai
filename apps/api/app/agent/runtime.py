@@ -2184,6 +2184,32 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             if turn_facts is not None:
                 turn_facts["intent_boundary"] = _iv.get("boundary")
 
+        # SCRIPTURE AND BLESSINGS WITH NO ENQUIRY (owner, 2026-12-07:
+        # "appreciate and then go quiet, until a direct enquiry") — thanked
+        # once in one line, then no automatic reply; a question, a price, an
+        # order or an item reopens it. services/devotional.py. Fails open.
+        if not _iv:
+            try:
+                from app.services import devotional as _dv
+                _dvv = await _dv.decide(db, redis, channel=channel, key=key,
+                                        text=user_text or "", has_media=bool(media))
+            except Exception as exc:
+                _log.warning("devotional reading failed open for %s/%s: %s", channel, key, exc)
+                _dvv = None
+            if _dvv and _dvv.get("action") == "silence":
+                try:
+                    await _mark_silenced(redis, channel, key)     # a decision, never a miss for the sweep
+                except Exception:
+                    pass
+                if turn_facts is not None:
+                    turn_facts.update({"tools": [], "held": [], "review": "intent",
+                                       "intent": "devotional"})
+                return ""
+            if _dvv and _dvv.get("action") == "note":
+                turn_notes.append(_dvv["note"])
+                if turn_facts is not None:
+                    turn_facts["intent"] = "devotional-thanks"
+
     # Their OWN money, at today's rate (services/fx; owner, 2026-09-25): a
     # "how much in rands?" gets a FACT to convert with — and the gate verifies
     # the figure against the same rate. No rate → no conversion, said plainly.
@@ -2253,8 +2279,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # words — open it and describe it, rather than asking them to type out
     # what they already sent. Best-effort: a dead link never blocks the reply.
     try:
-        from app.services.link_preview import shared_link_context
-        _link = await shared_link_context(user_text, redis)
+        from app.services.link_preview import find_facebook_link, recent_link, shared_link_context
+        # "This please", sent as a reply to the link they pasted a moment ago,
+        # is still about that link (owner, 2026-12-07).
+        _link_text = user_text if find_facebook_link(user_text) else (recent_link(messages) or "")
+        _link = await shared_link_context(_link_text, redis)
         if _link:
             turn_notes.append(_link)
     except Exception:
