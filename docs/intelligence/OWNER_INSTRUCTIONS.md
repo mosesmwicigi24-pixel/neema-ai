@@ -185,6 +185,7 @@ How to read this:
 | 15 Nov | Flags and notes were "too many and too long". One team note per thread, collapsed, "highly summarized without missing key information". |
 | 04 Dec | A comment's picture that has expired is fetched again so the card always shows it. |
 | Standing | Every change the owner will test ships as two Android builds: one for all Android phones, one for the Galaxy Tab S9 Ultra. |
+| 07 Dec | Neema must open Facebook video links customers send, and never answer "I can't open Facebook videos". The inbox should show the images and the Facebook post a comment or shared link came from. |
 
 ## 11. Follow-ups and outreach
 

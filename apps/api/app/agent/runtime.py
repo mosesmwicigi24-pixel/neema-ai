@@ -2279,8 +2279,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # words — open it and describe it, rather than asking them to type out
     # what they already sent. Best-effort: a dead link never blocks the reply.
     try:
-        from app.services.link_preview import shared_link_context
-        _link = await shared_link_context(user_text, redis)
+        from app.services.link_preview import find_facebook_link, recent_link, shared_link_context
+        # "This please", sent as a reply to the link they pasted a moment ago,
+        # is still about that link (owner, 2026-12-07).
+        _link_text = user_text if find_facebook_link(user_text) else (recent_link(messages) or "")
+        _link = await shared_link_context(_link_text, redis)
         if _link:
             turn_notes.append(_link)
     except Exception:

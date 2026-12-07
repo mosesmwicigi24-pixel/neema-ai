@@ -141,6 +141,47 @@ async def _fetch_video_context(video_id: str) -> dict | None:
             "thumb": d.get("picture") or "", "post_id": video_id, "source": "graph"}
 
 
+async def _fetch_url_node(link: str) -> dict | None:
+    """Ask Graph what a link points at (its URL node), with the Page token.
+
+    The last door for a link the crawler cannot open: `fb.watch/<code>` sends
+    even Facebook's own crawler round a login loop from a server address
+    (owner, 2026-12-07: "I can't open Facebook videos from my side" — the
+    fetch raised on the twentieth redirect and Neema was told nothing).
+    Graph resolves the same link to its object: when that is a video or reel
+    of ours, the video node gives the real caption and cover picture;
+    otherwise the object's own title and description are used."""
+    from app.core.config import settings
+    if not settings.meta_page_token or not link:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"https://graph.facebook.com/{settings.meta_graph_version}/",
+                params={"id": link, "fields": "og_object{id,title,description,image}"},
+                headers={"Authorization": f"Bearer {settings.meta_page_token}"},
+            )
+        if not resp.is_success:
+            return None
+        og = (resp.json() or {}).get("og_object") or {}
+    except Exception:
+        return None
+    oid = str(og.get("id") or "")
+    if oid:
+        video = await _fetch_video_context(oid)
+        if video:
+            return video
+    title = (og.get("description") or og.get("title") or "").strip()
+    if not title or _is_generic_title(title):
+        return None
+    image = og.get("image")
+    if isinstance(image, list):
+        image = (image[0] or {}).get("url") if image and isinstance(image[0], dict) else ""
+    return {"title": title[:200], "caption": title[:1500], "permalink": link,
+            "thumb": image if isinstance(image, str) else "", "post_id": "",
+            "source": "opengraph"}
+
+
 def _og(html: str, prop: str) -> str:
     m = re.search(
         rf'<meta\s+property=["\']og:{prop}["\']\s+content=["\']([^"\']*)["\']',
@@ -191,9 +232,16 @@ async def resolve_facebook_link(url: str, redis=None) -> dict | None:
 
     out: dict | None = None
     try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=20.0) as client:
-            resp = await client.get(url, headers={"User-Agent": _CRAWLER_UA})
-            final_url, html = str(resp.url), resp.text
+        # A link the crawler cannot open (a redirect loop, a timeout) is not
+        # the end: Graph is asked about the link itself, below.
+        final_url, html = url, ""
+        try:
+            async with httpx.AsyncClient(follow_redirects=True, timeout=20.0) as client:
+                resp = await client.get(url, headers={"User-Agent": _CRAWLER_UA})
+                final_url, html = str(resp.url), resp.text
+        except Exception as exc:
+            _log.info("shared link fetch failed for %s (%s) — asking Graph", url[:80],
+                      type(exc).__name__)
 
         post_id = _post_id_from_url(final_url)
         if post_id:
@@ -211,6 +259,10 @@ async def resolve_facebook_link(url: str, redis=None) -> dict | None:
             vid = _video_id_from_url(final_url) or _video_id_from_url(_og(html, "url"))
             if vid:
                 out = await _fetch_video_context(vid)
+
+        if out is None and (not html or "/login" in final_url):
+            # Nothing was read, or only a login wall: ask Graph what the link is.
+            out = await _fetch_url_node(url)
 
         if out is None:
             # Someone else's post, or an id we can't read: use the crawler's own
@@ -232,6 +284,14 @@ async def resolve_facebook_link(url: str, redis=None) -> dict | None:
         _log.info("shared link resolve failed for %s: %s", url[:80], exc)
         return None
 
+    try:
+        from app.services import ai_budget
+        await ai_budget.count("link_opened" if out else "link_not_opened",
+                              "video" if ("fb.watch" in url or "/reel" in url or "/videos/" in url
+                                          or "/watch" in url or "/share/v/" in url or "/share/r/" in url)
+                              else "post", 1, redis)
+    except Exception:
+        pass
     if out is None:
         return None
     if redis is not None:
@@ -241,6 +301,22 @@ async def resolve_facebook_link(url: str, redis=None) -> dict | None:
             pass
     _log.info("shared link resolved (%s): %s", out["source"], out["title"][:60])
     return out
+
+
+def recent_link(messages: list | None, last: int = 3) -> str | None:
+    """The Facebook link in one of the customer's last few messages — for the
+    turn whose own words carry none ("This please", sent as a reply to the
+    link they pasted a moment ago)."""
+    mine = [m for m in (messages or []) if isinstance(m, dict) and m.get("role") == "user"]
+    for m in reversed(mine[-last:]):
+        c = m.get("content")
+        if isinstance(c, list):
+            c = " ".join(str(b.get("text") or "") for b in c
+                         if isinstance(b, dict) and b.get("type") == "text")
+        url = find_facebook_link(c if isinstance(c, str) else "")
+        if url:
+            return url
+    return None
 
 
 async def shared_link_context(text: str | None, redis=None) -> str:

@@ -249,3 +249,96 @@ def test_a_shared_post_with_only_a_lead_names_no_product(monkeypatch):
     monkeypatch.setattr("app.agent.runtime._post_identity", fake_identity)
     block = asyncio.run(lp.shared_link_context("see https://www.facebook.com/share/p/D/"))
     assert "OUR RECORDS" not in block
+
+
+# ── Owner, 2026-12-07: "I can't open video — open video moving forward" ──────
+# fb.watch sends even the crawler round a login loop; the fetch raised on the
+# twentieth redirect and Neema was told nothing about the link.
+
+class _Loop:
+    def __init__(self, *a, **k): ...
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    async def get(self, url, headers=None, params=None):
+        raise RuntimeError("Exceeded maximum allowed redirects.")
+
+
+def test_a_video_link_the_crawler_cannot_open_is_asked_of_graph(monkeypatch):
+    monkeypatch.setattr(lp.httpx, "AsyncClient", _Loop)
+    asked = []
+
+    async def url_node(link):
+        asked.append(link)
+        return {"title": "Clergy shirts, cassocks and collars in stock", "caption": "Clergy shirts, "
+                "cassocks and collars in stock", "permalink": "https://www.facebook.com/reel/123456789/",
+                "thumb": "https://x/cover.jpg", "post_id": "123456789", "source": "graph"}
+    monkeypatch.setattr(lp, "_fetch_url_node", url_node)
+    out = asyncio.run(lp.resolve_facebook_link("https://fb.watch/Lm1UNQEwBt/?fs=e"))
+    assert asked == ["https://fb.watch/Lm1UNQEwBt/?fs=e"]
+    assert out["source"] == "graph" and "cassocks" in out["title"]
+    block = asyncio.run(lp.shared_link_context("https://fb.watch/Lm1UNQEwBt/?fs=e"))
+    assert "you CAN see it" in block and "NEVER say you cannot open a link" in block
+
+
+def test_when_graph_cannot_say_either_nothing_is_invented(monkeypatch):
+    monkeypatch.setattr(lp.httpx, "AsyncClient", _Loop)
+
+    async def nothing(link):
+        return None
+    monkeypatch.setattr(lp, "_fetch_url_node", nothing)
+    assert asyncio.run(lp.resolve_facebook_link("https://fb.watch/zzz/")) is None
+    assert asyncio.run(lp.shared_link_context("https://fb.watch/zzz/")) == ""
+
+
+def test_the_url_node_reads_a_video_of_ours_and_discards_a_login_title(monkeypatch):
+    class _Resp:
+        is_success = True
+        def __init__(self, body): self._b = body
+        def json(self): return self._b
+
+    def client_for(body):
+        class _C:
+            def __init__(self, *a, **k): ...
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            async def get(self, url, params=None, headers=None):
+                assert params["id"].startswith("https://fb.watch/")
+                return _Resp(body)
+        return _C
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "meta_page_token", "t", raising=False)
+
+    async def video(vid):
+        return {"title": "Our reel", "caption": "Our reel", "permalink": "p", "thumb": "t",
+                "post_id": vid, "source": "graph"}
+    monkeypatch.setattr(lp, "_fetch_video_context", video)
+    monkeypatch.setattr(lp.httpx, "AsyncClient", client_for({"og_object": {"id": "987654321"}}))
+    assert asyncio.run(lp._fetch_url_node("https://fb.watch/abc/"))["post_id"] == "987654321"
+
+    async def no_video(vid):
+        return None
+    monkeypatch.setattr(lp, "_fetch_video_context", no_video)
+    monkeypatch.setattr(lp.httpx, "AsyncClient", client_for(
+        {"og_object": {"id": "1", "title": "Log in to Facebook"}}))
+    assert asyncio.run(lp._fetch_url_node("https://fb.watch/abc/")) is None
+    monkeypatch.setattr(lp.httpx, "AsyncClient", client_for(
+        {"og_object": {"id": "1", "description": "Silver communion trays", "image": [{"url": "https://x/i.jpg"}]}}))
+    got = asyncio.run(lp._fetch_url_node("https://fb.watch/abc/"))
+    assert got["title"] == "Silver communion trays" and got["thumb"] == "https://x/i.jpg"
+    assert got["source"] == "opengraph"                       # not proven ours
+
+
+def test_this_please_is_still_about_the_link_they_just_pasted():
+    chat = [
+        {"role": "user", "content": "I need all of them"},
+        {"role": "assistant", "content": "Kindly type the names of the items you need."},
+        {"role": "user", "content": [{"type": "text", "text": "https://fb.watch/Lm1UNQEwBt/?fs=e"}]},
+    ]
+    assert lp.find_facebook_link("This please") is None
+    assert lp.recent_link(chat) == "https://fb.watch/Lm1UNQEwBt/?fs=e"
+    assert lp.recent_link([{"role": "assistant", "content": "https://fb.watch/x/"}]) is None
+    old = [{"role": "user", "content": "https://fb.watch/old/"}] + [{"role": "user", "content": "ok"}] * 3
+    assert lp.recent_link(old) is None
+    import inspect
+    from app.agent import runtime
+    assert "recent_link(messages)" in inspect.getsource(runtime.run_turn)
