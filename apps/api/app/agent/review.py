@@ -552,6 +552,50 @@ def amount_claims(text: str, rows: list) -> list[dict]:
     return out
 
 
+def _unit_prices_in_currency(families: dict[str, set[float]], currency: str,
+                             fx: dict | None) -> set[float]:
+    prices = set(families.get(currency, set()))
+    rate = _num((fx or {}).get(currency))
+    if rate:
+        prices.update(round(usd * rate, 2) for usd in families.get("USD", set()))
+    return prices
+
+
+def _promised_unit_prices(row: dict, prices: set[float], promise: dict | None) -> set[float]:
+    from app.services import promotions
+
+    percent = _num((promise or {}).get("percent"))
+    if not percent or percent >= 100 or not promotions.promise_covers(promise, row):
+        return set()
+    return {
+        float(discounted)
+        for price in prices
+        if (discounted := promotions.offer_price({"percent": percent}, price)) is not None
+    }
+
+
+def _unverified_after_promise(amounts: list[float], answer: str, seen: list,
+                              fx: dict | None, promise: dict) -> list[float]:
+    rows = [row for row in seen or [] if isinstance(row, dict) and row.get("name")]
+    verified: set[float] = set()
+    unsupported: set[float] = set()
+    for claim in amount_claims(answer, rows):
+        amount, row = claim["v"], claim["row"]
+        if amount not in amounts:
+            continue
+        if row is None or claim["role"] not in ("item", "each"):
+            unsupported.add(amount)
+            continue
+        prices = _unit_prices_in_currency(_family_figures(row), claim["fam"], fx)
+        if any(_close(amount, p) for p in _promised_unit_prices(row, prices, promise)):
+            verified.add(amount)
+        else:
+            unsupported.add(amount)
+    # The figure pool deduplicates numbers. An offer only explains its own
+    # claim, so every occurrence of that number must be backed by the grant.
+    return [amount for amount in amounts if amount not in verified or amount in unsupported]
+
+
 _TEAM_MARK = "[TEAM — a human colleague sent this]"
 
 
@@ -583,42 +627,15 @@ def misbound_figures(answer: str, seen: list, comment: str = "",
             for c in amount_claims(line.split(_TEAM_MARK, 1)[1], rows):
                 if c["row"] is not None and c["role"] in ("item", "each"):
                     earlier.append((str(c["row"].get("name")), c["fam"], c["v"]))
-    # the offer this customer was actually granted, as recorded (promotions.granted_promise)
-    pct = 0.0
-    try:
-        pct = float((promise or {}).get("percent") or 0)
-    except (TypeError, ValueError):
-        pct = 0.0
     named_all = products_named(answer, rows)
     out: list[str] = []
 
     def _unit(row: dict, fam: str) -> set[float] | None:
-        """This row's unit prices IN that currency: the hub's own, the USD
-        price at the verified rate for a currency they asked for, and the
-        recorded offer on either. None when nothing can say — the amount is
-        then left to the pool."""
-        f = fams_of[id(row)]
-        out_: set[float] = set(f.get(fam, set()))
-        try:
-            rate = float((fx or {}).get(fam) or 0)
-        except (TypeError, ValueError):
-            rate = 0.0
-        if rate > 0:
-            out_ |= {round(u * rate, 2) for u in f.get("USD", set())}
-        if not out_:
+        """Hub unit prices and recorded offer prices in the claimed currency."""
+        prices = _unit_prices_in_currency(fams_of[id(row)], fam, fx)
+        if not prices:
             return None
-        if pct > 0:
-            try:
-                from app.services import promotions as _promo
-                if _promo.promise_covers(promise, row):
-                    for u in list(out_):
-                        off = _promo.offer_price({"percent": pct, "name": (promise or {}).get("name") or "",
-                                                  "scope": "all"}, u)
-                        if off is not None:
-                            out_.add(round(float(off), 2))
-            except Exception:
-                pass
-        return out_
+        return prices | _promised_unit_prices(row, prices, promise)
 
     def _units_all(fam: str, skip: dict | None = None) -> set[float]:
         acc: set[float] = set()
@@ -1930,6 +1947,8 @@ def rule_findings(comment: str, answer: str, seen: list,
         | {round(v, 2) for v in money_figures(comment)}
     bad = unverified_figures(answer, seen, comment, known_figures, facts=facts, fx=fx,
                              currency=currency)
+    if bad and promise:
+        bad = _unverified_after_promise(bad, answer, seen, fx, promise)
     if bad:
         looked = ", ".join(f"{p.get('name')} (KES {p.get('price')} / USD {p.get('price_usd')})"
                            for p in (seen or [])[:6]) or "no hub row was looked up"

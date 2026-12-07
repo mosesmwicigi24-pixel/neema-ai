@@ -397,26 +397,62 @@ def test_at_the_gate_the_right_replies_of_the_second_review_pass_untouched(monke
     assert (reply, outcome, held) == (draft, "pass", [])
 
 
-def test_at_the_gate_a_recorded_offer_is_read_from_the_record(monkeypatch):
+@pytest.mark.parametrize("include_previous_quote", [True, False])
+def test_at_the_gate_a_recorded_offer_is_read_from_the_record(monkeypatch, include_previous_quote):
     async def promise(redis, channel, key):
-        return {"name": "Advent offer", "percent": 10, "at": "2026-12-01"}
+        return {"name": "Advent offer", "percent": 10, "at": "2026-12-01",
+                "scope": "products", "covers": [GOLD["sku"]]}
+
     from app.services import promotions
     monkeypatch.setattr(promotions, "granted_promise", promise)
     said = "Yes, the Golden Communion Tray is still USD 198 for you."
-    chat = [{"role": "user", "content": "any offer on the golden communion tray?"},
+    chat = [{"role": "user", "content": "ok, is that still the price?"}]
+    if include_previous_quote:
+        chat[:0] = [
+            {"role": "user", "content": "any offer on the golden communion tray?"},
             {"role": "assistant", "content": "With the Advent offer the Golden Communion Tray is USD 198."},
-            {"role": "user", "content": "ok, is that still the price?"}]
+        ]
     reply, held, outcome = _gate(monkeypatch, said, "SHOULD NOT BE USED", reviewer_ok=True,
                                  comment="ok, is that still the price?", transcript=chat)
     assert (reply, outcome, held) == (said, "pass", [])
 
-    # the same chat with nothing on record: the earlier line alone does not carry it
     async def nothing(redis, channel, key):
         return None
+
     monkeypatch.setattr(promotions, "granted_promise", nothing)
-    reply, held, outcome = _gate(monkeypatch, said, "The Golden Communion Tray is $220.", reviewer_ok=True,
+    list_price = "The Golden Communion Tray is $220."
+    reply, held, outcome = _gate(monkeypatch, said, list_price, reviewer_ok=True,
                                  comment="ok, is that still the price?", transcript=chat)
-    assert (reply, outcome) == ("The Golden Communion Tray is $220.", "rewritten")
+    assert (reply, outcome, held) == (list_price, "rewritten", [])
+
+
+@pytest.mark.parametrize("draft", [
+    "The Golden Communion Tray is KES 198.",
+    "The Golden Communion Tray is USD 198. The Silver Communion Tray is also USD 198.",
+])
+def test_at_the_gate_a_recorded_offer_cannot_explain_another_amount_claim(monkeypatch, draft):
+    async def promise(redis, channel, key):
+        return {"name": "Advent offer", "percent": 10, "at": "2026-12-01",
+                "scope": "products", "covers": [GOLD["sku"]]}
+
+    from app.services import promotions
+    monkeypatch.setattr(promotions, "granted_promise", promise)
+    right = "The Golden Communion Tray is USD 198 for you."
+    reply, held, outcome = _gate(monkeypatch, draft, right, reviewer_ok=True)
+    assert (reply, outcome, held) == (right, "rewritten", [])
+
+
+def test_at_the_gate_a_grant_for_another_item_does_not_support_a_quote(monkeypatch):
+    async def promise(redis, channel, key):
+        return {"name": "Advent offer", "percent": 10, "at": "2026-12-01",
+                "scope": "products", "covers": [SILVER["sku"]]}
+
+    from app.services import promotions
+    monkeypatch.setattr(promotions, "granted_promise", promise)
+    right = "The Golden Communion Tray is USD 220."
+    reply, held, outcome = _gate(monkeypatch, "The Golden Communion Tray is USD 198.", right,
+                                 reviewer_ok=True)
+    assert (reply, outcome, held) == (right, "rewritten", [])
 
 
 def test_at_the_gate_a_cart_line_for_another_item_does_not_carry_a_wrong_price(monkeypatch):
