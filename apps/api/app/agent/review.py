@@ -2277,6 +2277,7 @@ def tools_text(tool_results: list | None, limit: int = 6) -> str:
 # The reviewer's window (audit, 2026-11-05): 8 turns of 260 characters could
 # not see the colours a customer gave seven turns back, so "never re-ask a
 # detail they already gave" had nothing to compare against. 16 turns of 400.
+TURN_NOTES_MARK = "\nTHIS TURN'S NOTES: "   # runtime appends the turn's notes after this
 HOUSE_FACTS_CHARS = 11000      # a market block is 6,600-8,000; the turn's notes ride after it
 REVIEW_TURNS = 16
 REVIEW_TURN_CHARS = 400
@@ -2384,30 +2385,59 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
         "11. PROMISE ONLY — it only promises to check, confirm or come back when the "
         "answer (a price, a row, a fact) is already in the rows or the conversation.\n"
         "PASS otherwise. Never fail for tone, warmth, length or emoji.\n\n"
-        + (f"The post is about: {post_product or (post_caption or '')[:200] or 'unknown'}\n"
-           if mode == "comment" else "")
+    )
+    post_lines = (
+        (f"The post is about: {post_product or (post_caption or '')[:200] or 'unknown'}\n"
+         if mode == "comment" else "")
         + ("" if campaign or not (post_product or post_caption) else
            "This post is NOT a campaign or giveaway: a product sold 'as a gift' is sold, never "
-           "given away.\n")
-        + (("WHAT THE COLLEAGUE WAS TOLD — our standing facts for this customer's market and "
-            "this turn's notes. A statement in the draft that AGREES with these is supported: "
-            "never fail it as invented, unsupported or a wrong figure. They are facts to check "
-            "against, not rules for you to enforce (their advice on tone and order of steps is "
-            "not yours to judge):\n" + house_facts[:HOUSE_FACTS_CHARS] + "\n\n")
-           if house_facts and settings.review_house_facts else "")
-        + f"Hub rows the colleague looked up ({currency}):\n{rows_text(seen, currency)}\n"
+           "given away.\n"))
+    facts_head = (
+        "WHAT THE COLLEAGUE WAS TOLD — our standing facts for this customer's market and "
+        "this turn's notes. A statement in the draft that AGREES with these is supported: "
+        "never fail it as invented, unsupported or a wrong figure. They are facts to check "
+        "against, not rules for you to enforce (their advice on tone and order of steps is "
+        "not yours to judge):\n")
+    facts = (house_facts[:HOUSE_FACTS_CHARS]
+             if house_facts and settings.review_house_facts else "")
+    rest = (
+        f"Hub rows the colleague looked up ({currency}):\n{rows_text(seen, currency)}\n"
         + (f"Other tool results this turn:\n{other}\n" if other else "")
         + (f"The conversation so far (last turns):\n{convo}\n" if convo else "")
         + f'Customer\'s message: "{" ".join((comment or "").split())[:400]}"\n'
         f'Draft reply: "{" ".join((answer or "").split())[:900]}"\n'
         "Answer with the one line only."
     )
+    # THE PART THAT REPEATS (cost, 2026-12-08). The check list and a market's
+    # standing facts are the same words for every reply in that market; since
+    # the reviewer was given the facts they are most of what it reads, at full
+    # price each time. They go first, as one block the API may keep for an hour
+    # and read back at a tenth of the price; what belongs to this reply alone
+    # (the post, this turn's notes, the rows, the conversation, the draft)
+    # follows. The same words reach the reviewer; only their order changes.
+    # REVIEW_CACHE_PREFIX=false sends the prompt exactly as before.
+    standing, _mark, notes = facts.partition(TURN_NOTES_MARK)
+    if settings.review_cache_prefix and standing:
+        head = prompt + facts_head + standing + "\n\n"
+        tail = (post_lines
+                + (f"This turn's notes, also what the colleague was told: {notes}\n\n"
+                   if notes else "")
+                + rest)
+    else:
+        head = ""
+        tail = prompt + post_lines + ((facts_head + facts + "\n\n") if facts else "") + rest
     try:
         from app.agent.runtime import build_llm
         llm = build_llm(model=_reviewer_model(comment, answer), purpose="reviewer", cache=False)
+        if head and getattr(llm, "accepts_cache_blocks", False):
+            content = [{"type": "text", "text": head,
+                        "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+                       {"type": "text", "text": tail}]
+        else:
+            content = head + tail
         resp = await llm.complete(
             system="You verify a shop's replies before they are sent. One line only, in the shape asked.",
-            messages=[{"role": "user", "content": prompt}], tools=[])
+            messages=[{"role": "user", "content": content}], tools=[])
         return parse_verdict(resp.text or "")
     except Exception as exc:
         _log.info("reply reviewer unavailable: %s", exc)
