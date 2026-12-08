@@ -25,3 +25,21 @@ export function splitEvidence(rows: PaymentEvidence[]) {
     });
     return {paid, pending};
 }
+
+export function hubStatus(row: PaymentEvidence) {
+    switch (row.review_state) {
+        case "refunded": return "Refunded";
+        case "cancelled": return "Cancelled";
+        case "unavailable": return "Check unavailable";
+        case "partial": return "Part paid";
+        case "awaiting": return "Awaiting confirmation";
+        default: return row.order ? "Fully paid" : row.reference ? "Awaiting confirmation" : "Order not linked";
+    }
+}
+
+// Never infer fulfilment from the payment. Unknown states stay visible.
+export function dispatchPriority(row: PaymentEvidence) {
+    if (!row.order || row.review_state) return 2;
+    if (["Delivered", "Completed", "Dispatched", "Shipped"].includes(row.fulfillment ?? "")) return 2;
+    return row.fulfillment === "Ready" ? 0 : 1;
+}

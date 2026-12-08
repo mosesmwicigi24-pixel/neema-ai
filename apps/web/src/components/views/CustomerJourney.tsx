@@ -3,6 +3,7 @@ import { BadgeCheck, ChevronDown, Clock3, History, Landmark, MessageCircle, Spar
 import type { Message } from "@/types";
 import type { ApiActivityEvent, PaymentEvidence } from "@/lib/api";
 import { templatePreview } from "@/lib/messageKinds";
+import { hubStatus } from "@/lib/inboxEvidence";
 import { journeyEntries } from "@/lib/customerJourney";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import s from "./SunriseInbox.module.css";
@@ -21,10 +22,11 @@ export function EvidenceDetail({ row }: { row: PaymentEvidence }) {
                 <p>Total {row.currency} {row.amount}{row.fulfillment && " · " + row.fulfillment}</p>
             </>}
         </div>
-        <div><strong><Landmark size={14}/>Hub verification</strong>
-            <p>{row.order ? "Staff confirmed in Hub" : "No matching confirmation in these results"}</p>
+        <div><strong><Landmark size={14}/>Hub status</strong>
+            <p>{hubStatus(row)}</p>
             <span>{row.order ? [row.currency, row.confirmed_amount ?? row.amount].filter(Boolean).join(" ") : description(row)}</span>
-            {row.order && <p>{row.methods?.join(" + ")}</p>}
+            {row.review_state === "partial" && <p>{row.currency} {row.confirmed_amount} confirmed · Balance {row.currency} {row.balance}</p>}
+            {row.methods && <p>{row.methods.join(" + ")}</p>}
         </div>
     </div>;
 }
@@ -36,7 +38,7 @@ export function ThreadPayments({ rows, partial }: { rows: PaymentEvidence[]; par
     const Icon = paid ? BadgeCheck : Clock3;
     return <div className={s.paymentStrip} data-paid={paid}>
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            <Icon size={16}/><span>{paid ? "Hub confirmed · " + rows[0].order : "Payment reported · Awaiting confirmation"}
+            <Icon size={16}/><span>{paid ? "Hub confirmed · " + rows[0].order : "Payment reported · " + hubStatus(rows[0])}
                 {partial && <small className="block text-[11px] font-normal">Partial list</small>}</span>
             <b>{expanded ? "Close" : "Review"}{rows.length > 1 && " (" + rows.length + ")"}</b><ChevronDown size={14}/>
         </button>

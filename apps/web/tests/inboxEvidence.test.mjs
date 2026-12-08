@@ -32,3 +32,19 @@ test("never infer staff confirmation for offline or partial claims from an older
         assert.deepEqual(splitEvidence([{...claim, review_state}]), {paid:[],pending:[]});
     }
 });
+
+import { hubStatus, dispatchPriority } from "../src/lib/inboxEvidence.ts";
+
+test("staff see independent payment and fulfilment states", () => {
+    assert.equal(hubStatus({...paid, fulfillment:"Processing"}), "Fully paid");
+    assert.equal(hubStatus({...claim, fulfillment:"Shipped"}), "Awaiting confirmation");
+    assert.equal(hubStatus({...claim, reference:null}), "Order not linked");
+    for (const [review_state, label] of Object.entries({partial:"Part paid",refunded:"Refunded",
+        cancelled:"Cancelled", unavailable:"Check unavailable", awaiting:"Awaiting confirmation"})) {
+        assert.equal(hubStatus({...paid, review_state}), label);
+        assert.equal(dispatchPriority({...paid, review_state}), 2);
+    }
+    const order = ["Dispatched","Ready","Shipped","Processing","Delivered","Completed"]
+        .map(fulfillment => ({...paid, fulfillment})).sort((a,b)=>dispatchPriority(a)-dispatchPriority(b));
+    assert.deepEqual(order.map(r=>r.fulfillment),["Ready","Processing","Dispatched","Shipped","Delivered","Completed"]);
+});

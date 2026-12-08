@@ -1050,6 +1050,7 @@ interface ConversationsViewProps extends SharedViewProps {
     // server pages returned — that, not the cache, is what the list shows.
     inbox?: Inbox;
     canSeePayments?: boolean;
+    canManageOrders?: boolean;
     /** Tells the page a chat is open on a phone, so it can drop its own
      *  "Neema · Inbox" bar and give the conversation that row. */
     onMobileThreadOpen?: (open: boolean) => void;
@@ -1101,6 +1102,7 @@ export function ConversationsView({
     freshLoaded,
     inbox,
     canSeePayments = false,
+    canManageOrders = false,
     onMobileThreadOpen,
 }: ConversationsViewProps): React.ReactElement {
     // Preserve a readable thread alongside the workspace rail and chat list.
@@ -2997,7 +2999,7 @@ export function ConversationsView({
             </div>
 
             <InboxHealth inbox={inbox}/>
-            {paymentView ? <PaymentList key={queue} payments={payments} paid={queue === "paid"}
+            {paymentView ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} paid={queue === "paid"}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}/> : <>
             {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
                 "Unread requests for help and due follow-ups"}</div>}
