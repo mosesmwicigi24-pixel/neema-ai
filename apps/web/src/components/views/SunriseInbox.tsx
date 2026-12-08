@@ -125,6 +125,7 @@ interface PaymentPage {
     agent: string;
     items: PaymentEvidence[];
     incomplete: boolean;
+    unchecked?: number | null;
     before: number | null;
     error?: boolean;
     loading?: boolean;
@@ -141,7 +142,7 @@ export function usePayments(agent: string | undefined, open: boolean) {
             const page = await conversationsApi.paymentReview(open, previous?.before ?? undefined);
             if (request !== sequence.current) return;
             set({agent, items:[...(previous?.items ?? []), ...page.items], before:page.before,
-                incomplete:page.incomplete || !!previous?.incomplete});
+                unchecked:page.unchecked, incomplete:page.incomplete || !!previous?.incomplete});
         } catch {
             // Do not display a stale approval after a failure or an access change.
             if (request === sequence.current) set({agent, items:[], before:null, incomplete:true, error:true});
@@ -161,7 +162,7 @@ export function usePayments(agent: string | undefined, open: boolean) {
     const current = data?.agent === agent ? data : undefined;
     const lists = useMemo(() => splitEvidence(current?.items ?? []), [current]);
     return {...lists, incomplete: current?.incomplete ?? true, loading: !current || current.loading,
-        error: current?.error, more: !!current?.before,
+        unchecked:current?.unchecked, error: current?.error, more: !!current?.before,
         moreOrders: () => { if (current?.before && !current.loading) void read(current); },
         refresh: () => void read()};
 }
@@ -239,8 +240,10 @@ export function PaymentList({payments, paid, search, channel, open}: {
             <button onClick={()=>sort(!reverse)}><ArrowDownWideNarrow size={15}/>{reverse?"Oldest":"Newest"} first</button>
         </div>
         {!payments.loading && (payments.incomplete || payments.error) && <div role="status" className={s.warning}>
-            {payments.error ? "Couldn’t load payment records." : "Some orders couldn’t be verified. Lists may be incomplete."}
-            <button onClick={payments.refresh}>Retry</button></div>}
+            {payments.error ? "Couldn’t load payment records." : payments.unchecked
+                ? (payments.unchecked === 1 ? "1 Hub order still to check. " : payments.unchecked+" Hub orders still to check. ") + "Partial list."
+                : "Some orders couldn’t be verified. Lists may be incomplete."}
+            <button onClick={payments.refresh}>{payments.unchecked ? "Refresh" : "Retry"}</button></div>}
         {payments.more && <button className={s.load} disabled={payments.loading} onClick={payments.moreOrders}>Check older Hub orders · partial list</button>}
         {!groups.size && !payments.more && !payments.incomplete && !payments.loading && !payments.error && <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
         {[...groups].map(([person, entries])=>{

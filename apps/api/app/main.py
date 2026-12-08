@@ -498,10 +498,15 @@ async def lifespan(app: FastAPI):
     from app.services import recovery_jobs as _recovery
     app.state._recovery_task = _asyncio.create_task(_recovery.loop(app.state.redis))
 
-    yield
-
-    # Shutdown
-    await app.state.redis.aclose()
+    # Keep slow historical lookups off the polling and customer delivery paths.
+    from app.services import inbox_payments
+    discovery = _asyncio.create_task(inbox_payments.discovery_loop(app.state.redis))
+    try:
+        yield
+    finally:
+        discovery.cancel()
+        await _asyncio.gather(discovery, return_exceptions=True)
+        await app.state.redis.aclose()
 
 
 # ── App ───────────────────────────────────────────────────────────────────────

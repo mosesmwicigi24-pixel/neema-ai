@@ -472,7 +472,7 @@ export const conversationsApi = {
 
     /** Every inbox badge, counted by the server over ALL conversations. */
     paymentReview: (verify: boolean, before?: number) =>
-        get<{items: PaymentEvidence[]; incomplete: boolean; before: number | null}>(
+        get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null}>(
             `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`),
     summary: () => get<InboxSummary>(`/admin/conversations/summary`),
 
