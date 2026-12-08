@@ -253,6 +253,9 @@ async def process(db, redis, eid: str) -> dict:
                     if _ok and _new:
                         detail["payment_first_seen_here"] = paid_id
             await _save(db, eid, effect=effect, effect_detail=_plain(detail))
+            if applied["match"] == "exact" and not applied["stale"]:
+                from app.services.inbox_payments import invalidate_order
+                await invalidate_order(redis, applied["order"])
 
         known = etype in he.CELEBRATE or etype in he.ESCALATE
         if effect == "stale" or not known:

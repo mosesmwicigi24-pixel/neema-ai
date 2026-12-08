@@ -138,3 +138,27 @@ def test_hub_display_fields_are_brief_and_do_not_leak_payment_details():
         "confirmed_amount": "225.00", "products": ["2 × Tray · Gold"],
         "methods": ["I&M Paybill", "M-Pesa"], "fulfillment": "Dispatched"}
     assert review._desk_fields(order()) == {}
+
+
+def test_only_staff_approved_deposits_surface_as_partial_and_never_as_paid():
+    data = order()
+    data.update(payment_status="deposit")
+    data["payments"][0].update(counted_amount="70.25", payment_method="mpesa")
+    assert review.approval(data, 42, "BH-42") is None
+    result = review._review_detail(data, 42, "BH-42")
+    assert result["review_state"] == "partial" and result["balance"] == "149.75"
+    assert result["confirmed_amount"] == "70.25" and result["methods"] == ["M-Pesa"]
+    data["payments"][0].update(approved_by=None)
+    assert review._review_detail(data, 42, "BH-42") is None
+    with pytest.raises(ValueError):
+        review._review_detail({**data, "status": "cancelled"}, 43, "BH-42")
+
+
+def test_unpaid_order_shows_products_without_implying_staff_approval():
+    data = {**order(), "payment_status": "pending", "status": "processing",
+            "items": [{"product_name": "Tray", "quantity": 1}]}
+    assert review._review_detail(data, 42, "BH-42") == {
+        "review_state": "awaiting", "currency": "USD", "amount": "220.00",
+        "products": ["1 × Tray"], "fulfillment": "Processing"}
+    data["payment_status"] = "cancelled"
+    assert review._review_detail(data, 42, "BH-42") == {"review_state": "cancelled"}
