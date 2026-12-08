@@ -577,9 +577,6 @@ function ScoreBar({ score }: { score: number }) {
                     style={{ width: `${score}%` }}
                 />
             </div>
-            <span className="text-xs font-semibold text-stone-600 w-6 text-right">
-                {score}
-            </span>
         </div>
     );
 }
@@ -1561,16 +1558,7 @@ export function CustomerSidebar({
                                 )}
                             </div>
                         )}
-                        <div className="text-xs text-stone-400 font-mono flex items-center gap-1.5">
-                            {profile.country_iso && (
-                                <img
-                                    src={`https://flagcdn.com/${profile.country_iso.toLowerCase()}.svg`}
-                                    alt={profile.country || profile.country_iso}
-                                    title={profile.country || undefined}
-                                    className="inline-block rounded-sm"
-                                    style={{ width: 16, height: 12, objectFit: "cover" }}
-                                />
-                            )}
+                        <div className="mt-1 text-xs text-stone-600 dark:text-stone-300 tabular-nums break-words">
                             <span>{formatPhone(
                                 (profile.phone || "").replace(/\D/g, "").length >= 7
                                     ? profile.phone!
@@ -1590,7 +1578,7 @@ export function CustomerSidebar({
                                 confidence on hover (services/geography) */}
                             {profile.country_iso && (
                                 <span
-                                    className="inline-flex items-center gap-1 text-[10px] text-stone-500 cursor-default select-none"
+                                    className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-300 cursor-default select-none"
                                     title={geoTitle(
                                         profile.geo?.decision,
                                         profile.country ?? profile.country_iso,
@@ -1602,7 +1590,7 @@ export function CustomerSidebar({
                                             `https://flagcdn.com/w20/${profile.country_iso.toLowerCase()}.png`
                                         }
                                         alt={profile.country_iso}
-                                        className="w-4 h-4 rounded-sm object-cover border border-stone-200 shadow-sm"
+                                        className="w-4 h-3 rounded-sm object-cover"
                                     />
                                     <span>
                                         {countryFullName(
@@ -1640,10 +1628,10 @@ export function CustomerSidebar({
 
                 <div className="mb-2">
                     <div className="flex justify-between mb-1">
-                        <span className="text-[10px] text-stone-400 font-medium">
-                            Lead Score
+                        <span className="text-[11px] text-stone-600 dark:text-stone-300 font-medium">
+                            Lead score
                         </span>
-                        <span className="text-[10px] text-stone-500">
+                        <span className="text-xs font-semibold tabular-nums text-stone-700 dark:text-stone-200">
                             {computedScore}/100
                         </span>
                     </div>

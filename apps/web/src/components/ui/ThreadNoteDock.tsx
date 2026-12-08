@@ -44,13 +44,14 @@ const LABEL_LOOK: Record<string, string> = {
 };
 
 export function ThreadNoteDock({
-    convId, notes, editSignal, onUseLine,
+    convId, notes, editSignal, onUseLine, hasNoteShortcut,
 }: {
     convId: string;
     /** The thread's internal-note rows (isNote), any order. */
     notes: NoteLike[];
     /** Bumped by the header's Note button: open straight into editing. */
     editSignal: number;
+    hasNoteShortcut?: boolean;
     /** Put a line (the brief's "Say") into the reply box; absent when there is no reply box. */
     onUseLine?: (text: string) => void;
 }) {
@@ -436,6 +437,10 @@ export function ThreadNoteDock({
             </div>
         </div>
     );
+
+    // The action row already offers Note. Keep the dock for existing notes,
+    // drafts, load errors and the editor, even if the message history is empty.
+    if (hasNoteShortcut && empty && !open && !editing && !loadFailed) return null;
 
     // The bar keeps its place in the layout; the panel rises over the chat
     // from it, so opening never shoves the conversation around.

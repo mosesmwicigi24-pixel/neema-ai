@@ -1,11 +1,11 @@
 @font-face { font-family: "Neema Manrope"; src: url("/fonts/manrope-latin.woff2") format("woff2"); font-display: swap; font-weight: 200 800 }
-.inbox,.compact,.threadHead,.sunBar {
+.inbox,.compact,.threadHead,.sunBar,.focus {
     --ink:#18332b; --muted-ink:#536b63; --line:#e4ebe6; --paper:#fff;
     --subtle:#f3f6f4; --teal:#007761; --amber:#9e4c00; --peach:#fff0d6;
     font-family:"Neema Manrope","Manrope",system-ui,sans-serif; color:var(--ink);
     background:var(--paper); container-type:inline-size;
 }
-:global(.dark) .inbox,:global(.dark) .compact,:global(.dark) .threadHead,:global(.dark) .sunBar {
+:global(.dark) .inbox,:global(.dark) .compact,:global(.dark) .threadHead,:global(.dark) .sunBar,:global(.dark) .focus {
     --ink:#f3faf6; --muted-ink:#b2c7c2; --line:#314359; --paper:#101b30;
     --subtle:#1d2c41; --teal:#57e8bc; --amber:#ffbf60; --peach:#432f1d;
 }
@@ -170,7 +170,7 @@
 .detail em {color:var(--tone);font-size:12px;font-weight:600;font-style:normal;gap:5px}
 .when {color:var(--tone);font-size:12px;font-weight:600;display:grid;justify-items:end;gap:14px}
 .record {margin-bottom:10px;background:var(--subtle);padding:12px;border-radius:12px;overflow-wrap:anywhere}
-.record p {margin-top:5px}
+
 @container (max-width:355px) {
     .mast,.filters {padding-inline:7px}
     .tabs button span {font-size:11.5px;gap:2px}
@@ -212,15 +212,15 @@
 .stage[data-stage=contacted]::before {background:#409bf2}
 .stage:is([data-stage=proposal],[data-stage=negotiation])::before {background:#9270f6}
 .stage[data-stage=lost]::before {background:#ef5757}
-.threadActions {display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-block:auto;margin-left:auto}
+.threadActions {display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px;flex:none;padding:6px 14px;background:var(--paper);border-top:1px solid var(--line)}
 .threadHead .more {color:var(--ink);border:1px solid var(--line);border-radius:12px;width:36px;height:36px;display:grid;place-items:center}
 .threadHead .more:hover {background:var(--subtle)}
 .threadActions:empty {display:none}
 @media (max-width:767px) {
-    .threadHead {padding:8px;gap:6px 3px}
+    .threadHead {padding:10px 8px;gap:8px 3px}
     .identity {gap:5px 10px;flex-basis:0}
-    .identity .facts {grid-column:1/-1}
-    .threadActions {width:100%;padding:0 4px}
+    .identity .facts {grid-column:2}
+    .threadActions {width:100%;padding:4px 8px}
 }
 @media (max-width:767px) {
     .handler .by {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -239,7 +239,7 @@
 .health {padding:6px 12px;gap:7px;font-size:12px;background:#fff1d6;color:#804400;line-height:1.35;flex:none}
 .health svg {flex:none}
 .health button {font-weight:700;margin-left:auto;min-height:32px;text-decoration:underline}
-.stats {flex-basis:100%;flex-wrap:wrap;gap:3px 14px;color:var(--muted-ink);font-size:12px;line-height:1.45}
+.stats {flex-wrap:wrap;gap:7px 0;color:var(--muted-ink);font-size:12px;line-height:1.45}
 .stats b {color:var(--ink);font-weight:650}
 .stats:empty {display:none}
 .claim {font-size:11px;font-weight:650;color:#874500;background:#ffedcd;border-radius:6px;padding:2px 5px}
@@ -248,7 +248,7 @@
 .threadActions {width:100%;justify-content:flex-end}
 .shortcut:last-of-type,.shortcut:has(+button:not(.shortcut)) {margin-right:auto}
 @media (max-width: 370px) {
-    .threadActions {gap:4px;padding-inline:0}
+    .threadActions {gap:4px;padding-inline:5px}
     .threadActions > button:not(.shortcut) {padding-inline:7px!important}
     .stats {font-size:11.5px;gap:2px 8px}
     .shortcut {padding-inline:2px}
@@ -293,4 +293,137 @@ header.sunBar {
     .sunBar .heading {gap:6px}
     .sunBar > div:last-child button {width:36px}
     .sunBar::before {background-position:10px 6px;background-repeat:no-repeat}
+}
+
+/* Focus adapts to the thread width, including when the CRM is pinned. */
+.focus {container-name:focus}
+.focus .threadHead {align-items:center;gap:10px}
+.focus .identity {flex:1 1 0;gap:5px 12px}
+.focus .identity .photo {grid-row:1/3}
+.focus .customerName {font-weight:750;letter-spacing:-.25px}
+.focus .stats {order:0;align-items:center;justify-content:center;font-size:11.5px;overflow-wrap:anywhere;max-width:100%;font-variant-numeric:tabular-nums}
+.focus .stats span {display:grid;text-align:center;gap:3px;padding-inline:14px;flex:1 1 auto}
+.focus .stats span+span {border-left:1px solid var(--line)}
+.focus .stats b {font-size:14px;font-weight:750}
+.focus .threadActions button {font-family:inherit;font-weight:650}
+.focus .shortcut[aria-pressed=true] {background:var(--subtle);border-radius:8px}
+.focus .threadHead > .identity + div:not(.stats) {order:2}
+@container focus (min-width:740px) {
+    .threadHead {padding:16px 22px}
+    .focus .stats {max-width:49%}
+    .customerName {font-size:17px}
+}
+@container focus (max-width:739px) {
+    .focus .stats:not(:empty) {flex-basis:100%;padding-top:10px;border-top:1px solid var(--line);order:3}
+    .focus .stats span {padding-inline:6px}
+    .focus .stats:has(span:only-child) {flex-basis:auto;order:0;border:0;padding-top:0}
+}
+@container focus (max-width:480px) {
+    .focus .threadHead {padding:10px 8px;gap:9px 3px}
+    .focus .identity {gap:4px 9px}
+    .focus .stats:has(span:only-child) {flex-basis:100%;order:3;justify-content:flex-start;padding:0 0 0 4px}
+    .focus .stats span:only-child {display:flex;gap:7px;align-items:center}
+    .focus .stats b {font-size:13px}
+    .focus .threadActions {padding:4px 7px;gap:5px}
+    .focus .threadActions button {min-height:39px;font-size:12px}
+}
+@container focus (max-width:365px) {
+    .focus .threadActions {gap:3px;padding-inline:4px}
+    .focus .threadActions button {font-size:11.5px}
+    .focus .shortcut {padding-inline:3px}
+    .focus .threadHead .back,.focus .threadHead .more {width:30px}
+    .focus .stats span {padding-inline:4px}
+}
+.paymentStrip {flex:none;max-height:34%;overflow:auto;background:var(--paper);font-size:12px}
+.paymentStrip>button {width:100%;display:flex;align-items:center;gap:8px;padding:9px 14px;min-height:40px;text-align:left;font-weight:600;background:var(--peach);color:var(--amber)}
+.paymentStrip[data-paid=true]>button {color:var(--teal);background:var(--subtle)}
+.paymentStrip>button svg {flex:none}
+.paymentStrip>button b {margin-left:auto;white-space:nowrap}
+.paymentStrip>button[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.reviewList section {padding:11px 16px;border-bottom:1px solid var(--line)}
+.reviewList time,.record>b {font-size:11.5px;color:var(--muted-ink);font-weight:600}
+.proof {display:grid;align-items:start;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));overflow-wrap:anywhere;margin-block:9px}
+.proof strong {font-size:12px;font-weight:700;color:var(--ink)}
+.proof p {margin-top:4px;white-space:pre-wrap;line-height:1.55;color:var(--ink)}
+.proof span {display:block;color:var(--muted-ink);margin-top:4px}
+/* Preserve the actual conversation below Journey, including scroll & media state. */
+.journey {position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
+.journeyNav,.journeyNav div,.scope,.scope label {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.journeyNav {padding:10px 15px;justify-content:space-between}
+.journeyNav div {background:var(--subtle);padding:3px;border-radius:10px;gap:1px}
+.journeyNav button,.ledger>button,.scope button {color:var(--teal);font-size:12px;font-weight:650;min-height:36px}
+.journeyNav div button {padding-inline:12px;color:var(--muted-ink);border-radius:8px}
+.journeyNav button[aria-pressed=true] {color:var(--teal);background:var(--paper);box-shadow:0 1px 3px #001d1917}
+.scope {padding:0 16px 10px;font-size:11.5px;color:var(--muted-ink);border-bottom:1px solid var(--line);gap:5px 14px;max-height:28%;overflow:auto}
+.scope label {cursor:pointer}
+.scope input {accent-color:var(--teal)}
+.ledger {min-height:0;overflow-y:auto;overscroll-behavior:contain;flex:1;padding:10px clamp(12px,4cqw,40px) 15px;overflow-wrap:anywhere;font-size:13px}
+.ledger h3 {color:var(--muted-ink);font-size:12px;font-weight:700;margin:10px 0}
+.event {display:grid;grid-template-columns:65px 30px minmax(0,1fr);gap:11px;position:relative;padding:8px 0 14px}
+.event time {font-size:11px;color:var(--muted-ink);font-variant-numeric:tabular-nums;padding-top:7px}
+.event>span {display:grid;place-items:center;background:var(--subtle);color:var(--teal);border-radius:50%;width:30px;height:30px;position:relative}
+.ledger>div:not(:last-child) .event::before {content:"";position:absolute;top:35px;bottom:-8px;left:90px;border-left:1px solid var(--line)}
+.event article {padding-top:4px;min-width:0}
+.event strong {font-weight:700}
+.event p {font-size:13px;line-height:1.55;color:var(--muted-ink);margin-top:4px;white-space:pre-wrap}
+.event[data-status] article {border-radius:10px;padding:11px 14px}
+.event[data-status=pending] :is(article,span) {background:var(--peach);color:var(--amber)}
+.event[data-status=paid] article {background:var(--subtle);color:var(--teal)}
+.event[data-status] p {color:inherit}
+@container focus (max-width:440px) {
+    .journeyNav {padding:7px 10px}
+    .journeyNav div button {padding-inline:8px}
+    .event {grid-template-columns:52px 26px minmax(0,1fr);gap:7px}
+    .event>span {width:26px;height:26px}
+    .ledger>div:not(:last-child) .event::before {left:71px}
+}
+
+/* A payment row opens its own evidence, never a different order for that person. */
+.headings {display:none}
+.person {display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:3px 11px;align-items:center}
+.person[aria-expanded=true] {background:var(--wash)}
+.person .photo {grid-column:1;grid-row:1/5;align-self:start}
+.detail,.place,.reference,.evidence {grid-column:2;min-width:0;overflow-wrap:anywhere}
+.place:empty {display:none}
+.evidence {color:var(--muted-ink);font-size:12px}
+.when {grid-column:3;grid-row:1/5}
+.record {border-radius:0;padding:13px 15px;margin-bottom:0;border-top:1px solid var(--line)}
+.record button {font-size:12px}
+.inbox[data-desk=true] .heading h1 {font-size:20px}
+.inbox[data-desk=true] .mast {display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:12px 22px}
+.inbox[data-desk=true] .heading {flex:1 0 auto}
+.inbox[data-desk=true] .mast h1 {margin-inline:0}
+.inbox[data-desk=true] .tabs {flex:1 1 540px;max-width:670px}
+.inbox[data-desk=true] .filters {padding:3px 22px 5px}
+.inbox[data-desk=true] .channels {gap:8px}
+.inbox[data-desk=true] .channels button {flex-direction:row;gap:8px;min-height:40px;font-size:12px}
+.inbox[data-desk=true] .channels small {position:static}
+.inbox[data-desk=true] .tabs button {font-size:12px}
+.inbox[data-desk=true] .payments {padding-top:12px}
+@container (min-width:700px) {
+    .payments {padding-inline:22px}
+    .headings,.payments .person {display:grid;grid-template-columns:40px minmax(125px,1.15fr) minmax(90px,.9fr) minmax(100px,1fr) minmax(128px,1.4fr) 62px;align-items:center;gap:12px;padding:14px 12px}
+    .payments .person > * {grid-column:auto;grid-row:auto}
+    .headings {font-size:12px;color:var(--muted-ink);font-weight:700}
+    .headings span:first-child {grid-column:1/3}
+    .place:empty {display:block}
+    .payments .when {gap:5px}
+    .warning {gap:13px}
+    .proof>div+div {border-left:1px solid var(--line);padding-left:18px}
+}
+.proof strong,.recordActions,.recordActions button {display:flex;align-items:center;gap:6px}
+.recordActions {gap:10px;flex-wrap:wrap;margin-top:12px}
+.recordActions button {padding:6px 11px;border:1px solid var(--line);background:var(--paper);border-radius:9px}
+.recordActions button:first-child {background:#174b3c;color:white;border-color:#174b3c}
+.recordActions button:hover {box-shadow:0 0 0 1px var(--teal)}
+.event summary {font-size:12px;cursor:pointer;font-weight:650;margin-top:7px}
+.event .proof {font-size:12px}
+.focus .paymentStrip > button {position:sticky;top:0;z-index:1}
+@container focus (max-width:365px) {
+    .focus textarea[aria-label="Reply"]::placeholder {font-size:12px}
+}
+@container (min-width:700px) {
+    .recordActions {display:grid;grid-template-columns:1fr 1fr;justify-items:start}
+    .recordActions button+button {margin-left:18px}
+    .payments .person[aria-expanded=true] {box-shadow:inset 3px 0 var(--teal);background:color-mix(in srgb,var(--teal) 9%,var(--paper))}
 }
