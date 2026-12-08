@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlarmClock, ArrowDownWideNarrow, BadgeCheck, ChevronRight, Clock3, Hand, LayoutGrid, MessagesSquare, Search, Wallet } from "lucide-react";
+import { AlarmClock, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
-import { conversationsApi, type InboxSummary, type PaymentEvidence } from "@/lib/api";
+import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
-import { countryName } from "@/lib/utils";
-import type { Channel } from "@/types";
+import { countryName, displayName, formatPhone } from "@/lib/utils";
+import type { Inbox } from "@/hooks/useInbox";
+import type { Channel, Conversation } from "@/types";
+import { chatNumber, handlingLabel } from "@/lib/customerFacts";
 import { splitEvidence } from "@/lib/inboxEvidence";
 import s from "./SunriseInbox.module.css";
 
@@ -16,16 +18,107 @@ export type Queue = typeof tabs[number][0];
 export type Owner = "all" | "yours" | "team" | "human";
 export type Read = "all" | "unread" | "read";
 
-export function Country({ iso }: {iso?: string}) {
-    if (!iso || !/^[a-z]{2}$/i.test(iso)) return null;
-    const flag = Array.from(iso.toUpperCase(), c => String.fromCodePoint(127397 + c.charCodeAt(0))).join("");
-    return <span className={s.country}><span aria-hidden>{flag}</span>{countryName(iso)}</span>;
+function Country({ iso, fallback }: {iso?: string | null; fallback?: string | null}) {
+    const code = iso?.trim().toUpperCase();
+    const valid = code && /^[A-Z]{2}$/.test(code);
+    const label = valid ? countryName(code) : fallback?.trim();
+    if (!label) return null;
+    const flag = valid && Array.from(code, c => String.fromCodePoint(127397 + c.charCodeAt(0))).join("");
+    return <span className={s.country}>{flag && <span aria-hidden>{flag}</span>}{label}</span>;
+}
+
+export function CustomerFacts({ conversation, agent, handler = conversation, locked, full }: {
+    conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean;
+}) {
+    // The CRM starts unstaged leads at New. Pickup is channel-specific.
+    const stage = conversation.lead_stage?.trim() || "new";
+    const { label, mine, assigned } = handlingLabel(handler, agent);
+    return <span className={s.facts}>
+        <Country iso={conversation.country_iso} fallback={conversation.country}/>
+        <span className={s.stage} data-stage={stage} title={`Lead stage: ${stage}`}>
+            {stage.replace(/_/g, " ")}
+        </span>
+        <span className={s.handler} data-mine={mine}
+            title={locked ? "This colleague must release or transfer the chat first" : undefined}>
+            {locked ? <LockKeyhole size={13} aria-label="Locked"/> : <UserRound size={13} aria-hidden/>}
+            {full && assigned ? <span><span className={s.by}>Handled by </span>{mine ? "you" : label}</span> : label}
+            {handler.channel !== conversation.channel && <span>· {CHANNEL_CONFIG[handler.channel]?.label || handler.channel}</span>}
+        </span>
+    </span>;
+}
+
+export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
+    conversation: Conversation; agent?: string; locked: boolean; onProfile?: () => void;
+}) {
+    const phone = formatPhone(chatNumber(c));
+    const name = displayName(c.name, phone);
+    const duplicate = phone && name.replace(/\D/g, "") === phone.replace(/\D/g, "") && !/\p{L}/u.test(name);
+    return <div className={s.identity}>
+        <div className={s.photo}>
+            <Avatar name={name} src={c.avatar_url} size={44}/>
+            <ChannelIcon channel={c.channel}/>
+        </div>
+        <div className={s.contact}>
+            {onProfile ? <button className={s.customerName} onClick={onProfile} title="View customer profile">{name}</button>
+                : <strong className={s.customerName}>{name}</strong>}
+            <div className={s.contactLine}>
+                <span>{CHANNEL_CONFIG[c.channel]?.label || c.channel}</span>
+                {phone && !duplicate && <bdi dir="ltr">{phone}</bdi>}
+            </div>
+        </div>
+        <CustomerFacts conversation={c} agent={agent} locked={locked} full/>
+    </div>;
 }
 
 export function ChannelIcon({ channel }: {channel: string}) {
     return <span className={s.icon} data-channel={channel} aria-hidden>
         {channel === "all" ? <LayoutGrid/> : CHANNEL_CONFIG[channel as Channel]?.icon}
     </span>;
+}
+
+export function InboxHealth({ inbox }: { inbox?: Inbox }) {
+    if (!inbox) return null;
+    const { offline, reconnecting, pageError, badgeError, visibleIds } = inbox;
+    if (!offline && !pageError && !badgeError && !reconnecting) return null;
+    const problem = offline ? "Offline" : pageError ? "Couldn’t refresh chats"
+        : badgeError ? "Counts may be out of date" : "Reconnecting to live updates…";
+    return <div className={s.health} role="status">
+        {offline ? <WifiOff size={15}/> : <RefreshCw size={14}/>}
+        <span>{problem}{(offline || pageError) && visibleIds.size > 0 ? " · Showing saved chats" : ""}</span>
+        {(offline || pageError || badgeError) && <button onClick={inbox.refresh}>Retry</button>}
+    </div>;
+}
+
+export function SalesSummary({ id, allowed, panel, usePanel }: {
+    id: string; allowed: boolean; panel?: CustomerGlance; usePanel: boolean;
+}) {
+    const [data, setData] = useState<CustomerGlance | null>(null);
+    const [failed, setFailed] = useState(false);
+    const [retry, setRetry] = useState(0);
+    useEffect(() => {
+        if (!allowed || usePanel) return;
+        let current = true;
+        setFailed(false);
+        setData(null);
+        // Avoid unnecessary Hub reads when staff quickly scroll between chats.
+        const timer = window.setTimeout(() => {
+            conversationsApi.glance(id).then(value => {
+                if (current) setData(value);
+            }).catch(() => { if (current) setFailed(true); });
+        }, 250);
+        return () => { current = false; window.clearTimeout(timer); };
+    }, [id, allowed, usePanel, retry]);
+    const facts = usePanel ? panel : data;
+    if (!allowed) return null;
+    if (!usePanel && failed) return <button className={s.stats} onClick={()=>setRetry(n=>n+1)}>Customer summary unavailable · Retry</button>;
+    if (!facts) return null;
+    const money = (facts.collected ?? []).filter(m => /^[A-Z]{3}$/.test(m.currency) && Number.isFinite(m.amount) && m.amount > 0);
+    const orders = money.reduce((n,m)=>n+m.orders,0);
+    return <div className={s.stats}>
+        {facts.lead_score != null && <span>Lead score <b>{facts.lead_score}/100</b></span>}
+        {orders > 0 && <span>{orders} past purchase{orders === 1 ? "" : "s"}</span>}
+        {money.map(m=><span key={m.currency}>Collected <b>{m.currency} {m.amount.toLocaleString("en-KE",{maximumFractionDigits:2})}</b></span>)}
+    </div>;
 }
 
 interface PaymentPage {
@@ -82,7 +175,9 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
     return <div className={thread ? s.compact : s.mast}>
-        {!thread && <h1>Inbox</h1>}
+        {!thread && <div className={s.heading}><h1>Inbox</h1>
+            {summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
+        </div>}
         <nav className={s.tabs} aria-label="Inbox views">
             {tabs.map(([key,label,Icon]) => {
                 if (!allowed && (key === "paid" || key === "pending")) return null;
@@ -97,8 +192,8 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
     </div>;
 }
 
-export function StatusFilters({read, setRead, owner, setOwner, unread}: {
-    read:Read; setRead:(value:Read)=>void; owner:Owner; setOwner:(v:Owner)=>void; unread:number;
+export function StatusFilters({read, setRead, owner, setOwner, unread, counts}: {
+    read:Read; setRead:(value:Read)=>void; owner:Owner; setOwner:(v:Owner)=>void; unread:number; counts?: InboxSummary["owners"];
 }) {
     return <>
         <div role="group" aria-label="Read status" className={s.read}>
@@ -111,6 +206,7 @@ export function StatusFilters({read, setRead, owner, setOwner, unread}: {
             {(["all","yours","team","human"] as const).map((k,i)=>
                 <button key={k} aria-pressed={owner===k} onClick={()=>setOwner(k)}>
                     {["Everyone","Yours","Your team","Human"][i]}
+                    {k !== "all" && counts && <small>{counts[k] > 999 ? "999+" : counts[k]}</small>}
                 </button>)}
         </div>
     </>;

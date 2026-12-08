@@ -46,11 +46,15 @@ def test_staff_inbox_lists_and_confirmation(env, world, monkeypatch):
                                 summary="Says they have paid", args={"said": "paid_claim"})
             summary = await admin.conversations_summary(db, staff)
             assert [summary[k] for k in ("total", "needs", "due")] == [1, 1, 1]
+            assert summary["owners"] == {"human": 1, "yours": 1, "team": 1}
+            assert summary["human"] == 2
             for where, ids in [({"queue": "needs"}, [mine.id]), ({"queue": "due"}, [theirs.id]),
                                ({"owner": "team"}, [theirs.id]), ({"owner": "yours", "tab": "read"}, []),
                                ({"queue": "due", "channel": "messenger"}, [])]:
                 page = await admin.list_conversations(limit=10, db=db, agent=staff, **where)
                 assert [r["id"] for r in page["items"]] == [str(i) for i in ids]
+                for row in page["items"]:
+                    assert row["follow_up_due"] == (row["id"] == str(theirs.id))
             request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
             result = await admin.inbox_payment_review(request, db=db, agent=staff)
             assert result["incomplete"] and len(result["items"]) == 1
@@ -66,5 +70,46 @@ def test_staff_inbox_lists_and_confirmation(env, world, monkeypatch):
             page = await admin.inbox_payment_review(request, db=db, agent=staff, verify=True)
             assert not page["incomplete"] and page["items"][-1]["order"] == "BH-42"
             assert all(r["conversation_id"] == str(mine.id) and "wa_id" not in r for r in page["items"])
+
+    asyncio.run(run())
+
+
+def test_glance_requires_existing_contact_and_verified_hub_history(env, world, monkeypatch):
+    from app.routers import crm
+    from app.services import purchase_history
+    from app.services.channel import get_or_create_conversation
+    from app.services.messaging import provision_user
+
+    async def read(*args):
+        return {"status": "ok", "orders": [
+            {"kind": "paid", "currency_code": "USD", "total": 220, "payment_status": "paid", "id": 99},
+            {"kind": "paid", "currency_code": "KES", "total": 18000, "payment_status": "paid", "id": 101},
+        ]}
+
+    async def verified(*args, **kwargs):
+        return [handle], []
+
+    async def offline(*args, **kwargs):
+        raise TimeoutError
+
+    handle = "254711000001"
+    monkeypatch.setattr(purchase_history, "read", read)
+    monkeypatch.setattr(purchase_history, "verified_phones", verified)
+
+    async def run():
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
+        async with env.maker() as db:
+            staff = await db.get(Agent, UUID(world["ann"]))
+            user = await provision_user(db, handle, name="Example")
+            chat = await get_or_create_conversation(db, "whatsapp", handle, wa_id=handle)
+            chat.person_id = user.person_id
+            await db.commit()
+            facts = await crm.conversation_glance(chat.id, request, db, staff)
+            assert set(facts) == {"lead_score", "collected"}
+            assert facts["collected"] == [{"currency": "KES", "orders": 1, "amount": 18000},
+                                           {"currency": "USD", "orders": 1, "amount": 220}]
+            assert not db.new and not db.dirty
+            monkeypatch.setattr(purchase_history, "verified_phones", offline)
+            assert (await crm.conversation_glance(chat.id, request, db, staff))["collected"] == []
 
     asyncio.run(run())

@@ -1,11 +1,11 @@
 @font-face { font-family: "Inbox Sans"; src: url("/fonts/dm-sans.woff2") format("woff2"); font-display: swap; font-weight: 100 1000 }
-.inbox,.compact {
+.inbox,.compact,.threadHead {
     --ink:#18332b; --muted-ink:#536b63; --line:#e4ebe6; --paper:#fff;
     --subtle:#f3f6f4; --teal:#007761; --amber:#9e4c00; --peach:#fff0d6;
     font-family:"Inbox Sans",system-ui,sans-serif; color:var(--ink);
     background:var(--paper); container-type:inline-size;
 }
-:global(.dark) .inbox,:global(.dark) .compact {
+:global(.dark) .inbox,:global(.dark) .compact,:global(.dark) .threadHead {
     --ink:#f3faf6; --muted-ink:#b2c7c2; --line:#314359; --paper:#101b30;
     --subtle:#1d2c41; --teal:#57e8bc; --amber:#ffbf60; --peach:#432f1d;
 }
@@ -114,7 +114,44 @@
     .mast {padding-top:3px}
     .filters {max-height:36dvh;overflow-y:auto}
 }
-.handler {font-size:12px;color:var(--muted-ink);max-width:105px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.threadHead {
+    display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;flex:none;
+    padding:12px 16px;border-bottom:1px solid var(--line);container-type:normal;
+}
+.back {display:grid;place-items:center;width:36px;height:44px;flex:none;color:var(--ink)}
+.identity {flex:1 1 min(330px, calc(100% - 44px));min-width:0;display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:7px 12px}
+.contact,.facts,.contactLine {min-width:0;overflow-wrap:anywhere}
+.customerName {display:block;text-align:left;font-size:17px;font-weight:730;line-height:1.3;color:var(--ink)}
+.contactLine,.facts,.handler,.stage {display:flex;flex-wrap:wrap;align-items:center}
+.contactLine {gap:2px 9px;color:var(--muted-ink);font-size:13px;line-height:1.45;margin-top:2px}
+.contactLine span {font-weight:600}
+.contactLine bdi {font-variant-numeric:tabular-nums}
+.facts {color:var(--muted-ink);gap:4px 9px;font-size:12px;line-height:1.45;font-weight:600;max-width:100%}
+.identity .facts {grid-column:2}
+.handler,.stage {gap:4px;max-width:100%;flex-wrap:nowrap}
+.handler svg {flex:none}
+.handler[data-mine=true] {color:var(--amber);background:var(--peach);padding:2px 7px;border-radius:7px;font-weight:700}
+.stage {text-transform:capitalize;color:var(--muted-ink)}
+.stage::before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
+.stage:is([data-stage=qualified],[data-stage=won]) {color:var(--teal)}
+.stage[data-stage=contacted]::before {background:#409bf2}
+.stage:is([data-stage=proposal],[data-stage=negotiation])::before {background:#9270f6}
+.stage[data-stage=lost]::before {background:#ef5757}
+.threadActions {display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-block:auto;margin-left:auto}
+.threadHead .more {color:var(--ink);border:1px solid var(--line);border-radius:12px;width:36px;height:36px;display:grid;place-items:center}
+.threadHead .more:hover {background:var(--subtle)}
+.threadActions:empty {display:none}
+@media (max-width:767px) {
+    .threadHead {padding:8px;gap:6px 3px}
+    .identity {gap:8px 11px;flex-basis:0}
+    .identity .facts {grid-column:1/-1}
+    .threadActions {width:100%;padding:0 4px}
+}
+@media (max-width:355px) {
+    .handler .by {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    .handler[data-mine=true] {text-transform:capitalize}
+    .contactLine {gap:1px 6px;font-size:12px}
+}
 .inbox .chatList {background-color:var(--paper)!important}
 .inbox .row {border-bottom-color:var(--line)!important;padding-block:15px}
 :global(.dark) .inbox .row {background:var(--paper)!important}
@@ -124,3 +161,30 @@
 :global(.dark) .tabs button[data-view=due] {--icon:#b9aeff}
 :global(.dark) .tabs button[data-view=needs] {--icon:#ff9583}
 .load {min-height:42px; color:var(--teal);font-weight:650;text-decoration:underline}
+.heading,.heading > span,.health,.stats,.shortcut {display:flex;align-items:center}
+.heading {gap:13px}
+.heading > span {font-size:12px;font-weight:650;gap:6px;color:var(--teal);background:var(--paper);border:1px solid var(--line);padding:3px 8px;border-radius:14px}
+.heading > span::before {content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.owner small {color:var(--teal);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.owner button:nth-child(3) {flex:1.2}
+.health {padding:6px 12px;gap:7px;font-size:12px;background:#fff1d6;color:#804400;line-height:1.35;flex:none}
+.health svg {flex:none}
+.health button {font-weight:700;margin-left:auto;min-height:32px;text-decoration:underline}
+.stats {flex-basis:100%;flex-wrap:wrap;gap:3px 14px;color:var(--muted-ink);font-size:12px;line-height:1.45}
+.stats b {color:var(--ink);font-weight:650}
+.stats:empty {display:none}
+.claim {font-size:11px;font-weight:650;color:#874500;background:#ffedcd;border-radius:6px;padding:2px 5px}
+.due {font-size:11px;font-weight:600;color:#5145b7;background:#f0edff;border-radius:6px;padding:2px 5px}
+.shortcut {color:var(--teal);font-weight:650;font-size:12px;min-height:34px;padding:0 5px}
+.threadActions {width:100%;justify-content:flex-end}
+.shortcut:last-of-type,.shortcut:has(+button:not(.shortcut)) {margin-right:auto}
+@container (max-width: 390px) {
+    .owner button {font-size:11.5px;gap:3px}
+    .owner small {font-size:10.5px}
+}
+@media (max-width: 370px) {
+    .threadActions {gap:4px;padding-inline:0}
+    .threadActions > button:not(.shortcut) {padding-inline:7px!important}
+    .stats {font-size:11.5px;gap:2px 8px}
+    .shortcut {padding-inline:2px}
+}

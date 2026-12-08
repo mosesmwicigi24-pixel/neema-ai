@@ -1,3 +1,4 @@
+import type { AlertTray } from "@/hooks/useAlertTray";
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { signOut } from "next-auth/react";
 import { Avatar } from "@/components/ui/Avatar";
@@ -15,9 +16,8 @@ interface SidebarProps {
     theme: ThemeMode;
     setTheme: React.Dispatch<React.SetStateAction<ThemeMode>>;
     onLogout?: () => void;
-    notificationCount?: number;
-    notifications?: any[];
-    onClearNotifications?: () => void;
+    tray: AlertTray;
+    openThread: (id: string) => void;
 }
 
 // ── Click-outside hook ─────────────────────────────────────────────────────────
@@ -367,6 +367,7 @@ export function Sidebar({
     session,
     theme,
     setTheme,
+    tray, openThread,
     onLogout,
 }: SidebarProps): React.ReactElement {
     const [menuOpen, setMenuOpen]   = useState(false);
@@ -462,7 +463,7 @@ export function Sidebar({
                 )}
 
                 {/* Bell — always visible; compact=true when collapsed opens popup to the right */}
-                <Notifications compact={collapsed} />
+                <Notifications compact={collapsed} tray={tray} onNavigate={openThread} />
 
                 {/* Collapse toggle — expanded only */}
                 {!collapsed && (

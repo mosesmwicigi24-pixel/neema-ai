@@ -16,6 +16,7 @@ import {
     displayName,
 } from "@/lib/utils";
 import type { Conversation, Order } from "@/types";
+import type { CustomerGlance } from "@/lib/api";
 import { apiErrorDetail, whatsappApi, callsApi, askNeema, answerViaNeema, settingsApi, conversationsApi, type ApiCall, type CallPermission, type ApiActivityEvent } from "@/lib/api";
 import { useWs } from "@/lib/websocket";
 import { callStatus, fmtCallDuration, upsertCall, CALL_ICON_PATH, permissionLines, type PermTone } from "@/lib/callStatus";
@@ -154,6 +155,7 @@ export interface CustomerProfile {
         why?: string;
         partial?: boolean;
         truncated?: boolean;
+        complete_lookup?: boolean;
         source?: "hub" | "neema_only";
         collected: { currency: string; amount: number; orders: number }[];
         /** `balance_unknown_*`: part-paid orders whose balance the shop's record
@@ -254,6 +256,8 @@ interface Props {
     orders?: Order[];
     onToast: (msg: string, type?: "success" | "error" | "warning") => void;
     onClose: () => void;
+    /** Refresh the row and open thread after a saved stage or country change. */
+    onFactsChange?: () => void;
     /** Called after a successful name save so parent can update conv list */
     onNameChange?: (wa_id: string, newName: string) => void;
     /** Open this person's conversation on another channel (click a linked identity). */
@@ -268,6 +272,8 @@ interface Props {
     /** Leave out the Activity tab — on desktop the activity log beside the
      *  thread shows the same events (owner, 2026-11-09: no repeat). */
     hideActivityTab?: boolean;
+    initialTab?: "profile" | "activity";
+    onSummary?: (id: string, facts: CustomerGlance) => void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1158,11 +1164,14 @@ export function CustomerSidebar({
     onToast,
     onClose,
     onNameChange,
+    onFactsChange,
     onOpenIdentity,
     className,
     hideHeader,
     onPrefillReply,
     hideActivityTab,
+    initialTab = "profile",
+    onSummary,
 }: Props) {
     // Presence only (who we're on a call with) — not the whole call state, so a
     // mute toggle or a device notice doesn't re-render this whole panel.
@@ -1171,7 +1180,7 @@ export function CustomerSidebar({
     const [callSheetOpen, setCallSheetOpen] = useState(false);
     const [activeTab, setActiveTab] = useState<
         "profile" | "insights" | "activity"
-    >("profile");
+    >(initialTab);
     const [profile, setProfile] = useState<CustomerProfile | null>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -1226,9 +1235,14 @@ export function CustomerSidebar({
                 "GET",
                 `/admin/customers/${encodeURIComponent(custId)}${chParam}`,
             );
+            const history = data.purchase_history;
+            const trusted = history?.source === "hub" && history.status === "ok" &&
+                history.complete_lookup && history.unverified_numbers === 0 && !history.partial && !history.truncated;
+            onSummary?.(conversation.id, {lead_score: data.lead_score, collected: trusted ? history.collected ?? [] : []});
             setProfile(data);
             setNoteDraft(data.notes || "");
         } catch {
+            onSummary?.(conversation.id, {lead_score: null, collected: []});
             // Fallback: minimal profile from conversation data
             setProfile({
                 id: custId,
@@ -1240,7 +1254,7 @@ export function CustomerSidebar({
                 location: null,
                 age: null,
                 tags: [],
-                lead_stage: "new",
+                lead_stage: conversation.lead_stage || "new",
                 lead_score: 0,
                 channels: [
                     {
@@ -1270,9 +1284,13 @@ export function CustomerSidebar({
     }, [
         custId,
         chParam,
+        conversation.id,
+        onSummary,
         conversation.wa_id,
         conversation.name,
         conversation.channel,
+        conversation.lead_stage,
+        conversation.country_iso,
         conversation.last_message_at,
     ]);
 
@@ -1338,6 +1356,7 @@ export function CustomerSidebar({
                     updates,
                 );
                 onToast("Saved");
+                if ("lead_stage" in updates || "country_iso" in updates || "country" in updates) onFactsChange?.();
                 if ("name" in updates && updates.name) {
                     onNameChange?.(profile.wa_id, updates.name);
                 }
@@ -1348,7 +1367,7 @@ export function CustomerSidebar({
                 setSaving(false);
             }
         },
-        [profile, onToast, onNameChange, custId, chParam],
+        [profile, onToast, onNameChange, onFactsChange, custId, chParam],
     );
 
     // Pending made-to-order enquiry for this conversation (measurement form).

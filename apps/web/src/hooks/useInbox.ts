@@ -82,6 +82,11 @@ export interface Inbox {
     /** The first page for the current filters is on its way. */
     loading: boolean;
     loadingMore: boolean;
+    offline: boolean;
+    reconnecting: boolean;
+    pageError: boolean;
+    badgeError: boolean;
+    moreError: boolean;
     hasMore: boolean;
     /** Page one has come from the SERVER this session (not just a snapshot). */
     freshLoaded: boolean;
@@ -106,6 +111,12 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
     const [filters, setFiltersState] = useState<InboxQuery>(DEFAULT_FILTERS);
     const [summary, setSummary] = useState<InboxSummary | null>(null);
     const [loading, setLoading] = useState(false);
+    const [offline, setOffline] = useState(false);
+    const [reconnecting, setReconnecting] = useState(false);
+    const [pageError, setPageError] = useState(false);
+    const [badgeError, setBadgeError] = useState(false);
+    const [moreError, setMoreError] = useState(false);
+    const badgeSeq = useRef(0);
     const [loadingMore, setLoadingMore] = useState(false);
     const [hasMore, setHasMore] = useState(false);
     const [freshLoaded, setFreshLoaded] = useState(false);
@@ -152,6 +163,15 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
         setHasMore(Boolean(snap.next_cursor));
     }, [agentId, upsertRows]);
 
+    const readBadges = useCallback(() => {
+        const seq = ++badgeSeq.current;
+        conversationsApi.summary().then(value => {
+            if (seq !== badgeSeq.current) return;
+            setSummary(value);
+            setBadgeError(false);
+        }).catch(() => { if (seq === badgeSeq.current) setBadgeError(true); });
+    }, []);
+
     // ── Page one + badges ────────────────────────────────────────────────────
     const refresh = useCallback(() => {
         if (!enabled) return;
@@ -160,10 +180,7 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
         const f = filtersRef.current;
         if (orderRef.current.key !== key || !orderRef.current.ids.length) setLoading(true);
 
-        conversationsApi.summary()
-            .then((s) => { if (seq === firstSeq.current) setSummary(s); })
-            .catch(() => { /* badges keep their last value */ });
-
+        readBadges();
         conversationsApi.page({ ...f, limit: PAGE })
             .then((res) => {
                 // Superseded by a newer refresh, or the filters moved on.
@@ -194,6 +211,7 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
                     const top = new Set(fresh);
                     setOrder({ key, ids: [...fresh, ...o.ids.filter((id) => !top.has(id))] });
                 }
+                setPageError(false);
                 setFreshLoaded(true);
                 setLoading(false);
                 if (key === DEFAULT_KEY) writeSnapshot(agentId, res);
@@ -205,9 +223,12 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
                 }
             })
             .catch(() => {
-                if (seq === firstSeq.current) setLoading(false);
+                if (seq === firstSeq.current && key === keyRef.current) {
+                    setLoading(false);
+                    setPageError(true);
+                }
             });
-    }, [enabled, agentId, upsertRows]);
+    }, [enabled, agentId, upsertRows, readBadges]);
 
     // ── The next page of people ──────────────────────────────────────────────
     const loadMore = useCallback(() => {
@@ -215,6 +236,7 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
         const seq = ++moreSeq.current;
         const key = keyRef.current;
         const cursor = cursorRef.current;
+        setMoreError(false);
         setLoadingMore(true);
         conversationsApi.page({ ...filtersRef.current, limit: PAGE, cursor })
             .then((res) => {
@@ -229,7 +251,9 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
                 pagesRef.current += 1;
                 setHasMore(Boolean(res.next_cursor));
             })
-            .catch(() => { /* scrolling again retries */ })
+            .catch(() => {
+                if (seq === moreSeq.current && key === keyRef.current) setMoreError(true);
+            })
             .finally(() => { if (seq === moreSeq.current) setLoadingMore(false); });
     }, [enabled, loadingMore, upsertRows]);
 
@@ -240,6 +264,10 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
     useEffect(() => {
         if (!enabled) return;
         if (orderRef.current.key !== filterKey) {
+            setPageError(false);
+            setMoreError(false);
+            moreSeq.current++;
+            setLoadingMore(false);
             cursorRef.current = null;
             pagesRef.current = 0;
             revealedRef.current = [];
@@ -287,9 +315,7 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
     //    counter should remove it … if there are 5 chats not opened, say 5") ──
     const cacheRef = useRef(cache);
     cacheRef.current = cache;
-    const refreshSummary = useCallback(() => {
-        conversationsApi.summary().then(setSummary).catch(() => { /* keep the last */ });
-    }, []);
+    const refreshSummary = readBadges;
     const markRead = useCallback((id: string) => {
         const all = cacheRef.current;
         const conv = all.get(id);
@@ -321,6 +347,39 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
     // A colleague opened a chat on another screen: their read is ours too.
     const ws = useWs();
     useEffect(() => {
+        if (!enabled) return;
+        const online = () => { setOffline(false); refresh(); };
+        const offlineNow = () => setOffline(true);
+        setOffline(!navigator.onLine);
+        window.addEventListener("online", online);
+        window.addEventListener("offline", offlineNow);
+        return () => {
+            window.removeEventListener("online", online);
+            window.removeEventListener("offline", offlineNow);
+        };
+    }, [enabled, refresh]);
+
+    useEffect(() => {
+        if (!enabled) return;
+        // Give the initial handshake time. HTTP polling still works during a socket outage.
+        let lost = false;
+        const down = () => { lost = true; setReconnecting(true); };
+        const timer = window.setTimeout(() => { if (!ws?.connected()) down(); }, 4000);
+        const up = () => {
+            setReconnecting(false);
+            if (lost) refresh();
+            lost = false;
+        };
+        if (ws?.connected()) up();
+        ws?.on("connect", up);
+        ws?.on("disconnect", down);
+        return () => {
+            window.clearTimeout(timer);
+            ws?.off("connect", up);
+            ws?.off("disconnect", down);
+        };
+    }, [ws, enabled, refresh]);
+    useEffect(() => {
         if (!ws || !enabled) return;
         let t: ReturnType<typeof setTimeout> | null = null;
         const on = (e: { type?: string; conversationId?: string }) => {
@@ -348,7 +407,7 @@ export function useInbox(enabled: boolean, agentId: string | null): Inbox {
 
     return {
         conversations, visibleIds, filters, setFilters, summary,
-        loading, loadingMore, hasMore, freshLoaded,
+        loading, loadingMore, hasMore, freshLoaded, offline, reconnecting, pageError, badgeError, moreError,
         refresh, loadMore, setConversations, reveal, watch, markRead,
     };
 }

@@ -671,15 +671,20 @@ async def conversations_summary(
     )).scalars().all()
 
     counts = func.count(func.distinct(row_key))
-    total, needs, due = (await db.execute(select(
+    total, needs, due, held, mine, team = (await db.execute(select(
         counts,
         counts.filter(*_inbox_conditions(agent_id=agent.id, queue="needs")),
         counts.filter(*_inbox_conditions(agent_id=agent.id, queue="due")),
+        counts.filter(*_inbox_conditions(agent_id=agent.id, owner="human")),
+        counts.filter(*_inbox_conditions(agent_id=agent.id, owner="yours")),
+        counts.filter(*_inbox_conditions(agent_id=agent.id, owner="team")),
     ))).one()
     return {
         # The Unread tab counts inbox ROWS, like the chips ("5 chats → 5").
         "total": int(total), "needs": int(needs), "due": int(due),
         "unread":          int(chats_all),
+        # Keep the legacy thread counts. A linked person can have two holders.
+        "owners": {"human": int(held), "yours": int(mine), "team": int(team)},
         "human":           int(human_n),
         "yours":           int(yours_n),
         "unread_messages": {"all": sum(by_channel.values()), **by_channel},
@@ -1019,6 +1024,9 @@ async def _conversation_rows(
         return []
 
     conv_ids = [c.id for c in conversations]
+    due_ids = set((await db.scalars(select(Conversation.id).where(
+        Conversation.id.in_(conv_ids), *_inbox_conditions(agent_id=None, queue="due"),
+    ))).all())
     wa_ids   = [c.wa_id for c in conversations]
 
     # ── Batch-load User names / metadata ─────────────────────────────────────
@@ -1234,6 +1242,7 @@ async def _conversation_rows(
             "orders_count":         max(person_orders.get(getattr(c, "person_id", None), 0),
                                         wa_orders.get(c.wa_id, 0) if c.wa_id else 0),
             "lead_stage":           _stage_for(c),
+            "follow_up_due":        c.id in due_ids,
             "tags":                 (user_map[c.wa_id].state or {}).get("tags", []) if c.wa_id in user_map else [],
             "handover_request":     handover_map.get(str(c.id)),
             # Stage 3: what they last said about buying, and their language.
