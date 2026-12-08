@@ -140,12 +140,24 @@ _CLAIM = re.compile(
 )
 
 
+# A customer may report payment and then ask staff to verify it in the
+# same sentence. Only separate a clear request, never a question about
+# whether they paid. Keep the original message intact as evidence.
+_VERIFY_REQUEST = re.compile(
+    r"[,;]\s*(?:(?:can|could|would|will) you (?:please )?(?:check|confirm|verify)"
+    r"(?: (?:it|this|(?:the |my )?payment))?|(?:did you receive|have you received)"
+    r" (?:it|this|(?:the |my )?payment))\s*\?$"
+)
+_PAST_ORDER = re.compile(r"\b(?:last|previous|old|earlier) (?:order|purchase|invoice)\b")
+
+
 def explicit_payment_claim(text):
     if not isinstance(text, str):
         return False
     normalized = re.sub(r"[^\S\n]+", " ", text.strip().lower().replace("’", "'"))
     for clause in re.split(r"(?<=[.!?\n])\s*", normalized):
-        if ("?" in clause or re.search(r"\b(?:if|unless|not|never|nothing|haven't|hasn't|failed|reversed|"
+        clause = _VERIFY_REQUEST.sub("", clause.rstrip())
+        if ("?" in clause or _PAST_ORDER.search(clause) or re.search(r"\b(?:if|unless|not|never|nothing|haven't|hasn't|failed|reversed|"
                                        r"refunded|example|hypothetically|sijalipa|pas encore)\b", clause)):
             continue
         if _CLAIM.search(clause):
