@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { Ellipsis, X } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
@@ -1065,25 +1066,11 @@ const CHANNEL_TABS: { id: "all" | Channel; label: string; short: string }[] = [
     // Email + SMS hidden for now — no traffic on those channels yet.
 ];
 
-// Active-row accent (Figma gold).
-const ROW_ACCENT = "#f59e0b";
-
 // Desktop width of the conversation list column: an inch wider than the old
 // 340px (1 CSS inch = 96px), so a row's chips sit on one line. Clamped rather
 // than fixed — a narrow laptop keeps the old 340 instead of starving the
 // thread panel, and only roomy screens pay out the full extra inch.
 const LIST_WIDTH = "clamp(340px, 38vw, 436px)";
-// Short channel labels for the conversation-row pill (Figma: WA / FB / IG).
-const CH_SHORT: Record<Channel, string> = {
-    whatsapp: "WA",
-    messenger: "MSG",
-    facebook: "FB",
-    instagram: "IG",
-    tiktok: "TT",
-    email: "Email",
-    sms: "SMS",
-};
-
 // Chip order for a unified (multi-channel) customer row — WhatsApp first (it can
 // transact), then the social channels.
 const CHAN_ORDER: Channel[] = ["whatsapp", "messenger", "facebook", "instagram", "tiktok", "email", "sms"];
@@ -1122,6 +1109,7 @@ export function ConversationsView({
         "all" | "human" | "ai" | "paused"
     >("all");
     // Bulk selection in the conversation list (see "Bulk selection" below).
+    const rowIdPrefix = React.useId();
     const [selectMode, setSelectMode] = useState(false);
     const [selected, setSelected] = useState<Set<string>>(() => new Set());
     const [bulkBusy, setBulkBusy] = useState(false);
@@ -3083,49 +3071,34 @@ export function ConversationsView({
                             pressTimer.current = null;
                         }
                     };
+                    const detailsId = rowIdPrefix + "-" + rowKey;
                     return (
-                        <button
-                            key={rowKey}
-                            onClick={(e) => {
-                                if (longPressed.current) { longPressed.current = false; return; }
-                                if (selectMode) toggleRow(rowKey, rowIndex, e.shiftKey);
-                                else handleSelectConv(conv.id);
-                            }}
-                            onPointerDown={startPress}
-                            onPointerUp={cancelPress}
-                            onPointerLeave={cancelPress}
-                            onPointerCancel={cancelPress}
-                            onContextMenu={(e) => {
-                                // Right-click is the desktop equivalent of the hold.
-                                if (selectMode) return;
-                                e.preventDefault();
-                                setSelectMode(true);
-                                setSelected(new Set([rowKey]));
-                                anchorRow.current = rowIndex;
-                            }}
-                            className={`w-full text-left px-4 py-3 transition-colors relative ${sunrise.row}`} data-current={isActive || isPicked}
-                            style={{
-                                backgroundColor: isPicked ? "#eef6e5" : isActive ? "#fdf6e9" : "transparent",
-                                borderBottom: "1px solid #f2f4ef",
-                                borderLeft: `3px solid ${isPicked ? "#589b31" : isActive ? ROW_ACCENT : "transparent"}`,
-                                // Off-screen rows skip layout + paint entirely —
-                                // scrolling only ever renders the visible slice.
-                                contentVisibility: "auto",
-                                containIntrinsicSize: "auto 74px",
-                                userSelect: selectMode ? "none" : undefined,
-                            } as React.CSSProperties}
-                            onMouseEnter={(e) => {
-                                if (!isActive && !isPicked) (e.currentTarget as HTMLElement).style.backgroundColor = "#fbfaf6";
-                            }}
-                            onMouseLeave={(e) => {
-                                if (!isActive && !isPicked) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent";
-                            }}
-                        >
-                            <div className="flex items-start gap-3">
+                        <div key={rowKey} className={sunrise.chatLine}>
+                            <button type="button" className={sunrise.row} data-current={isActive}
+                                aria-current={isActive ? "true" : undefined}
+                                aria-pressed={selectMode ? isPicked : undefined}
+                                onClick={(e) => {
+                                    if (longPressed.current) { longPressed.current = false; return; }
+                                    if (selectMode) toggleRow(rowKey, rowIndex, e.shiftKey);
+                                    else handleSelectConv(conv.id);
+                                }}
+                                onPointerDown={startPress}
+                                onPointerUp={cancelPress}
+                                onPointerLeave={cancelPress}
+                                onPointerCancel={cancelPress}
+                                onContextMenu={(e) => {
+                                    // Right-click is the desktop equivalent of the hold.
+                                    if (selectMode) return;
+                                    e.preventDefault();
+                                    setSelectMode(true);
+                                    setSelected(new Set([rowKey]));
+                                    anchorRow.current = rowIndex;
+                                }}
+                            >
                                 {selectMode && (
                                     <span
                                         title={heldHere ? undefined : "Already with Neema — nothing to release"}
-                                        className="flex-shrink-0 mt-3 w-[18px] h-[18px] rounded-md border flex items-center justify-center transition-all"
+                                        className="flex-shrink-0 w-[18px] h-[18px] rounded-md border flex items-center justify-center transition-all"
                                         style={{
                                             borderColor: isPicked ? "#589b31" : "#cfdac6",
                                             backgroundColor: isPicked ? "#589b31" : "#fff",
@@ -3142,133 +3115,43 @@ export function ConversationsView({
                                         )}
                                     </span>
                                 )}
-                                <div className="relative flex-shrink-0">
-                                    <Avatar
-                                        name={rowName}
-                                        customerKey={conv.person_id || conv.id}
-                                        src={conv.avatar_url}
-                                        size={40}
-                                    />
+                                <span className={sunrise.rowPortrait}>
+                                    <Avatar name={rowName} customerKey={conv.person_id || conv.id} src={conv.avatar_url} size={32}/>
                                     <span className={sunrise.overlay}><ChannelIcon channel={conv.channel}/></span>
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between mb-0.5">
-                                        <span
-                                            className={`truncate ${sunrise.name}`}
-                                            style={{
-                                                fontWeight: hasUnread ? 750 : 600,
-                                                color: "#1c2917",
-                                            }}
-                                        >
-                                            {rowName}
-                                        </span>
-                                        <span className="flex items-center gap-1.5 flex-shrink-0 ml-2">
-                                            {hasUnread && (
-                                                <span aria-label={group.unread+" unread messages"} className="min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
-                                                    {group.unread > 99
-                                                        ? "99+"
-                                                        : group.unread}
-                                                </span>
-                                            )}
-                                            {/* Repeat-buyer badge: how many orders this
-                                                customer has completed (paid) before. */}
-                                            {rowOrders > 0 && (
-                                                <span
-                                                    title={`${rowOrders} completed order${rowOrders > 1 ? "s" : ""}`}
-                                                    className="min-w-[16px] h-[16px] px-1 rounded-full text-white text-[9px] font-bold inline-flex items-center justify-center leading-none"
-                                                    style={{
-                                                        background: "linear-gradient(135deg, #f59e0b, #d97706)",
-                                                        boxShadow: "0 1px 2px rgba(217,119,6,.35)",
-                                                    }}
-                                                >
-                                                    {rowOrders > 99 ? "99+" : rowOrders}
-                                                </span>
-                                            )}
-                                            <span
-                                                className={sunrise.time} data-unread={hasUnread}
-                                            >
-                                                {group.lastAt
-                                                    ? timeAgo(group.lastAt)
-                                                    : ""}
-                                            </span>
-                                        </span>
+                                </span>
+                                <span className={sunrise.name} data-unread={hasUnread} title={rowName}>{rowName}</span>
+                                <span className={sunrise.preview} dir="auto">{conv.last_message ?? "No messages yet"}</span>
+                                {hasUnread && <span className={sunrise.rowUnread} aria-label={group.unread+" unread messages"}>{group.unread > 99 ? "99+" : group.unread}</span>}
+                                <span className={sunrise.time}>{group.lastAt ? timeAgo(group.lastAt) : ""}</span>
+                            </button>
+                            {!selectMode && <>
+                                <button type="button" className={sunrise.rowMore} popoverTarget={detailsId}
+                                    aria-label={`Chat details for ${rowName}`}><Ellipsis size={16}/></button>
+                                <div id={detailsId} popover="auto" className={sunrise.rowDetails}
+                                    role="dialog" aria-label={`Chat details for ${rowName}`}>
+                                    <div className={sunrise.detailsHeading}>
+                                        <strong>{rowName}</strong>
+                                        <button type="button" popoverTarget={detailsId} popoverTargetAction="hide" aria-label="Close chat details"><X size={16}/></button>
                                     </div>
-                                    {/* Chips on their OWN line (never squeezing the
-                                        preview), then the preview gets the full width
-                                        and a responsive line limit. */}
-                                    <div className="flex flex-col gap-0.5">
-                                        <div className="flex items-center gap-1 flex-wrap">
-                                            {/* Channel chips — one per linked channel for
-                                                this person. Click loads THAT channel's
-                                                thread. The open one is filled; the rest are
-                                                tinted. A lone channel is just a pill. */}
-                                            {multi && group.siblings.map((sib) => {
-                                                const scfg = CHANNEL_CONFIG[sib.channel as Channel];
-                                                if (!scfg) return null;
-                                                const open = sib.id === activeConvId;
-                                                const chipUnread = (sib.unread || 0) > 0;
-                                                return (
-                                                    <span
-                                                        key={sib.id}
-                                                        role={multi ? "button" : undefined}
-                                                        onClick={
-                                                            multi
-                                                                ? (e) => {
-                                                                      e.stopPropagation();
-                                                                      handleSelectConv(sib.id);
-                                                                  }
-                                                                : undefined
-                                                        }
-                                                        title={multi ? `Open ${sib.channel}` : undefined}
-                                                        className="text-[10px] font-bold px-1.5 h-[16px] rounded border flex items-center leading-none relative"
-                                                        style={{
-                                                            // Matches the channel-tab palette:
-                                                            // filled brand colour when open, a soft
-                                                            // tint of the same hue otherwise.
-                                                            backgroundColor: open ? scfg.color : scfg.color + "14",
-                                                            borderColor: open ? scfg.color : scfg.color + "33",
-                                                            color: open ? "#fff" : scfg.color,
-                                                            cursor: multi ? "pointer" : "default",
-                                                        }}
-                                                    >
-                                                        {CH_SHORT[sib.channel as Channel]}
-                                                        {multi && chipUnread && !open && (
-                                                            <span
-                                                                className="absolute -top-1 -right-1 w-1.5 h-1.5 rounded-full"
-                                                                style={{ backgroundColor: "#589b31" }}
-                                                            />
-                                                        )}
-                                                    </span>
-                                                );
-                                            })}
-                                            <CustomerFacts conversation={identities.get(conv.id) ?? conv} handler={chipConv} agent={currentAgentId}/>
-                                            {followUpDue && <span className={sunrise.due}>Follow-up due</span>}
-                                            {paymentClaim && <span className={sunrise.claim}>Payment reported</span>}
-                                            {rowState && (!paymentClaim || rowState !== "paid_claim") && (
-                                                <span
-                                                    className="text-[10px] font-semibold px-1.5 h-[16px] rounded border flex items-center leading-none"
-                                                    title={`They said: ${CUSTOMER_STATE_WORD[rowState]}`}
-                                                    style={{ backgroundColor: "#fff7ed", borderColor: "#fdba74", color: "#9a3412" }}
-                                                >
-                                                    {CUSTOMER_STATE_WORD[rowState]}
-                                                </span>
-                                            )}
-
-                                        </div>
-                                        <p
-                                            className={`line-clamp-1 md:line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
-                                            style={{
-                                                color: hasUnread ? "var(--ink)" : "var(--muted-ink)",
-                                                fontWeight: hasUnread ? 500 : 400,
-                                            }}
-                                        >
-                                            {conv.last_message ??
-                                                "No messages yet"}
-                                        </p>
+                                    <CustomerFacts conversation={identities.get(conv.id) ?? conv} handler={chipConv} agent={currentAgentId}/>
+                                    <p dir="auto">{conv.last_message ?? "No messages yet"}</p>
+                                    <div className={sunrise.detailFlags}>
+                                        {followUpDue && <span className={sunrise.due}>Follow-up due</span>}
+                                        {paymentClaim && <span className={sunrise.claim}>Payment reported</span>}
+                                        {rowState && (!paymentClaim || rowState !== "paid_claim") && <span>{CUSTOMER_STATE_WORD[rowState]}</span>}
+                                        {rowOrders > 0 && <span>{rowOrders} completed {rowOrders === 1 ? "order" : "orders"}</span>}
                                     </div>
+                                    {multi && <div className={sunrise.channelLinks}>
+                                        {group.siblings.map(sib => <button key={sib.id} type="button"
+                                            popoverTarget={detailsId} popoverTargetAction="hide"
+                                            onClick={() => handleSelectConv(sib.id)}>
+                                            <ChannelIcon channel={sib.channel}/>{CHANNEL_CONFIG[sib.channel]?.label || sib.channel}
+                                            {sib.unread > 0 && <small>{sib.unread} unread</small>}
+                                        </button>)}
+                                    </div>}
                                 </div>
-                            </div>
-                        </button>
+                            </>}
+                        </div>
                     );
                 })}
                 {inbox && filteredConvs.length > 0 && (inbox.loadingMore || inbox.hasMore) && (
