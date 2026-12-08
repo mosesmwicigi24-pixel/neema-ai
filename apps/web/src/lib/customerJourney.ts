@@ -9,7 +9,9 @@ export function threadEvidence(lists: EvidenceLists, id: string, person?: string
     const matches = (e: PaymentEvidence) =>
         e.conversation_id === id && e.person === (person || id);
     const newest = (a: PaymentEvidence, b: PaymentEvidence) => Date.parse(b.at) - Date.parse(a.at);
-    return [...lists.pending.filter(matches).sort(newest), ...lists.paid.filter(matches).sort(newest)];
+    const paid = lists.paid.filter(e => matches(e) || (e.person === (person || id)
+        && e.reports?.some(report => report.conversation_id === id)));
+    return [...lists.pending.filter(matches).sort(newest), ...paid.sort(newest)];
 }
 
 export type JourneyEntry = { at: string | null; key: string } & (

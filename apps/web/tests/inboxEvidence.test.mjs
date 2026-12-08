@@ -17,3 +17,18 @@ test("the same person can have a paid order and an unmatched claim", () => {
     const other = {...claim, reference:"BH-41"};
     assert.deepEqual(splitEvidence([unmatched,claim,paid,other]), {pending:[unmatched,other],paid:[paid]});
 });
+
+test("verified off-page orders retain their report links when history loads", () => {
+    const first = {...paid, hub_id:42, reports:[{claim_id:"one"}]};
+    assert.deepEqual(splitEvidence([first, {...paid, hub_id:42}]), {paid:[first],pending:[]});
+});
+
+test("never infer staff confirmation for offline or partial claims from an older page", () => {
+    for (const review_state of ["partial","unavailable"]) {
+        const row = {...claim, claim_id:"one", review_state};
+        assert.deepEqual(splitEvidence([row,paid]).pending, [row]);
+    }
+    for (const review_state of ["cancelled","refunded"]) {
+        assert.deepEqual(splitEvidence([{...claim, review_state}]), {paid:[],pending:[]});
+    }
+});

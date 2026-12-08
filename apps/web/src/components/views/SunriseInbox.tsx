@@ -7,7 +7,7 @@ import { countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
-import { splitEvidence } from "@/lib/inboxEvidence";
+import { splitEvidence, closedReport } from "@/lib/inboxEvidence";
 import { EvidenceDetail } from "./CustomerJourney";
 import s from "./SunriseInbox.module.css";
 
@@ -134,9 +134,11 @@ interface PaymentPage {
 export function usePayments(agent: string | undefined, open: boolean) {
     const [data, set] = useState<PaymentPage>();
     const sequence = useRef(0);
+    const busy = useRef(false);
     const read = useCallback(async (previous?: PaymentPage) => {
         if (!agent) return;
         const request = ++sequence.current;
+        busy.current = true;
         set(old => old && {...old, loading:true});
         try {
             const page = await conversationsApi.paymentReview(open, previous?.before ?? undefined);
@@ -146,6 +148,8 @@ export function usePayments(agent: string | undefined, open: boolean) {
         } catch {
             // Do not display a stale approval after a failure or an access change.
             if (request === sequence.current) set({agent, items:[], before:null, incomplete:true, error:true});
+        } finally {
+            if (request === sequence.current) busy.current = false;
         }
     }, [agent, open]);
 
@@ -153,15 +157,24 @@ export function usePayments(agent: string | undefined, open: boolean) {
         if (!agent) { set(undefined); return; }
         void read();
         // Never crawl the entire Hub on a poll. Older pages are staff initiated.
-        const timer = window.setInterval(() => {
-            if (!document.hidden) void read();
-        }, 180000);
-        return () => { sequence.current++; window.clearInterval(timer); };
+        const refresh = () => {
+            if (!document.hidden && !busy.current) void read();
+        };
+        const timer = window.setInterval(refresh, open ? 30000 : 180000);
+        document.addEventListener("visibilitychange", refresh);
+        window.addEventListener("online", refresh);
+        return () => {
+            sequence.current++;
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", refresh);
+            window.removeEventListener("online", refresh);
+        };
     }, [agent, read]);
 
     const current = data?.agent === agent ? data : undefined;
     const lists = useMemo(() => splitEvidence((current?.items ?? []).filter(r => r.order || r.quote?.trim())), [current]);
-    return {...lists, incomplete: current?.incomplete ?? true, loading: !current || current.loading,
+    const closed = useMemo(() => (current?.items ?? []).filter(closedReport), [current]);
+    return {...lists, closed, incomplete: current?.incomplete ?? true, loading: !current || current.loading,
         unchecked:current?.unchecked, error: current?.error, more: !!current?.before,
         moreOrders: () => { if (current?.before && !current.loading) void read(current); },
         refresh: () => void read()};

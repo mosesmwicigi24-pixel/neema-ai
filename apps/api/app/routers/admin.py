@@ -1,4 +1,5 @@
 from uuid import UUID
+from pydantic import BaseModel, PositiveInt
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -596,6 +597,22 @@ async def inbox_payment_review(
         if profile:
             visible.append({**row, **{k: profile.get(k) for k in ("channel", "name", "avatar_url", "country_iso")}})
     return {**page, "items": visible}
+
+
+class PaymentLinkRequest(BaseModel):
+    order_id: PositiveInt | None
+    previous: PositiveInt | None = None
+
+
+@router.post("/conversations/payment-review/{message_id}/link")
+async def link_payment_report(message_id: UUID, body: PaymentLinkRequest,
+                              db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent)):
+    from app.services.inbox_payments import link_claim
+    if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order management access required")
+    if not await link_claim(db, message_id, body.order_id, agent.id, body.previous):
+        raise HTTPException(status_code=409, detail="Report or order changed. Refresh and check the link.")
+    return {"ok": True}
 
 
 @router.get("/conversations/summary")

@@ -60,3 +60,11 @@ test("restricted Activity shows message times and safe events even with a stale 
     assert.doesNotMatch(JSON.stringify(rows), /4321/);
     assert.match(JSON.stringify(journeyEntries(messages, events, [paid], true)), /4321/);
 });
+
+test("only the linked reporter can see the order in another thread of the same person", () => {
+    const row = {person:"a",conversation_id:"buyer",order:"BH-42",reports:[{conversation_id:"reporter"}]};
+    const lists = splitEvidence([row]);
+    assert.deepEqual(threadEvidence(lists,"reporter","a"), [row]);
+    assert.deepEqual(threadEvidence(lists,"other","a"), []);
+    assert.deepEqual(threadEvidence(lists,"reporter","b"), []);
+});

@@ -472,6 +472,9 @@ export const conversationsApi = {
     },
 
     /** Every inbox badge, counted by the server over ALL conversations. */
+    linkPayment: (claim: string, orderId: number | null, previous?: number) =>
+        post<{ok: boolean}>(`/admin/conversations/payment-review/${encodeURIComponent(claim)}/link`,
+            {order_id: orderId, previous: previous ?? null}),
     paymentReview: (verify: boolean, before?: number) =>
         get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null}>(
             `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`),
@@ -1498,7 +1501,23 @@ export const rolesApi = {
 // ── Data mappers (API → UI types) ─────────────────────────────────────────────
 
 /** The inbox's server-side filters. Mirrors GET /admin/conversations. */
+export interface PaymentReport {
+    claim_id: string;
+    conversation_id: string;
+    at: string;
+    quote?: string | null;
+    linked_by_staff?: boolean;
+}
+
 export interface PaymentEvidence {
+    hub_id?: number;
+    claim_id?: string;
+    reports?: PaymentReport[];
+    linked_by_staff?: boolean;
+    suggestions?: {id: number; number: string}[];
+    review_state?: "awaiting" | "partial" | "cancelled" | "refunded" | "unavailable";
+    balance?: string;
+    confirmed_at?: string;
     person: string;
     conversation_id: string;
     channel: string;
