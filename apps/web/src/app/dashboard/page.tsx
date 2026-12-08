@@ -737,6 +737,7 @@ export default function NeemaDashboard(): React.ReactElement {
             <div className="flex flex-col flex-1 overflow-hidden">
                 {isMobile && !hideMobileHeader && (
                     <MobileHeader
+                        liveCount={inbox.summary?.human}
                         navItems={desktopNavItems}
                         navigate={setView}
                         tray={tray}

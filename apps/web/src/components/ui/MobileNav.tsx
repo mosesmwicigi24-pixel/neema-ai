@@ -1,4 +1,5 @@
 import React from "react";
+import sunrise from "../views/SunriseInbox.module.css";
 import { Menu, X } from "lucide-react";
 import type { AlertTray } from "@/hooks/useAlertTray";
 import { AlertSound } from "./Notifications";
@@ -7,6 +8,7 @@ import { cn } from "@/lib/utils";
 import type { NavItem, ThemeMode, ViewId } from "@/types";
 
 interface MobileHeaderProps {
+    liveCount?: number;
     navItems: NavItem[];
     view: ViewId;
     theme: ThemeMode;
@@ -17,6 +19,7 @@ interface MobileHeaderProps {
 }
 
 export function MobileHeader({
+    liveCount,
     navItems,
     view,
     theme,
@@ -28,7 +31,8 @@ export function MobileHeader({
     const alerts = React.useRef<HTMLDialogElement>(null);
     const current = navItems.find((n) => n.id === view);
     return (
-        <header className="fixed top-0 left-0 right-0 z-50 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 flex items-center px-4 gap-3">
+        <header className={cn("fixed top-0 left-0 right-0 z-50 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 flex items-center px-4 gap-3",
+            view === "conversations" && sunrise.sunBar)}>
             <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
                 aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}><Menu size={19}/></button>
             <dialog ref={menu} aria-label="Workspace" className="m-0 h-dvh max-h-dvh w-72 max-w-[90vw] p-4 bg-[#101b30] text-white backdrop:bg-black/30">
@@ -65,7 +69,7 @@ export function MobileHeader({
                 </div>)}
                 {!!notifications.length && <button className="text-sm py-3 underline" onClick={()=>tray.update("clear")}>Clear all</button>}
             </dialog>
-            <div className="w-7 h-7 rounded-lg bg-amber-500 flex items-center justify-center flex-shrink-0">
+            <div role="img" aria-label="Neema" className="w-7 h-7 rounded-lg bg-amber-500 flex items-center justify-center flex-shrink-0">
                 <svg
                     className="w-4 h-4 text-white"
                     fill="none"
@@ -80,12 +84,17 @@ export function MobileHeader({
                     />
                 </svg>
             </div>
-            <span className="font-semibold text-gray-900 dark:text-white text-sm">
-                Neema
-            </span>
-            {view !== "conversations" && <span className="text-sm text-gray-500 dark:text-gray-400 font-medium">
-                · {current?.label}
-            </span>}
+            {view === "conversations" ? (
+                <div className={sunrise.heading}>
+                    <h1>Inbox</h1>
+                    {liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
+                </div>
+            ) : (
+                <>
+                    <span className="font-semibold text-gray-900 dark:text-white text-sm">Neema</span>
+                    <span className="text-sm text-gray-500 dark:text-gray-400 font-medium">· {current?.label}</span>
+                </>
+            )}
             <div className="ml-auto flex items-center gap-1">
                     <button
                         onClick={()=>alerts.current?.showModal()}

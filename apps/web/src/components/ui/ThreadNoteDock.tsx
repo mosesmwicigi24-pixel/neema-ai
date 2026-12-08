@@ -14,7 +14,7 @@
 // Internal only: nothing here is sent to the customer or to the model.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, CornerDownLeft, History, Pencil } from "lucide-react";
+import { ChevronDown, ChevronUp, CornerDownLeft, History, Pencil, StickyNote } from "lucide-react";
 import { conversationsApi, apiErrorInfo, type TeamNote } from "@/lib/api";
 import { useConversationEvents } from "@/lib/websocket";
 import { timeAgo } from "@/lib/utils";
@@ -220,11 +220,11 @@ export function ThreadNoteDock({
             aria-expanded={false}
             aria-label={summary ? `Thread note: ${summary.text}` : "Add a thread note"}
             className="group w-full flex items-center gap-2 h-9 pl-2.5 pr-2 rounded-xl text-left transition-colors
-                       bg-[#fffbeb]/95 hover:bg-[#fef3c7] border border-amber-200/80 shadow-[0_2px_8px_rgba(120,80,0,0.08)]
+                       bg-[#fffaf0] hover:bg-[#fef3c7] border border-amber-200/60 dark:bg-slate-800 dark:border-slate-700 dark:hover:bg-slate-700
                        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
         >
-            <span aria-hidden className="text-[13px] leading-none">{summary?.icon ?? "📌"}</span>
-            <span className={`flex-1 min-w-0 truncate text-[12px] ${summary ? "text-amber-950" : "text-amber-700/70 italic"}`}>
+            <span aria-hidden className="text-[13px] leading-none">{summary?.icon ?? <StickyNote size={14} className="text-amber-700 dark:text-amber-300"/>}</span>
+            <span className={`flex-1 min-w-0 truncate text-[12px] dark:text-amber-100 ${summary ? "text-amber-950" : "text-amber-800"}`}>
                 {summary?.text ?? "Add a note for the team…"}
             </span>
             {unseen > 0 && (
