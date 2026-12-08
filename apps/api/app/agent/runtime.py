@@ -1576,7 +1576,7 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
         if _lead:
             house_facts += "\nMAKING TIMES (made-to-order items): " + _lead
         if extra_known:
-            house_facts += "\nTHIS TURN'S NOTES: " + " ".join(str(extra_known).split())[:2400]
+            house_facts += _rv.TURN_NOTES_MARK + " ".join(str(extra_known).split())[:2400]
 
     # The offer this customer was actually granted, as recorded: the one
     # earlier price the rules honour without a tool result this turn.

@@ -515,6 +515,10 @@ class Settings(BaseSettings):
     # delivery, location, lead times) and this turn's notes, so a true statement
     # from them is not failed as "invented" (owner, 2026-12-07). False = as before.
     review_house_facts: bool = True
+    # The reviewer's check list and the market's standing facts go first, as one
+    # block kept for an hour and read back at the cached price; the reply's own
+    # facts follow (cost, 2026-12-08). False = the prompt exactly as before.
+    review_cache_prefix: bool = True
     # The ONE rewrite is read again by the rules only; the reviewer model does not
     # read it a second time (its findings never held a reply). True = as before.
     review_second_pass: bool = False

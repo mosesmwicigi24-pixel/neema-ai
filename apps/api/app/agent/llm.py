@@ -217,6 +217,10 @@ def fallback_model(model: str) -> str | None:
 class AnthropicLLM:
     """Real Claude client (async), with prompt caching + usage capture."""
 
+    # A caller may mark a block of its own message for the cache (the
+    # reviewer's check list and market facts); a test double takes plain text.
+    accepts_cache_blocks = True
+
     def __init__(self, api_key: str, model: str, max_tokens: int = 1024, cache: bool = True,
                  purpose: str = "other"):
         from anthropic import AsyncAnthropic
