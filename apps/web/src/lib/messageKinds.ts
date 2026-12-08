@@ -246,6 +246,20 @@ export function kindView(meta: MessageMeta | null | undefined): KindView | null 
         case "story_mention":
             return { icon: "📸", title: "Mentioned us in their story", lines: [], tone: "info", centred: false };
         case "unsupported": {
+            // WhatsApp delivers the album marker separately, even before any
+            // photos arrive. Error 131051 on its own says nothing about albums.
+            if ((!meta.app || meta.app === "WhatsApp") &&
+                ["album", "media_album", "image_album"].includes(meta.subtype || meta.type || "") &&
+                (!meta.errors || (Array.isArray(meta.errors) && meta.errors.every(e => e?.code === 131051)))) {
+                return { icon: "📷", title: "Photo album · Photos arrive separately",
+                    lines: [], tone: "neutral", centred: true };
+            }
+            if (!meta.legacy && !meta.subtype && (!meta.label || meta.label === "message") &&
+                meta.type === "unsupported" && (!meta.app || meta.app === "WhatsApp")) {
+                return { icon: "💬", title: "WhatsApp message unavailable", tone: "neutral", centred: false,
+                    lines: ["WhatsApp didn’t include the content. Ask for a photo or text if needed."],
+                    details: detailsLine(meta) };
+            }
             const advice = meta.advice || GENERIC_ADVICE;
             return {
                 icon: "💬", title: unsupportedTitle(meta), tone: "neutral", centred: false,

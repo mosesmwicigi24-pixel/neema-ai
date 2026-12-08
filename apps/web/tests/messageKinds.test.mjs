@@ -94,3 +94,26 @@ test("an empty row on OUR side is never called something WhatsApp won't show", (
     assert.equal(viewForRow({ text: "", media_type: null, meta: null, direction: "inbound" }).title,
         "Sent something WhatsApp doesn't let us show here.");
 });
+
+test("explicit WhatsApp album markers are informational, never inferred from an error", () => {
+    for (const subtype of ["album", "image_album", "media_album"]) {
+        const v = viewForRow({direction:"inbound", meta:{kind:"unsupported", type:"unsupported",
+            subtype, label:"album", errors:[{code:131051,title:"Message type unknown"}]}});
+        assert.equal(v.centred, true);
+        assert.match(v.title, /Photo album/);
+        assert.equal(v.details, undefined);
+    }
+    assert.equal(kindView({kind:"unsupported", errors:[{code:131051}]}).centred, false);
+    assert.equal(viewForRow({direction:"inbound",media_type:"image"}), null);
+});
+
+test("a distinct media failure stays visible, and an unknown message never becomes a download", () => {
+    const warning = kindView({kind:"unsupported",type:"unsupported",subtype:"album",errors:[{code:131052}]});
+    assert.equal(warning.centred,false);
+    assert.match(warning.details,/131052/);
+    const unknown = kindView({kind:"unsupported",type:"unsupported",label:"message",errors:[{code:131051}],
+        payload:{url:"https://untrusted.invalid/file"}});
+    assert.equal(unknown.title, "WhatsApp message unavailable");
+    assert.match(unknown.details,/131051/);
+    assert.equal(unknown.link, undefined);
+});

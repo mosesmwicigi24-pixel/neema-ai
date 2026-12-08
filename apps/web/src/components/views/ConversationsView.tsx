@@ -1137,7 +1137,10 @@ export function ConversationsView({
     const [inspecting, setInspecting] = useState(false);
     const fullDesk = paymentView && !isMobile && !inspecting;
     const work = queue === "attention" ? queue : "all";
-    const readFilter = queue === "unread" ? "unread" : "all";
+    const readFilter = canSeePayments && queue === "returning" ? "returning" : "all";
+    useEffect(() => {
+        if (!canSeePayments && ["returning", "paid", "pending"].includes(queue)) setQueue("all");
+    }, [canSeePayments, queue]);
     const [searchQ, setSearchQ] = useState<string>("");
     const [replyText, setReplyText] = useState<string>("");
     // Reply-box translate toggle (per conversation): the human types English,
@@ -2633,7 +2636,7 @@ export function ConversationsView({
         .filter((c) => {
             // The current filters' server pages decide WHO is listed. The checks
             // below then show each person's qualifying threads, exactly as they
-            // did over the full list — on Unread, only their unread threads.
+            // did over the full list. Returning is evaluated across all linked channels.
             if (visibleIds && !visibleIds.has(c.id)) return false;
             if (channelTab !== "all" && c.channel !== channelTab) return false;
             // Tag filter: only show conversations whose customer has the selected tag
@@ -2646,7 +2649,7 @@ export function ConversationsView({
                 c.intercept_mode !== interceptFilter
             )
                 return false;
-            if (readFilter === "unread" && !(c.unread > 0)) return false;
+            if (readFilter === "returning" && (inbox?.filters.tab !== "returning" || !visibleIds)) return false;
             if (owner !== "all" && c.intercept_mode !== "human") return false;
             if (owner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
             if (owner === "waiting" && c.assigned_agent_id) return false;
@@ -2686,7 +2689,7 @@ export function ConversationsView({
                   ? new Date(b.created_at).getTime()
                   : 0;
             return bTime - aTime;
-        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, owner, work, inbox?.filters.queue, summary, searchQ,
+        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, owner, work, inbox?.filters.queue, inbox?.filters.tab, summary, searchQ,
              currentAgentId]);
 
     // ── Collapse siblings into one row per person ─────────────────────────────
@@ -2903,7 +2906,7 @@ export function ConversationsView({
                     </div>
                 ) : (
                     <div key={queue} className={sunrise.toolbar}>
-                        <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner} unread={queue === "unread"}
+                        <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner}
                             onChange={next => {
                                 setOwner(next === "ai" ? "all" : next);
                                 setInterceptFilter(next === "ai" ? "ai" : "all");

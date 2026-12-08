@@ -1506,6 +1506,10 @@ export interface PaymentEvidence {
     avatar_url?: string;
     country_iso?: string;
     at: string;
+    products?: string[];
+    methods?: string[];
+    confirmed_amount?: string;
+    fulfillment?: string;
     quote?: string | null;
     reference?: string | null;
     order?: string;
@@ -1516,7 +1520,7 @@ export interface PaymentEvidence {
 export interface InboxQuery {
     owner?: "all" | "human" | "yours" | "team" | "waiting";
     queue?: "all" | "needs" | "due" | "attention";
-    tab?: "all" | "unread" | "read" | "human" | "yours";
+    tab?: "all" | "returning" | "unread" | "read" | "human" | "yours";
     channel?: string;
     mode?: string;
     tag?: string | null;
@@ -1525,6 +1529,7 @@ export interface InboxQuery {
 
 /** GET /admin/conversations/summary — every badge, in the inbox's own units. */
 export interface InboxSummary {
+    returning?: number | null;
     total?: number; needs?: number; due?: number; attention?: number;
     owners?: { human: number; yours: number; team: number };
     /** conversations with an unread message (the Unread tab) */

@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, func, delete, or_
+from sqlalchemy import select, update, func, delete, or_, null
 from app.core import money
 from app.core.media_urls import sign_media_url
 from app.core.permissions import permissions_of, requires
@@ -284,6 +284,11 @@ async def list_conversations(
     over a date range and still needs every row) and for any browser holding a
     cached older bundle. The inbox itself no longer asks for it.
     """
+    if (tab or "").lower() == "returning":
+        if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+            raise HTTPException(status_code=403, detail="Inbox and order access required")
+        if limit is None:
+            raise HTTPException(status_code=400, detail="Returning requires a paged inbox")
     if limit is None:
         return await _conversation_rows(db, mode=mode)
     if not 1 <= limit <= 200:
@@ -671,7 +676,8 @@ async def conversations_summary(
     )).scalars().all()
 
     counts = func.count(func.distinct(row_key))
-    total, needs, due, attention, held, mine, team = (await db.execute(select(
+    allowed = {"view_conversations", "view_orders"} <= await permissions_of(db, agent)
+    total, needs, due, attention, held, mine, team, returning = (await db.execute(select(
         counts,
         counts.filter(*_inbox_conditions(agent_id=agent.id, queue="needs")),
         counts.filter(*_inbox_conditions(agent_id=agent.id, queue="due")),
@@ -680,9 +686,10 @@ async def conversations_summary(
         counts.filter(*_inbox_conditions(agent_id=agent.id, owner="human")),
         counts.filter(*_inbox_conditions(agent_id=agent.id, owner="yours")),
         counts.filter(*_inbox_conditions(agent_id=agent.id, owner="team")),
+        counts.filter(_returning_customer()) if allowed else null(),
     ))).one()
     return {
-        # The Unread tab counts inbox ROWS, like the chips ("5 chats → 5").
+        "returning": returning,
         "total": int(total), "needs": int(needs), "due": int(due), "attention": int(attention),
         "unread":          int(chats_all),
         # Keep the legacy thread counts. A linked person can have two holders.
@@ -906,7 +913,23 @@ def _unread_conv_ids():
     )
 
 
-_TABS = ("all", "unread", "read", "human", "yours")
+def _returning_customer():
+    """Match an actual Hub purchase, across linked identities, never by display name."""
+    from sqlalchemy import and_
+    from app.models.order_event import OrderEvent as o
+    from app.services.purchase_history import DEAD, PAID
+
+    purchase = (o.hub_order_id.is_not(None), func.lower(o.hub_payment_status).in_(PAID),
+                func.lower(func.coalesce(o.hub_status, "")).notin_(DEAD))
+    return or_(
+        Conversation.person_id.in_(select(o.person_id).where(*purchase, o.person_id.is_not(None))),
+        and_(Conversation.channel == "whatsapp", Conversation.wa_id != "",
+             Conversation.wa_id.in_(select(o.wa_id).where(*purchase, o.person_id.is_(None),
+                                                          o.channel == "whatsapp"))),
+    )
+
+
+_TABS = ("all", "returning", "unread", "read", "human", "yours")
 
 
 def _inbox_conditions(*, agent_id, owner="all", queue="all", tab=None, channel=None, mode=None, tag=None, q=None) -> list:
@@ -922,7 +945,9 @@ def _inbox_conditions(*, agent_id, owner="all", queue="all", tab=None, channel=N
     tab = (tab or "all").lower()
     if tab not in _TABS:
         raise HTTPException(status_code=400, detail=f"tab must be one of {', '.join(_TABS)}")
-    if tab == "unread":
+    if tab == "returning":
+        conds.append(_returning_customer())
+    elif tab == "unread":
         conds.append(Conversation.id.in_(_unread_conv_ids()))
     elif tab == "read":
         conds.append(Conversation.id.notin_(_unread_conv_ids()))
