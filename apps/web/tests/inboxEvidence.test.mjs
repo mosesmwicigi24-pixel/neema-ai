@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEvidence, hubReceiptHref } from "../src/lib/inboxEvidence.ts";
+import { splitEvidence, hubReceiptHref, hubOrderHref } from "../src/lib/inboxEvidence.ts";
 
 const claim = {person:"one", reference:"BH-42", at:"2026-12-08T08:00:00Z"};
 const paid = {person:"one", order:"BH-42", at:"2026-12-08T09:00:00Z"};
@@ -65,4 +65,15 @@ test("a report or an invalid Hub ID never generates a receipt link", () => {
     assert.equal(hubReceiptHref({...paid,order:" ",hub_id:42}),null);
     for (const review_state of ["partial","awaiting","unavailable","cancelled","refunded"])
         assert.equal(hubReceiptHref({...paid,hub_id:42,review_state}),null);
+});
+
+test("verified pending orders open in Hub without implying a receipt", () => {
+    for (const review_state of ["awaiting", "partial", "cancelled", "refunded"]) {
+        const row = {...claim, hub_id:42, review_state};
+        assert.equal(hubOrderHref(row),hubReceiptHref({...paid, hub_id:42}));
+        assert.equal(hubReceiptHref(row),null);
+    }
+    for (const row of [{...claim,hub_id:42}, {...claim,hub_id:42,review_state:"unavailable"},
+        {...claim,review_state:"partial"}, {hub_id:42,review_state:"awaiting"}])
+        assert.equal(hubOrderHref(row),null);
 });

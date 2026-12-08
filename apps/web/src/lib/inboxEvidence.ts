@@ -46,9 +46,14 @@ export function dispatchPriority(row: PaymentEvidence) {
 
 // Hub's till and order receipt both print order_number. Route by the verified
 // numeric ID, never by customer text, an external payment ref or a public token.
-export function hubReceiptHref(row: PaymentEvidence) {
-    if (!row.order?.trim() || row.review_state || !row.hub_id ||
-        !Number.isSafeInteger(row.hub_id) || row.hub_id < 1) return null;
+export function hubOrderHref(row: PaymentEvidence) {
+    const verified = row.order ? !row.review_state && row.order.trim()
+        : row.reference?.trim() && (row.review_state === "awaiting" || row.review_state === "partial" || closedReport(row));
+    if (!verified || !row.hub_id || !Number.isSafeInteger(row.hub_id) || row.hub_id < 1) return null;
     const hub = process.env.NEXT_PUBLIC_HUB_URL ?? "https://hub.bethanyhouse.co.ke";
     return hub.replace(/\/$/, "") + "/handoff/orders/" + row.hub_id;
+}
+
+export function hubReceiptHref(row: PaymentEvidence) {
+    return row.order ? hubOrderHref(row) : null;
 }
