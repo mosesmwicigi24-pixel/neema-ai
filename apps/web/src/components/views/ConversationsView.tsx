@@ -3103,10 +3103,9 @@ export function ConversationsView({
                                 setSelected(new Set([rowKey]));
                                 anchorRow.current = rowIndex;
                             }}
-                            className={`w-full text-left px-4 py-3 transition-colors relative ${sunrise.row}`} data-current={isActive || isPicked}
+                            className={`w-full text-left p-4 transition-colors relative ${sunrise.row}`} data-current={isActive || isPicked}
                             style={{
                                 backgroundColor: isPicked ? "#eef6e5" : isActive ? "#fdf6e9" : "transparent",
-                                borderBottom: "1px solid #f2f4ef",
                                 borderLeft: `3px solid ${isPicked ? "#589b31" : isActive ? ROW_ACCENT : "transparent"}`,
                                 // Off-screen rows skip layout + paint entirely —
                                 // scrolling only ever renders the visible slice.
@@ -3193,9 +3192,7 @@ export function ConversationsView({
                                             </span>
                                         </span>
                                     </div>
-                                    {/* Chips on their OWN line (never squeezing the
-                                        preview), then the preview gets the full width
-                                        and a responsive line limit. */}
+                                    {/* Keep the full preview width below the customer details. */}
                                     <div className="flex flex-col gap-0.5">
                                         <div className="flex items-center gap-1 flex-wrap">
                                             {/* Channel chips — one per linked channel for
@@ -3256,7 +3253,7 @@ export function ConversationsView({
 
                                         </div>
                                         <p
-                                            className={`line-clamp-1 md:line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
+                                            className={`line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
                                             style={{
                                                 color: hasUnread ? "var(--ink)" : "var(--muted-ink)",
                                                 fontWeight: hasUnread ? 500 : 400,
