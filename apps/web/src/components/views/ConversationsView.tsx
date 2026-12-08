@@ -2882,6 +2882,7 @@ export function ConversationsView({
                         <button
                             onClick={() => setSelectMode(true)}
                             title="Select several (or press and hold a chat)"
+                            data-tool="select"
                             aria-label="Select several chats"
                         >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2893,6 +2894,7 @@ export function ConversationsView({
                             onClick={() => setShowFilters((f) => !f)}
                             title="More filters"
                             aria-expanded={showFilters}
+                            data-tool="filter"
                             aria-label="More filters"
                         >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

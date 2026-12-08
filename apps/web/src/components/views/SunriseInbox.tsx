@@ -205,7 +205,7 @@ export function OwnerFilters({value, onChange, unread}: {
 }) {
     return <div role="group" aria-label="Handling the conversation" className={s.owner}>
         {handlers.map(([key,label,hint])=>
-            <button key={key} aria-pressed={value===key} onClick={()=>onChange(value===key ? "all" : key)}
+            <button key={key} data-handler={key} aria-pressed={value===key} onClick={()=>onChange(value===key ? "all" : key)}
                 disabled={unread && key==="ai"} title={unread && key==="ai" ? "Neema-handled chats are automatically read" : hint}>
                 {label}
             </button>)}
@@ -226,7 +226,7 @@ export function InboxSearch({payments = false, value, change}: {
         requestAnimationFrame(() => trigger.current?.focus());
     }
     return <>
-        <button ref={trigger} type="button" title={label} aria-label={label} aria-expanded={open}
+        <button ref={trigger} type="button" data-tool="search" title={label} aria-label={label} aria-expanded={open}
             onClick={() => {
                 if (open) input.current?.focus();
                 else expand(true);
