@@ -37,7 +37,8 @@ import type {
 } from "@/types";
 import { useSession } from "next-auth/react";
 import { CALL_ICON_PATH } from "@/lib/callStatus";
-import { viewForRow, outreachBadge, CUSTOMER_STATE_WORD } from "@/lib/messageKinds";
+import { TemplateBubble } from "./TemplateBubble";
+import { templateSummary, templatePreview, viewForRow, outreachBadge, CUSTOMER_STATE_WORD } from "@/lib/messageKinds";
 import { mergeThread, retireOptimistic } from "@/lib/thread";
 import { CallCard } from "@/components/views/CallCard";
 import { VoiceNoteText } from "@/components/ui/VoiceNoteText";
@@ -3917,7 +3918,7 @@ export function ConversationsView({
                                                         // never an "[image]" placeholder.
                                                         const qImg = msg.reply_to.media_type === "image" && msg.reply_to.media_url
                                                             ? msg.reply_to.media_url : null;
-                                                        const rawQ = (msg.reply_to.text || "").trim();
+                                                        const rawQ = (templatePreview(msg.reply_to.text, ["ai", "human_agent"].includes(msg.reply_to.sender ?? "") ? "outbound" : "inbound") || "").trim();
                                                         const qText = rawQ && rawQ !== "[image]"
                                                             ? rawQ
                                                             : qImg ? "📷 Photo"
@@ -4043,16 +4044,18 @@ export function ConversationsView({
                                                             // An unprompted outbound (a follow-up, a template, a
                                                             // reminder) says so under its text, with Meta's
                                                             // delivery status when one was reported.
-                                                            const badge = !isInbound ? outreachBadge(msg.meta) : null;
+                                                            const summary = templateSummary(msg.text, msg.direction);
+                                                            const badge = !isInbound ? outreachBadge(msg.meta, !!summary) : null;
+                                                            if (summary) return <TemplateBubble summary={summary} text={msg.text} badge={badge} ai={msg.sender === "ai"}/>;
                                                             return (
                                                                 <>
                                                                     <p className="leading-relaxed whitespace-pre-wrap">
                                                                         {formatWa(msg.text)}
                                                                     </p>
                                                                     {badge && (
-                                                                        <p className="mt-1 text-[10px] leading-snug"
+                                                                        <p className="mt-1 text-[11px] leading-snug"
                                                                             title={badge.detail}
-                                                                            style={{ color: badge.tone === "warn" ? "#b45309" : "rgba(0,0,0,0.45)" }}>
+                                                                            style={{ color: msg.sender === "ai" ? (badge.tone === "warn" ? "#fcd34d" : "#cbd5e1") : "#0a2e05" }}>
                                                                             {badge.label}
                                                                             {badge.detail ? ` · ${badge.detail}` : ""}
                                                                         </p>
