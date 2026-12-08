@@ -100,14 +100,19 @@ async def _resolve_or_create_person(
         # forever despite the identity now knowing its name.
         if display_name and not ident.display_name:
             ident.display_name = display_name[:200]
-        new_pic = (raw_profile or {}).get("profile_pic")
-        if new_pic and (ident.raw_profile or {}).get("profile_pic") != new_pic:
-            ident.raw_profile = {**(ident.raw_profile or {}), "profile_pic": new_pic}
-        # The Meta page that owns this contact (PSIDs are page-scoped) — needed to
-        # pick the right page token in a multi-page setup.
-        new_page = (raw_profile or {}).get("page_id")
-        if new_page and (ident.raw_profile or {}).get("page_id") != new_page:
-            ident.raw_profile = {**(ident.raw_profile or {}), "page_id": str(new_page)}
+        stored = dict(ident.raw_profile or {})
+        incoming = raw_profile or {}
+        new_page = incoming.get("page_id")
+        if new_page and stored.get("page_id") != str(new_page):
+            # Do not carry a cached portrait across a change of owning Page.
+            if stored.get("page_id"):
+                stored.pop("profile_pic", None)
+            stored["page_id"] = str(new_page)
+        if "profile_pic" in incoming:
+            # Explicit null means removed. An unavailable profile omits the key.
+            stored["profile_pic"] = incoming["profile_pic"]
+        if stored != (ident.raw_profile or {}):
+            ident.raw_profile = stored
         if display_name:
             person = await db.get(Person, ident.person_id)
             if person is not None and not person.display_name:

@@ -1057,16 +1057,13 @@ async def _conversation_rows(
         for p in p_res.scalars().all():
             person_map[p.id] = p
 
-    # ── Profile photos (Messenger/IG avatars) keyed by person ────────────────
-    # Stored on the identity's raw_profile by the DM enrichment. Meta pic URLs can
-    # expire, so the frontend falls back to the initial if the image 404s.
-    avatar_map: dict = {}
+    # One batch for the page. Never fetch third-party images in the inbox request.
+    from app.services.customer_photos import conversation_photo
+    identities_by_person: dict = {}
     if person_ids:
         id_res = await db.execute(select(Identity).where(Identity.person_id.in_(person_ids)))
         for idn in id_res.scalars().all():
-            pic = (idn.raw_profile or {}).get("profile_pic")
-            if pic and idn.person_id not in avatar_map:
-                avatar_map[idn.person_id] = pic
+            identities_by_person.setdefault(idn.person_id, []).append(idn)
 
     def _pstate(c: Conversation) -> dict:
         p = person_map.get(getattr(c, "person_id", None))
@@ -1245,7 +1242,7 @@ async def _conversation_rows(
             "created_at":           c.created_at.isoformat() if c.created_at else None,
             "updated_at":           c.updated_at.isoformat() if c.updated_at else None,
             "name":                 _name_for(c),
-            "avatar_url":           avatar_map.get(getattr(c, "person_id", None)),
+            "avatar_url":           conversation_photo(c, identities_by_person.get(c.person_id, ())),
             "country_iso":          country_map[str(c.id)][0],
             "flag_url":             country_map[str(c.id)][1],
             "channel":              getattr(c, "channel", "whatsapp") or "whatsapp",
