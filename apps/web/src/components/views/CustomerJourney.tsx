@@ -45,6 +45,7 @@ interface Props {
     events: ApiActivityEvent[];
     evidence: PaymentEvidence[];
     partial: boolean;
+    ordersAllowed: boolean;
     failed: boolean;
     paymentError: boolean;
     loading: boolean;
@@ -55,16 +56,16 @@ interface Props {
     loadOlder: () => void;
 }
 
-export function CustomerJourney({ messages, events, evidence, partial, paymentError, failed, loading,
+export function CustomerJourney({ ordersAllowed, messages, events, evidence, partial, paymentError, failed, loading,
     retry, close, older, loadingOlder, loadOlder }: Props) {
     const [technical, showTechnical] = useState(true);
     const [messagesOnly, setMessagesOnly] = useState(false);
     const log = useRef<HTMLDivElement>(null);
     const atEnd = useRef(true);
-    const steps = events.filter(e => e.kind !== "flag" && e.level === "technical").length;
+    const steps = ordersAllowed ? events.filter(e => e.kind !== "flag" && e.level === "technical").length : 0;
     const entries = useMemo(() => journeyEntries(messages,
         messagesOnly ? [] : events.filter(e => technical || e.level !== "technical"),
-        messagesOnly ? [] : evidence), [messages, events, evidence, technical, messagesOnly]);
+        messagesOnly ? [] : evidence, ordersAllowed), [ordersAllowed, messages, events, evidence, technical, messagesOnly]);
     useLayoutEffect(() => {
         if (log.current && atEnd.current) log.current.scrollTop = log.current.scrollHeight;
     }, [entries]);
@@ -77,7 +78,7 @@ export function CustomerJourney({ messages, events, evidence, partial, paymentEr
             <button onClick={close}>Back to chat</button>
         </div>
         {!messagesOnly && <div className={s.scope}>
-            <span>Customer activity across channels · Messages and payments from this chat</span>
+            <span>Customer activity across channels · {ordersAllowed ? "Messages and payments" : "Message times"} from this chat</span>
             {steps > 0 && <label><input type="checkbox" checked={technical} onChange={e => showTechnical(e.target.checked)}/> Show Neema’s steps ({steps})</label>}
             {failed && <button onClick={retry}>Activity unavailable · Retry</button>}
             {loading && <span>Loading activity…</span>}

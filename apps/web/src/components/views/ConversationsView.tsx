@@ -1182,7 +1182,7 @@ export function ConversationsView({
     const [crmOpen, setCrmOpen] = useState(false);
     const [activityLogOpen, setActivityLogOpen] = useState(false);
     const profileDrawer = isMobile || drawer;
-    const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; failed?:boolean}>();
+    const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; orders?:boolean; failed?:boolean}>();
     const [activityRetry, retryActivity] = useState(0);
     const [clearConfirm, setClearConfirm] = useState(false);
     const [clearing, setClearing] = useState(false);
@@ -1719,7 +1719,7 @@ export function ConversationsView({
 
     // Scope the ledger to the selected identity. A slow request from the
     // previous chat must never flash in the next customer's Journey.
-    const activityScope = JSON.stringify([activeConvId, activeConv?.person_id, currentAgentId]);
+    const activityScope = JSON.stringify([activeConvId, activeConv?.person_id, currentAgentId, canSeePayments]);
     const ledger = activity?.scope === activityScope ? activity : undefined;
     useEffect(() => {
         if (!activityLogOpen || !activeConvId) return;
@@ -1731,7 +1731,7 @@ export function ConversationsView({
             busy = true;
             try {
                 const data = await conversationsApi.activity(activeConvId);
-                if (!stale) setActivity({scope:activityScope, events:data.events});
+                if (!stale) setActivity({scope:activityScope, events:data.events, orders:canSeePayments && data.orders_visible === true});
             } catch {
                 if (!stale) setActivity({scope:activityScope, events:[], failed:true});
             } finally { busy = false; }
@@ -3428,7 +3428,7 @@ export function ConversationsView({
 
                         {!activityLogOpen && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
-                        {activityLogOpen && <CustomerJourney key={activityScope} messages={threadItems}
+                        {activityLogOpen && <CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} messages={threadItems}
                             events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
                             partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
                             retry={() => retryActivity(n => n + 1)} close={() => setActivityLogOpen(false)}
@@ -4919,7 +4919,7 @@ export function ConversationsView({
             </div>
             {/* Focus starts with two panes. Staff can pin the full profile on wider screens. */}
             {activeConv && !noChat && !profileDrawer && crmOpen && (
-                    <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId])}
+                    <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
                         orders={orders}
                         onToast={onToast}
@@ -5146,7 +5146,7 @@ export function ConversationsView({
                                 </button>
                             </div>
                             <div className="overflow-y-auto flex-1 w-full">
-                                <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId])}
+                                <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                                     conversation={activeConv}
                                     orders={orders}
                                     onToast={onToast}

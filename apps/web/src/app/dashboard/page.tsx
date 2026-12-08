@@ -387,20 +387,37 @@ export default function NeemaDashboard(): React.ReactElement {
         "catalog",
     );
 
+    const agents: Agent[]        = useMemo(() => (rawAgents ?? []).map(mapAgent), [rawAgents]);
+    // ── Session ───────────────────────────────────────────────────────────────
+    // Prefer agentProfile (fetched from /me) over NextAuth session fields,
+    // since the login response doesn't include name/email in the JWT.
+    const session: Session = {
+        user: {
+            email: agentProfile?.email || (nextAuthSession?.user?.email as string) || "",
+            name:  agentProfile?.name  || (nextAuthSession?.user?.name  as string) || "",
+            role:  ((nextAuthSession as any)?.role ?? "agent") as "admin" | "agent",
+        },
+    };
+
+    const currentAgent = agents.find((a) => a.email === session.user.email);
+
+    const can = (perm: string): boolean =>
+        currentAgent ? getAgentPermissions(currentAgent as any).includes(perm) : false;
+
+    const orderViewer = hasToken && can(PERMS.VIEW_ORDERS) ? currentAgent?.id : undefined;
+    // Never persist a shared financial snapshot across staff sessions.
     const { data: rawOrders, refetch: refetchOrders } = usePolling(
-        () => (hasToken ? ordersApi.list() : Promise.resolve(null)),
+        async () => orderViewer ? {viewer: orderViewer, rows: await ordersApi.list()} : null,
         90000,
-        [hasToken],
-        "orders",
+        [orderViewer],
     );
 
     // ── Map API data to UI types ──────────────────────────────────────────────
     // Memoized on the raw poll payloads (which useApi only replaces when the
     // data actually changed), so unchanged polls keep stable array identities
     // and the views below skip re-rendering.
-    const agents: Agent[]        = useMemo(() => (rawAgents ?? []).map(mapAgent), [rawAgents]);
     const catalog: CatalogItem[] = useMemo(() => (rawCatalog ?? []).map(mapCatalogItem), [rawCatalog]);
-    const orders: Order[]        = useMemo(() => (rawOrders ?? []).map(mapOrder), [rawOrders]);
+    const orders: Order[]        = useMemo(() => orderViewer && rawOrders?.viewer === orderViewer ? rawOrders.rows.map(mapOrder) : [], [rawOrders, orderViewer]);
 
     // Every conversation loaded so far — the inbox's lookup cache, not the page.
     const conversations = inbox.conversations;
@@ -485,22 +502,6 @@ export default function NeemaDashboard(): React.ReactElement {
         refetchOrders();
         refetchCatalog();
     }, [updateSession, refetchConversations, refetchAgents, refetchOrders, refetchCatalog]);
-
-    // ── Session ───────────────────────────────────────────────────────────────
-    // Prefer agentProfile (fetched from /me) over NextAuth session fields,
-    // since the login response doesn't include name/email in the JWT.
-    const session: Session = {
-        user: {
-            email: agentProfile?.email || (nextAuthSession?.user?.email as string) || "",
-            name:  agentProfile?.name  || (nextAuthSession?.user?.name  as string) || "",
-            role:  ((nextAuthSession as any)?.role ?? "agent") as "admin" | "agent",
-        },
-    };
-
-    const currentAgent = agents.find((a) => a.email === session.user.email);
-
-    const can = (perm: string): boolean =>
-        currentAgent ? getAgentPermissions(currentAgent as any).includes(perm) : false;
 
     const isAdmin =
         session.user.role === "admin" ||

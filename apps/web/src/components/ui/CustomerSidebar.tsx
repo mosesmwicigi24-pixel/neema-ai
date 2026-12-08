@@ -94,6 +94,7 @@ export interface CommercialSnapshot {
 }
 
 export interface CustomerProfile {
+    orders_visible?: boolean;
     id: string;
     wa_id: string;
     name: string | null;
@@ -272,6 +273,7 @@ interface Props {
     /** Leave out the Activity tab — on desktop the activity log beside the
      *  thread shows the same events (owner, 2026-11-09: no repeat). */
     hideActivityTab?: boolean;
+    canSeeOrders?: boolean;
     initialTab?: "profile" | "activity";
     onSummary?: (id: string, facts: CustomerGlance) => void;
 }
@@ -1167,6 +1169,7 @@ export function CustomerSidebar({
     hideHeader,
     onPrefillReply,
     hideActivityTab,
+    canSeeOrders = false,
     initialTab = "profile",
     onSummary,
 }: Props) {
@@ -1428,7 +1431,8 @@ export function CustomerSidebar({
     // Prefer the hub-sourced order history (full purchase history across POS,
     // web AND WhatsApp) served on the profile; fall back to the local WhatsApp
     // orders list only when the profile hasn't provided one.
-    const customerOrders: PanelOrder[] = (profile?.orders ??
+    const showOrders = canSeeOrders && profile?.orders_visible !== false;
+    const customerOrders: PanelOrder[] = !showOrders ? [] : (profile?.orders ??
         (orders.filter(
             (o) =>
                 o.wa_id === conversation.wa_id ||
@@ -1855,18 +1859,18 @@ export function CustomerSidebar({
 
             {/* Quick stats */}
             <div
-                className="grid grid-cols-3"
+                className={showOrders ? "grid grid-cols-3" : "grid"}
                 style={{ borderBottom: "1px solid #e2e8f0" }}
             >
                 {[
-                    {
+                    ...(showOrders ? [{
                         label: "Orders",
                         value: profile.total_orders || customerOrders.length,
                     },
                     {
                         label: "Spent",
                         value: fmtCurrency(totalSpent),
-                    },
+                    }] : []),
                     {
                         label: "Convs",
                         value:
@@ -2694,7 +2698,7 @@ export function CustomerSidebar({
 
                 {activeTab === "insights" && (
                     <>
-                        {profile.snapshot && (
+                        {showOrders && profile.snapshot && (
                             <Section title="Right now">
                                 {/* The commercial snapshot — every line a recorded fact
                                     (the deal, the customer-state floor, the orders with
@@ -2775,6 +2779,7 @@ export function CustomerSidebar({
                             </Section>
                         )}
 
+                        {showOrders && <>
                         <Section title="Purchase Summary">
                             {profile.purchase_history?.status === "unavailable" && (
                                 <div
@@ -3042,13 +3047,14 @@ export function CustomerSidebar({
                                 </div>
                             ))}
                         </Section>
+                        </>}
                     </>
                 )}
 
                 {activeTab === "activity" && !hideActivityTab && (
                     <>
                         <CustomerTimeline conversationId={conversation.id} />
-                        <Section title="Recent Orders">
+                        {showOrders && <Section title="Recent Orders">
                             {profile.hub_linked && (
                                 <div
                                     className="mb-2 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11px]"
@@ -3124,7 +3130,7 @@ export function CustomerSidebar({
                                     ))}
                                 </div>
                             )}
-                        </Section>
+                        </Section>}
 
                         <Section title="Channel History">
                             {(profile.channels || []).map((ch) => (

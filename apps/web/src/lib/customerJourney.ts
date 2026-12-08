@@ -20,7 +20,23 @@ export type JourneyEntry = { at: string | null; key: string } & (
 
 // The ledger covers the whole customer. Message and payment rows belong
 // only to the open chat. Keep the evidence time, never infer it from text.
-export function journeyEntries(messages: Message[], events: ApiActivityEvent[], evidence: PaymentEvidence[]) {
+export function journeyEntries(messages: Message[], events: ApiActivityEvent[], evidence: PaymentEvidence[], ordersAllowed = true) {
+    if (!ordersAllowed) {
+        // The API strips free text. Protect against stale data during a role change too.
+        evidence = [];
+        messages = messages.map(m => ({...m, text: m.direction === "inbound" ? "Message received" : "Message sent",
+            media_caption: undefined, agent_name: undefined}));
+        const safe = new Map(Object.entries({
+            intercept: "Picked up by staff", release: "Released to Neema", transfer: "Transferred",
+            escalated: "Escalated", pause: "Paused", stage: "Lead stage updated", call: "Call",
+            customer_state: "Customer status updated", commitment: "Commitment updated",
+            geography: "Location updated", promise: "Follow-up commitment", deal: "Deal updated",
+            checkin_planned: "Check-in planned", checkin_sent: "Check-in sent", checkin_vetoed: "Check-in vetoed",
+            checkin_failed: "Check-in failed", checkin_needs_approval: "Check-in awaiting approval",
+        }));
+        events = events.filter(e => safe.has(e.kind))
+            .map(({id, at, kind}) => ({id, at, kind, label: safe.get(kind)!}));
+    }
     const rows: JourneyEntry[] = [];
     for (const m of messages) {
         if (m.isNote || m.type === "system_event" || String(m.id).startsWith("optimistic-")) continue;
