@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 import httpx
-from sqlalchemy import String, and_, cast, or_, select
+from sqlalchemy import String, and_, cast, func, or_, select
 
 from app.core.hub_client import _api_headers, settings
 from app.models.agent_activity import AgentActivity
@@ -19,6 +19,9 @@ from app.services.customer_state import floor
 
 log = logging.getLogger(__name__)
 BATCH = 8
+PAID_HINTS = ("paid", "settled", "completed")
+_SCAN = "inbox:discovery:v1"
+_REQUESTED = _SCAN + ":requested"
 
 
 def approval(order, oid, number):
@@ -134,13 +137,97 @@ async def _claims(db):
     return list(claims.values())
 
 
+async def _discovery(db, redis):
+    """Index eligible Neema order IDs only. A hint can request verification,
+    never supply the approval. Missing mirrors include older, completed orders.
+    """
+    o = OrderEvent
+    pairs = (await db.execute(
+        select(o.hub_order_id, o.hub_order_number).where(
+            o.hub_order_id.is_not(None),
+            func.coalesce(o.hub_payment_status, "").notin_(PAID_HINTS)
+        ).distinct().order_by(o.hub_order_id)
+    )).all()
+    candidates, unchecked, incomplete = [], [], False
+    if not pairs or redis is None:
+        return [], [], bool(pairs)
+    # Read in bounded Redis requests. A changed order reference needs a fresh check.
+    for offset in range(0, len(pairs), 256):
+        group = pairs[offset:offset + 256]
+        keys = [f"{_SCAN}:order:{oid}:{number}" for oid, number in group]
+        hints = await redis.mget(keys)
+        for (oid, number), key, hint in zip(group, keys, hints, strict=True):
+            if not number:
+                incomplete = True
+            elif hint in ("candidate", b"candidate"):
+                candidates.append(oid)
+            elif hint not in ("negative", b"negative"):
+                incomplete = True
+                if hint not in ("retry", b"retry"):
+                    unchecked.append((oid, number, key))
+    return candidates, unchecked, incomplete
+
+
+async def _discover_batch(redis, maker):
+    """Only while requested by the staff payment view. No lifecycle events,
+    order writes, customer messages or model calls. One lease across workers.
+    """
+    if not await redis.get(_REQUESTED) or not await redis.set(_SCAN + ":lease", "1", nx=True, ex=55):
+        return
+    async with maker() as db:
+        _, unchecked, incomplete = await _discovery(db, redis)
+    if not unchecked:
+        if not incomplete:
+            await redis.delete(_REQUESTED)
+        return
+    # Rotate after each batch so repeated timeouts on the first page cannot
+    # starve older or newer orders. Restarting without a cursor is safe.
+    cursor = int(await redis.get(_SCAN + ":cursor") or 0)
+    batch = sorted(unchecked, key=lambda row: (row[0] <= cursor, row[0]))[:BATCH]
+    await redis.set(_SCAN + ":cursor", str(batch[-1][0]), ex=3600)
+    # Release the DB session before any HTTP. Negative results expire, and a
+    # timeout cannot mark an order unpaid or block the rest of the queue.
+    async with httpx.AsyncClient(timeout=5, limits=httpx.Limits(max_connections=4)) as client:
+        async def check(oid, number, key):
+            evidence, missing = await _verify(client, redis, oid, number, True)
+            hint = "retry" if missing else "candidate" if evidence else "negative"
+            # A known candidate continues to be checked at the ordinary
+            # 60-second freshness limit even when the discovery pass expires.
+            await redis.set(key, hint, ex=300 if missing else (7 * 86400 if evidence else 6 * 3600))
+
+        await asyncio.gather(*(check(*row) for row in batch))
+
+
+async def discovery_loop(redis):
+    from app.database import AsyncSessionLocal
+    while True:
+        await asyncio.sleep(30)
+        if redis is None or not settings.hub_api_token or not settings.hub_api_url:
+            continue
+        try:
+            await asyncio.wait_for(_discover_batch(redis, AsyncSessionLocal), timeout=45)
+        except Exception:
+            log.warning("Payment discovery unavailable, retrying on the next tick")
+
+
 async def payment_page(db, redis, before, verify):
     # Prefer the exact originating deal. Only a unique, linked channel can
     # stand in for a missing deal. Never join by a customer's name.
     o, c = OrderEvent, Conversation
     deal_id = o.state["deal_id"].astext
-    candidates = (select(o.hub_order_id).where(o.hub_payment_status.in_(("paid", "settled", "completed")), o.hub_order_id.is_not(None))
-                  .distinct().order_by(o.hub_order_id.desc()).limit(BATCH + 1))
+    remaining = None
+    try:
+        extra, unchecked, incomplete = await _discovery(db, redis)
+        if verify and incomplete and redis is not None:
+            # A passive chat badge must never trigger a Hub scan.
+            await redis.set(_REQUESTED, "1", ex=3600)
+            remaining = len(unchecked) or None
+    except Exception:
+        log.warning("Incomplete payment discovery index")
+        extra, incomplete = [], True
+    candidates = (select(o.hub_order_id).where(
+        or_(o.hub_payment_status.in_(PAID_HINTS), o.hub_order_id.in_(extra)),
+        o.hub_order_id.is_not(None)).distinct().order_by(o.hub_order_id.desc()).limit(BATCH + 1))
     if before is not None:
         candidates = candidates.where(o.hub_order_id < before)
     ids = list((await db.scalars(candidates)).all())
@@ -150,18 +237,19 @@ async def payment_page(db, redis, before, verify):
                          and_(deal_id.is_(None), c.channel == o.channel,
                               or_(and_(o.person_id.is_not(None), c.person_id == o.person_id),
                                   and_(o.person_id.is_(None), c.channel == "whatsapp", c.wa_id == o.wa_id)))))
-            .where(o.hub_order_id.in_(ids[:BATCH]), o.hub_payment_status.in_(("paid", "settled", "completed")),
+            .where(o.hub_order_id.in_(ids[:BATCH]),
                    or_(o.person_id.is_(None), o.person_id == c.person_id)).distinct())
     links = {}
     for oid, number, cid, pid in (await db.execute(rows)).all():
         links.setdefault(oid, []).append((number, cid, pid))
     linked = [(oid, *refs[0]) for oid, refs in links.items() if len(refs) == 1]
     items = await _claims(db) if before is None else []
-    incomplete = len(linked) != len(ids[:BATCH])
+    incomplete |= len(linked) != len(ids[:BATCH])
     async with httpx.AsyncClient(timeout=5, limits=httpx.Limits(max_connections=4)) as client:
         checks = await asyncio.gather(*(_verify(client, redis, oid, num, verify) for oid, num, *_ in linked))
     for (_, number, cid, pid), (evidence, missing) in zip(linked, checks):
         incomplete |= missing
         if evidence:
             items.append(dict(conversation_id=str(cid), person=str(pid or cid), order=number, **evidence))
-    return {"items": items, "incomplete": incomplete, "before": ids[BATCH - 1] if len(ids) > BATCH else None}
+    return {"items": items, "incomplete": incomplete, "unchecked": remaining,
+            "before": ids[BATCH - 1] if len(ids) > BATCH else None}
