@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlarmClock, ArrowDownWideNarrow, BadgeCheck, ChevronRight, Clock3, Hand, LayoutGrid, MessagesSquare, Search, Wallet } from "lucide-react";
+import { AlarmClock, ArrowDownWideNarrow, BadgeCheck, ChevronRight, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
-import { countryName } from "@/lib/utils";
-import type { Channel } from "@/types";
+import { countryName, displayName, formatPhone } from "@/lib/utils";
+import type { Channel, Conversation } from "@/types";
+import { chatNumber, handlingLabel } from "@/lib/customerFacts";
 import { splitEvidence } from "@/lib/inboxEvidence";
 import s from "./SunriseInbox.module.css";
 
@@ -16,10 +17,56 @@ export type Queue = typeof tabs[number][0];
 export type Owner = "all" | "yours" | "team" | "human";
 export type Read = "all" | "unread" | "read";
 
-export function Country({ iso }: {iso?: string}) {
-    if (!iso || !/^[a-z]{2}$/i.test(iso)) return null;
-    const flag = Array.from(iso.toUpperCase(), c => String.fromCodePoint(127397 + c.charCodeAt(0))).join("");
-    return <span className={s.country}><span aria-hidden>{flag}</span>{countryName(iso)}</span>;
+function Country({ iso, fallback }: {iso?: string | null; fallback?: string | null}) {
+    const code = iso?.trim().toUpperCase();
+    const valid = code && /^[A-Z]{2}$/.test(code);
+    const label = valid ? countryName(code) : fallback?.trim();
+    if (!label) return null;
+    const flag = valid && Array.from(code, c => String.fromCodePoint(127397 + c.charCodeAt(0))).join("");
+    return <span className={s.country}>{flag && <span aria-hidden>{flag}</span>}{label}</span>;
+}
+
+export function CustomerFacts({ conversation, agent, handler = conversation, locked, full }: {
+    conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean;
+}) {
+    // The CRM starts unstaged leads at New. Pickup is channel-specific.
+    const stage = conversation.lead_stage?.trim() || "new";
+    const { label, mine, assigned } = handlingLabel(handler, agent);
+    return <span className={s.facts}>
+        <Country iso={conversation.country_iso} fallback={conversation.country}/>
+        <span className={s.stage} data-stage={stage} title={`Lead stage: ${stage}`}>
+            {stage.replace(/_/g, " ")}
+        </span>
+        <span className={s.handler} data-mine={mine}
+            title={locked ? "This colleague must release or transfer the chat first" : undefined}>
+            {locked ? <LockKeyhole size={13} aria-label="Locked"/> : <UserRound size={13} aria-hidden/>}
+            {full && assigned ? <span><span className={s.by}>Handled by </span>{mine ? "you" : label}</span> : label}
+            {handler.channel !== conversation.channel && <span>· {CHANNEL_CONFIG[handler.channel]?.label || handler.channel}</span>}
+        </span>
+    </span>;
+}
+
+export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
+    conversation: Conversation; agent?: string; locked: boolean; onProfile?: () => void;
+}) {
+    const phone = formatPhone(chatNumber(c));
+    const name = displayName(c.name, phone);
+    const duplicate = phone && name.replace(/\D/g, "") === phone.replace(/\D/g, "") && !/\p{L}/u.test(name);
+    return <div className={s.identity}>
+        <div className={s.photo}>
+            <Avatar name={name} src={c.avatar_url} size={44}/>
+            <ChannelIcon channel={c.channel}/>
+        </div>
+        <div className={s.contact}>
+            {onProfile ? <button className={s.customerName} onClick={onProfile} title="View customer profile">{name}</button>
+                : <strong className={s.customerName}>{name}</strong>}
+            <div className={s.contactLine}>
+                <span>{CHANNEL_CONFIG[c.channel]?.label || c.channel}</span>
+                {phone && !duplicate && <bdi dir="ltr">{phone}</bdi>}
+            </div>
+        </div>
+        <CustomerFacts conversation={c} agent={agent} locked={locked} full/>
+    </div>;
 }
 
 export function ChannelIcon({ channel }: {channel: string}) {

@@ -254,6 +254,8 @@ interface Props {
     orders?: Order[];
     onToast: (msg: string, type?: "success" | "error" | "warning") => void;
     onClose: () => void;
+    /** Refresh the row and open thread after a saved stage or country change. */
+    onFactsChange?: () => void;
     /** Called after a successful name save so parent can update conv list */
     onNameChange?: (wa_id: string, newName: string) => void;
     /** Open this person's conversation on another channel (click a linked identity). */
@@ -1158,6 +1160,7 @@ export function CustomerSidebar({
     onToast,
     onClose,
     onNameChange,
+    onFactsChange,
     onOpenIdentity,
     className,
     hideHeader,
@@ -1240,7 +1243,7 @@ export function CustomerSidebar({
                 location: null,
                 age: null,
                 tags: [],
-                lead_stage: "new",
+                lead_stage: conversation.lead_stage || "new",
                 lead_score: 0,
                 channels: [
                     {
@@ -1273,6 +1276,8 @@ export function CustomerSidebar({
         conversation.wa_id,
         conversation.name,
         conversation.channel,
+        conversation.lead_stage,
+        conversation.country_iso,
         conversation.last_message_at,
     ]);
 
@@ -1338,6 +1343,7 @@ export function CustomerSidebar({
                     updates,
                 );
                 onToast("Saved");
+                if ("lead_stage" in updates || "country_iso" in updates || "country" in updates) onFactsChange?.();
                 if ("name" in updates && updates.name) {
                     onNameChange?.(profile.wa_id, updates.name);
                 }
@@ -1348,7 +1354,7 @@ export function CustomerSidebar({
                 setSaving(false);
             }
         },
-        [profile, onToast, onNameChange, custId, chParam],
+        [profile, onToast, onNameChange, onFactsChange, custId, chParam],
     );
 
     // Pending made-to-order enquiry for this conversation (measurement form).
