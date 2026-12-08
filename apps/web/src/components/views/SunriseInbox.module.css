@@ -37,12 +37,12 @@
     color:var(--muted-ink);font-size:12px;font-weight:550;min-height:36px;line-height:1.25;
 }
 .tabs button {flex-direction:column;gap:3px;min-height:48px;border-radius:10px;font-size:clamp(10px,2.86cqw,11.5px);letter-spacing:-.05px}
-.tabs button[data-view=unread] {--icon:#2869c0}
+.tabs button[data-view=returning] {flex:1.24;--icon:#2869c0}
 .tabs button[data-view=attention] {flex:1.23;--icon:#b44a42}
 :global(.dark) .tabs button[data-view=attention] {--icon:#ffa697}
-.tabs button[data-view=pending] {flex:1.94;--icon:var(--amber)}
+.tabs button[data-view=pending] {flex:2.1;--icon:var(--amber);text-wrap:balance}
 .tabs button[data-view=paid] {flex:.85}
-:global(.dark) .tabs button[data-view=unread] {--icon:#8dbdff}
+:global(.dark) .tabs button[data-view=returning] {--icon:#8dbdff}
 .tabs button span {display:flex;align-items:center;font-weight:650;font-size:clamp(12px,3.5cqw,13.5px);gap:4px;color:var(--ink)}
 .tabs button svg {color:var(--icon,var(--teal));width:14px;height:14px;stroke-width:1.8}
 .tabs button[aria-pressed=true] {background:#174b3b;color:white;font-weight:650}
@@ -380,6 +380,16 @@ header.sunBar {
 
 /* A payment row opens its own evidence, never a different order for that person. */
 .headings {display:none}
+.row {position:relative;border-top:1px solid var(--line)}
+.row .person {border:0;padding-right:68px;grid-template-columns:40px minmax(0,1fr)}
+.byline {display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;font-size:11.5px}
+.byline time {font-variant-numeric:tabular-nums}
+.row .reference,.row .evidence {display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;color:var(--muted-ink)}
+.row .reference b {color:var(--ink);font-weight:550;flex-basis:100%}
+.row .evidence b {color:var(--teal);font-variant-numeric:tabular-nums}
+.row .when {grid-column:2;grid-row:auto;display:flex;gap:5px;align-items:center}
+.profileLink {position:absolute;top:8px;right:0;display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;min-width:64px;font-weight:600;color:var(--teal);font-size:12px}
+.profileLink:hover {text-decoration:underline}
 .person {display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:3px 11px;align-items:center}
 .person[aria-expanded=true] {background:var(--wash)}
 .person .photo {grid-column:1;grid-row:1/5;align-self:start}
@@ -402,12 +412,15 @@ header.sunBar {
 .inbox[data-desk=true] .payments {padding-top:12px}
 @container (min-width:700px) {
     .payments {padding-inline:22px}
-    .headings,.payments .person {display:grid;grid-template-columns:40px minmax(125px,1.15fr) minmax(90px,.9fr) minmax(100px,1fr) minmax(128px,1.4fr) 62px;align-items:center;gap:12px;padding:14px 12px}
+    .headings,.payments .person {display:grid;grid-template-columns:40px minmax(0,1.22fr) minmax(0,1.38fr) minmax(0,1.05fr) minmax(0,.82fr);align-items:center;gap:14px;padding:14px 92px 14px 12px}
     .payments .person > * {grid-column:auto;grid-row:auto}
     .headings {font-size:12px;color:var(--muted-ink);font-weight:700}
     .headings span:first-child {grid-column:1/3}
     .place:empty {display:block}
-    .payments .when {gap:5px}
+    .payments .when {gap:5px;justify-content:space-between}
+    .row .profileLink {top:50%;transform:translateY(-50%);right:9px}
+    .row .evidence {flex-direction:column;gap:4px}
+    .payments .detail strong {font-size:14px}
     .warning {gap:13px}
     .proof>div+div {border-left:1px solid var(--line);padding-left:18px}
 }

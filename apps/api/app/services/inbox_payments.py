@@ -3,19 +3,17 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 import httpx
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import String, and_, case, cast, func, or_, select
 
 from app.core.hub_client import _api_headers, settings
-from app.models.agent_activity import AgentActivity
 from app.models.conversation import Conversation
 from app.models.deal import Deal
 from app.models.message import Message
 from app.models.order_event import OrderEvent
-from app.services.customer_state import floor
 
 log = logging.getLogger(__name__)
 BATCH = 8
@@ -60,6 +58,44 @@ def approval(order, oid, number):
     return {"at": max(times).isoformat(), "currency": currency, "amount": str(total)}
 
 
+def _desk_fields(order):
+    """Display only, after approval. No raw payment references or customer data."""
+    settled = [p for p in order["payments"] if p.get("status") == "paid" and not p.get("voided_at")]
+    methods = {"inmpaybill": "I&M Paybill", "mpesa": "M-Pesa", "m-pesa": "M-Pesa",
+               "cash": "Cash", "paystack": "Paystack", "flutterwave": "Flutterwave",
+               "bank_transfer": "Bank transfer", "card": "Card"}
+    labels = [methods.get(str(p.get("payment_method") or "").strip().lower()) for p in settled]
+    extra = {}
+    credited = sum(Decimal(str(p["counted_amount"])) for p in settled)
+    if credited != Decimal(str(order["total_amount"])):
+        extra["confirmed_amount"] = str(credited)
+    if any(labels):
+        extra["methods"] = list(dict.fromkeys(v or "Other" for v in labels))
+    items = order.get("items")
+    if isinstance(items, list):
+        products = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name, variant, qty = item.get("product_name"), item.get("variant_name"), item.get("quantity")
+            if isinstance(name, str) and name.strip() and type(qty) is int and qty > 0:
+                suffix = f" · {variant.strip()[:48]}" if isinstance(variant, str) and variant.strip() else ""
+                products.append(f"{qty} × {name.strip()[:96]}{suffix}")
+        if products:
+            extra["products"] = products[:20]
+            if len(products) > 20:
+                extra["products"].append(f"+{len(products) - 20} more")
+    state = str(order.get("status") or "").lower()
+    states = {"delivered": "Delivered", "completed": "Completed", "dispatched": "Dispatched",
+              "shipped": "Shipped", "processing": "Processing", "pending": "Pending",
+              "ready": "Ready", "in_production": "In production", "confirmed": "Confirmed"}
+    if order.get("dispatched_at") and state not in {"delivered", "completed", "shipped"}:
+        state = "dispatched"
+    if state in states:
+        extra["fulfillment"] = states[state]
+    return extra
+
+
 async def _verify(client, redis, oid, number, verify):
     key = f"inbox:approval:v1:{oid}:{number}"
     if redis is not None:
@@ -75,7 +111,10 @@ async def _verify(client, redis, oid, number, verify):
         url = f"{settings.hub_api_url.rstrip('/')}/api/v1/admin/orders/{oid}"
         resp = await client.get(url, headers=_api_headers())
         resp.raise_for_status()
-        result = approval(resp.json()["order"], oid, number)
+        order = resp.json()["order"]
+        result = approval(order, oid, number)
+        if result:
+            result.update(_desk_fields(order))
     except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError, InvalidOperation):
         log.warning("Hub approval evidence unavailable")
         return None, True
@@ -87,29 +126,53 @@ async def _verify(client, redis, oid, number, verify):
     return result, False
 
 
+# This staff queue requires a completed-payment statement. The agent's
+# broader "paid_claim" signal also covers receipts and questions.
+_CLAIM = re.compile(
+    r"(?:^|[.!\n,;:]\s*|^(?:hi|hello|yes|done|ok(?:ay)?|good morning|thank you)\s+)"
+    r"(?:(?:i|we)(?:'ve| have)? (?:already |just |now )?(?:paid|(?:sent|transferred) (?:the |my |our )?"
+    r"(?:payment|deposit|balance|money|cash|full amount|(?:kes|ksh|usd) ?\d+))|"
+    r"(?:just |already )?paid(?=\s*(?:$|[.!,]|by\b|via\b|for\b|through\b|in\b|"
+    r"with\b|the\b|kes\b|ksh\b|usd\b|\d))|"
+    r"(?:my |our )?payment (?:is |has been )?(?:done|made|sent|completed|went through)|"
+    r"(?:nime|tume)(?:sha)?(?:lipa|tuma (?:pesa|hela|malipo))|j'ai (?:d[ée]j[àa] )?pay[ée]|"
+    r"paiement effectu[ée]|(?:j[áa] )?paguei|ya pagu[ée]|he pagado)\b"
+)
+
+
+def explicit_payment_claim(text):
+    if not isinstance(text, str):
+        return False
+    normalized = re.sub(r"[^\S\n]+", " ", text.strip().lower().replace("’", "'"))
+    for clause in re.split(r"(?<=[.!?\n])\s*", normalized):
+        if ("?" in clause or re.search(r"\b(?:if|unless|not|never|nothing|haven't|hasn't|failed|reversed|"
+                                       r"refunded|example|hypothetically|sijalipa|pas encore)\b", clause)):
+            continue
+        if _CLAIM.search(clause):
+            return True
+    return False
+
+
 async def _claims(db):
-    # A timeline reading has no source message id. Quote only a single explicit
-    # inbound claim around that reading. Never substitute the latest preview.
-    a, m, c = AgentActivity, Message, Conversation
-    stmt = (select(a.id, c.id, c.person_id, a.created_at, m.text)
-            .join_from(a, c, c.id == a.conversation_id)
-            .outerjoin(m, and_(m.conversation_id == c.id, m.sender == "user", m.direction == "inbound",
-                               or_(m.media_type.is_(None), m.media_type != "note"),
-                               m.created_at.between(a.created_at - timedelta(minutes=5), a.created_at)))
-            .where(a.tool == "customer_state",
-                   or_(a.summary == "Says they have paid", a.payload["args"]["said"].astext.in_(('"paid_claim"', 'paid_claim'))),
-                   or_(a.person_id.is_(None), a.person_id == c.person_id)))
+    # Source each row directly from the customer's message, even if the
+    # optional timeline write failed. Never infer payment from a deal hold.
+    m, c = Message, Conversation
+    # Never treat an attachment name, generated image description or receipt
+    # OCR as a declaration. A caption written by the sender can qualify.
+    source = case((or_(m.media_type.is_(None), m.media_type.in_(("", "text"))), m.text),
+                  else_=m.media_caption)
+    stmt = (select(m.id, c.id, c.person_id, m.created_at, source)
+            .join_from(m, c, m.conversation_id == c.id)
+            .where(m.sender == "user", m.direction == "inbound",
+                   or_(m.media_type.is_(None), m.media_type != "note"),
+                   or_(m.person_id.is_(None), m.person_id == c.person_id),
+                   source.op("~*")("paid|payment|sent|transferred|lipa|tuma|pay[ée]|paiement|pagu|pagado")))
     claims = {}
-    for aid, cid, pid, at, text in (await db.execute(stmt)).all():
-        row = claims.setdefault(aid, dict(conversation_id=str(cid), person=str(pid or cid), at=at.isoformat(), evidence=[]))
-        if text and (floor(text) or {}).get("customer_said") == "paid_claim":
-            row["evidence"].append(text)
-    for row in claims.values():
-        texts = row.pop("evidence")
-        row["quote"] = texts[0][:500] if len(texts) == 1 else None
-        # Resolve a reference only within this person's own order history.
-        # Conflicting references, truncated texts and generic "paid" stay open.
-        row["reference"] = None
+    result = await db.stream(stmt.execution_options(yield_per=256))
+    async for mid, cid, pid, at, text in result:
+        if explicit_payment_claim(text[:500]):
+            claims[mid] = dict(conversation_id=str(cid), person=str(pid or cid),
+                               at=at.isoformat(), quote=text[:500], reference=None)
     people = {r["person"] for r in claims.values() if r["person"] != r["conversation_id"] and r["quote"]}
     if people:
         orders = select(OrderEvent.person_id, OrderEvent.hub_order_number).where(
@@ -126,14 +189,6 @@ async def _claims(db):
             candidates = [w for w in words if re.match(r"^[A-Z]+[-/]?\d", w)]
             if len(candidates) == 1:
                 row["reference"] = next((n for n in refs.get(row["person"], ()) if n.upper() == candidates[0]), None)
-    # Timeline writes are best effort. Preserve open payment holds even if
-    # their event is missing. Do not infer a payment from a generic open order.
-    held = select(c.id, c.person_id, Deal.updated_at).join_from(Deal, c, c.id == Deal.conversation_id).where(
-        Deal.status == "open", Deal.blocking.startswith("Says they have paid"), or_(Deal.person_id.is_(None), Deal.person_id == c.person_id))
-    seen = {r["conversation_id"] for r in claims.values()}
-    for cid, pid, at in (await db.execute(held)).all():
-        if str(cid) not in seen:
-            claims[cid] = dict(conversation_id=str(cid), person=str(pid or cid), at=at.isoformat(), quote=None)
     return list(claims.values())
 
 

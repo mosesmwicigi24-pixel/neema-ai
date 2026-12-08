@@ -108,3 +108,33 @@ def test_real_read_path_caches_only_reduced_evidence(monkeypatch):
         assert "private" not in str(saved) and "approved_by" not in str(saved)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("text", [
+    "Paid", "I paid for BH-42", "I’ve paid KES 22,000 by M-Pesa. Can you check?",
+    "We have already paid", "Hi, I sent the deposit", "Nimeshalipa", "Tumetuma pesa",
+    "J’ai déjà payé", "Ya pagué", "Payment made.", "Paid via M-Pesa",
+])
+def test_explicit_payment_statement(text):
+    assert review.explicit_payment_claim(text)
+
+
+@pytest.mark.parametrize("text", [
+    "", None, "Have I paid?", "Paid?", "What if I paid today?", "I will pay", "I haven't paid yet",
+    "He has paid", "I sent the design", "My receipt", "Here is my payment screenshot",
+    "Paid orders", "I paid nothing", "I said I paid but it failed", "Can I pay by Mpesa?",
+    "I paid? No", "Please confirm if I paid", "If I paid, would you send it?", "Sijalipa",
+])
+def test_no_guessing_payment(text):
+    assert not review.explicit_payment_claim(text)
+
+
+def test_hub_display_fields_are_brief_and_do_not_leak_payment_details():
+    data = order(payment_method="inmpaybill", account_number="private")
+    data["items"] = [{"product_name": "Tray", "quantity": 2, "variant_name": "Gold"}, None]
+    data["payments"].append({**data["payments"][0], "payment_method": "mpesa", "counted_amount": "5"})
+    data["dispatched_at"] = AT
+    assert review._desk_fields(data) == {
+        "confirmed_amount": "225.00", "products": ["2 × Tray · Gold"],
+        "methods": ["I&M Paybill", "M-Pesa"], "fulfillment": "Dispatched"}
+    assert review._desk_fields(order()) == {}

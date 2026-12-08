@@ -15,10 +15,15 @@ export function EvidenceDetail({ row }: { row: PaymentEvidence }) {
     return <div className={s.proof}>
         <div><strong><MessageCircle size={14}/>{row.order ? "Order" : "Customer message"}</strong>
             <p>{row.order || row.quote || "No exact message linked. Check the conversation."}</p>
+            {row.order && <>
+                {row.products?.map((item, i) => <p key={i}>{item}</p>)}
+                <p>Total {row.currency} {row.amount}{row.fulfillment && " · " + row.fulfillment}</p>
+            </>}
         </div>
         <div><strong><Landmark size={14}/>Hub verification</strong>
             <p>{row.order ? "Staff confirmed in Hub" : "No matching confirmation in these results"}</p>
-            <span>{row.order ? [row.currency, row.amount].filter(Boolean).join(" ") : description(row)}</span>
+            <span>{row.order ? [row.currency, row.confirmed_amount ?? row.amount].filter(Boolean).join(" ") : description(row)}</span>
+            {row.order && <p>{row.methods?.join(" + ")}</p>}
         </div>
     </div>;
 }
