@@ -878,3 +878,20 @@ def test_a_payment_that_arrives_riding_production_started_is_still_the_payment(r
     assert _deals(rig)["WA-2"] == "open" and "hub:2:order.paid" not in _inbox(rig)
     assert len(rig.wa.sent) == 2 and "payment" not in rig.wa.sent[1][1].lower()   # "production started", no thank-you
 
+
+
+def test_payment_event_expires_only_its_own_review_evidence_after_commit(rig):
+    _order(rig, 1, "WA-1")
+    prefixes = ("inbox:approval:v1:", "inbox:review:v2:", "inbox:discovery:v1:order:")
+    for prefix in prefixes:
+        rig.redis.kv[prefix + "1:WA-1"] = "previous"
+        rig.redis.kv[prefix + "2:WA-2"] = "unrelated"
+    _post(rig, _paid(1))
+    assert _order_row(rig, 1)[0] == "paid"
+    for prefix in prefixes:
+        assert prefix + "1:WA-1" not in rig.redis.kv
+        assert rig.redis.kv[prefix + "2:WA-2"] == "unrelated"
+    rig.redis.kv["inbox:approval:v1:1:WA-1"] = "fresh"
+    _post(rig, _paid(1))
+    assert rig.redis.kv["inbox:approval:v1:1:WA-1"] == "fresh"
+    assert len(rig.wa.sent) == 1
