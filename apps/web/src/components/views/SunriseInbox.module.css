@@ -107,7 +107,7 @@
 .owner [aria-pressed=true]::after {content:"";position:absolute;inset:2px;border-radius:8px;z-index:-1;background:var(--accent)}
 .owner button[aria-pressed=true]:focus-visible {outline-color:white;outline-offset:-4px}
 .name {color:var(--ink)!important;font-size:15px;line-height:1.35}
-.preview {font-size:13px;line-height:1.5;margin-top:2px}
+.preview {font-size:13px;line-height:calc(1.5em + 0.3pt);margin-top:2px}
 .time {color:var(--teal);font-size:11px;font-weight:550}
 .time[data-unread=true] {color:var(--teal);font-weight:750}
 .country {color:var(--teal);font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:5px}
@@ -219,6 +219,10 @@
     .contactLine {gap:1px 6px;font-size:12px}
 }
 .inbox .chatList {background-color:var(--paper)!important}
+/* Keep the customer details legible over the row's inline selection and hover colors. */
+:global(.dark) .chatList .row:is([data-current=true],:hover) {
+    background-color:var(--subtle)!important;
+}
 :global(.dark) .filters input {background:var(--subtle)!important;color:var(--ink)!important;border-color:var(--line)!important}
 .heading,.heading > span,.health,.stats,.shortcut {display:flex;align-items:center}
 .heading {gap:13px}
