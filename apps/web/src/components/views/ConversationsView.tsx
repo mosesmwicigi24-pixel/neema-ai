@@ -5,6 +5,8 @@ import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
+import { threadEvidence } from "@/lib/customerJourney";
 import sunrise from "./SunriseInbox.module.css";
 import { Avatar } from "@/components/ui/Avatar";
 import {
@@ -1069,12 +1071,6 @@ const ROW_ACCENT = "#f59e0b";
 // than fixed — a narrow laptop keeps the old 340 instead of starving the
 // thread panel, and only roomy screens pay out the full extra inch.
 const LIST_WIDTH = "clamp(340px, 38vw, 436px)";
-// Activity-log panel: an inch wider than the old 196px, so an event line like
-// "Moses Mwicigi intercepted the conversation" stops wrapping into a column of
-// single words. Clamped for the same reason as LIST_WIDTH — it sits alongside
-// the list, the thread AND the CRM sidebar, so a narrow screen keeps the 196.
-// Widened again (owner, 2026-11-09: "add the width of the activity log").
-const ACTIVITY_WIDTH = "clamp(232px, 19vw, 340px)";
 // Short channel labels for the conversation-row pill (Figma: WA / FB / IG).
 const CH_SHORT: Record<Channel, string> = {
     whatsapp: "WA",
@@ -1137,6 +1133,9 @@ export function ConversationsView({
     const [queue, setQueue] = useState<Queue>("all");
     const [paymentSearch, setPaymentSearch] = useState("");
     const paymentView = canSeePayments && (queue === "pending" || queue === "paid");
+    const opening = useRef(0);
+    const [inspecting, setInspecting] = useState(false);
+    const fullDesk = paymentView && !isMobile && !inspecting;
     const work = queue === "attention" ? queue : "all";
     const readFilter = queue === "unread" ? "unread" : "all";
     const [searchQ, setSearchQ] = useState<string>("");
@@ -1180,18 +1179,13 @@ export function ConversationsView({
         human_agent_until?: string | null;
         reason?: string;
     } | null>(null);
-    const [crmOpen, setCrmOpen] = useState<boolean>(true);
-    const [activityLogOpen, setActivityLogOpen] = useState<boolean>(false);
-    const profileDrawer = isMobile || drawer || activityLogOpen;
-    // The person-scoped journey ledger (pickups, check-ins, deals, orders,
-    // calls) — fetched per thread, refreshed while the panel is open.
-    const [activityEvents, setActivityEvents] = useState<ApiActivityEvent[]>([]);
-    // The activity log shows every step (owner, 2026-08-19); the technical
-    // level can be hidden to read the customer's timeline alone (slice 15).
-    const [activityTechnical, setActivityTechnical] = useState(true);
+    const [crmOpen, setCrmOpen] = useState(false);
+    const [activityLogOpen, setActivityLogOpen] = useState(false);
+    const profileDrawer = isMobile || drawer;
+    const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; failed?:boolean}>();
+    const [activityRetry, retryActivity] = useState(0);
     const [clearConfirm, setClearConfirm] = useState(false);
     const [clearing, setClearing] = useState(false);
-    const [profileTab, setProfileTab] = useState<"profile" | "activity">("profile");
     const [panelFacts, setPanelFacts] = useState<{id: string; facts: CustomerGlance}>();
     const onPanelFacts = useCallback((id: string, facts: CustomerGlance) => setPanelFacts({id, facts}), []);
     const [mobileCrmOpen, setMobileCrmOpen] = useState(false);
@@ -1310,7 +1304,6 @@ export function ConversationsView({
     const messagesEndRef = useRef<HTMLDivElement>(null);
     // How far the on-screen keyboard covers the pane right now (mobile only).
     const showProfile = () => {
-        setProfileTab("profile");
         if (profileDrawer) setMobileCrmOpen(true);
         else setCrmOpen(true);
     };
@@ -1542,6 +1535,9 @@ export function ConversationsView({
         // box (never sent). Re-opening the thread already on screen keeps its
         // loaded pages and the scroll where they are.
         const land = (id: string) => {
+            setInspecting(true);
+            opening.current++;
+            setActivityLogOpen(false);
             setNoChat(null);
             if (id === activeConvId) { if (isMobile) setMobilePanel("thread"); }
             else handleSelectConv(id);
@@ -1588,6 +1584,7 @@ export function ConversationsView({
                         // A caller who never messaged has no chat to open: say
                         // so in the thread pane (with what the agent CAN do),
                         // instead of a toast over whatever thread was open.
+                        setInspecting(true);
                         setNoChat({ waId: key, name: req.name ?? null, prefill: req.prefill ?? null });
                         if (isMobile) setMobilePanel("thread");
                         return;
@@ -1695,6 +1692,20 @@ export function ConversationsView({
         }, 50);
     }, [activeConvId]);
 
+    // The sales summary and payment strip can arrive after the first scroll.
+    // Keep the latest message visible without moving a reader in older history.
+    useEffect(() => {
+        const el = threadScrollRef.current;
+        if (!el || fullDesk || noChat || activityLogOpen || !activeConvId) return;
+        const observer = new ResizeObserver(() => {
+            if (nearBottomRef.current && !holdAutoScroll.current && el.clientHeight > 0) {
+                el.scrollTop = el.scrollHeight;
+            }
+        });
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [activeConvId, mobilePanel, fullDesk, noChat, activityLogOpen, isMobile, !!activeConv]);
+
     // ── Poll active thread as a WebSocket fallback (WS is primary; skip
     // ticks while the tab is hidden) ──────────────────────────────────────────
     useEffect(() => {
@@ -1706,28 +1717,34 @@ export function ConversationsView({
         return () => clearInterval(timer);
     }, [activeConvId, loadMessages]);
 
-    // ── Journey ledger for the Activity Log panel ─────────────────────────────
+    // Scope the ledger to the selected identity. A slow request from the
+    // previous chat must never flash in the next customer's Journey.
+    const activityScope = JSON.stringify([activeConvId, activeConv?.person_id, currentAgentId]);
+    const ledger = activity?.scope === activityScope ? activity : undefined;
     useEffect(() => {
-        if (!activeConvId) { setActivityEvents([]); return; }
+        if (!activityLogOpen || !activeConvId) return;
+        setActivity(undefined);
         let stale = false;
-        const load = () =>
-            conversationsApi.activity(activeConvId)
-                .then((r) => {
-                    // A flag shows in the chat under its own label (FlagCard),
-                    // not again in the log (owner, 2026-11-09).
-                    if (!stale) setActivityEvents(r.events.filter((e) => e.kind !== "flag"));
-                })
-                .catch(() => { if (!stale) setActivityEvents([]); });
-        load();
-        // Slow refresh while the panel is open — new check-ins/orders surface
-        // without a reopen; WS message traffic doesn't cover these.
-        const timer = activityLogOpen
-            ? setInterval(() => {
-                  if (document.visibilityState !== "hidden") load();
-              }, 60000)
-            : null;
-        return () => { stale = true; if (timer) clearInterval(timer); };
-    }, [activeConvId, activityLogOpen]);
+        let busy = false;
+        async function load() {
+            if (busy || document.hidden) return;
+            busy = true;
+            try {
+                const data = await conversationsApi.activity(activeConvId);
+                if (!stale) setActivity({scope:activityScope, events:data.events});
+            } catch {
+                if (!stale) setActivity({scope:activityScope, events:[], failed:true});
+            } finally { busy = false; }
+        }
+        void load();
+        const timer = setInterval(load, 60000);
+        document.addEventListener("visibilitychange", load);
+        return () => {
+            stale = true;
+            clearInterval(timer);
+            document.removeEventListener("visibilitychange", load);
+        };
+    }, [activeConvId, activityScope, activityLogOpen, activityRetry]);
 
     // ── Messaging window for the open thread ──────────────────────────────────
     // Refreshed on open and on every new message (an inbound reopens it).
@@ -1978,6 +1995,10 @@ export function ConversationsView({
     useEffect(() => () => { if (readTimer.current) clearTimeout(readTimer.current); }, []);
 
     const handleSelectConv = (id: string) => {
+        opening.current++;
+        setActivityLogOpen(false);
+        setHeadMenu(false);
+        setInspecting(true);
         // Snapshot the unread count before clearing it so we can show the divider
         const conv = conversations.find((c) => c.id === id);
         if (conv && conv.unread > 0) {
@@ -2539,6 +2560,10 @@ export function ConversationsView({
     const summary = inbox?.summary ?? null;
     useEffect(() => { setPanelFacts(undefined); }, [currentAgentId, canSeePayments, activeConv?.id, activeConv?.person_id, crmOpen, profileDrawer]);
     const payments = usePayments(canSeePayments ? currentAgentId : undefined, paymentView);
+    const evidence = useMemo(() => canSeePayments && activeConv && !payments.error
+        ? threadEvidence(payments, activeConv.id, activeConv.person_id) : [],
+        [canSeePayments, activeConv, payments.error, payments.pending, payments.paid]);
+    const partialEvidence = !!(payments.incomplete || payments.more || payments.loading);
     const claims = useMemo(() => new Set(payments.pending.map(p=>p.conversation_id)), [payments.pending]);
     const channelCounts = useMemo(() => CHANNEL_TABS.reduce<Record<string, number>>(
         (acc, tab) => {
@@ -2799,8 +2824,7 @@ export function ConversationsView({
 
     // ── Render ────────────────────────────────────────────────────────────────
 
-    const opening = useRef(0);
-    const openPayment = async (id: string) => {
+    const openPayment = async (id: string, profile = false) => {
         const request = ++opening.current;
         try {
             if (!conversations.some(c => c.id === id)) {
@@ -2809,6 +2833,7 @@ export function ConversationsView({
                 setConversations(prev => prev.some(c => c.id === id) ? prev : [one, ...prev]);
             }
             handleSelectConv(id);
+            if (profile) showProfile();
         } catch {
             if (request === opening.current) onToast("Could not open this conversation.", "error");
         }
@@ -2820,6 +2845,10 @@ export function ConversationsView({
             setTagFilter("all"); setShowFilters(false); setSearchQ(""); setPaymentSearch("");
             setChannelTab("all"); setSelectMode(false); setSelected(new Set());
         }
+        setInspecting(false);
+        setActivityLogOpen(false);
+        setMobileCrmOpen(false);
+        setHeadMenu(false);
         setQueue(next);
         setMobilePanel("list");
     };
@@ -2827,9 +2856,10 @@ export function ConversationsView({
     const ConvList = (
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
+            data-desk={fullDesk}
             style={{
-                width: isMobile ? "100%" : LIST_WIDTH,
-                minWidth: isMobile ? "100%" : LIST_WIDTH,
+                width: isMobile || fullDesk ? "100%" : LIST_WIDTH,
+                minWidth: isMobile || fullDesk ? "100%" : LIST_WIDTH,
                 borderRight: "1px solid #edf0ea",
             }}
         >
@@ -3290,8 +3320,8 @@ export function ConversationsView({
     );
 
     const ThreadPanel = (
-        <div className="flex flex-1 overflow-hidden relative">
-            <div className="flex flex-col flex-1 overflow-hidden relative bg-[#f8fafc] dark:bg-[#101b30]">
+        <div className={fullDesk ? "hidden" : "flex flex-1 min-w-0 overflow-hidden relative"}>
+            <div className={`flex flex-col flex-1 min-w-0 overflow-hidden relative bg-[#f8fafc] dark:bg-[#101b30] ${sunrise.focus}`}>
                 {noChat ? (
                     <NoChatPane key={noChat.waId} waId={noChat.waId} name={noChat.name} prefill={noChat.prefill}
                         onToast={onToast}
@@ -3307,10 +3337,10 @@ export function ConversationsView({
                     <>
                         {/* Thread header */}
                         <div className={sunrise.threadHead}>
-                            {isMobile && (
+                            {(isMobile || paymentView) && (
                                 <button
-                                    onClick={() => setMobilePanel("list")}
-                                    aria-label="Back to inbox" className={sunrise.back}
+                                    onClick={() => {opening.current++; setActivityLogOpen(false); setInspecting(false); setMobilePanel("list");}}
+                                    aria-label={paymentView ? "Back to payment desk" : "Back to inbox"} className={sunrise.back}
                                 >
                                     <svg
                                         className="w-5 h-5"
@@ -3394,152 +3424,25 @@ export function ConversationsView({
                             <SalesSummary key={JSON.stringify([activeConv.id, currentAgentId, canSeePayments, activeConv.person_id])}
                                 id={activeConv.id} allowed={canSeePayments} usePanel={!profileDrawer && crmOpen}
                                 panel={panelFacts?.id === activeConv.id ? panelFacts.facts : undefined}/>
-                            <div className={sunrise.threadActions}>
-                                {(profileDrawer || !crmOpen) && <button className={sunrise.shortcut} onClick={showProfile}>Profile</button>}
-                                <button className={sunrise.shortcut} onClick={() => {
-                                    if (isMobile) { setProfileTab("activity"); setMobileCrmOpen(true); }
-                                    else setActivityLogOpen(open => !open);
-                                }}>Activity</button>
-                                {/* ── Note — any agent/admin, no ownership restriction */}
-                                {canHandleConversations && (
-                                    <Btn
-                                        key="note"
-                                        small
-                                        onClick={() => setNoteEditSignal((n) => n + 1)}
-                                        variant="secondary"
-                                    >
-                                        Note
-                                    </Btn>
-                                )}
-
-                                {/* ── Pause ──
-                                    Any agent/admin can pause unless another agent owns
-                                    it (regular agents blocked; admin/super can override). */}
-                                {activeConv.intercept_mode !== "paused" &&
-                                    canActOnThisConv && (
-                                        <Btn
-                                            key="pause"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                pauseConv(activeConv.id)
-                                            }
-                                            variant="secondary"
-                                        >
-                                            {convBusy === "pause" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Pause
-                                        </Btn>
-                                    )}
-
-                                {/* ── Resume — same rules as Pause */}
-                                {activeConv.intercept_mode === "paused" &&
-                                    canActOnThisConv && (
-                                        <Btn
-                                            key="resume"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                release(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "▶"} Resume
-                                        </Btn>
-                                    )}
-
-                                {/* ── Intercept ──
-                                    Any agent/admin can intercept an AI conv.
-                                    Not ownership-restricted — whoever picks it up owns it. */}
-                                {activeConv.intercept_mode === "ai" &&
-                                    canHandleConversations && (
-                                        <Btn
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                intercept(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Intercept
-                                        </Btn>
-                                    )}
-                                {/* ── Pick up ──
-                                    Shown when conversation was auto-escalated (media received)
-                                    but not yet claimed by any agent. First one to click gets it. */}
-                                {activeConv.intercept_mode === "human" &&
-                                    !activeConv.assigned_agent_id &&
-                                    canHandleConversations && (
-                                        <Btn
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                intercept(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Pick up
-                                        </Btn>
-                                    )}
-
-                                {/* ── Take over ──
-                                    The super admin — only the super admin — is never locked out:
-                                    a chat someone else holds — and never released —
-                                    moves to them, noted in the timeline and told to
-                                    the team (owner, 2026-11-04). */}
-                                {convOwnedByOther && canOverride && (
-                                    <Btn
-                                        small
-                                        disabled={!!convBusy}
-                                        onClick={() => intercept(activeConv.id)}
-                                        variant="primary"
-                                    >
-                                        {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Take over
-                                    </Btn>
-                                )}
-
-                                {/* ── Release ──
-                                    Owner-restricted: only the intercepting agent or admin/super can release. */}
-                                {activeConv.intercept_mode === "human" &&
-                                    (isOwner || adminHere) && (
-                                        <Btn
-                                            key="release"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                release(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "↩"} Release
-                                        </Btn>
-                                    )}
-
-                                {/* ── Close — any agent/admin, no ownership restriction */}
-                                {/* {activeConv.status === "open" &&
-                                    canHandleConversations && (
-                                        <Btn
-                                            key="close"
-                                            small
-                                            onClick={() =>
-                                                closeConv(activeConv.id)
-                                            }
-                                            variant="danger"
-                                        >
-                                            ✓
-                                        </Btn>
-                                    )} */}
-                            </div>
                         </div>
 
-                        {/* Messages */}
-                        <div
+                        {!activityLogOpen && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
+                        <div className="flex flex-col flex-1 min-h-0 relative">
+                        {activityLogOpen && <CustomerJourney key={activityScope} messages={threadItems}
+                            events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
+                            partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
+                            retry={() => retryActivity(n => n + 1)} close={() => setActivityLogOpen(false)}
+                            older={!!threadHasMore[activeConvId]} loadingOlder={loadingOlder} loadOlder={loadOlder}/>}
+                        {/* Keep the real thread mounted so going back preserves media and scroll position. */}
+                        <div inert={activityLogOpen}
                             ref={threadScrollRef}
                             onScroll={(e) => {
                                 const el = e.currentTarget;
                                 nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                                if (el.scrollTop < 80) loadOlder();
+                                if (!activityLogOpen && !fullDesk && el.scrollTop < 80) loadOlder();
                             }}
                             className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3 bg-[#f5f7f2] dark:bg-[#0b1424]"
-                            style={{ paddingBottom: kbLift ? kbLift + 12 : undefined }}
+                            style={{ visibility: activityLogOpen ? "hidden" : undefined, paddingBottom: kbLift ? kbLift + 12 : undefined }}
                         >
                             {activeConvId && threadHasMore[activeConvId] && (
                                 <div className="flex justify-center py-1">
@@ -3643,7 +3546,7 @@ export function ConversationsView({
                                         const kind = msg.event_kind ?? "";
 
                                         // ── Handoff / mode-change events live in the
-                                        // Activity Log side panel ONLY — keep them out
+                                        // Journey ONLY — keep them out
                                         // of the thread so the log isn't duplicated
                                         // inline (Released to AI, agent pickup, transfer,
                                         // approved draft). Escalation/flag cards stay
@@ -4355,12 +4258,147 @@ export function ConversationsView({
                             <div ref={messagesEndRef} />
                         </div>
 
+                        </div>
+                            <div className={sunrise.threadActions}>
+                                {(profileDrawer || !crmOpen) && <button className={sunrise.shortcut} onClick={showProfile}>Profile</button>}
+                                <button className={sunrise.shortcut} aria-pressed={activityLogOpen}
+                                    onClick={() => setActivityLogOpen(open => !open)}>{activityLogOpen ? "Chat" : "Activity"}</button>
+                                {/* ── Note — any agent/admin, no ownership restriction */}
+                                {canHandleConversations && (
+                                    <Btn
+                                        key="note"
+                                        small
+                                        onClick={() => setNoteEditSignal((n) => n + 1)}
+                                        variant="secondary"
+                                    >
+                                        Note
+                                    </Btn>
+                                )}
+
+                                {/* ── Pause ──
+                                    Any agent/admin can pause unless another agent owns
+                                    it (regular agents blocked; admin/super can override). */}
+                                {activeConv.intercept_mode !== "paused" &&
+                                    canActOnThisConv && (
+                                        <Btn
+                                            key="pause"
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                pauseConv(activeConv.id)
+                                            }
+                                            variant="secondary"
+                                        >
+                                            {convBusy === "pause" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Pause
+                                        </Btn>
+                                    )}
+
+                                {/* ── Resume — same rules as Pause */}
+                                {activeConv.intercept_mode === "paused" &&
+                                    canActOnThisConv && (
+                                        <Btn
+                                            key="resume"
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                release(activeConv.id)
+                                            }
+                                            variant="primary"
+                                        >
+                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "▶"} Resume
+                                        </Btn>
+                                    )}
+
+                                {/* ── Intercept ──
+                                    Any agent/admin can intercept an AI conv.
+                                    Not ownership-restricted — whoever picks it up owns it. */}
+                                {activeConv.intercept_mode === "ai" &&
+                                    canHandleConversations && (
+                                        <Btn
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                intercept(activeConv.id)
+                                            }
+                                            variant="primary"
+                                        >
+                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Intercept
+                                        </Btn>
+                                    )}
+                                {/* ── Pick up ──
+                                    Shown when conversation was auto-escalated (media received)
+                                    but not yet claimed by any agent. First one to click gets it. */}
+                                {activeConv.intercept_mode === "human" &&
+                                    !activeConv.assigned_agent_id &&
+                                    canHandleConversations && (
+                                        <Btn
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                intercept(activeConv.id)
+                                            }
+                                            variant="primary"
+                                        >
+                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Pick up
+                                        </Btn>
+                                    )}
+
+                                {/* ── Take over ──
+                                    The super admin — only the super admin — is never locked out:
+                                    a chat someone else holds — and never released —
+                                    moves to them, noted in the timeline and told to
+                                    the team (owner, 2026-11-04). */}
+                                {convOwnedByOther && canOverride && (
+                                    <Btn
+                                        small
+                                        disabled={!!convBusy}
+                                        onClick={() => intercept(activeConv.id)}
+                                        variant="primary"
+                                    >
+                                        {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Take over
+                                    </Btn>
+                                )}
+
+                                {/* ── Release ──
+                                    Owner-restricted: only the intercepting agent or admin/super can release. */}
+                                {activeConv.intercept_mode === "human" &&
+                                    (isOwner || adminHere) && (
+                                        <Btn
+                                            key="release"
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                release(activeConv.id)
+                                            }
+                                            variant="primary"
+                                        >
+                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "↩"} Release
+                                        </Btn>
+                                    )}
+
+                                {/* ── Close — any agent/admin, no ownership restriction */}
+                                {/* {activeConv.status === "open" &&
+                                    canHandleConversations && (
+                                        <Btn
+                                            key="close"
+                                            small
+                                            onClick={() =>
+                                                closeConv(activeConv.id)
+                                            }
+                                            variant="danger"
+                                        >
+                                            ✓
+                                        </Btn>
+                                    )} */}
+                            </div>
+
                         {/* The thread note: one floating line above the reply box,
                             opening into the team note, Neema's brief and the history. */}
                         <ThreadNoteDock
                             convId={activeConv.id}
                             notes={threadNotes}
                             editSignal={noteEditSignal}
+                            hasNoteShortcut={canHandleConversations}
                             onUseLine={activeConv.intercept_mode === "human" &&
                                 (activeConv.assigned_agent_id === currentAgentId || adminHere)
                                 ? (t) => setReplyText(t) : undefined}
@@ -4879,174 +4917,8 @@ export function ConversationsView({
                     </>
                 )}
             </div>
-            {/* Activity Log — collapsible, desktop only */}
-            {activeConv && !noChat && !isMobile && (() => {
-                const dotColor: Record<string, string> = {
-                    escalated:        "bg-amber-100 border-amber-300",
-                    flag:             "bg-red-100 border-red-300",
-                    intercept:        "bg-purple-100 border-purple-300",
-                    release:          "bg-blue-100 border-blue-300",
-                    transfer:         "bg-indigo-100 border-indigo-300",
-                    approve_draft:    "bg-green-100 border-green-300",
-                    pause:            "bg-stone-200 border-stone-400",
-                    checkin_planned:  "bg-sky-100 border-sky-300",
-                    checkin_sent:     "bg-sky-200 border-sky-400",
-                    checkin_vetoed:   "bg-stone-100 border-stone-300",
-                    checkin_failed:   "bg-red-100 border-red-300",
-                    deal:             "bg-emerald-100 border-emerald-300",
-                    promise:          "bg-amber-100 border-amber-300",
-                    order:            "bg-green-100 border-green-400",
-                    call:             "bg-teal-100 border-teal-300",
-                    tool:             "bg-lime-50 border-lime-300",
-                    geography:        "bg-cyan-100 border-cyan-300",
-                    stage:            "bg-violet-100 border-violet-300",
-                    commitment:       "bg-orange-100 border-orange-300",
-                    customer_state:   "bg-yellow-100 border-yellow-300",
-                };
-
-                if (!activityLogOpen) {
-                    return (
-                        <button
-                            onClick={() => setActivityLogOpen(true)}
-                            title="Show activity log"
-                            className="flex-shrink-0 w-8 flex flex-col items-center justify-center gap-1 transition-colors"
-                            style={{ borderLeft: "1px solid #edf0ea", backgroundColor: "#ffffff" }}
-                            onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "#fafbf8"; }}
-                            onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "#ffffff"; }}
-                        >
-                            <svg
-                                className="w-4 h-4"
-                                style={{ color: "#c5d5bc" }}
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M9 5l7 7-7 7"
-                                />
-                            </svg>
-                            <span
-                                className="text-[9px] font-semibold uppercase tracking-widest"
-                                style={{
-                                    color: "#c5d5bc",
-                                    writingMode: "vertical-rl",
-                                    transform: "rotate(180deg)",
-                                }}
-                            >
-                                Activity
-                            </span>
-                            {activityEvents.length > 0 && (
-                                <span className="w-4 h-4 rounded-full bg-amber-100 border border-amber-300 text-[8px] font-bold text-amber-700 flex items-center justify-center">
-                                    {activityEvents.length > 20 ? "20+" : activityEvents.length}
-                                </span>
-                            )}
-                        </button>
-                    );
-                }
-
-                return (
-                    <div
-                        className={`flex-shrink-0 flex flex-col overflow-hidden ${drawer ? "absolute inset-y-0 right-0 z-20 shadow-xl" : ""}`}
-                        style={{ width: ACTIVITY_WIDTH, backgroundColor: "#ffffff", borderLeft: "1px solid #edf0ea" }}
-                    >
-                        {/* Header with collapse button */}
-                        <div className="px-3 pt-3 pb-2 flex items-center justify-between" style={{ borderBottom: "1px solid #edf0ea" }}>
-                            <p className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: "#b5c9a8" }}>
-                                Activity log
-                            </p>
-                            <button
-                                onClick={() => setActivityLogOpen(false)}
-                                title="Collapse activity log"
-                                className="w-5 h-5 rounded flex items-center justify-center transition-colors"
-                                style={{ color: "#b5c9a8" }}
-                                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "#f5f7f2"; }}
-                                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
-                            >
-                                <svg
-                                    className="w-3.5 h-3.5"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        strokeWidth={2}
-                                        d="M9 5l7 7-7 7"
-                                    />
-                                </svg>
-                            </button>
-                        </div>
-
-                        {activityEvents.some((e) => e.level === "technical") && (
-                            <label
-                                className="px-3 py-1.5 flex items-center gap-1.5 text-[10px] text-stone-500 cursor-pointer select-none"
-                                style={{ borderBottom: "1px solid #edf0ea" }}
-                                title="Neema's own steps — searches, cards, cart edits, planned check-ins"
-                            >
-                                <input
-                                    type="checkbox"
-                                    checked={activityTechnical}
-                                    onChange={(e) => setActivityTechnical(e.target.checked)}
-                                    className="accent-[#589b31]"
-                                />
-                                Show Neema's steps ({activityEvents.filter((e) => e.level === "technical").length})
-                            </label>
-                        )}
-                        {activityEvents.length === 0 ? (
-                            <div className="flex-1 flex items-center justify-center px-3">
-                                <p className="text-[11px] text-stone-300 text-center leading-relaxed">
-                                    No activity yet — pickups, check-ins, deals,
-                                    orders and calls will appear here as the
-                                    journey unfolds.
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-0">
-                                {activityEvents.filter((e) => activityTechnical || e.level !== "technical").map((evt, i, shown) => (
-                                    <div key={evt.id} className="flex gap-2 pb-3 relative">
-                                        {/* Connector line */}
-                                        {i < shown.length - 1 && (
-                                            <div className="absolute left-[6px] top-4 bottom-0 w-px bg-stone-100" />
-                                        )}
-                                        {/* Dot */}
-                                        <div
-                                            className={`w-3.5 h-3.5 rounded-full border flex-shrink-0 mt-0.5 ${dotColor[evt.kind] ?? "bg-stone-100 border-stone-300"}`}
-                                        />
-                                        <div className="min-w-0">
-                                            <p className="text-[11px] font-medium text-[#1c2917] leading-snug">
-                                                {evt.label}
-                                                {(evt.count ?? 1) > 1 && (
-                                                    <span className="ml-1 text-[10px] text-stone-400" title="Repeated steps folded into one line">
-                                                        ×{evt.count}
-                                                    </span>
-                                                )}
-                                            </p>
-                                            {evt.detail && (
-                                                <p className="text-[10px] text-[#8fa383] mt-0.5 leading-snug break-words">
-                                                    {evt.detail}
-                                                </p>
-                                            )}
-                                            <p className="text-[10px] text-stone-400 mt-0.5">
-                                                {timeAgo(evt.at)}
-                                            </p>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                );
-            })()}
-            {/* CRM Sidebar — open by default, collapsible (hidden while the
-                pane says a caller has no chat yet — it would be someone else's) */}
-            {activeConv &&
-                !noChat &&
-                !profileDrawer &&
-                (crmOpen ? (
+            {/* Focus starts with two panes. Staff can pin the full profile on wider screens. */}
+            {activeConv && !noChat && !profileDrawer && crmOpen && (
                     <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId])}
                         conversation={activeConv}
                         orders={orders}
@@ -5054,8 +4926,7 @@ export function ConversationsView({
                         // Wider than the old 320px so the profile and insights
                         // breathe; clamped so a narrow laptop keeps the thread.
                         className="w-[clamp(320px,23vw,380px)] flex-shrink-0 flex flex-col overflow-hidden"
-                        // The activity log sits beside the thread on desktop —
-                        // its events are not repeated here (owner, 2026-11-09).
+                        // Journey is available directly from the conversation.
                         hideActivityTab
                         onClose={() => setCrmOpen(false)}
                         onOpenIdentity={openIdentityConversation}
@@ -5076,41 +4947,7 @@ export function ConversationsView({
                             );
                         }}
                     />
-                ) : (
-                    <button
-                        onClick={() => setCrmOpen(true)}
-                        title="Show customer profile"
-                        className="flex-shrink-0 w-8 flex flex-col items-center justify-center gap-1 transition-colors"
-                        style={{ borderLeft: "1px solid #edf0ea", backgroundColor: "#ffffff" }}
-                        onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "#fafbf8"; }}
-                        onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "#ffffff"; }}
-                    >
-                        <svg
-                            className="w-4 h-4"
-                            style={{ color: "#c5d5bc" }}
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M15 19l-7-7 7-7"
-                            />
-                        </svg>
-                        <span
-                            className="text-[9px] font-semibold uppercase tracking-widest"
-                            style={{
-                                color: "#c5d5bc",
-                                writingMode: "vertical-rl",
-                                transform: "rotate(180deg)",
-                            }}
-                        >
-                            Customer
-                        </span>
-                    </button>
-                ))}
+                )}
         </div>
     );
 
@@ -5318,8 +5155,7 @@ export function ConversationsView({
                                     onPrefillReply={putInComposer}
                                     className="w-full flex flex-col overflow-hidden"
                                     hideHeader
-                                    initialTab={profileTab}
-                                    hideActivityTab={!isMobile}
+                                    hideActivityTab
                                     onFactsChange={refetchConversations}
                                     onNameChange={(wa_id, newName) => {
                                         setConversations((prev) =>
@@ -5351,7 +5187,7 @@ export function ConversationsView({
                         ConvList
                     ) : (
                         <div className={`flex flex-col flex-1 overflow-hidden ${phone ? "pb-16" : ""}`}>
-                            <SunriseTabs {...tabProps} thread/>
+
                             <InboxHealth inbox={inbox}/>
                             {ThreadPanel}
                         </div>

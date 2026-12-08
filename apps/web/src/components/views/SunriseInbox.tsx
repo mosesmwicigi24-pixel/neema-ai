@@ -8,6 +8,7 @@ import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
 import { splitEvidence } from "@/lib/inboxEvidence";
+import { EvidenceDetail } from "./CustomerJourney";
 import s from "./SunriseInbox.module.css";
 
 const tabs = [
@@ -113,9 +114,9 @@ export function SalesSummary({ id, allowed, panel, usePanel }: {
     if (!facts) return null;
     const money = (facts.collected ?? []).filter(m => /^[A-Z]{3}$/.test(m.currency) && Number.isFinite(m.amount) && m.amount > 0);
     const orders = money.reduce((n,m)=>n+m.orders,0);
-    return <div className={s.stats}>
+    return <div className={s.stats} aria-label="Sales summary">
         {facts.lead_score != null && <span>Lead score <b>{facts.lead_score}/100</b></span>}
-        {orders > 0 && <span>{orders} past purchase{orders === 1 ? "" : "s"}</span>}
+        {orders > 0 && <span>Past purchases <b>{orders}</b></span>}
         {money.map(m=><span key={m.currency}>Collected <b>{m.currency} {m.amount.toLocaleString("en-KE",{maximumFractionDigits:2})}</b></span>)}
     </div>;
 }
@@ -175,7 +176,7 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
     return <div className={thread ? s.compact : s.mast}>
-        {!thread && <div className={s.heading}><h1>Inbox</h1>
+        {!thread && <div className={s.heading}><h1>{queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
             {summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
@@ -246,7 +247,7 @@ export function InboxSearch({payments = false, value, change}: {
 }
 
 export function PaymentList({payments, paid, search, changeSearch, channel, open}: {
-    payments:Payments; paid:boolean; search:string; changeSearch:(value:string)=>void; channel:string; open:(id:string)=>void;
+    payments:Payments; paid:boolean; search:string; changeSearch:(value:string)=>void; channel:string; open:(id:string, profile?:boolean)=>void;
 }) {
     const [reverse, sort] = useState(false);
     const [expanded, show] = useState("");
@@ -278,25 +279,34 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
                 {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}>Check older Hub orders</button>}
             </div>}
         {!groups.size && !payments.more && !payments.incomplete && !payments.loading && !payments.error && <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
+        {groups.size > 0 && <div aria-hidden className={s.headings}>
+            <span>Customer</span><span>Country</span><span>{paid ? "Hub order" : "Claim reference"}</span>
+            <span>{paid ? "Confirmed amount" : "Customer message"}</span><span>Date</span>
+        </div>}
         {[...groups].map(([person, entries])=>{
             const first = entries[0], active = expanded===person;
             const name = first.name || "Customer";
-            return <section key={person}>
+            return <section key={person} className={s.paymentGroup}>
                 <button className={s.person} aria-expanded={active} onClick={()=>show(active ? "" : person)}>
                     <span className={s.photo}><Avatar name={name} customerKey={person || first.conversation_id} src={first.avatar_url} size={40}/><ChannelIcon channel={first.channel}/></span>
                     <span className={s.detail}>
                         <strong>{name}</strong>
-                        <span className={s.reference}><Country iso={first.country_iso}/><span>{first.order || first.reference || "Unmatched claim"}</span></span>
-                        {paid ? <b>{first.currency} {first.amount}</b> : <span className="line-clamp-2">{first.quote || "Check the claim in chat"}</span>}
                         {entries.length > 1 && <em>{entries.length} records</em>}
                     </span>
+                    <span className={s.place}><Country iso={first.country_iso}/></span>
+                    <span className={s.reference}>{first.order || first.reference || "Unmatched claim"}</span>
+                    <span className={s.evidence}>{paid ? <b>{first.currency} {first.amount}</b> :
+                        <span className="line-clamp-2">{first.quote || "Check the claim in chat"}</span>}</span>
                     <span className={s.when}>{new Date(first.at).toLocaleDateString(undefined,{month:"short",day:"numeric"})}
                         <ChevronRight size={16} style={{transform:active?"rotate(90deg)":undefined}}/></span>
                 </button>
                 {active && entries.map((r,i)=><div key={i} className={s.record}>
                     <b>{CHANNEL_CONFIG[r.channel as Channel]?.label || r.channel} · {new Date(r.at).toLocaleString()}</b>
-                    <p>{paid ? r.order+" · "+r.currency+" "+r.amount+" · Staff confirmed in Hub" : [r.reference, r.quote || "No exact message linked."].filter(Boolean).join(" · ")}</p>
-                    <button onClick={()=>open(r.conversation_id)}>Open conversation <ChevronRight size={14}/></button>
+                    <EvidenceDetail row={r}/>
+                    <div className={s.recordActions}>
+                        <button onClick={()=>open(r.conversation_id)}><MessagesSquare size={14}/> Open conversation</button>
+                        <button onClick={()=>open(r.conversation_id, true)}><UserRound size={14}/> View customer</button>
+                    </div>
                 </div>)}
             </section>;
         })}
