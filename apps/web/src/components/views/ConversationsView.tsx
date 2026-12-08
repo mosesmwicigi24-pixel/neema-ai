@@ -4,7 +4,7 @@ import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentSearch, StatusFilters, usePayments, type Owner, type Queue, type Read } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import sunrise from "./SunriseInbox.module.css";
 import { Avatar } from "@/components/ui/Avatar";
 import {
@@ -1133,12 +1133,12 @@ export function ConversationsView({
     // cleared — the hold would fire after the finger already lifted.
     const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const [readFilter, setReadFilter] = useState<Read>("all");
     const [owner, setOwner] = useState<Owner>("all");
     const [queue, setQueue] = useState<Queue>("all");
     const [paymentSearch, setPaymentSearch] = useState("");
     const paymentView = canSeePayments && (queue === "pending" || queue === "paid");
-    const work = queue === "needs" || queue === "due" ? queue : "all";
+    const work = queue === "attention" ? queue : "all";
+    const readFilter = queue === "unread" ? "unread" : "all";
     const [searchQ, setSearchQ] = useState<string>("");
     const [replyText, setReplyText] = useState<string>("");
     // Reply-box translate toggle (per conversation): the human types English,
@@ -2563,10 +2563,6 @@ export function ConversationsView({
         new Set(conversations.flatMap((c) => (c as any).tags ?? [])),
     ).sort() as string[]), [conversations, summary]);
 
-    const unreadCount = useMemo(
-        () => summary?.unread ?? conversations.filter((c) => c.unread > 0).length,
-        [conversations, summary]);
-
     // ── Filters run on the SERVER ─────────────────────────────────────────────
     // Each change starts that filter's own paged list; search waits for a
     // pause in typing so every keystroke is not a query.
@@ -2626,12 +2622,16 @@ export function ConversationsView({
             )
                 return false;
             if (readFilter === "unread" && !(c.unread > 0)) return false;
-            if (readFilter === "read" && c.unread > 0) return false;
             if (owner !== "all" && c.intercept_mode !== "human") return false;
             if (owner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
-            if (work === "needs" && (!c.unread || c.intercept_mode !== "human" ||
-                (c.assigned_agent_id && c.assigned_agent_id !== currentAgentId))) return false;
-            if (work !== "all" && (inbox?.filters.queue !== work || summary?.[work] == null)) return false;
+            if (owner === "waiting" && c.assigned_agent_id) return false;
+            // A read event can clear a request for help while a follow-up remains due.
+            if (work === "attention") {
+                if (inbox?.filters.queue !== work || summary?.attention == null) return false;
+                const needsReply = c.unread > 0 && c.intercept_mode === "human" &&
+                    (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId);
+                if (!needsReply && !c.follow_up_due) return false;
+            }
             // "Yours" — held by a human AND that human is me.
             if (owner === "yours" &&
                 !(c.intercept_mode === "human" && c.assigned_agent_id === currentAgentId))
@@ -2815,8 +2815,8 @@ export function ConversationsView({
     };
     const choose = (next: Queue) => {
         opening.current++;
-        if (next !== queue) {
-            setOwner("all"); setReadFilter("all"); setInterceptFilter("all");
+        if (next !== queue || next === "all") {
+            setOwner("all"); setInterceptFilter("all");
             setTagFilter("all"); setShowFilters(false); setSearchQ(""); setPaymentSearch("");
             setChannelTab("all"); setSelectMode(false); setSelected(new Set());
         }
@@ -2835,7 +2835,17 @@ export function ConversationsView({
         >
             <SunriseTabs {...tabProps}/>
             <div className={sunrise.filters}>
-                {paymentView ? <PaymentSearch value={paymentSearch} change={setPaymentSearch}/> : selectMode ? (
+                <div className={sunrise.channels} role="group" aria-label="Channels">
+                    {CHANNEL_TABS.map(({id, label}) => (
+                        <button key={id} data-source={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
+                            aria-label={id === "all" ? "All channels" : label}>
+                            <ChannelIcon channel={id}/>
+                            {id === "all" ? "All apps" : id === "whatsapp" ? "WhatsApp" : label}
+                            {!paymentView && id !== "all" && channelCounts[id] > 0 && <small title={channelCounts[id]+" unread"}>{channelCounts[id] > 99 ? "99+" : channelCounts[id]}</small>}
+                        </button>
+                    ))}
+                </div>
+                {!paymentView && (selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">
                         <h1 className="text-sm font-semibold" style={{ color: "#1c2917", letterSpacing: "-0.01em" }}>
                             {selected.size} selected
@@ -2862,57 +2872,17 @@ export function ConversationsView({
                         </div>
                     </div>
                 ) : (
-                    <div className="flex items-center gap-2 mb-2">
-                        <div className="relative flex-1 min-w-0">
-                            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: "#93a08a" }}
-                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                                      d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                            </svg>
-                            {/* A SEARCH box, and told so: a bare text input beside a
-                                password field (the session-expired dialog) is where a
-                                browser's password manager puts the saved email — which
-                                then filters the whole inbox down to nothing (2 Dec). */}
-                            <input
-                                type="search"
-                                name="chat-search"
-                                inputMode="search"
-                                enterKeyHint="search"
-                                autoComplete="off"
-                                autoCorrect="off"
-                                autoCapitalize="none"
-                                spellCheck={false}
-                                data-1p-ignore
-                                data-lpignore="true"
-                                data-form-type="other"
-                                value={searchQ}
-                                onChange={(e) => setSearchQ(e.target.value)}
-                                placeholder="Search chats"
-                                aria-label="Search chats"
-                                className="w-full h-9 pl-8 pr-8 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#589b31] [&::-webkit-search-cancel-button]:hidden"
-                                style={{ fontSize: 13, backgroundColor: "#f5f6f3", border: "1px solid #edf0ea", color: "#1c2917" }}
-                            />
-                            {searchQ && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchQ("")}
-                                    aria-label="Clear search"
-                                    title="Clear search"
-                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center hover:bg-[#e6ebe0]"
-                                    style={{ color: "#6b7e64" }}
-                                >
-                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 6l12 12M18 6L6 18" />
-                                    </svg>
-                                </button>
-                            )}
-                        </div>
+                    <div key={queue} className={sunrise.toolbar}>
+                        <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner} unread={queue === "unread"}
+                            onChange={next => {
+                                setOwner(next === "ai" ? "all" : next);
+                                setInterceptFilter(next === "ai" ? "ai" : "all");
+                            }}/>
+                        <InboxSearch value={searchQ} change={setSearchQ}/>
                         <button
                             onClick={() => setSelectMode(true)}
                             title="Select several (or press and hold a chat)"
                             aria-label="Select several chats"
-                            className="w-9 h-9 flex-shrink-0 rounded-xl flex items-center justify-center transition-colors hover:bg-[#f0f4ec]"
-                            style={{ color: "#6b7e64", border: "1px solid #e3e8dc" }}
                         >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -2922,28 +2892,15 @@ export function ConversationsView({
                         <button
                             onClick={() => setShowFilters((f) => !f)}
                             title="More filters"
+                            aria-expanded={showFilters}
                             aria-label="More filters"
-                            className={`w-9 h-9 flex-shrink-0 rounded-xl flex items-center justify-center transition-colors ${showFilters ? "bg-[#589b31]" : "hover:bg-[#f0f4ec]"}`}
-                            style={{ color: showFilters ? "white" : "#6b7e64", border: `1px solid ${showFilters ? "#589b31" : "#e3e8dc"}` }}
                         >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M7 12h10M10 18h4" />
                             </svg>
                         </button>
                     </div>
-                )}
-
-                <div className={sunrise.channels} role="group" aria-label="Channels">
-                    {CHANNEL_TABS.map(({id, label}) => (
-                        <button key={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
-                            aria-label={id === "all" ? "All channels" : label}>
-                            <ChannelIcon channel={id}/>
-                            {id === "whatsapp" ? "WhatsApp" : label}
-                            {!paymentView && channelCounts[id] > 0 && <small>{channelCounts[id]}</small>}
-                        </button>
-                    ))}
-                </div>
-                {!paymentView && <StatusFilters read={readFilter} setRead={setReadFilter} owner={owner} setOwner={setOwner} unread={unreadCount} counts={summary?.owners}/>}
+                ))}
                 {/* Extra filters */}
                 {!paymentView && showFilters && (
                     <div className="mt-2 mb-2 flex gap-1.5 flex-wrap overflow-y-auto max-h-32">
@@ -2983,11 +2940,11 @@ export function ConversationsView({
                                 <div className="w-full" />
                             </>
                         )}
-                        {(["all", "ai", "human", "paused"] as const).map(
+                        {(["all", "human", "paused"] as const).map(
                             (m) => (
                                 <button
                                     key={m}
-                                    onClick={() => setInterceptFilter(m)}
+                                    onClick={() => { setOwner("all"); setInterceptFilter(m); }}
                                     className={`h-6 px-2.5 rounded-md text-xs font-medium capitalize transition-colors ${interceptFilter === m ? "text-white" : "bg-[#e6f3d8] text-[#699a32]"}`}
                                     style={
                                         interceptFilter === m
@@ -3005,9 +2962,9 @@ export function ConversationsView({
 
             <InboxHealth inbox={inbox}/>
             {paymentView ? <PaymentList key={queue} payments={payments} paid={queue === "paid"}
-                search={paymentSearch} channel={channelTab} open={openPayment}/> : <>
+                search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}/> : <>
             {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
-                work === "needs" ? "Unread human chats assigned to you or unassigned" : "Follow-ups due now or awaiting approval"}</div>}
+                "Unread requests for help and due follow-ups"}</div>}
             {/* Conversation list — paged: the next page of people loads as the
                 list nears its end. */}
             <div
@@ -3151,13 +3108,9 @@ export function ConversationsView({
                                     <Avatar
                                         name={rowName}
                                         src={conv.avatar_url}
-                                        size={45}
+                                        size={40}
                                     />
                                     <span className={sunrise.overlay}><ChannelIcon channel={conv.channel}/></span>
-                                    {/* Unread pulse dot on avatar */}
-                                    {hasUnread && (
-                                        <span className="absolute -top-0.5 -left-0.5 w-2.5 h-2.5 rounded-full border-2 border-white" style={{ backgroundColor: ROW_ACCENT }} />
-                                    )}
                                 </div>
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center justify-between mb-0.5">
@@ -3171,6 +3124,13 @@ export function ConversationsView({
                                             {rowName}
                                         </span>
                                         <span className="flex items-center gap-1.5 flex-shrink-0 ml-2">
+                                            {hasUnread && (
+                                                <span aria-label={group.unread+" unread messages"} className="min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
+                                                    {group.unread > 99
+                                                        ? "99+"
+                                                        : group.unread}
+                                                </span>
+                                            )}
                                             {/* Repeat-buyer badge: how many orders this
                                                 customer has completed (paid) before. */}
                                             {rowOrders > 0 && (
@@ -3196,7 +3156,7 @@ export function ConversationsView({
                                     </div>
                                     {/* Chips on their OWN line (never squeezing the
                                         preview), then the preview gets the full width
-                                        and a clean 2-line clamp. */}
+                                        and a responsive line limit. */}
                                     <div className="flex flex-col gap-0.5">
                                         <div className="flex items-center gap-1 flex-wrap">
                                             {/* Channel chips — one per linked channel for
@@ -3254,16 +3214,10 @@ export function ConversationsView({
                                                     {CUSTOMER_STATE_WORD[rowState]}
                                                 </span>
                                             )}
-                                            {hasUnread && (
-                                                <span className="ml-auto min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
-                                                    {group.unread > 99
-                                                        ? "99+"
-                                                        : group.unread}
-                                                </span>
-                                            )}
+
                                         </div>
                                         <p
-                                            className={`line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
+                                            className={`line-clamp-1 md:line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
                                             style={{
                                                 color: hasUnread ? "var(--ink)" : "var(--muted-ink)",
                                                 fontWeight: hasUnread ? 500 : 400,
@@ -3334,7 +3288,7 @@ export function ConversationsView({
 
     const ThreadPanel = (
         <div className="flex flex-1 overflow-hidden relative">
-            <div className="flex flex-col flex-1 overflow-hidden relative" style={{ backgroundColor: "#f8fafc" }}>
+            <div className="flex flex-col flex-1 overflow-hidden relative bg-[#f8fafc] dark:bg-[#101b30]">
                 {noChat ? (
                     <NoChatPane key={noChat.waId} waId={noChat.waId} name={noChat.name} prefill={noChat.prefill}
                         onToast={onToast}
@@ -3469,7 +3423,7 @@ export function ConversationsView({
                                             }
                                             variant="secondary"
                                         >
-                                            {convBusy === "pause" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "⏸"} Pause
+                                            {convBusy === "pause" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Pause
                                         </Btn>
                                     )}
 
@@ -3502,7 +3456,7 @@ export function ConversationsView({
                                             }
                                             variant="primary"
                                         >
-                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "⚡"} Intercept
+                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Intercept
                                         </Btn>
                                     )}
                                 {/* ── Pick up ──
@@ -3581,9 +3535,8 @@ export function ConversationsView({
                                 nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
                                 if (el.scrollTop < 80) loadOlder();
                             }}
-                            className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3"
-                            style={{ backgroundColor: "#f5f7f2",
-                                     paddingBottom: kbLift ? kbLift + 12 : undefined }}
+                            className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3 bg-[#f5f7f2] dark:bg-[#0b1424]"
+                            style={{ paddingBottom: kbLift ? kbLift + 12 : undefined }}
                         >
                             {activeConvId && threadHasMore[activeConvId] && (
                                 <div className="flex justify-center py-1">
@@ -4023,17 +3976,17 @@ export function ConversationsView({
                                                         (msg as any).media_type
                                                             .startsWith
                                                             ? "p-1.5 max-w-[65%]"
-                                                            : "px-4 py-2.5 max-w-[75%]"
+                                                            : "px-3 sm:px-4 py-2.5 max-w-[84%] sm:max-w-[75%]"
                                                     } ${
                                                         isInbound
-                                                            ? "bg-white text-[#1c2917] rounded-tl-sm"
+                                                            ? "bg-white text-[#1c2917] dark:bg-[#21364a] dark:text-slate-100 rounded-tl-sm"
                                                             : msg.sender ===
                                                                 "ai"
                                                               ? "bg-[#1e293b] text-white rounded-tr-sm"
                                                               : "bg-[#2ad113] text-[#0a2e05] rounded-tr-sm"
                                                     }`}
                                                     style={{
-                                                        border: isInbound ? "1px solid #edf0ea" : "none",
+                                                        border: isInbound ? "1px solid rgba(121, 146, 137, .18)" : "none",
                                                         boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
                                                     }}
                                                 >
@@ -4324,7 +4277,7 @@ export function ConversationsView({
                                                         <div
                                                             className={`mt-1.5 pt-1 text-[11px] leading-relaxed italic whitespace-pre-wrap border-t border-dashed ${
                                                                 isInbound
-                                                                    ? "text-stone-500 border-stone-200"
+                                                                    ? "text-stone-500 border-stone-200 dark:text-slate-300 dark:border-slate-600"
                                                                     : msg.sender === "ai"
                                                                       ? "text-white/70 border-white/25"
                                                                       : "text-[#0a2e05]/70 border-[#0a2e05]/25"
@@ -4343,8 +4296,7 @@ export function ConversationsView({
                                                         <PrivateCommentReply reply={msg.private_reply} onOpenThread={openPrivateMessenger} />
                                                     )}
                                                     <div
-                                                        className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "" : "opacity-60 justify-end"}`}
-                                                        style={{ color: isInbound ? "#b5c9a8" : undefined }}
+                                                        className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "text-[#526b5f] dark:text-slate-300" : "opacity-75 justify-end"}`}
                                                     >
                                                         {/* Still on its way: say so instead of a time, so a
                                                             slow send is never mistaken for a sent one. */}
@@ -4364,7 +4316,7 @@ export function ConversationsView({
                                                             <button
                                                                 onClick={() => beginReplyTo(msg)}
                                                                 title="Reply to this message"
-                                                                className="text-[#b5c9a8] hover:text-[#f59e0b] font-medium"
+                                                                className="text-inherit hover:underline font-medium"
                                                             >
                                                                 ↩ Reply
                                                             </button>
@@ -4387,8 +4339,7 @@ export function ConversationsView({
                                         <React.Fragment key={String(msg.id ?? `msg-${idx}`)}>
                                             {newDay && (
                                                 <div className="flex justify-center pt-1" role="separator" aria-label={dayLabel(msg.created_at)}>
-                                                    <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white border select-none"
-                                                          style={{ color: "#57534e", borderColor: "#e2e8e0" }}>
+                                                    <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white border select-none text-stone-600 border-[#e2e8e0] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
                                                         {dayLabel(msg.created_at)}
                                                     </span>
                                                 </div>
@@ -4417,9 +4368,8 @@ export function ConversationsView({
                             (activeConv.assigned_agent_id === currentAgentId ||
                                 adminHere) && (
                                 <div
-                                    className="px-3 sm:px-4 pt-2.5 bg-white/95 backdrop-blur-sm relative z-30"
+                                    className="px-3 sm:px-4 pt-2.5 bg-white/95 dark:bg-[#101b30] border-t border-[#edf0ea] dark:border-slate-700 backdrop-blur-sm relative z-30"
                                     style={{
-                                        borderTop: "1px solid #edf0ea",
                                         // Riding above the keyboard earns a real
                                         // shadow; at rest it sits flush.
                                         boxShadow: kbLift
@@ -4640,7 +4590,7 @@ export function ConversationsView({
                                                 className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border transition-colors ${
                                                     txOn
                                                         ? "bg-[#e6f3d8] text-[#427425] border-[#427425]/30"
-                                                        : "bg-stone-100 text-stone-500 border-stone-200"
+                                                        : "bg-stone-100 text-stone-500 border-stone-200 dark:text-slate-300 dark:border-slate-600"
                                                 }`}
                                                 title={txOn
                                                     ? "Your English will be sent in the customer's language — click to send English as typed"
@@ -4733,7 +4683,7 @@ export function ConversationsView({
                                             // input under 16px makes iOS Safari zoom the
                                             // whole page on focus, which is the single
                                             // ugliest thing that happened when typing here.
-                                            className="block w-full resize-none pl-4 pr-11 py-2.5 text-[16px] sm:text-sm leading-snug rounded-2xl min-h-[44px] max-h-[132px] bg-white border border-[#e5e8e2] text-[#1c2917] shadow-[0_1px_2px_rgba(28,41,23,0.04)] transition-shadow focus:outline-none focus:border-[#f5c46b] focus:ring-4 focus:ring-[#f59e0b]/10 placeholder:text-stone-400"
+                                            className="block w-full resize-none pl-4 pr-11 py-2.5 text-[16px] sm:text-sm leading-snug rounded-2xl min-h-[44px] max-h-[132px] bg-white border border-[#e5e8e2] text-[#1c2917] dark:bg-slate-800 dark:border-slate-600 dark:text-white shadow-[0_1px_2px_rgba(28,41,23,0.04)] transition-shadow focus:outline-none focus:border-[#f5c46b] focus:ring-4 focus:ring-[#f59e0b]/10 placeholder:text-stone-400"
                                         />
                                         <button
                                             type="button"

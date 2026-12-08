@@ -1513,8 +1513,8 @@ export interface PaymentEvidence {
 }
 
 export interface InboxQuery {
-    owner?: "all" | "human" | "yours" | "team";
-    queue?: "all" | "needs" | "due";
+    owner?: "all" | "human" | "yours" | "team" | "waiting";
+    queue?: "all" | "needs" | "due" | "attention";
     tab?: "all" | "unread" | "read" | "human" | "yours";
     channel?: string;
     mode?: string;
@@ -1524,7 +1524,7 @@ export interface InboxQuery {
 
 /** GET /admin/conversations/summary — every badge, in the inbox's own units. */
 export interface InboxSummary {
-    total?: number; needs?: number; due?: number;
+    total?: number; needs?: number; due?: number; attention?: number;
     owners?: { human: number; yours: number; team: number };
     /** conversations with an unread message (the Unread tab) */
     unread: number;

@@ -48,6 +48,10 @@ def test_staff_inbox_lists_and_confirmation(env, world, monkeypatch):
             assert [summary[k] for k in ("total", "needs", "due")] == [1, 1, 1]
             assert summary["owners"] == {"human": 1, "yours": 1, "team": 1}
             assert summary["human"] == 2
+            assert summary["attention"] == 1
+            combined = await admin.list_conversations(limit=1, db=db, agent=staff, queue="attention")
+            assert {r["id"] for r in combined["items"]} == {str(mine.id), str(theirs.id)}
+            assert combined["next_cursor"] is None
             for where, ids in [({"queue": "needs"}, [mine.id]), ({"queue": "due"}, [theirs.id]),
                                ({"owner": "team"}, [theirs.id]), ({"owner": "yours", "tab": "read"}, []),
                                ({"queue": "due", "channel": "messenger"}, [])]:
@@ -111,5 +115,56 @@ def test_glance_requires_existing_contact_and_verified_hub_history(env, world, m
             assert not db.new and not db.dirty
             monkeypatch.setattr(purchase_history, "verified_phones", offline)
             assert (await crm.conversation_glance(chat.id, request, db, staff))["collected"] == []
+
+    asyncio.run(run())
+
+
+def test_attention_unread_and_waiting_are_distinct(env, world):
+    async def run():
+        now = datetime.now(timezone.utc)
+        async with env.maker() as db:
+            staff = await db.get(Agent, UUID(world["ann"]))
+            other = UUID(world["ben"])
+            rows = [Conversation(channel="messenger", external_id=f"action-{i}",
+                                 intercept_mode=mode, assigned_agent_id=who)
+                    for i, (mode, who) in enumerate([
+                        ("human", None), ("human", staff.id), ("human", other),
+                        ("paused", None), ("ai", None), ("human", None), ("ai", None)])]
+            db.add_all(rows)
+            await db.flush()
+            ids = [str(r.id) for r in rows]
+            for r in rows[:5]:
+                db.add(Message(conversation_id=r.id, direction="inbound", sender="user",
+                               channel=r.channel, external_id=r.external_id, text="Hello", created_at=now))
+            for i, status in [(1, "planned"), (1, "needs_approval"), (6, "needs_approval"), (5, "sent")]:
+                db.add(AgentAction(conversation_id=rows[i].id, status=status, due_at=now - timedelta(hours=1)))
+            await db.commit()
+
+            async def listed(**filters):
+                result = []
+                cursor = None
+                while True:
+                    page = await admin.list_conversations(db=db, agent=staff, limit=1, cursor=cursor, **filters)
+                    result.extend(r["id"] for r in page["items"])
+                    cursor = page["next_cursor"]
+                    if not cursor:
+                        assert len(result) == len(set(result))
+                        return set(result)
+
+            counts = await admin.conversations_summary(db, staff)
+            assert counts["attention"] == 3 and counts["needs"] == 2 and counts["due"] == 2
+            assert await listed(queue="attention") == {ids[0], ids[1], ids[6]}
+            assert await listed(tab="unread") == set(ids[:4])
+            assert await listed(owner="waiting") == {ids[0], ids[5]}
+            assert await listed(owner="waiting", queue="attention") == {ids[0]}
+            assert await listed(owner="team", queue="attention") == set()
+            assert await listed(queue="attention", mode="ai") == {ids[6]}
+            assert await listed(queue="attention", channel="facebook") == set()
+            # Reading a reply clears that reason only. A due task still needs attention.
+            for r in rows[:2]:
+                r.read_at = now + timedelta(seconds=5)
+            await db.commit()
+            assert await listed(queue="attention") == {ids[1], ids[6]}
+            assert (await admin.conversations_summary(db, staff))["attention"] == 2
 
     asyncio.run(run())

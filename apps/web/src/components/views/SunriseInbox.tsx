@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlarmClock, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet } from "lucide-react";
+import { Mail, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
@@ -11,12 +11,11 @@ import { splitEvidence } from "@/lib/inboxEvidence";
 import s from "./SunriseInbox.module.css";
 
 const tabs = [
-    ["all", "Chats", MessagesSquare], ["needs", "Needs you", Hand],
-    ["due", "Follow-ups", AlarmClock], ["pending", "Pending", Wallet], ["paid", "Paid", BadgeCheck],
+    ["all", "Chats", MessagesSquare], ["unread", "Unread", Mail],
+    ["attention", "Needs you", Hand], ["pending", "Pending payment", Wallet], ["paid", "Paid", BadgeCheck],
 ] as const;
 export type Queue = typeof tabs[number][0];
-export type Owner = "all" | "yours" | "team" | "human";
-export type Read = "all" | "unread" | "read";
+export type Owner = "all" | "yours" | "team" | "waiting";
 
 function Country({ iso, fallback }: {iso?: string | null; fallback?: string | null}) {
     const code = iso?.trim().toUpperCase();
@@ -172,7 +171,7 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
     queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean;
 }) {
     const count = (rows: PaymentEvidence[]) => new Set(rows.map(r => r.person)).size;
-    const counts = {all: summary?.total, needs: summary?.needs, due:summary?.due,
+    const counts = {all: summary?.total, unread: summary?.unread, attention: summary?.attention,
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
     return <div className={thread ? s.compact : s.mast}>
@@ -185,6 +184,7 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
                 const n = counts[key];
                 const display = n == null ? "–" : n > 999 ? "999+" : key === "paid" && payments.more ? n + "+" : n;
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
+                    title={key === "attention" ? "Unread chats that need you and follow-ups due" : key === "all" ? "All chats, everyone" : undefined}
                     aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
                     <span><Icon/>{display}</span>{label}
                 </button>;
@@ -193,33 +193,60 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
     </div>;
 }
 
-export function StatusFilters({read, setRead, owner, setOwner, unread, counts}: {
-    read:Read; setRead:(value:Read)=>void; owner:Owner; setOwner:(v:Owner)=>void; unread:number; counts?: InboxSummary["owners"];
+const handlers = [
+    ["ai","Neema","Handled by Neema"],
+    ["yours","Me","Assigned to me"],
+    ["team","Colleagues","Assigned to another staff member"],
+    ["waiting","Waiting","In human mode, awaiting assignment"],
+] as const;
+
+export function OwnerFilters({value, onChange, unread}: {
+    value: Owner | "ai"; onChange:(v:Owner | "ai")=>void; unread:boolean;
 }) {
+    return <div role="group" aria-label="Handling the conversation" className={s.owner}>
+        {handlers.map(([key,label,hint])=>
+            <button key={key} aria-pressed={value===key} onClick={()=>onChange(value===key ? "all" : key)}
+                disabled={unread && key==="ai"} title={unread && key==="ai" ? "Neema-handled chats are automatically read" : hint}>
+                {label}
+            </button>)}
+    </div>;
+}
+
+export function InboxSearch({payments = false, value, change}: {
+    payments?:boolean; value:string; change:(value:string)=>void;
+}) {
+    const [expanded, expand] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const input = useRef<HTMLInputElement>(null);
+    const label = payments ? "Search name or order" : "Search chats";
+    const open = expanded || !!value;
+    function close() {
+        change("");
+        expand(false);
+        requestAnimationFrame(() => trigger.current?.focus());
+    }
     return <>
-        <div role="group" aria-label="Read status" className={s.read}>
-            {(["all","unread","read"] as const).map((k,i)=>
-                <button key={k} aria-pressed={read===k} onClick={()=>setRead(k)}>
-                    {["All","Unread","Read"][i]}{k==="unread" && unread>0 && <small>{unread}</small>}
-                </button>)}
-        </div>
-        <div role="group" aria-label="Handling the conversation" className={s.owner}>
-            {(["all","yours","team","human"] as const).map((k,i)=>
-                <button key={k} aria-pressed={owner===k} onClick={()=>setOwner(k)}>
-                    {["Everyone","Yours","Your team","Human"][i]}
-                    {k !== "all" && counts && <small>{counts[k] > 999 ? "999+" : counts[k]}</small>}
-                </button>)}
-        </div>
+        <button ref={trigger} type="button" title={label} aria-label={label} aria-expanded={open}
+            onClick={() => {
+                if (open) input.current?.focus();
+                else expand(true);
+            }}><Search size={17}/></button>
+        {open && <div className={s.search}>
+            <Search size={16}/>
+            {/* Keep password managers from mistaking this for the sign-in email. */}
+            <input ref={input} type="search" name={payments ? "payment-search" : "chat-search"}
+                inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off"
+                autoCapitalize="none" spellCheck={false} data-1p-ignore data-lpignore="true"
+                data-form-type="other" autoFocus={expanded} value={value} onChange={e=>change(e.target.value)}
+                onKeyDown={e=>{if (e.key==="Escape") {e.preventDefault();close();}}}
+                placeholder={label} aria-label={label}/>
+            <button type="button" aria-label={value ? "Clear search" : "Close search"} onClick={close}><X size={17}/></button>
+        </div>}
     </>;
 }
 
-export function PaymentSearch({value, change}:{value:string; change:(value:string)=>void}) {
-    return <label className={s.search}><Search size={16}/><input type="search" autoComplete="off" data-1p-ignore
-        value={value} onChange={e=>change(e.target.value)} placeholder="Search name or order" aria-label="Search name or order"/></label>;
-}
-
-export function PaymentList({payments, paid, search, channel, open}: {
-    payments:Payments; paid:boolean; search:string; channel:string; open:(id:string)=>void;
+export function PaymentList({payments, paid, search, changeSearch, channel, open}: {
+    payments:Payments; paid:boolean; search:string; changeSearch:(value:string)=>void; channel:string; open:(id:string)=>void;
 }) {
     const [reverse, sort] = useState(false);
     const [expanded, show] = useState("");
@@ -234,28 +261,34 @@ export function PaymentList({payments, paid, search, channel, open}: {
     }
     const Icon = paid ? BadgeCheck : Clock3;
     return <div className={s.payments} data-paid={paid}>
-        <p className={s.notice}><Icon size={17}/>{paid ? "Staff confirmed these payments in Hub." : "Customer reported payment. Awaiting a matching staff confirmation in Hub."}</p>
+        <p className={s.notice}><Icon size={17}/>{paid ? "Staff confirmed in Hub" : "Reported by customer · Awaiting staff in Hub"}</p>
         <div className={s.sort}><span aria-live="polite">{payments.loading ? "Checking Hub…" : payments.error ? "Unavailable" :
-            groups.size + (groups.size===1 ? " customer" : " customers")}</span>
+            groups.size + (groups.size===1 ? " customer" : " customers") + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
             <button onClick={()=>sort(!reverse)}><ArrowDownWideNarrow size={15}/>{reverse?"Oldest":"Newest"} first</button>
+            <InboxSearch payments value={search} change={changeSearch}/>
         </div>
-        {!payments.loading && (payments.incomplete || payments.error) && <div role="status" className={s.warning}>
-            {payments.error ? "Couldn’t load payment records." : payments.unchecked
-                ? (payments.unchecked === 1 ? "1 Hub order still to check. " : payments.unchecked+" Hub orders still to check. ") + "Partial list."
-                : "Some orders couldn’t be verified. Lists may be incomplete."}
-            <button onClick={payments.refresh}>{payments.unchecked ? "Refresh" : "Retry"}</button></div>}
-        {payments.more && <button className={s.load} disabled={payments.loading} onClick={payments.moreOrders}>Check older Hub orders · partial list</button>}
+        {(payments.more || (!payments.loading && (payments.incomplete || payments.error))) &&
+            <div role="status" className={s.warning}>
+                {!payments.loading && (payments.incomplete || payments.error) && <>
+                    <span>{payments.error ? "Couldn’t load payment records." : payments.unchecked
+                        ? payments.unchecked + (payments.unchecked === 1 ? " Hub order still to check" : " Hub orders still to check")
+                        : "Some orders couldn’t be verified."}</span>
+                    <button onClick={payments.refresh}>{payments.unchecked ? "Refresh" : "Retry"}</button>
+                </>}
+                {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}>Check older Hub orders</button>}
+            </div>}
         {!groups.size && !payments.more && !payments.incomplete && !payments.loading && !payments.error && <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
         {[...groups].map(([person, entries])=>{
             const first = entries[0], active = expanded===person;
             const name = first.name || "Customer";
             return <section key={person}>
                 <button className={s.person} aria-expanded={active} onClick={()=>show(active ? "" : person)}>
-                    <span className={s.photo}><Avatar name={name} src={first.avatar_url} size={46}/><ChannelIcon channel={first.channel}/></span>
+                    <span className={s.photo}><Avatar name={name} src={first.avatar_url} size={40}/><ChannelIcon channel={first.channel}/></span>
                     <span className={s.detail}>
-                        <strong>{name}</strong><span><Country iso={first.country_iso}/> {first.order || first.reference || "Unmatched claim"}</span>
-                        {paid ? <b>{first.currency} {first.amount}</b> : <span className="line-clamp-2">{first.quote || "Open the conversation to check the wording."}</span>}
-                        <em><Icon size={14}/>{paid?"Staff confirmed":"Awaiting verification"}{entries.length>1 && " · "+entries.length+" records"}</em>
+                        <strong>{name}</strong>
+                        <span className={s.reference}><Country iso={first.country_iso}/><span>{first.order || first.reference || "Unmatched claim"}</span></span>
+                        {paid ? <b>{first.currency} {first.amount}</b> : <span className="line-clamp-2">{first.quote || "Check the claim in chat"}</span>}
+                        {entries.length > 1 && <em>{entries.length} records</em>}
                     </span>
                     <span className={s.when}>{new Date(first.at).toLocaleDateString(undefined,{month:"short",day:"numeric"})}
                         <ChevronRight size={16} style={{transform:active?"rotate(90deg)":undefined}}/></span>
