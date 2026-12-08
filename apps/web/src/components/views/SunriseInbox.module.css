@@ -409,6 +409,17 @@ header.sunBar {
 .hubRow .profileLink {grid-area:profile;justify-self:end}
 .hubOrder,.hubProgress {display:grid;gap:9px;min-width:0}
 .hubOrder {grid-area:order}
+.hubReceipt {display:inline-flex;align-items:center;gap:6px;color:var(--teal);font-weight:700;
+    min-height:36px;margin-block:-8px;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.hubReceipt svg {flex:none}
+.hubItems summary {display:inline-flex;align-items:center;cursor:pointer;gap:4px;color:var(--muted-ink);
+    font-size:12px;font-weight:600;min-height:36px;margin-bottom:-7px}
+.hubItems summary::-webkit-details-marker {display:none}
+.hubItems[open] summary svg {transform:rotate(180deg)}
+.hubItems ul {margin-top:6px;color:var(--ink);font-size:12px;max-height:min(24dvh,155px);overflow-y:auto;
+    scrollbar-width:thin;scrollbar-color:var(--muted-ink) var(--subtle);border-bottom:1px solid var(--line)}
+.hubItems li {padding-block:5px;border-top:1px solid var(--line)}
+.hubReceipt:focus-visible,.hubItems summary:focus-visible {outline:2px solid var(--teal);outline-offset:2px}
 .hubProgress {grid-area:progress}
 .hubLine {display:grid;grid-template-columns:16px minmax(0,1fr);gap:9px;align-items:start}
 .hubLine>svg {margin-top:2px;color:var(--teal)}
@@ -440,3 +451,4 @@ header.sunBar {
     .hubRow>.hubActions {margin-left:51px}
     .reports>div {margin-left:51px}
 }
+.fullOrder {display:inline-flex;align-items:center;gap:5px;min-height:36px;color:var(--teal);font-size:12px;font-weight:650;text-decoration:underline;text-underline-offset:3px}

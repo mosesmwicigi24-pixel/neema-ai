@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
+import { CalendarClock, History, ExternalLink, ChevronDown, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
@@ -7,7 +7,7 @@ import { countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
-import { splitEvidence, closedReport, hubStatus, dispatchPriority } from "@/lib/inboxEvidence";
+import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubReceiptHref } from "@/lib/inboxEvidence";
 import s from "./SunriseInbox.module.css";
 
 const tabs = [
@@ -330,7 +330,8 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
     const paid = !!row.order && !row.review_state;
     const partial = row.review_state === "partial";
     const closed = closedReport(row);
-    const ItemIcon = ref ? Package : ScanSearch;
+    const receipt = hubReceiptHref(row);
+    const ItemIcon = paid ? ReceiptText : ref ? Package : ScanSearch;
     const StatusIcon = paid ? BadgeCheck : ref ? Clock3 : Link2;
     const reported = row.reports?.[0]?.at ?? row.at;
     return <article className={s.hubRow} aria-label={name + (ref ? " · " + ref : "")}>
@@ -350,15 +351,27 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
         </button>
         <div className={s.hubOrder}>
             <div className={s.hubLine}><ItemIcon size={15} aria-hidden/>
-                <div><strong>{row.products?.join(" · ") || ref || "Which order was paid?"}</strong>
-                    <p>{[row.products?.length ? ref : "", row.amount ? "Total " + amount(row.currency,row.amount) : ""].filter(Boolean).join(" · ")}</p>
+                <div>
+                    {receipt ? <a className={s.hubReceipt} href={receipt} target="_blank" rel="noopener noreferrer"
+                        aria-label={"Receipt " + ref + " · Open order in Hub in a new tab"}>
+                        Receipt {ref} <ExternalLink size={13} aria-hidden/>
+                    </a> : <strong>{ref ? (paid ? "Receipt " : "Order ") + ref : "Which order was paid?"}</strong>}
+                    {row.amount && (!paid || row.confirmed_amount) && <p>Total {amount(row.currency,row.amount)}</p>}
                     {!ref && <p>{row.suggestions?.length ? "Check the receipt before linking." : "No matching order found."}</p>}
+                    {!!row.products?.length && <details className={s.hubItems}>
+                        <summary>View products <ChevronDown size={14} aria-hidden/></summary>
+                        <ul aria-label={"Products for " + ref} tabIndex={0}>
+                            {row.products.map((item,i)=><li key={i}>{item}</li>)}
+                        </ul>
+                        {receipt && row.products.length > 5 && <a href={receipt} className={s.fullOrder}
+                            target="_blank" rel="noopener noreferrer">Full order in Hub <ExternalLink size={12} aria-hidden/></a>}
+                    </details>}
                 </div>
             </div>
             {row.quote && <div className={s.hubLine}><MessageCircle size={15} aria-hidden/><span>{row.quote}</span></div>}
         </div>
         <div className={s.hubProgress}>
-            {(paid || partial) && <div className={s.hubLine}><ReceiptText size={15} aria-hidden/>
+            {(paid || partial) && <div className={s.hubLine}><WalletCards size={15} aria-hidden/>
                 <div><strong>{amount(row.currency,partial ? row.confirmed_amount : row.confirmed_amount ?? row.amount)} confirmed</strong>
                     <p>{[row.methods?.join(" + "), partial ? row.confirmed_at && stamp(row.confirmed_at) : stamp(row.at)].filter(Boolean).join(" · ")}</p>
                     {partial && row.balance && <strong>Balance {amount(row.currency,row.balance)}</strong>}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEvidence } from "../src/lib/inboxEvidence.ts";
+import { splitEvidence, hubReceiptHref } from "../src/lib/inboxEvidence.ts";
 
 const claim = {person:"one", reference:"BH-42", at:"2026-12-08T08:00:00Z"};
 const paid = {person:"one", order:"BH-42", at:"2026-12-08T09:00:00Z"};
@@ -47,4 +47,22 @@ test("staff see independent payment and fulfilment states", () => {
     const order = ["Dispatched","Ready","Shipped","Processing","Delivered","Completed"]
         .map(fulfillment => ({...paid, fulfillment})).sort((a,b)=>dispatchPriority(a)-dispatchPriority(b));
     assert.deepEqual(order.map(r=>r.fulfillment),["Ready","Processing","Dispatched","Shipped","Delivered","Completed"]);
+});
+
+test("a till receipt opens its exact staff order regardless of basket size", () => {
+    const base = (process.env.NEXT_PUBLIC_HUB_URL ?? "https://hub.bethanyhouse.co.ke").replace(/\/$/, "");
+    for (const n of [0,1,20,45]) {
+        const sale = {...paid, order:"POS-261208-A9", hub_id:731, products:Array(n).fill("3 × Tray")};
+        assert.equal(hubReceiptHref(sale), base + "/handoff/orders/731");
+        assert.equal(hubReceiptHref({...sale, hub_id:732}), base + "/handoff/orders/732");
+    }
+});
+
+test("a report or an invalid Hub ID never generates a receipt link", () => {
+    for (const hub_id of [undefined, null, 0, -1, 1.2, "12/other", Number.MAX_SAFE_INTEGER+1])
+        assert.equal(hubReceiptHref({...paid,hub_id}), null);
+    assert.equal(hubReceiptHref({...claim,hub_id:42}),null);
+    assert.equal(hubReceiptHref({...paid,order:" ",hub_id:42}),null);
+    for (const review_state of ["partial","awaiting","unavailable","cancelled","refunded"])
+        assert.equal(hubReceiptHref({...paid,hub_id:42,review_state}),null);
 });
