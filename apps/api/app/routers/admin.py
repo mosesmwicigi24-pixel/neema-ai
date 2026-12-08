@@ -671,17 +671,19 @@ async def conversations_summary(
     )).scalars().all()
 
     counts = func.count(func.distinct(row_key))
-    total, needs, due, held, mine, team = (await db.execute(select(
+    total, needs, due, attention, held, mine, team = (await db.execute(select(
         counts,
         counts.filter(*_inbox_conditions(agent_id=agent.id, queue="needs")),
         counts.filter(*_inbox_conditions(agent_id=agent.id, queue="due")),
+        # A person can qualify on two different channels. Count the union by row.
+        counts.filter(*_inbox_conditions(agent_id=agent.id, queue="attention")),
         counts.filter(*_inbox_conditions(agent_id=agent.id, owner="human")),
         counts.filter(*_inbox_conditions(agent_id=agent.id, owner="yours")),
         counts.filter(*_inbox_conditions(agent_id=agent.id, owner="team")),
     ))).one()
     return {
         # The Unread tab counts inbox ROWS, like the chips ("5 chats → 5").
-        "total": int(total), "needs": int(needs), "due": int(due),
+        "total": int(total), "needs": int(needs), "due": int(due), "attention": int(attention),
         "unread":          int(chats_all),
         # Keep the legacy thread counts. A linked person can have two holders.
         "owners": {"human": int(held), "yours": int(mine), "team": int(team)},
@@ -930,7 +932,7 @@ def _inbox_conditions(*, agent_id, owner="all", queue="all", tab=None, channel=N
         conds.append(Conversation.intercept_mode == InterceptMode.human)
         conds.append(Conversation.assigned_agent_id == agent_id)
 
-    if owner not in ("all", "human", "yours", "team") or queue not in ("all", "needs", "due"):
+    if owner not in ("all", "human", "yours", "team", "waiting") or queue not in ("all", "needs", "due", "attention"):
         raise HTTPException(status_code=400, detail="Unknown inbox filter")
     if owner != "all":
         conds.append(Conversation.intercept_mode == InterceptMode.human)
@@ -939,7 +941,16 @@ def _inbox_conditions(*, agent_id, owner="all", queue="all", tab=None, channel=N
         elif owner == "team":
             conds.append(Conversation.assigned_agent_id.is_not(None))
             conds.append(Conversation.assigned_agent_id != agent_id)
-    if queue == "needs":
+        elif owner == "waiting":
+            conds.append(Conversation.assigned_agent_id.is_(None))
+    if queue == "attention":
+        from sqlalchemy import and_
+        # Apply the other filters to both branches, before pagination.
+        conds.append(or_(
+            and_(*_inbox_conditions(agent_id=agent_id, queue="needs")),
+            and_(*_inbox_conditions(agent_id=agent_id, queue="due")),
+        ))
+    elif queue == "needs":
         conds.extend([Conversation.intercept_mode == InterceptMode.human,
                       or_(Conversation.assigned_agent_id.is_(None), Conversation.assigned_agent_id == agent_id),
                       Conversation.id.in_(_unread_conv_ids())])

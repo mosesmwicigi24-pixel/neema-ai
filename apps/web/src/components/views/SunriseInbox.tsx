@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlarmClock, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
+import { Mail, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
@@ -11,12 +11,11 @@ import { splitEvidence } from "@/lib/inboxEvidence";
 import s from "./SunriseInbox.module.css";
 
 const tabs = [
-    ["all", "Chats", MessagesSquare], ["needs", "Needs you", Hand],
-    ["due", "Follow-ups", AlarmClock], ["pending", "Pending", Wallet], ["paid", "Paid", BadgeCheck],
+    ["all", "Chats", MessagesSquare], ["unread", "Unread", Mail],
+    ["attention", "Needs you", Hand], ["pending", "Pending payment", Wallet], ["paid", "Paid", BadgeCheck],
 ] as const;
 export type Queue = typeof tabs[number][0];
-export type Owner = "all" | "yours" | "team" | "human";
-export type Read = "all" | "unread" | "read";
+export type Owner = "all" | "yours" | "team" | "waiting";
 
 function Country({ iso, fallback }: {iso?: string | null; fallback?: string | null}) {
     const code = iso?.trim().toUpperCase();
@@ -172,7 +171,7 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
     queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean;
 }) {
     const count = (rows: PaymentEvidence[]) => new Set(rows.map(r => r.person)).size;
-    const counts = {all: summary?.total, needs: summary?.needs, due:summary?.due,
+    const counts = {all: summary?.total, unread: summary?.unread, attention: summary?.attention,
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
     return <div className={thread ? s.compact : s.mast}>
@@ -185,6 +184,7 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
                 const n = counts[key];
                 const display = n == null ? "–" : n > 999 ? "999+" : key === "paid" && payments.more ? n + "+" : n;
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
+                    title={key === "attention" ? "Unread chats that need you and follow-ups due" : key === "all" ? "All chats, everyone" : undefined}
                     aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
                     <span><Icon/>{display}</span>{label}
                 </button>;
@@ -193,29 +193,21 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
     </div>;
 }
 
-export function ReadFilters({read, setRead, unread}: {
-    read:Read; setRead:(value:Read)=>void; unread:number;
-}) {
-    return <div role="group" aria-label="Read status" className={s.read}>
-        {(["all","unread","read"] as const).map((k,i)=>
-            <button key={k} aria-pressed={read===k} onClick={()=>setRead(k)}>
-                {["All","Unread","Read"][i]}{k==="unread" && unread>0 && <small>{unread > 999 ? "999+" : unread}</small>}
-            </button>)}
-    </div>;
-}
+const handlers = [
+    ["ai","Neema","Handled by Neema"],
+    ["yours","Me","Assigned to me"],
+    ["team","Colleagues","Assigned to another staff member"],
+    ["waiting","Waiting","In human mode, awaiting assignment"],
+] as const;
 
-export function OwnerFilters({owner, setOwner, counts, needs}: {
-    owner:Owner; setOwner:(v:Owner)=>void; counts?: InboxSummary["owners"]; needs:boolean;
+export function OwnerFilters({value, onChange, unread}: {
+    value: Owner | "ai"; onChange:(v:Owner | "ai")=>void; unread:boolean;
 }) {
-    // Needs you only ever includes unread, human-held chats assigned to me or nobody.
-    const choices: readonly Owner[] = needs ? ["all","yours"] : ["all","yours","team","human"];
-    const labels = {all: needs ? "Mine + unassigned" : "Everyone", yours:"Mine", team:"Team", human:"All staff"};
-    return <div role="group" aria-label="Handling the conversation" className={needs ? s.read : s.owner}>
-        {choices.map(k=>
-            <button key={k} aria-pressed={owner===k} onClick={()=>setOwner(k)}
-                title={k === "team" ? "Assigned to teammates" : k === "human" ? "All human chats, including unassigned" : undefined}>
-                {labels[k]}
-                {!needs && k !== "all" && counts && counts[k] > 0 && <small>{counts[k] > 999 ? "999+" : counts[k]}</small>}
+    return <div role="group" aria-label="Handling the conversation" className={s.owner}>
+        {handlers.map(([key,label,hint])=>
+            <button key={key} aria-pressed={value===key} onClick={()=>onChange(value===key ? "all" : key)}
+                disabled={unread && key==="ai"} title={unread && key==="ai" ? "Neema-handled chats are automatically read" : hint}>
+                {label}
             </button>)}
     </div>;
 }

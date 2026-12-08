@@ -4,7 +4,7 @@ import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, ReadFilters, OwnerFilters, usePayments, type Owner, type Queue, type Read } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import sunrise from "./SunriseInbox.module.css";
 import { Avatar } from "@/components/ui/Avatar";
 import {
@@ -1133,12 +1133,12 @@ export function ConversationsView({
     // cleared — the hold would fire after the finger already lifted.
     const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const [readFilter, setReadFilter] = useState<Read>("all");
     const [owner, setOwner] = useState<Owner>("all");
     const [queue, setQueue] = useState<Queue>("all");
     const [paymentSearch, setPaymentSearch] = useState("");
     const paymentView = canSeePayments && (queue === "pending" || queue === "paid");
-    const work = queue === "needs" || queue === "due" ? queue : "all";
+    const work = queue === "attention" ? queue : "all";
+    const readFilter = queue === "unread" ? "unread" : "all";
     const [searchQ, setSearchQ] = useState<string>("");
     const [replyText, setReplyText] = useState<string>("");
     // Reply-box translate toggle (per conversation): the human types English,
@@ -2563,10 +2563,6 @@ export function ConversationsView({
         new Set(conversations.flatMap((c) => (c as any).tags ?? [])),
     ).sort() as string[]), [conversations, summary]);
 
-    const unreadCount = useMemo(
-        () => summary?.unread ?? conversations.filter((c) => c.unread > 0).length,
-        [conversations, summary]);
-
     // ── Filters run on the SERVER ─────────────────────────────────────────────
     // Each change starts that filter's own paged list; search waits for a
     // pause in typing so every keystroke is not a query.
@@ -2626,12 +2622,16 @@ export function ConversationsView({
             )
                 return false;
             if (readFilter === "unread" && !(c.unread > 0)) return false;
-            if (readFilter === "read" && c.unread > 0) return false;
             if (owner !== "all" && c.intercept_mode !== "human") return false;
             if (owner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
-            if (work === "needs" && (!c.unread || c.intercept_mode !== "human" ||
-                (c.assigned_agent_id && c.assigned_agent_id !== currentAgentId))) return false;
-            if (work !== "all" && (inbox?.filters.queue !== work || summary?.[work] == null)) return false;
+            if (owner === "waiting" && c.assigned_agent_id) return false;
+            // A read event can clear a request for help while a follow-up remains due.
+            if (work === "attention") {
+                if (inbox?.filters.queue !== work || summary?.attention == null) return false;
+                const needsReply = c.unread > 0 && c.intercept_mode === "human" &&
+                    (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId);
+                if (!needsReply && !c.follow_up_due) return false;
+            }
             // "Yours" — held by a human AND that human is me.
             if (owner === "yours" &&
                 !(c.intercept_mode === "human" && c.assigned_agent_id === currentAgentId))
@@ -2815,8 +2815,8 @@ export function ConversationsView({
     };
     const choose = (next: Queue) => {
         opening.current++;
-        if (next !== queue) {
-            setOwner("all"); setReadFilter("all"); setInterceptFilter("all");
+        if (next !== queue || next === "all") {
+            setOwner("all"); setInterceptFilter("all");
             setTagFilter("all"); setShowFilters(false); setSearchQ(""); setPaymentSearch("");
             setChannelTab("all"); setSelectMode(false); setSelected(new Set());
         }
@@ -2837,7 +2837,7 @@ export function ConversationsView({
             <div className={sunrise.filters}>
                 <div className={sunrise.channels} role="group" aria-label="Channels">
                     {CHANNEL_TABS.map(({id, label}) => (
-                        <button key={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
+                        <button key={id} data-source={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
                             aria-label={id === "all" ? "All channels" : label}>
                             <ChannelIcon channel={id}/>
                             {id === "all" ? "All apps" : id === "whatsapp" ? "WhatsApp" : label}
@@ -2872,10 +2872,12 @@ export function ConversationsView({
                         </div>
                     </div>
                 ) : (
-                    <div className={sunrise.toolbar}>
-                        {work === "needs"
-                            ? <OwnerFilters owner={owner} setOwner={setOwner} needs/>
-                            : <ReadFilters read={readFilter} setRead={setReadFilter} unread={unreadCount}/>}
+                    <div key={queue} className={sunrise.toolbar}>
+                        <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner} unread={queue === "unread"}
+                            onChange={next => {
+                                setOwner(next === "ai" ? "all" : next);
+                                setInterceptFilter(next === "ai" ? "ai" : "all");
+                            }}/>
                         <InboxSearch value={searchQ} change={setSearchQ}/>
                         <button
                             onClick={() => setSelectMode(true)}
@@ -2899,7 +2901,6 @@ export function ConversationsView({
                         </button>
                     </div>
                 ))}
-                {!paymentView && work !== "needs" && <OwnerFilters owner={owner} setOwner={setOwner} counts={summary?.owners} needs={false}/>}
                 {/* Extra filters */}
                 {!paymentView && showFilters && (
                     <div className="mt-2 mb-2 flex gap-1.5 flex-wrap overflow-y-auto max-h-32">
@@ -2939,11 +2940,11 @@ export function ConversationsView({
                                 <div className="w-full" />
                             </>
                         )}
-                        {(["all", "ai", "human", "paused"] as const).map(
+                        {(["all", "human", "paused"] as const).map(
                             (m) => (
                                 <button
                                     key={m}
-                                    onClick={() => setInterceptFilter(m)}
+                                    onClick={() => { setOwner("all"); setInterceptFilter(m); }}
                                     className={`h-6 px-2.5 rounded-md text-xs font-medium capitalize transition-colors ${interceptFilter === m ? "text-white" : "bg-[#e6f3d8] text-[#699a32]"}`}
                                     style={
                                         interceptFilter === m
@@ -2963,7 +2964,7 @@ export function ConversationsView({
             {paymentView ? <PaymentList key={queue} payments={payments} paid={queue === "paid"}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}/> : <>
             {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
-                work === "needs" ? "Unread chats awaiting a staff reply" : "Follow-ups due now or awaiting approval"}</div>}
+                "Unread requests for help and due follow-ups"}</div>}
             {/* Conversation list — paged: the next page of people loads as the
                 list nears its end. */}
             <div
