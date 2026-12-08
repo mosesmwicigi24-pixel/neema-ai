@@ -31,19 +31,23 @@
 .mast h1 {font-size:23px;line-height:1.2;font-weight:700;letter-spacing:-.6px;margin:10px 6px;color:var(--ink)}
 .compact {padding:6px 10px; border-bottom:1px solid var(--line)}
 .tabs,.channels,.owner {display:flex;align-items:stretch}
-.tabs {background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:3px}
+.tabs {
+    --tab-label-size:clamp(10px,2.86cqw,11.5px);
+    --tab-count-size:clamp(12px,3.5cqw,13.5px);
+    background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:3px;
+}
 .tabs button,.channels button,.owner button {
     flex:1;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;gap:4px;
     color:var(--muted-ink);font-size:12px;font-weight:550;min-height:36px;line-height:1.25;
 }
-.tabs button {flex-direction:column;gap:3px;min-height:48px;border-radius:10px;font-size:clamp(10px,2.86cqw,11.5px);letter-spacing:-.05px}
+.tabs button {flex-direction:column;gap:3px;min-height:48px;border-radius:10px;font-size:calc(var(--tab-label-size) - var(--inbox-type-reduction, 0px));letter-spacing:-.05px}
 .tabs button[data-view=returning] {flex:1.24;--icon:#2869c0}
 .tabs button[data-view=attention] {flex:1.23;--icon:#b44a42}
 :global(.dark) .tabs button[data-view=attention] {--icon:#ffa697}
 .tabs button[data-view=pending] {flex:2.1;--icon:var(--amber);text-wrap:balance}
 .tabs button[data-view=paid] {flex:.85}
 :global(.dark) .tabs button[data-view=returning] {--icon:#8dbdff}
-.tabs button span {display:flex;align-items:center;font-weight:650;font-size:clamp(12px,3.5cqw,13.5px);gap:4px;color:var(--ink)}
+.tabs button span {display:flex;align-items:center;font-weight:650;font-size:calc(var(--tab-count-size) - var(--inbox-type-reduction, 0px));gap:4px;color:var(--ink)}
 .tabs button svg {color:var(--icon,var(--teal));width:14px;height:14px;stroke-width:1.8}
 .tabs button[aria-pressed=true] {background:#174b3b;color:white;font-weight:650}
 .tabs [aria-pressed=true] span,.tabs [aria-pressed=true] svg {color:inherit}
@@ -69,7 +73,7 @@
     background:color-mix(in srgb,var(--brand) 19%,var(--paper));
     color:color-mix(in srgb,var(--brand) 36%,white);
 }
-.channels button {flex:1.12;flex-direction:column;gap:3px;color:var(--ink);font-size:clamp(10px,2.8cqw,11.5px);font-weight:550;min-height:46px;padding-bottom:3px}
+.channels button {flex:1.12;flex-direction:column;gap:3px;color:var(--ink);font-size:calc(clamp(10px,2.8cqw,11.5px) - var(--inbox-type-reduction, 0px));font-weight:550;min-height:46px;padding-bottom:3px}
 .channels button:first-child {flex:.85}
 .channels button:nth-child(4) {flex:1.23}
 .channels small {position:absolute;top:-3px;left:min(56%,calc(100% - 30px));padding:0 3px;border-radius:12px;color:white;background:#007b60;font:bold 10px/15px system-ui;border:1px solid var(--paper)}
@@ -92,7 +96,7 @@
 :global(.dark) .owner [data-handler=team],:global(.dark) .toolbar [data-tool=filter] {--tone:#b7c0ff}
 :global(.dark) .owner [data-handler=waiting] {--tone:#ffacbf}
 .owner button {
-    color:var(--tone,var(--accent));font-size:clamp(10px,2.85cqw,11.5px);font-weight:620;
+    color:var(--tone,var(--accent));font-size:calc(clamp(10px,2.85cqw,11.5px) - var(--inbox-type-reduction, 0px));font-weight:620;
     min-height:38px;flex:1.05;border-radius:10px;
 }
 .owner [data-handler=yours] {flex:.66;min-width:31px}
@@ -106,11 +110,11 @@
 .owner [aria-pressed=true] {color:white;font-weight:700;isolation:isolate}
 .owner [aria-pressed=true]::after {content:"";position:absolute;inset:2px;border-radius:8px;z-index:-1;background:var(--accent)}
 .owner button[aria-pressed=true]:focus-visible {outline-color:white;outline-offset:-4px}
-.name {color:var(--ink)!important;font-size:15px;line-height:1.35}
-.preview {font-size:13px;line-height:1.5;margin-top:2px}
-.time {color:var(--teal);font-size:11px;font-weight:550}
+.name {color:var(--ink)!important;font-size:calc(15px - var(--inbox-type-reduction, 0px));line-height:1.35}
+.preview {font-size:calc(13px - var(--inbox-type-reduction, 0px));line-height:1.5;margin-top:2px}
+.time {color:var(--teal);font-size:calc(11px - var(--inbox-type-reduction, 0px));font-weight:550}
 .time[data-unread=true] {color:var(--teal);font-weight:750}
-.country {color:var(--teal);font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:5px}
+.country {color:var(--teal);font-size:calc(11.5px - var(--inbox-type-reduction, 0px));font-weight:600;display:inline-flex;align-items:center;gap:5px}
 .country span {font-size:15px;line-height:1.2}
 .overlay,.photo .icon {position:absolute;right:-2px;bottom:-2px;display:flex}
 .overlay .icon,.photo .icon {width:21px;height:21px;border:2px solid var(--paper)}
@@ -164,7 +168,8 @@
 
 @container (max-width:355px) {
     .mast,.filters {padding-inline:7px}
-    .tabs button span {font-size:11.5px;gap:2px}
+    .tabs {--tab-count-size:11.5px}
+    .tabs button span {gap:2px}
     .tabs button svg {width:12px;height:12px}
 }
 @media(max-width:767px) { .payments {padding-bottom:calc(78px + env(safe-area-inset-bottom))} }
@@ -192,7 +197,7 @@
 .contactLine {gap:2px 9px;color:var(--muted-ink);font-size:13px;line-height:1.45;margin-top:2px}
 .contactLine span {font-weight:600}
 .contactLine bdi {font-variant-numeric:tabular-nums}
-.facts {color:var(--muted-ink);gap:3px 9px;font-size:11.5px;line-height:1.45;font-weight:550;max-width:100%}
+.facts {color:var(--muted-ink);gap:3px 9px;font-size:calc(11.5px - var(--inbox-type-reduction, 0px));line-height:1.45;font-weight:550;max-width:100%}
 .identity .facts {grid-column:2}
 .handler,.stage {gap:4px;max-width:100%;flex-wrap:nowrap}
 .handler svg {flex:none}
@@ -230,8 +235,8 @@
 .stats {flex-wrap:wrap;gap:7px 0;color:var(--muted-ink);font-size:12px;line-height:1.45}
 .stats b {color:var(--ink);font-weight:650}
 .stats:empty {display:none}
-.claim {font-size:11px;font-weight:650;color:#874500;background:#ffedcd;border-radius:6px;padding:2px 5px}
-.due {font-size:11px;font-weight:600;color:#5145b7;background:#f0edff;border-radius:6px;padding:2px 5px}
+.claim {font-size:calc(11px - var(--inbox-type-reduction, 0px));font-weight:650;color:#874500;background:#ffedcd;border-radius:6px;padding:2px 5px}
+.due {font-size:calc(11px - var(--inbox-type-reduction, 0px));font-weight:600;color:#5145b7;background:#f0edff;border-radius:6px;padding:2px 5px}
 .shortcut {color:var(--teal);font-weight:650;font-size:12px;min-height:34px;padding:0 5px}
 .threadActions {width:100%;justify-content:flex-end}
 .shortcut:last-of-type,.shortcut:has(+button:not(.shortcut)) {margin-right:auto}
@@ -259,12 +264,20 @@ header.sunBar {
 :global(.dark) .sunBar {--wash-sky:#303c54}
 :global(.dark) .sunBar::before {opacity:.62}
 .sunBar .heading {gap:9px;white-space:nowrap}
-.sunBar h1 {font-size:18px;line-height:1.25;font-weight:680;letter-spacing:-.3px}
-.sunBar .heading > span {font-size:11px;gap:4px;padding:2px 6px;font-variant-numeric:tabular-nums}
+.sunBar h1 {font-size:calc(18px - var(--inbox-type-reduction, 0px));line-height:1.25;font-weight:680;letter-spacing:-.3px}
+.sunBar .heading > span {font-size:calc(11px - var(--inbox-type-reduction, 0px));gap:4px;padding:2px 6px;font-variant-numeric:tabular-nums}
 .sunBar > div:last-child {gap:0;flex:none}
 .sunBar > div:last-child button {width:40px;height:42px;color:var(--ink)}
 .sunBar > div:last-child svg {width:18px;height:18px}
 @media (max-width:767px) {
+    /* Keep the reduction local to the inbox. Preserve icon, control and input sizes. */
+    .sunBar,.mast,.filters,.chatList {--inbox-type-reduction:2pt}
+    /* The row's inline highlights are light even when its text is in dark mode. */
+    :global(.dark) .chatList .row:is([data-current=true],:hover) {background-color:var(--subtle)!important}
+    /* Reserve the original count, gap and two label lines even if the label now fits on one. */
+    .mast .tabs button[data-view=pending] {
+        min-height:calc((var(--tab-count-size) + 2 * var(--tab-label-size)) * 1.25 + 3px);
+    }
     .mast,.compact {padding:0 7px;border-bottom:1px solid var(--line)}
     .mast,:global(.dark) .mast {background:var(--paper)}
     .mast::before,.mast::after,.mast .heading {display:none}
