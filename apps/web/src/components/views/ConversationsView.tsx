@@ -3109,6 +3109,7 @@ export function ConversationsView({
                                 <div className="relative flex-shrink-0">
                                     <Avatar
                                         name={rowName}
+                                        customerKey={conv.person_id || conv.id}
                                         src={conv.avatar_url}
                                         size={40}
                                     />

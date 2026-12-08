@@ -1526,6 +1526,8 @@ export function CustomerSidebar({
                 <div className="flex items-start gap-3 mb-3">
                     <Avatar
                         name={displayName(profile.name, profile.wa_id)}
+                        customerKey={conversation.person_id || conversation.id}
+                        src={conversation.avatar_url}
                         size={44}
                     />
                     <div className="flex-1 min-w-0">

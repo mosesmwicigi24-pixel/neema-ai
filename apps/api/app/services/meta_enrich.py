@@ -52,9 +52,12 @@ async def backfill_unknown_profiles(db: AsyncSession, limit: int = 50,
     attempted = enriched = marked = 0
     for ident, person in rows:
         attempted += 1
-        prof = await fetch_profile(ident.external_id, ident.channel)   # {} on any failure
+        prof = await fetch_profile(ident.external_id, ident.channel,
+                                   page_id=(ident.raw_profile or {}).get("page_id"))
         name = (prof.get("name") or "").strip()
         pic = prof.get("profile_pic")
+        if "profile_pic" in prof and (ident.raw_profile or {}).get("profile_pic") != pic:
+            ident.raw_profile = {**(ident.raw_profile or {}), "profile_pic": pic}
         if not name and not pic:
             # Profile API gave us nothing — mark it so the next run moves on.
             ident.raw_profile = {**(ident.raw_profile or {}), "no_profile": True}
@@ -72,8 +75,6 @@ async def backfill_unknown_profiles(db: AsyncSession, limit: int = 50,
             if await _names.record(db, person, name, by=_names.channel_source(ident.channel)) is None \
                     and not person.display_name:
                 person.display_name = name[:200]
-        if pic and (ident.raw_profile or {}).get("profile_pic") != pic:
-            ident.raw_profile = {**(ident.raw_profile or {}), "profile_pic": pic}
         enriched += 1
 
     if enriched or marked:

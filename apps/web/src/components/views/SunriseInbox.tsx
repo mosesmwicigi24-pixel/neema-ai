@@ -54,7 +54,7 @@ export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
     const duplicate = phone && name.replace(/\D/g, "") === phone.replace(/\D/g, "") && !/\p{L}/u.test(name);
     return <div className={s.identity}>
         <div className={s.photo}>
-            <Avatar name={name} src={c.avatar_url} size={44}/>
+            <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={44}/>
             <ChannelIcon channel={c.channel}/>
         </div>
         <div className={s.contact}>
@@ -283,7 +283,7 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
             const name = first.name || "Customer";
             return <section key={person}>
                 <button className={s.person} aria-expanded={active} onClick={()=>show(active ? "" : person)}>
-                    <span className={s.photo}><Avatar name={name} src={first.avatar_url} size={40}/><ChannelIcon channel={first.channel}/></span>
+                    <span className={s.photo}><Avatar name={name} customerKey={person || first.conversation_id} src={first.avatar_url} size={40}/><ChannelIcon channel={first.channel}/></span>
                     <span className={s.detail}>
                         <strong>{name}</strong>
                         <span className={s.reference}><Country iso={first.country_iso}/><span>{first.order || first.reference || "Unmatched claim"}</span></span>
