@@ -302,18 +302,25 @@ const CLASS_WORD: Record<string, string> = {
 // approved WhatsApp body. Never reconstruct a customer message or a Hub verdict.
 export function templateSummary(text: string | undefined | null, direction: string) {
     if (direction !== "outbound" || !text) return null;
-    const match = /^\[WhatsApp template «[a-zA-Z0-9_]+» sent\] first_name: ([^\s·]+)(?: · order_number: ([^·\r\n]+) · status: (.+))?$/u.exec(text);
+    const match = /^\[WhatsApp template «([a-zA-Z0-9_]+)» sent\] first_name: ([^\s·]+)(?: · order_number: ([^·\r\n]+) · status: (.+))?$/u.exec(text);
     if (!match) return null;
-    const [, name, order, status] = match;
+    const [, template, name, order, status] = match;
     // Only turn Neema's exact, short order links, including the collision fallback, into actions.
     const receipt = status?.match(/^(.+?)\. Receipt: (https:\/\/neema\.bethanyhouse\.co\.ke\/api\/r\/[A-HJ-NP-Z2-9]{6}(?:[A-HJ-NP-Z2-9]{4})?)$/);
     const body = receipt ? receipt[1] + "." : status;
     return {
+        fields: { template, name, order },
         recipient: name === "there" ? null : name,
         order: order && order !== "your order" ? order : null,
         status: body ? body[0].toUpperCase() + body.slice(1) : null,
         receipt: receipt?.[2] ?? null,
     };
+}
+
+// Only split the known two-part Hub update. Free-form status text, including
+// tracking numbers, abbreviations and links, must remain intact.
+export function paymentUpdateLines(status: string | null) {
+    return status?.match(/^(Payment received — thank you!) (Production begins)\.?$/)?.slice(1) ?? null;
 }
 
 export function templatePreview(text: string | null | undefined, direction: string) {

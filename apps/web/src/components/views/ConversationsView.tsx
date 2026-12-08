@@ -4046,7 +4046,7 @@ export function ConversationsView({
                                                             // delivery status when one was reported.
                                                             const summary = templateSummary(msg.text, msg.direction);
                                                             const badge = !isInbound ? outreachBadge(msg.meta, !!summary) : null;
-                                                            if (summary) return <TemplateBubble summary={summary} text={msg.text} badge={badge} ai={msg.sender === "ai"}/>;
+                                                            if (summary) return <TemplateBubble summary={summary} badge={badge} ai={msg.sender === "ai"}/>;
                                                             return (
                                                                 <>
                                                                     <p className="leading-relaxed whitespace-pre-wrap">

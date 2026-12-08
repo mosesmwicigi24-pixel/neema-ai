@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { outreachBadge, templateSummary, templatePreview } from "../src/lib/messageKinds.ts";
+import { paymentUpdateLines, outreachBadge, templateSummary, templatePreview } from "../src/lib/messageKinds.ts";
 
 const header = "[WhatsApp template «order_update_category» sent] first_name: Grace";
 const saved = header + " · order_number: your order · status: payment received — thank you! Production begins.";
@@ -8,7 +8,7 @@ const receipt = "https://neema.bethanyhouse.co.ke/api/r/DEMA42";
 const outbound = text => templateSummary(text, "outbound");
 
 test("unmirrored templates show saved facts, never a guessed order or confirmation", () => {
-    assert.deepEqual(outbound(saved), {recipient:"Grace", order:null, status:"Payment received — thank you! Production begins.", receipt:null});
+    assert.deepEqual(outbound(saved), {fields:{template:"order_update_category", name:"Grace", order:"your order"}, recipient:"Grace", order:null, status:"Payment received — thank you! Production begins.", receipt:null});
     assert.equal(outbound(saved.replace("your order", "WA-261208-ABCDE")).order, "WA-261208-ABCDE");
     assert.equal(outbound(header.replace("Grace","there")).recipient, null);
     assert.equal(outbound(header).status, null);
@@ -58,4 +58,13 @@ test("a summary keeps only the delivery label and accepts longer collision refs"
     assert.equal(outreachBadge({...meta,delivery:{status:"read"}}, true).label, "read");
     assert.equal(outreachBadge({...meta,delivery:{status:"failed"}}, true).tone, "warn");
     assert.equal(outbound(saved + " Receipt: " + receipt + "ABCD").receipt, receipt + "ABCD");
+});
+
+test("keep the thank-you together and give production its own line with or without a receipt", () => {
+    for (const text of [saved.slice(0, -1), saved, saved + " Receipt: " + receipt]) {
+        assert.deepEqual(paymentUpdateLines(outbound(text).status), ["Payment received — thank you!", "Production begins"]);
+    }
+    for (const value of [null, "Payment received — thank you! Production begins tomorrow.", "Shipped. Tracking: A.12", "Payment pending"]) {
+        assert.equal(paymentUpdateLines(value), null);
+    }
 });
