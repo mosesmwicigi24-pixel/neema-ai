@@ -223,6 +223,31 @@
     .handler[data-mine=true] {text-transform:capitalize}
     .contactLine {gap:1px 6px;font-size:12px}
 }
+/* People share the inbox canvas. Only keyboard focus draws an outline. */
+.chatLine {display:flex;align-items:center;padding-inline:14px 6px;gap:2px;content-visibility:auto;contain-intrinsic-size:auto 52px}
+.row {display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:52px;text-align:start;white-space:nowrap}
+.row,.rowMore {background:transparent;border:0;border-radius:0;box-shadow:none}
+.row[aria-pressed] {user-select:none}
+.rowPortrait {position:relative;flex:none}
+.rowPortrait .icon {width:16px;height:16px}
+.row .name,.row .preview {overflow:hidden;text-overflow:ellipsis;min-width:0;white-space:nowrap}
+.row .name {max-width:52%;font-weight:580}
+.row .name[data-unread=true] {font-weight:750}
+.row[data-current=true] .name {color:var(--teal)!important}
+.row .preview {flex:1;margin:0;color:var(--muted-ink);text-align:start}
+.row .time,.rowUnread {flex:none;font-variant-numeric:tabular-nums}
+.rowUnread {font-size:10px;font-weight:700;color:var(--paper);background:var(--teal);border-radius:99px;padding:1px 5px}
+.rowMore,.detailsHeading button {display:grid;place-items:center;width:44px;height:44px;flex:none;color:var(--muted-ink)}
+.rowDetails {position:fixed;inset:0;margin:auto;width:min(330px,calc(100% - 32px));max-height:75dvh;overflow:auto;
+    padding:10px 16px 16px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 32px #0002;font-size:13px}
+.rowDetails::backdrop {background:#101b3033}
+.detailsHeading,.detailFlags,.channelLinks {display:flex;align-items:center;gap:8px}
+.detailsHeading {justify-content:space-between}
+.detailsHeading strong,.rowDetails p {overflow-wrap:anywhere}
+.rowDetails p {margin:12px 0 0}
+.detailFlags,.channelLinks {flex-wrap:wrap}
+.detailFlags:not(:empty),.channelLinks {margin-top:12px}
+.channelLinks button {display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--teal)}
 .inbox .chatList {background-color:var(--paper)!important}
 :global(.dark) .filters input {background:var(--subtle)!important;color:var(--ink)!important;border-color:var(--line)!important}
 .heading,.heading > span,.health,.stats,.shortcut {display:flex;align-items:center}
@@ -272,8 +297,6 @@ header.sunBar {
 @media (max-width:767px) {
     /* Keep the reduction local to the inbox. Preserve icon, control and input sizes. */
     .sunBar,.mast,.filters,.chatList {--inbox-type-reduction:2pt}
-    /* The row's inline highlights are light even when its text is in dark mode. */
-    :global(.dark) .chatList .row:is([data-current=true],:hover) {background-color:var(--subtle)!important}
     /* Reserve the original count, gap and two label lines even if the label now fits on one. */
     .mast .tabs button[data-view=pending] {
         min-height:calc((var(--tab-count-size) + 2 * var(--tab-label-size)) * 1.25 + 3px);
