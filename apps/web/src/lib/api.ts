@@ -302,6 +302,7 @@ export interface ApiActivityEvent {
 }
 
 export interface ApiActivity {
+    orders_visible?: boolean;
     events: ApiActivityEvent[];
     /** Counts per level before any filter. Absent on older API builds. */
     levels?: { customer: number; technical: number };

@@ -102,7 +102,12 @@ class Hub:
                             for ln in lines)
                 order = {"order_id": n, "order_number": f"WA-{n}", "total_amount": total,
                          "currency_code": ccy, "public_url": f"https://hub.example/order/tok{n}",
-                         "public_token": f"tok{n}"}
+                         "public_token": f"tok{n}",
+                         "order": {"items": [
+                             {"product_id": ln["product_id"], "variant_id": ln.get("variant_id"),
+                              "quantity": ln["quantity"], "discount_amount": 0,
+                              "unit_price": USD[ln["product_id"]] if ccy == "USD" else ln["unit_price"]}
+                             for ln in lines]}}
                 self.orders.append(order)
                 self.reserved += sum(ln["quantity"] for ln in lines)
                 self.by_request[rid] = order
@@ -417,7 +422,7 @@ def test_a_returning_till_buyer_on_messenger_from_first_message_to_dispatch(rig)
         from app.routers import crm
         req = types.SimpleNamespace(app=types.SimpleNamespace(state=types.SimpleNamespace(redis=None)))
         async with rig.maker() as db:
-            return await crm.get_customer(PSID, req, db=db, agent=None, channel="messenger")
+            return await crm.get_customer(PSID, req, db=db, agent=types.SimpleNamespace(is_superuser=True), channel="messenger")
     p = _run(panel())
     assert p["purchase_history"]["status"] == "ok"
     assert p["purchase_history"]["collected"] == [{"currency": "KES", "amount": 3000.0, "orders": 1}]

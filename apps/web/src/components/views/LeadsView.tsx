@@ -32,7 +32,7 @@ interface Lead {
     tags: string[];
     channels: string[];
     total_orders: number;
-    total_spent: number;
+    total_spent?: number;
     last_seen_at: string | null;
     notes: string | null;
 }
@@ -139,7 +139,7 @@ function LeadCard({
                         <ChannelIcon key={ch} ch={ch} size={16} />
                     ))}
                 </div>
-                {lead.total_spent > 0 && (
+                {lead.total_spent != null && lead.total_spent > 0 && (
                     <span className="text-[10px] font-semibold" style={{color:"#427425"}}>
                         {fmtCurrency(lead.total_spent)}
                     </span>
@@ -261,7 +261,7 @@ function LeadModal({ lead, onClose, onSave }: {
                     <div className="grid grid-cols-2 gap-3 py-3 rounded-xl px-3" style={{backgroundColor:"#f3f9ec",border:"1px solid #e6f3d8"}}>
                         {[
                             { label: "Orders",      value: lead.total_orders },
-                            { label: "Total spent", value: fmtCurrency(lead.total_spent) },
+                            ...(lead.total_spent == null ? [] : [{ label: "Total spent", value: fmtCurrency(lead.total_spent) }]),
                             { label: "Lead score",  value: `${lead.lead_score}/100` },
                             { label: "Channels",    value: lead.channels.length },
                         ].map((row) => (
@@ -375,10 +375,10 @@ export function LeadsView({ onToast, isMobile }: LeadsViewProps): React.ReactEle
     // Pipeline totals
     const pipelineValue = leads
         .filter((l) => !["lost", "won"].includes(l.lead_stage))
-        .reduce((s, l) => s + l.total_spent, 0);
+        .reduce((s, l) => s + (l.total_spent ?? 0), 0);
     const wonValue = leads
         .filter((l) => l.lead_stage === "won")
-        .reduce((s, l) => s + l.total_spent, 0);
+        .reduce((s, l) => s + (l.total_spent ?? 0), 0);
 
     return (
         <div className={`flex-1 overflow-hidden flex flex-col ${isMobile ? "pb-20" : ""}`} style={{backgroundColor:"#f3f9ec"}}>
@@ -387,7 +387,7 @@ export function LeadsView({ onToast, isMobile }: LeadsViewProps): React.ReactEle
                 <div>
                     <h1 className="text-xl font-bold tracking-tight" style={{color:"#16270c"}}>Leads Pipeline</h1>
                     <p className="text-sm mt-0.5" style={{color:"#699a32"}}>
-                        {leads.length} leads · Pipeline {fmtCurrency(pipelineValue)} · Won {fmtCurrency(wonValue)}
+                        {leads.length} leads {leads.length > 0 && leads.every(l => l.total_spent != null) && <>· Pipeline {fmtCurrency(pipelineValue)} · Won {fmtCurrency(wonValue)}</>}
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -444,7 +444,7 @@ export function LeadsView({ onToast, isMobile }: LeadsViewProps): React.ReactEle
                     <div className="flex h-full gap-3 p-4" style={{ minWidth: ALL_STAGES.length * 220 + "px" }}>
                         {ALL_STAGES.map((stage) => {
                             const stageLeads = filteredLeads.filter((l) => l.lead_stage === stage.id);
-                            const stageValue = stageLeads.reduce((s, l) => s + l.total_spent, 0);
+                            const stageValue = stageLeads.reduce((s, l) => s + (l.total_spent ?? 0), 0);
                             return (
                                 <div key={stage.id} className="flex flex-col" style={{ width: 210, flexShrink: 0 }}>
                                     {/* Column header */}

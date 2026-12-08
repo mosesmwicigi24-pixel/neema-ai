@@ -1544,6 +1544,11 @@ async def get_conversation_activity(
     from app.models.deal import Deal
     from app.models.order_event import OrderEvent
 
+    perms = await permissions_of(db, agent)
+    if "view_conversations" not in perms:
+        raise HTTPException(status_code=403, detail="Inbox access required")
+    show_orders = "view_orders" in perms
+
     conv = (await db.execute(
         select(Conversation).where(Conversation.id == conv_id))).scalar_one_or_none()
     if not conv:
@@ -1639,7 +1644,7 @@ async def get_conversation_activity(
             })
 
     # ── Orders ────────────────────────────────────────────────────────────────
-    if person_id or wa_id:
+    if show_orders and (person_id or wa_id):
         o_q = select(OrderEvent)
         o_q = o_q.where((OrderEvent.person_id == person_id) if person_id
                         else (OrderEvent.wa_id == wa_id))
@@ -1704,7 +1709,11 @@ async def get_conversation_activity(
     # Two levels (customer / technical), the repeated technical steps folded,
     # an optional filter — services/timeline (directive of 2026-11-09, §5).
     from app.services import timeline as _tl
-    return _tl.annotate(events[:120], level=level, fold=fold) | {"events_cut": 120}
+    # Filter before folding. Otherwise a repeated tool can leak prices through
+    # details[], and simply hiding order rows leaves totals in free-text notes.
+    if not show_orders:
+        events = _tl.restricted_events(events)
+    return _tl.annotate(events[:120], level=level, fold=fold) | {"events_cut": 120, "orders_visible": show_orders}
 
 
 @router.get("/conversations/{conv_id}/latest-draft")
@@ -2870,6 +2879,8 @@ async def list_orders(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
+    if "view_orders" not in await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order access required")
     from app.models.order_event import OrderEvent
     q = select(OrderEvent).order_by(OrderEvent.created_at.desc())
     if status:
@@ -2886,6 +2897,8 @@ async def get_order(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
+    if "view_orders" not in await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order access required")
     from app.models.order_event import OrderEvent
     result = await db.execute(
         select(OrderEvent).where(OrderEvent.id == order_id)
@@ -2903,6 +2916,8 @@ async def update_order(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
+    if "view_orders" not in await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order access required")
     from app.models.order_event import OrderEvent
     result = await db.execute(
         select(OrderEvent).where(OrderEvent.id == order_id)

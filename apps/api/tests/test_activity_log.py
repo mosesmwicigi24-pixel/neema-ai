@@ -75,7 +75,7 @@ def _world():
 
 def test_activity_aggregates_every_journey_source():
     conv_id, db = _world()
-    out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=object()))
+    out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True)))
     kinds = {e["kind"] for e in out["events"]}
     assert {"escalated", "checkin_planned", "deal", "promise", "order", "call",
             "tool"} <= kinds
@@ -87,7 +87,7 @@ def test_activity_aggregates_every_journey_source():
 def test_activity_is_newest_first_and_labels_read_like_english():
     conv_id, db = _world()
     events = asyncio.run(
-        get_conversation_activity(str(conv_id), db=db, agent=object()))["events"]
+        get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True)))["events"]
     ats = [e["at"] for e in events]
     assert ats == sorted(ats, reverse=True)
     by_kind = {e["kind"]: e for e in events}
@@ -102,7 +102,7 @@ def test_activity_404s_on_a_missing_conversation():
     from fastapi import HTTPException
     db = _SeqDB([None])
     try:
-        asyncio.run(get_conversation_activity(str(uuid.uuid4()), db=db, agent=object()))
+        asyncio.run(get_conversation_activity(str(uuid.uuid4()), db=db, agent=types.SimpleNamespace(is_superuser=True)))
         raise AssertionError("expected 404")
     except HTTPException as e:
         assert e.status_code == 404

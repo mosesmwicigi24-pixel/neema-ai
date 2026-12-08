@@ -3,6 +3,7 @@ a promised check answered, a hold the customer asked for and a stage move
 each write one customer-level row; the ledger returns them with their level
 and folds the repeated searches. Skips without Postgres."""
 import asyncio
+import types
 from datetime import datetime, timedelta, timezone
 
 import app.main  # noqa: F401
@@ -68,14 +69,14 @@ def test_state_changes_become_customer_level_lines_and_searches_fold(env, world)
             assert by_tool["customer_state"][0].detail.startswith("on hold until ")
             assert all(r.conversation_id == conv_id for r in rows)
 
-            out = await get_conversation_activity(str(conv_id), db=db, agent=None)
+            out = await get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True))
             assert out["levels"]["technical"] == 3
             assert out["levels"]["customer"] >= 3               # deal + commitment + hold (+ the team-check flag rows)
             folded = [e for e in out["events"] if e["kind"] == "tool"]
             assert len(folded) == 1 and folded[0]["count"] == 3 and folded[0]["level"] == "technical"
             kinds = {e["kind"] for e in out["events"]}
             assert {"commitment", "customer_state", "deal"} <= kinds
-            cust = await get_conversation_activity(str(conv_id), db=db, agent=None, level="customer")
+            cust = await get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True), level="customer")
             assert all(e["level"] == "customer" for e in cust["events"])
             assert not any(e["kind"] == "tool" for e in cust["events"])
     asyncio.run(go())

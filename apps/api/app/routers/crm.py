@@ -614,7 +614,19 @@ async def get_customer(
     await db.commit()
     await db.refresh(user)
 
-    return await _existing_profile(db, request, wa_id, user, channel)
+    from app.core.permissions import permissions_of
+    visible = "view_orders" in await permissions_of(db, agent)
+    profile = await _existing_profile(db, request, wa_id, user, channel)
+    if not visible:
+        # The inbox profile is also accessible directly and through Insights.
+        for field in ("paid_orders", "paid_spent", "unpaid_orders", "unpaid_spent",
+                      "orders_listed", "open_order", "purchase_history", "snapshot",
+                      "total_orders", "total_spent", "avg_order_value", "orders",
+                      "orders_source", "buying_rhythm", "last_order_at", "lead_score_breakdown",
+                      "cart_items", "suggested_lead_stage"):
+            profile.pop(field, None)
+        profile["orders_visible"] = False
+    return profile
 
 
 @router.get("/conversations/{conv_id}/glance")
@@ -1950,6 +1962,11 @@ async def list_leads(
             "notes":        state.get("crm_notes"),
         })
 
+    from app.core.permissions import permissions_of
+    if "view_orders" not in await permissions_of(db, agent):
+        for lead in leads:
+            for field in ("total_spent", "paid_spent", "buying_rhythm"):
+                lead.pop(field, None)
     # Sort by lead_score desc
     leads.sort(key=lambda l: l["lead_score"], reverse=True)
     return leads

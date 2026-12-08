@@ -49,3 +49,14 @@ test("notes, system dividers, unsent drafts and flag cards do not repeat in Jour
     assert.deepEqual(rows.map(e => e.key),["m:sent","a:steps"]);
     assert.equal(rows[1].event.count,3);
 });
+
+test("restricted Activity shows message times and safe events even with a stale privileged response", () => {
+    const messages = [{id:"m", direction:"inbound", text:"USD 4321", media_caption:"USD 4321", created_at:at}];
+    const events = ["order","tool","future_kind","stage"].map(kind => ({id:kind, at, kind,
+        label:"USD 4321", detail:"USD 4321", details:["USD 4321"]}));
+    const rows = journeyEntries(messages, events, [{...paid, amount:"4321"}], false);
+    assert.deepEqual(rows.map(r=>r.kind), ["message","activity"]);
+    assert.equal(rows[1].event.label, "Lead stage updated");
+    assert.doesNotMatch(JSON.stringify(rows), /4321/);
+    assert.match(JSON.stringify(journeyEntries(messages, events, [paid], true)), /4321/);
+});
