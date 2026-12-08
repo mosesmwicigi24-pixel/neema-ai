@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BadgeCheck, ChevronDown, Clock3, History, Landmark, MessageCircle, Sparkles, UserRound } from "lucide-react";
 import type { Message } from "@/types";
 import type { ApiActivityEvent, PaymentEvidence } from "@/lib/api";
+import { templatePreview } from "@/lib/messageKinds";
 import { journeyEntries } from "@/lib/customerJourney";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import s from "./SunriseInbox.module.css";
@@ -36,7 +37,7 @@ export function ThreadPayments({ rows, partial }: { rows: PaymentEvidence[]; par
     return <div className={s.paymentStrip} data-paid={paid}>
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             <Icon size={16}/><span>{paid ? "Hub confirmed · " + rows[0].order : "Payment reported · Awaiting confirmation"}
-                {partial && " · Partial list"}</span>
+                {partial && <small className="block text-[11px] font-normal">Partial list</small>}</span>
             <b>{expanded ? "Close" : "Review"}{rows.length > 1 && " (" + rows.length + ")"}</b><ChevronDown size={14}/>
         </button>
         {expanded && <div className={s.reviewList}>{rows.map((row, i) =>
@@ -109,7 +110,7 @@ export function CustomerJourney({ ordersAllowed, messages, events, evidence, par
                         <time>{valid ? clockTime(valid) : "—"}</time><span><Icon size={15}/></span>
                         <article>
                             {m && <><strong>{m.direction === "inbound" ? "Customer" : m.sender === "ai" ? "Neema" : m.agent_name || "Staff"}</strong>
-                                <p>{m.text || m.media_caption || m.media_type || "View in chat"}</p></>}
+                                <p>{templatePreview(m.text, m.direction) || m.media_caption || m.media_type || "View in chat"}</p></>}
                             {event && <><strong>{event.kind === "order" && "Order history · "}{event.label}{(event.count ?? 1) > 1 && " ×" + event.count}</strong>
                                 {event.detail && <p>{event.detail}</p>}</>}
                             {pay && <><strong>{pay.order ? "Staff confirmed in Hub" : "Customer reported payment"}</strong>

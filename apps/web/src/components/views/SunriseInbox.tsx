@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
+import { CalendarClock, History, Landmark, MessageCircle, Package, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
@@ -266,7 +266,7 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
     }
     const Icon = paid ? BadgeCheck : Clock3;
     return <div className={s.payments} data-paid={paid}>
-        <p className={s.notice}><Icon size={17}/>{paid ? "Staff confirmed in Hub" : "Reported by customer · Awaiting staff in Hub"}</p>
+        <p className={s.notice}><Icon size={17}/>{paid ? "Staff confirmed in Hub" : "Customer reported · Awaiting Hub review"}</p>
         <div className={s.sort}><span aria-live="polite">{payments.loading ? "Checking Hub…" : payments.error ? "Unavailable" :
             groups.size + (groups.size===1 ? " customer" : " customers") + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
             <button onClick={()=>sort(!reverse)}><ArrowDownWideNarrow size={15}/>{reverse?"Oldest":"Newest"} first</button>
@@ -280,7 +280,7 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
                         : "Some orders couldn’t be verified."}</span>
                     <button onClick={payments.refresh}>{payments.unchecked ? "Refresh" : "Retry"}</button>
                 </>}
-                {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}>Check older Hub orders</button>}
+                {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}><History size={14} aria-hidden/>Check older Hub orders</button>}
             </div>}
         {!groups.size && !payments.more && !payments.incomplete && !payments.loading && !payments.error && <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
         {groups.size > 0 && <div aria-hidden className={s.headings}>
@@ -290,6 +290,9 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
         {[...groups].map(([person, entries])=>{
             const first = entries[0], active = expanded===person;
             const name = first.name || "Customer";
+            const single = entries.length === 1;
+            const ReferenceIcon = paid ? Package : ScanSearch;
+            const EvidenceIcon = paid ? ReceiptText : MessageCircle;
             return <section key={person} className={s.paymentGroup}>
                 <div className={s.row}>
                     <button className={s.person} aria-expanded={active} onClick={()=>show(active ? "" : person)}>
@@ -297,32 +300,49 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
                         <span className={s.detail}>
                             <strong>{name}</strong>
                             <span className={s.byline}><Country iso={first.country_iso}/>
-                                <time dateTime={first.at}>{deskTime.format(new Date(first.at))} EAT</time>
+                                <time dateTime={first.at}><CalendarClock size={13} aria-hidden/>{deskTime.format(new Date(first.at))} EAT</time>
                             </span>
                             {entries.length > 1 && <em>{entries.length} records</em>}
                         </span>
                         <span className={s.reference}>
-                            {paid && <b className="line-clamp-2">{first.products?.join(" · ") || "Items unavailable"}</b>}
-                            <span>{first.order || first.reference || "No matching order"}</span>
-                            {paid && <span>Total {first.currency} {first.amount}</span>}
+                            <ReferenceIcon size={15} aria-hidden/>
+                            <span>
+                                {paid && <b className={active && single ? "block" : "line-clamp-2"}>{first.products?.join(" · ") || "Items unavailable"}</b>}
+                                <span>{first.order || first.reference || "No order matched"}</span>
+                                {paid && <span className="block">Total {first.currency} {first.amount}</span>}
+                            </span>
                         </span>
-                        <span className={s.evidence}>{paid ? <>
-                            <b>{first.currency} {first.confirmed_amount ?? first.amount}</b>
-                            <span>{first.methods?.join(" + ") || "Method unavailable"}</span>
-                        </> : <span className="line-clamp-2">{first.quote}</span>}</span>
-                        <span className={s.when}>{paid ? first.fulfillment || "Status unavailable" : first.reference ? "Check Hub" : "Match order"}
-                            <ChevronRight size={15} style={{transform:active?"rotate(90deg)":undefined}}/></span>
+                        <span className={s.evidence}>
+                            <EvidenceIcon size={15} aria-hidden/>
+                            {paid ? <span><b className="block">{first.currency} {first.confirmed_amount ?? first.amount}</b>
+                                <span>{first.methods?.join(" + ") || "Method unavailable"}</span></span>
+                                : <span className={active && single ? "whitespace-pre-wrap" : "line-clamp-2"}>
+                                    {first.quote || "Open the conversation to check the message."}
+                                </span>}
+                        </span>
+                        <span className={s.when}>
+                            {paid ? <><Truck size={15} aria-hidden/>{first.fulfillment || "Status unavailable"}</>
+                                : active ? "Hide details" : "Review details"}
+                            <ChevronRight aria-hidden size={15} style={{transform:active?"rotate(90deg)":undefined}}/>
+                        </span>
                     </button>
                     <button className={s.profileLink} aria-label={"Profile for " + name} onClick={()=>open(first.conversation_id, true)}>
                         <UserRound size={15}/> Profile
                     </button>
                 </div>
                 {active && entries.map((r,i)=><div key={i} className={s.record}>
-                    <b>{CHANNEL_CONFIG[r.channel as Channel]?.label || r.channel} · {deskTime.format(new Date(r.at))} EAT</b>
-                    <EvidenceDetail row={r}/>
+                    {single ? <div className={s.verification}>
+                        <Landmark size={16} aria-hidden/>
+                        <div><strong>Hub verification</strong>
+                            <p>{paid ? "Staff confirmed this payment in Hub." : "No matching staff confirmation in these results."}</p>
+                        </div>
+                    </div> : <>
+                        <b>{CHANNEL_CONFIG[r.channel as Channel]?.label || r.channel} · {deskTime.format(new Date(r.at))} EAT</b>
+                        <EvidenceDetail row={r}/>
+                    </>}
                     <div className={s.recordActions}>
                         <button onClick={()=>open(r.conversation_id)}><MessagesSquare size={14}/> Open conversation</button>
-                        <button onClick={()=>open(r.conversation_id, true)}><UserRound size={14}/> View customer</button>
+                        {r.conversation_id !== first.conversation_id && <button onClick={()=>open(r.conversation_id, true)}><UserRound size={14}/> View customer</button>}
                     </div>
                 </div>)}
             </section>;
