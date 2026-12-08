@@ -616,6 +616,7 @@ export default function NeemaDashboard(): React.ReactElement {
                 openConvKey={openConvKey}
                 onConsumeOpenConvKey={() => setOpenConvKey(null)}
                 freshLoaded={inbox.freshLoaded}
+                canManageOrders={can(PERMS.MANAGE_ORDERS)}
                 canSeePayments={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.VIEW_ORDERS)}
                 inbox={inbox}
                 onMobileThreadOpen={setMobileThreadOpen}

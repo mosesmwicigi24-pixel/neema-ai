@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, History, Landmark, MessageCircle, Package, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
+import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
@@ -7,8 +7,8 @@ import { countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
-import { splitEvidence, closedReport } from "@/lib/inboxEvidence";
-import { EvidenceDetail } from "./CustomerJourney";
+import { splitEvidence, closedReport, hubStatus, dispatchPriority } from "@/lib/inboxEvidence";
+import { HubOrderLink } from "./CustomerJourney";
 import s from "./SunriseInbox.module.css";
 
 const tabs = [
@@ -263,26 +263,154 @@ const deskTime = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Africa/Nairobi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
 });
 
-export function PaymentList({payments, paid, search, changeSearch, channel, open}: {
-    payments:Payments; paid:boolean; search:string; changeSearch:(value:string)=>void; channel:string; open:(id:string, profile?:boolean)=>void;
+function OrderLink({ claim, previous, options, refresh }: {
+    claim: string; previous?: number; options?: PaymentEvidence["suggestions"]; refresh: () => void;
 }) {
-    const [reverse, sort] = useState(false);
-    const [expanded, show] = useState("");
-    const groups = new Map<string, PaymentEvidence[]>();
+    const [editing, edit] = useState(false);
+    const [selected, select] = useState("");
+    const [saving, save] = useState(false);
+    const [failed, fail] = useState(false);
+    const chosen = options?.find(o => String(o.id) === selected);
+    if (!previous && !options?.length) return null;
+    const Icon = previous ? Unlink : Link2;
+    const submit = async () => {
+        if (saving || (!previous && !chosen)) return;
+        save(true);
+        fail(false);
+        try {
+            await conversationsApi.linkPayment(claim, previous ? null : chosen!.id, previous);
+            edit(false);
+            select("");
+            refresh();
+        } catch {
+            fail(true);
+        } finally {
+            save(false);
+        }
+    };
+    if (!editing) return <button className={s.linkButton} onClick={()=>edit(true)}>
+        <Icon size={14}/>{previous ? "Unlink report" : "Link order"}
+    </button>;
+    return <div className={s.linkPanel}>
+        {!previous && <select aria-label="Customer’s Hub order" value={chosen ? selected : ""} disabled={saving}
+            onChange={event=>select(event.target.value)}>
+            <option value="">Choose the exact order</option>
+            {options?.map(o=><option key={o.id} value={o.id}>{o.number}</option>)}
+        </select>}
+        <p>{previous ? "Remove this report’s link? The Hub order stays unchanged." :
+            "Check the receipt first. Linking a report does not confirm payment."}</p>
+        {failed && <p role="alert">Couldn’t verify the link. Refresh and check the order before retrying.</p>}
+        <button disabled={saving || (!previous && !chosen)} className={s.linkButton} onClick={submit}>
+            {saving ? "Saving…" : previous ? "Confirm unlink" : "Confirm link"}
+        </button>
+        <button disabled={saving} onClick={()=>{edit(false);fail(false);select("");}}>Cancel</button>
+    </div>;
+}
+
+function stamp(at: string) {
+    return Number.isFinite(Date.parse(at)) ? deskTime.format(new Date(at)) + " EAT" : "Time unavailable";
+}
+
+function amount(currency?: string, value?: string) {
+    if (!currency || !value) return "Amount unavailable";
+    // Group digits without converting the exact Hub decimal to a JS float.
+    const [whole, cents] = value.split(".");
+    return currency + " " + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (cents && !/^0+$/.test(cents) ? "." + cents : "");
+}
+
+type PaymentProps = {
+    payments: Payments; paid: boolean; search: string; changeSearch: (value:string)=>void;
+    channel: string; open: (id:string, profile?:boolean)=>void; canManage: boolean;
+};
+
+function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"canManage"> & {
+    row: PaymentEvidence; refresh: () => void;
+}) {
+    const name = row.name || "Customer";
+    const ref = row.order || row.reference;
+    const paid = !!row.order && !row.review_state;
+    const partial = row.review_state === "partial";
+    const closed = closedReport(row);
+    const ItemIcon = paid ? ReceiptText : ref ? Package : ScanSearch;
+    const StatusIcon = paid ? BadgeCheck : ref ? Clock3 : Link2;
+    const reported = row.reports?.[0]?.at ?? row.at;
+    return <article className={s.hubRow} aria-label={name + (ref ? " · " + ref : "")}>
+        <div className={s.hubCustomer}>
+            <span className={s.photo}><Avatar name={name} customerKey={row.person || row.conversation_id}
+                src={row.avatar_url} size={40}/><ChannelIcon channel={row.channel}/></span>
+            <div><strong>{name}</strong>
+                <div className={s.byline}><Country iso={row.country_iso}/>
+                    <time dateTime={reported} title={row.reports?.length || !paid ? "Reported" : "Confirmed"}>
+                        <CalendarClock size={13} aria-hidden/>{stamp(reported)}
+                    </time>
+                </div>
+            </div>
+        </div>
+        <button className={s.profileLink} aria-label={"Profile for " + name} onClick={()=>open(row.conversation_id,true)}>
+            <UserRound size={15}/>Profile
+        </button>
+        <div className={s.hubOrder}>
+            <div className={s.hubLine}><ItemIcon size={15} aria-hidden/>
+                <div>
+                    {ref ? <HubOrderLink row={row}/> : <strong>Which order was paid?</strong>}
+                    {row.amount && (!paid || row.confirmed_amount) && <p>Total {amount(row.currency,row.amount)}</p>}
+                    {!ref && <p>{row.suggestions?.length ? "Check the receipt before linking." : "No matching order found."}</p>}
+                </div>
+            </div>
+            {row.quote && <div className={s.hubLine}><MessageCircle size={15} aria-hidden/><span>{row.quote}</span></div>}
+        </div>
+        <div className={s.hubProgress}>
+            {(paid || partial) && <div className={s.hubLine}><WalletCards size={15} aria-hidden/>
+                <div><strong>{amount(row.currency,partial ? row.confirmed_amount : row.confirmed_amount ?? row.amount)} confirmed</strong>
+                    <p>{[row.methods?.join(" + "), partial ? row.confirmed_at && stamp(row.confirmed_at) : stamp(row.at)].filter(Boolean).join(" · ")}</p>
+                    {partial && row.balance && <strong>Balance {amount(row.currency,row.balance)}</strong>}
+                </div>
+            </div>}
+            <div className={s.hubState}>Hub status
+                <span data-state={paid ? "paid" : closed ? "closed" : "pending"}><StatusIcon size={13}/>{hubStatus(row)}</span>
+                {row.fulfillment && !closed && <span data-state="shipping"><Truck size={13}/>{row.fulfillment}</span>}
+            </div>
+        </div>
+        <div className={s.hubActions}>
+            <button onClick={()=>open(row.conversation_id)}><MessagesSquare size={15}/>Open chat</button>
+            {canManage && row.claim_id && (row.linked_by_staff || !ref) &&
+                <OrderLink key={row.hub_id ?? "new"} claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined}
+                    options={row.suggestions} refresh={refresh}/>}
+        </div>
+        {!!row.reports?.length && <details className={s.reports}>
+            <summary>Customer {row.reports.length === 1 ? "report" : "reports (" + row.reports.length + ")"}</summary>
+            {row.reports.map(report=><div key={report.claim_id}>
+                <time dateTime={report.at}>{stamp(report.at)}</time>
+                <p>{report.quote}</p>
+                <div className={s.hubActions}>
+                    <button onClick={()=>open(report.conversation_id)}><MessageCircle size={14}/>Open report chat</button>
+                    {canManage && report.linked_by_staff && row.hub_id &&
+                        <OrderLink claim={report.claim_id} previous={row.hub_id} refresh={refresh}/>}
+                </div>
+            </div>)}
+        </details>}
+    </article>;
+}
+
+export function PaymentList({payments, paid, search, changeSearch, channel, open, canManage}: PaymentProps) {
+    const [sort, setSort] = useState(paid ? "Dispatch first" : "Newest first");
     const term = search.trim().toLowerCase();
-    const rows = (paid ? payments.paid : payments.pending)
-        .filter(r => (channel === "all" || r.channel === channel) && [r.name, r.order, r.reference, r.quote, ...(r.products ?? []), ...(r.methods ?? [])].some(v => !term || v?.toLowerCase().includes(term)))
-        .sort((a,b) => (reverse ? -1 : 1) * (Date.parse(b.at)-Date.parse(a.at)));
-    for (const r of rows) {
-        if (!groups.has(r.person)) groups.set(r.person, []);
-        groups.get(r.person)!.push(r);
-    }
-    const Icon = paid ? BadgeCheck : Clock3;
+    const matches = (r:PaymentEvidence) => (channel === "all" || r.channel === channel) &&
+        [r.name, r.order, r.reference, r.quote, ...(r.reports ?? []).map(report=>report.quote),
+            ...(r.methods ?? []), r.fulfillment, hubStatus(r)].some(v => !term || v?.toLowerCase().includes(term));
+    const rows = (paid ? payments.paid : payments.pending).filter(matches)
+        .sort((a,b) => (sort === "Dispatch first" ? dispatchPriority(a)-dispatchPriority(b) : 0)
+            || (sort === "Oldest first" ? -1 : 1) * (Date.parse(b.at)-Date.parse(a.at)));
+    const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+    const renderRow = (r:PaymentEvidence) => <PaymentRow key={r.claim_id ?? r.hub_id ?? (r.conversation_id + r.at + r.order)}
+        row={r} open={open} canManage={canManage} refresh={payments.refresh}/>;
     return <div className={s.payments} data-paid={paid}>
-        <p className={s.notice}><Icon size={17}/>{paid ? "Staff confirmed in Hub" : "Customer reported · Awaiting Hub review"}</p>
-        <div className={s.sort}><span aria-live="polite">{payments.loading ? "Checking Hub…" : payments.error ? "Unavailable" :
-            groups.size + (groups.size===1 ? " customer" : " customers") + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
-            <button onClick={()=>sort(!reverse)}><ArrowDownWideNarrow size={15}/>{reverse?"Oldest":"Newest"} first</button>
+        <div className={s.sort}>
+            <span aria-live="polite">{payments.error ? "Unavailable" : payments.loading ? "Checking Hub…" :
+                (paid ? "Confirmed in Hub" : "Payment reports") + " · " + rows.length + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
+            <button onClick={()=>setSort(sort === "Dispatch first" ? "Newest first" : sort === "Newest first" ? "Oldest first" : paid ? "Dispatch first" : "Newest first")}>
+                <ArrowDownWideNarrow size={15}/>{sort}
+            </button>
             <InboxSearch payments value={search} change={changeSearch}/>
         </div>
         {(payments.more || (!payments.loading && (payments.incomplete || payments.error))) &&
@@ -295,70 +423,12 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
                 </>}
                 {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}><History size={14} aria-hidden/>Check older Hub orders</button>}
             </div>}
-        {!groups.size && !payments.more && !payments.incomplete && !payments.loading && !payments.error && <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
-        {groups.size > 0 && <div aria-hidden className={s.headings}>
-            <span>Customer · EAT</span><span>{paid ? "Products & total" : "Order reference"}</span>
-            <span>{paid ? "Confirmed" : "Customer message"}</span><span>{paid ? "Order status" : "Review"}</span>
-        </div>}
-        {[...groups].map(([person, entries])=>{
-            const first = entries[0], active = expanded===person;
-            const name = first.name || "Customer";
-            const single = entries.length === 1;
-            const ReferenceIcon = paid ? Package : ScanSearch;
-            const EvidenceIcon = paid ? ReceiptText : MessageCircle;
-            return <section key={person} className={s.paymentGroup}>
-                <div className={s.row}>
-                    <button className={s.person} aria-expanded={active} onClick={()=>show(active ? "" : person)}>
-                        <span className={s.photo}><Avatar name={name} customerKey={person || first.conversation_id} src={first.avatar_url} size={40}/><ChannelIcon channel={first.channel}/></span>
-                        <span className={s.detail}>
-                            <strong>{name}</strong>
-                            <span className={s.byline}><Country iso={first.country_iso}/>
-                                <time dateTime={first.at}><CalendarClock size={13} aria-hidden/>{deskTime.format(new Date(first.at))} EAT</time>
-                            </span>
-                            {entries.length > 1 && <em>{entries.length} records</em>}
-                        </span>
-                        <span className={s.reference}>
-                            <ReferenceIcon size={15} aria-hidden/>
-                            <span>
-                                {paid && <b className={active && single ? "block" : "line-clamp-2"}>{first.products?.join(" · ") || "Items unavailable"}</b>}
-                                <span>{first.order || first.reference || "No order matched"}</span>
-                                {paid && <span className="block">Total {first.currency} {first.amount}</span>}
-                            </span>
-                        </span>
-                        <span className={s.evidence}>
-                            <EvidenceIcon size={15} aria-hidden/>
-                            {paid ? <span><b className="block">{first.currency} {first.confirmed_amount ?? first.amount}</b>
-                                <span>{first.methods?.join(" + ") || "Method unavailable"}</span></span>
-                                : <span className={active && single ? "whitespace-pre-wrap" : "line-clamp-2"}>
-                                    {first.quote || "Open the conversation to check the message."}
-                                </span>}
-                        </span>
-                        <span className={s.when}>
-                            {paid ? <><Truck size={15} aria-hidden/>{first.fulfillment || "Status unavailable"}</>
-                                : active ? "Hide details" : "Review details"}
-                            <ChevronRight aria-hidden size={15} style={{transform:active?"rotate(90deg)":undefined}}/>
-                        </span>
-                    </button>
-                    <button className={s.profileLink} aria-label={"Profile for " + name} onClick={()=>open(first.conversation_id, true)}>
-                        <UserRound size={15}/> Profile
-                    </button>
-                </div>
-                {active && entries.map((r,i)=><div key={i} className={s.record}>
-                    {single ? <div className={s.verification}>
-                        <Landmark size={16} aria-hidden/>
-                        <div><strong>Hub verification</strong>
-                            <p>{paid ? "Staff confirmed this payment in Hub." : "No matching staff confirmation in these results."}</p>
-                        </div>
-                    </div> : <>
-                        <b>{CHANNEL_CONFIG[r.channel as Channel]?.label || r.channel} · {deskTime.format(new Date(r.at))} EAT</b>
-                        <EvidenceDetail row={r}/>
-                    </>}
-                    <div className={s.recordActions}>
-                        <button onClick={()=>open(r.conversation_id)}><MessagesSquare size={14}/> Open conversation</button>
-                        {r.conversation_id !== first.conversation_id && <button onClick={()=>open(r.conversation_id, true)}><UserRound size={14}/> View customer</button>}
-                    </div>
-                </div>)}
-            </section>;
-        })}
+        {!rows.length && !payments.more && !payments.incomplete && !payments.loading && !payments.error &&
+            <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
+        {rows.map(renderRow)}
+        {!paid && closed.length > 0 && <details className={s.closed}>
+            <summary>Cancelled and refunded reports ({closed.length})</summary>
+            {closed.map(renderRow)}
+        </details>}
     </div>;
 }

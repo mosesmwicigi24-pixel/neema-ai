@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, ChevronDown, Clock3, History, Landmark, MessageCircle, Sparkles, UserRound } from "lucide-react";
+import { BadgeCheck, ChevronDown, ExternalLink, Clock3, History, Landmark, MessageCircle, Sparkles, UserRound } from "lucide-react";
 import type { Message } from "@/types";
 import type { ApiActivityEvent, PaymentEvidence } from "@/lib/api";
 import { templatePreview } from "@/lib/messageKinds";
+import { hubStatus, hubOrderHref, hubReceiptHref } from "@/lib/inboxEvidence";
 import { journeyEntries } from "@/lib/customerJourney";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import s from "./SunriseInbox.module.css";
@@ -12,19 +13,28 @@ function description(e: PaymentEvidence) {
         : e.reference || "No linked order in these results";
 }
 
+export function HubOrderLink({row}: {row: PaymentEvidence}) {
+    const href = row.order ? hubReceiptHref(row) : hubOrderHref(row);
+    const label = (row.order && !row.review_state ? "Receipt " : "Order ") + (row.order || row.reference);
+    if (!href) return <strong>{label}</strong>;
+    return <a className={s.hubReceipt} href={href} target="_blank" rel="noopener noreferrer"
+        aria-label={label + " · Open order in Hub in a new tab"}>
+        {label} <ExternalLink size={13} aria-hidden/>
+    </a>;
+}
+
 export function EvidenceDetail({ row }: { row: PaymentEvidence }) {
     return <div className={s.proof}>
         <div><strong><MessageCircle size={14}/>{row.order ? "Order" : "Customer message"}</strong>
-            <p>{row.order || row.quote || "No exact message linked. Check the conversation."}</p>
-            {row.order && <>
-                {row.products?.map((item, i) => <p key={i}>{item}</p>)}
-                <p>Total {row.currency} {row.amount}{row.fulfillment && " · " + row.fulfillment}</p>
-            </>}
+            {row.order ? <HubOrderLink row={row}/> : <p>{row.quote || "No exact message linked. Check the conversation."}</p>}
+            {row.order && <p>Total {row.currency} {row.amount}{row.fulfillment && " · " + row.fulfillment}</p>}
         </div>
-        <div><strong><Landmark size={14}/>Hub verification</strong>
-            <p>{row.order ? "Staff confirmed in Hub" : "No matching confirmation in these results"}</p>
-            <span>{row.order ? [row.currency, row.confirmed_amount ?? row.amount].filter(Boolean).join(" ") : description(row)}</span>
-            {row.order && <p>{row.methods?.join(" + ")}</p>}
+        <div><strong><Landmark size={14}/>Hub status</strong>
+            <p>{hubStatus(row)}</p>
+            {row.order ? <span>{[row.currency, row.confirmed_amount ?? row.amount].filter(Boolean).join(" ")}</span>
+                : row.reference ? <HubOrderLink row={row}/> : <span>{description(row)}</span>}
+            {row.review_state === "partial" && <p>{row.currency} {row.confirmed_amount} confirmed · Balance {row.currency} {row.balance}</p>}
+            {row.methods && <p>{row.methods.join(" + ")}</p>}
         </div>
     </div>;
 }
@@ -36,7 +46,7 @@ export function ThreadPayments({ rows, partial }: { rows: PaymentEvidence[]; par
     const Icon = paid ? BadgeCheck : Clock3;
     return <div className={s.paymentStrip} data-paid={paid}>
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            <Icon size={16}/><span>{paid ? "Hub confirmed · " + rows[0].order : "Payment reported · Awaiting confirmation"}
+            <Icon size={16}/><span>{paid ? "Hub confirmed · " + rows[0].order : "Payment reported · " + hubStatus(rows[0])}
                 {partial && <small className="block text-[11px] font-normal">Partial list</small>}</span>
             <b>{expanded ? "Close" : "Review"}{rows.length > 1 && " (" + rows.length + ")"}</b><ChevronDown size={14}/>
         </button>
