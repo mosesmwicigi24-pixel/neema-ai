@@ -316,6 +316,7 @@ export interface ApiConversation {
     person_id?: string | null;
     external_id?: string | null;
     intercept_mode: "ai" | "human" | "paused";
+    follow_up_due?: boolean;
     lead_stage?: string | null;
     /** What they last said about buying (Stage 3): needs_time, comparing, consulting, paid_claim, … */
     customer_state?: string | null;
@@ -427,7 +428,13 @@ export function newClientMsgId(): string {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+export interface CustomerGlance {
+    lead_score: number | null;
+    collected: {currency: string; amount: number; orders: number}[];
+}
+
 export const conversationsApi = {
+    glance: (id: string) => get<CustomerGlance | null>(`/admin/conversations/${encodeURIComponent(id)}/glance`),
     /** Resolve a hub deep link (phone and/or order number) to a conversation id. */
     resolve: (key: string, ref?: string) =>
         get<{ conversation_id: string | null }>(
@@ -1518,6 +1525,7 @@ export interface InboxQuery {
 /** GET /admin/conversations/summary — every badge, in the inbox's own units. */
 export interface InboxSummary {
     total?: number; needs?: number; due?: number;
+    owners?: { human: number; yours: number; team: number };
     /** conversations with an unread message (the Unread tab) */
     unread: number;
     /** human-held (Human tab, "N live", the sidebar badge) */
@@ -1545,6 +1553,7 @@ export function mapConversation(c: ApiConversation): Conversation {
         channel: (c.channel ?? "whatsapp") as Channel,
         intercept_mode: c.intercept_mode,
         lead_stage: c.lead_stage ?? null,
+        follow_up_due: c.follow_up_due,
         customer_state: c.customer_state ?? null,
         language: c.language ?? null,
         status: c.status,

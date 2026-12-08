@@ -24,7 +24,7 @@ import { Toast } from "@/components/ui/Toast";
 import { Sidebar } from "@/components/ui/Sidebar";
 import { MobileHeader, MobileBottomNav } from "@/components/ui/MobileNav";
 import { SessionExpiredModal } from "@/components/ui/SessionExpiredModal";
-import { pushNotification } from "@/components/ui/Notifications";
+import { useAlertTray } from "@/hooks/useAlertTray";
 
 import { CallStage, CallBar, CallCovered } from "@/components/CallStage";
 
@@ -214,8 +214,7 @@ export default function NeemaDashboard(): React.ReactElement {
     }, [authStatus]);
 
     // ── Notification state ────────────────────────────────────────────────────
-    const [notifications, setNotifications] = useState<AgentNotification[]>([]);
-    const [unreadCount, setUnreadCount] = useState(0);
+
 
     // ── Logged-in agent profile (name + email from /api/admin/me) ─────────────
     const [agentProfile, setAgentProfile] = useState<{ name: string; email: string } | null>(null);
@@ -369,6 +368,8 @@ export default function NeemaDashboard(): React.ReactElement {
     // badges on the server. It used to fetch EVERY conversation here — 14,000
     // rows, 13 MB — every 60 seconds. See hooks/useInbox.ts.
     const agentId = ((nextAuthSession as any)?.user?.id as string | undefined) ?? null;
+    const tray = useAlertTray(agentId);
+    const receiveAlert = tray.receive;
     const inbox = useInbox(hasToken, agentId);
     const refetchConversations = inbox.refresh;
 
@@ -439,17 +440,7 @@ export default function NeemaDashboard(): React.ReactElement {
     useAgentNotifications(
         useCallback(
             (n: AgentNotification) => {
-                // Keep the last 50 notifications, newest first
-                setNotifications((prev) => [n, ...prev].slice(0, 50));
-                setUnreadCount((c) => c + 1);
-
-                // Push into the Notifications bell via the custom event bus
-                pushNotification({
-                    type: (n.type as any) ?? "system",
-                    title: n.title,
-                    body: n.body,
-                    convId: (n as any).convId,
-                });
+                const silent = receiveAlert(n);
 
                 // Show an in-app toast as well
                 showToast(`${n.title}: ${n.body}`, "info");
@@ -469,13 +460,14 @@ export default function NeemaDashboard(): React.ReactElement {
                     typeof Notification !== "undefined" &&
                     Notification.permission === "granted"
                 ) {
-                    new Notification(n.title, {
+                    try { new Notification(n.title, {
+                        ...(silent ? {silent:true} : {}),
                         body: n.body,
                         icon: "/favicon.ico",
-                    });
+                    }); } catch { /* Some mobile browsers only support service-worker notifications. */ }
                 }
             },
-            [showToast, refetchConversations, refetchOrders],
+            [showToast, refetchConversations, refetchOrders, receiveAlert],
         ),
     );
 
@@ -737,9 +729,8 @@ export default function NeemaDashboard(): React.ReactElement {
                     session={session}
                     theme={theme}
                     setTheme={setTheme}
-                    notificationCount={unreadCount}
-                    notifications={notifications}
-                    onClearNotifications={() => setUnreadCount(0)}
+                    tray={tray}
+                    openThread={id => openConversationFor({ key: id, conversationId: id })}
                 />
             )}
 
@@ -748,13 +739,11 @@ export default function NeemaDashboard(): React.ReactElement {
                     <MobileHeader
                         navItems={desktopNavItems}
                         navigate={setView}
-                        notifications={notifications}
+                        tray={tray}
                         openThread={id => openConversationFor({ key: id, conversationId: id })}
                         view={view}
                         theme={theme}
                         setTheme={setTheme}
-                        notificationCount={unreadCount}
-                        onClearNotifications={() => setUnreadCount(0)}
                     />
                 )}
                 <main

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlarmClock, ArrowDownWideNarrow, BadgeCheck, ChevronRight, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet } from "lucide-react";
+import { AlarmClock, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
-import { conversationsApi, type InboxSummary, type PaymentEvidence } from "@/lib/api";
+import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
 import { countryName, displayName, formatPhone } from "@/lib/utils";
+import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
 import { splitEvidence } from "@/lib/inboxEvidence";
@@ -75,6 +76,51 @@ export function ChannelIcon({ channel }: {channel: string}) {
     </span>;
 }
 
+export function InboxHealth({ inbox }: { inbox?: Inbox }) {
+    if (!inbox) return null;
+    const { offline, reconnecting, pageError, badgeError, visibleIds } = inbox;
+    if (!offline && !pageError && !badgeError && !reconnecting) return null;
+    const problem = offline ? "Offline" : pageError ? "Couldn’t refresh chats"
+        : badgeError ? "Counts may be out of date" : "Reconnecting to live updates…";
+    return <div className={s.health} role="status">
+        {offline ? <WifiOff size={15}/> : <RefreshCw size={14}/>}
+        <span>{problem}{(offline || pageError) && visibleIds.size > 0 ? " · Showing saved chats" : ""}</span>
+        {(offline || pageError || badgeError) && <button onClick={inbox.refresh}>Retry</button>}
+    </div>;
+}
+
+export function SalesSummary({ id, allowed, panel, usePanel }: {
+    id: string; allowed: boolean; panel?: CustomerGlance; usePanel: boolean;
+}) {
+    const [data, setData] = useState<CustomerGlance | null>(null);
+    const [failed, setFailed] = useState(false);
+    const [retry, setRetry] = useState(0);
+    useEffect(() => {
+        if (!allowed || usePanel) return;
+        let current = true;
+        setFailed(false);
+        setData(null);
+        // Avoid unnecessary Hub reads when staff quickly scroll between chats.
+        const timer = window.setTimeout(() => {
+            conversationsApi.glance(id).then(value => {
+                if (current) setData(value);
+            }).catch(() => { if (current) setFailed(true); });
+        }, 250);
+        return () => { current = false; window.clearTimeout(timer); };
+    }, [id, allowed, usePanel, retry]);
+    const facts = usePanel ? panel : data;
+    if (!allowed) return null;
+    if (!usePanel && failed) return <button className={s.stats} onClick={()=>setRetry(n=>n+1)}>Customer summary unavailable · Retry</button>;
+    if (!facts) return null;
+    const money = (facts.collected ?? []).filter(m => /^[A-Z]{3}$/.test(m.currency) && Number.isFinite(m.amount) && m.amount > 0);
+    const orders = money.reduce((n,m)=>n+m.orders,0);
+    return <div className={s.stats}>
+        {facts.lead_score != null && <span>Lead score <b>{facts.lead_score}/100</b></span>}
+        {orders > 0 && <span>{orders} past purchase{orders === 1 ? "" : "s"}</span>}
+        {money.map(m=><span key={m.currency}>Collected <b>{m.currency} {m.amount.toLocaleString("en-KE",{maximumFractionDigits:2})}</b></span>)}
+    </div>;
+}
+
 interface PaymentPage {
     agent: string;
     items: PaymentEvidence[];
@@ -129,7 +175,9 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
     return <div className={thread ? s.compact : s.mast}>
-        {!thread && <h1>Inbox</h1>}
+        {!thread && <div className={s.heading}><h1>Inbox</h1>
+            {summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
+        </div>}
         <nav className={s.tabs} aria-label="Inbox views">
             {tabs.map(([key,label,Icon]) => {
                 if (!allowed && (key === "paid" || key === "pending")) return null;
@@ -144,8 +192,8 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
     </div>;
 }
 
-export function StatusFilters({read, setRead, owner, setOwner, unread}: {
-    read:Read; setRead:(value:Read)=>void; owner:Owner; setOwner:(v:Owner)=>void; unread:number;
+export function StatusFilters({read, setRead, owner, setOwner, unread, counts}: {
+    read:Read; setRead:(value:Read)=>void; owner:Owner; setOwner:(v:Owner)=>void; unread:number; counts?: InboxSummary["owners"];
 }) {
     return <>
         <div role="group" aria-label="Read status" className={s.read}>
@@ -158,6 +206,7 @@ export function StatusFilters({read, setRead, owner, setOwner, unread}: {
             {(["all","yours","team","human"] as const).map((k,i)=>
                 <button key={k} aria-pressed={owner===k} onClick={()=>setOwner(k)}>
                     {["Everyone","Yours","Your team","Human"][i]}
+                    {k !== "all" && counts && <small>{counts[k] > 999 ? "999+" : counts[k]}</small>}
                 </button>)}
         </div>
     </>;

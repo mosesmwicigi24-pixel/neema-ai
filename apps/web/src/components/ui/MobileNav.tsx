@@ -1,6 +1,8 @@
 import React from "react";
 import { Menu, X } from "lucide-react";
-import type { AgentNotification } from "@/lib/websocket";
+import type { AlertTray } from "@/hooks/useAlertTray";
+import { AlertSound } from "./Notifications";
+import { timeAgo } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import type { NavItem, ThemeMode, ViewId } from "@/types";
 
@@ -11,9 +13,7 @@ interface MobileHeaderProps {
     setTheme: React.Dispatch<React.SetStateAction<ThemeMode>>;
     navigate: (view: ViewId) => void;
     openThread: (id: string) => void;
-    notifications: AgentNotification[];
-    notificationCount?: number;
-    onClearNotifications?: () => void;
+    tray: AlertTray;
 }
 
 export function MobileHeader({
@@ -21,10 +21,9 @@ export function MobileHeader({
     view,
     theme,
     setTheme,
-    navigate, openThread, notifications,
-    notificationCount = 0,
-    onClearNotifications,
+    navigate, openThread, tray,
 }: MobileHeaderProps): React.ReactElement {
+    const {items: notifications, unread: notificationCount} = tray;
     const menu = React.useRef<HTMLDialogElement>(null);
     const alerts = React.useRef<HTMLDialogElement>(null);
     const current = navItems.find((n) => n.id === view);
@@ -48,15 +47,23 @@ export function MobileHeader({
                     <strong>Notifications</strong>
                     <button aria-label="Close notifications" className="p-3" onClick={()=>alerts.current?.close()}><X size={18}/></button>
                 </div>
-                {notificationCount > 0 && <button onClick={onClearNotifications} className="text-sm py-2 underline">Mark all read</button>}
-                {!notifications.length && <p className="text-sm py-4">No new notifications this session.</p>}
-                {notifications.map((n,i)=>{
-                    const id = n.conversationId || n.conv_id;
-                    return <div key={i} className="border-t py-3 text-sm break-words">
-                        <strong>{n.title}</strong><p>{n.body}</p>
-                        {id && <button className="py-2 underline" onClick={()=>{alerts.current?.close(); openThread(id);}}>Open conversation</button>}
-                    </div>;
-                })}
+                <AlertSound tray={tray}/>
+                {notificationCount > 0 && <button onClick={()=>tray.update("read")} className="text-sm py-3 underline">Mark all read</button>}
+                {!notifications.length && <p className="text-sm py-4">No notifications this session.</p>}
+                {notifications.map(n=><div key={n.id} className="border-t flex items-start gap-2 py-2 text-sm">
+                    <button className="min-w-0 flex-1 break-words text-left py-1" onClick={()=>{
+                        tray.update("read",n.id);
+                        if (n.convId) { alerts.current?.close(); openThread(n.convId); }
+                    }}>
+                        {!n.read && <span className="text-orange-600" aria-label="Unread">● </span>}
+                        <span className={n.read ? "font-medium" : "font-bold"}>{n.title}</span>
+                        <span className="block py-1">{n.body}</span>
+                        <time className="text-xs opacity-80" dateTime={n.at}>{timeAgo(n.at)}</time>
+                        {n.convId && <span className="text-xs pl-3 underline">Open conversation</span>}
+                    </button>
+                    <button className="p-3" aria-label="Dismiss notification" onClick={()=>tray.update("dismiss",n.id)}><X size={16}/></button>
+                </div>)}
+                {!!notifications.length && <button className="text-sm py-3 underline" onClick={()=>tray.update("clear")}>Clear all</button>}
             </dialog>
             <div className="w-7 h-7 rounded-lg bg-amber-500 flex items-center justify-center flex-shrink-0">
                 <svg
@@ -80,7 +87,6 @@ export function MobileHeader({
                 · {current?.label}
             </span>}
             <div className="ml-auto flex items-center gap-1">
-                {onClearNotifications && (
                     <button
                         onClick={()=>alerts.current?.showModal()}
                         aria-label="Notifications"
@@ -105,7 +111,6 @@ export function MobileHeader({
                             </span>
                         )}
                     </button>
-                )}
                 <button
                     aria-label={theme === "light" ? "Dark mode" : "Light mode"}
                     onClick={() =>

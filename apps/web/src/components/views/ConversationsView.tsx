@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
-import { SunriseTabs, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentSearch, StatusFilters, usePayments, type Owner, type Queue, type Read } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentSearch, StatusFilters, usePayments, type Owner, type Queue, type Read } from "./SunriseInbox";
 import sunrise from "./SunriseInbox.module.css";
 import { Avatar } from "@/components/ui/Avatar";
 import {
@@ -1190,6 +1191,9 @@ export function ConversationsView({
     const [activityTechnical, setActivityTechnical] = useState(true);
     const [clearConfirm, setClearConfirm] = useState(false);
     const [clearing, setClearing] = useState(false);
+    const [profileTab, setProfileTab] = useState<"profile" | "activity">("profile");
+    const [panelFacts, setPanelFacts] = useState<{id: string; facts: CustomerGlance}>();
+    const onPanelFacts = useCallback((id: string, facts: CustomerGlance) => setPanelFacts({id, facts}), []);
     const [mobileCrmOpen, setMobileCrmOpen] = useState(false);
     useEffect(() => {
         if (!profileDrawer) setMobileCrmOpen(false);
@@ -1305,6 +1309,11 @@ export function ConversationsView({
     const voice = useVoiceRecorder(useCallback((m: string) => onToast(m, "error"), [onToast]));
     const messagesEndRef = useRef<HTMLDivElement>(null);
     // How far the on-screen keyboard covers the pane right now (mobile only).
+    const showProfile = () => {
+        setProfileTab("profile");
+        if (profileDrawer) setMobileCrmOpen(true);
+        else setCrmOpen(true);
+    };
     const kbLift = useKeyboardLift(isMobile);
     useEffect(() => {
         // When the keyboard rises, keep the conversation's tail in view above
@@ -2528,7 +2537,9 @@ export function ConversationsView({
     // over a paged list, they would be counts of one page. The chips and the
     // Unread tab count unread CHATS (inbox rows), not messages.
     const summary = inbox?.summary ?? null;
+    useEffect(() => { setPanelFacts(undefined); }, [currentAgentId, canSeePayments, activeConv?.id, activeConv?.person_id, crmOpen, profileDrawer]);
     const payments = usePayments(canSeePayments ? currentAgentId : undefined, paymentView);
+    const claims = useMemo(() => new Set(payments.pending.map(p=>p.conversation_id)), [payments.pending]);
     const channelCounts = useMemo(() => CHANNEL_TABS.reduce<Record<string, number>>(
         (acc, tab) => {
             // Unread CHATS, not messages (owner, 2026-11-04: "if there are 5
@@ -2583,7 +2594,7 @@ export function ConversationsView({
     // Next page when the list nears its end. And if a page does not fill the
     // pane at all there is nothing to scroll, so top it up once rendered.
     const listRef = useRef<HTMLDivElement>(null);
-    const loadMoreInbox = inbox?.loadMore;
+    const loadMoreInbox = inbox?.moreError ? undefined : inbox?.loadMore;
     const onListScroll = useCallback(() => {
         const el = listRef.current;
         if (!el || !loadMoreInbox) return;
@@ -2932,7 +2943,7 @@ export function ConversationsView({
                         </button>
                     ))}
                 </div>
-                {!paymentView && <StatusFilters read={readFilter} setRead={setReadFilter} owner={owner} setOwner={setOwner} unread={unreadCount}/>}
+                {!paymentView && <StatusFilters read={readFilter} setRead={setReadFilter} owner={owner} setOwner={setOwner} unread={unreadCount} counts={summary?.owners}/>}
                 {/* Extra filters */}
                 {!paymentView && showFilters && (
                     <div className="mt-2 mb-2 flex gap-1.5 flex-wrap overflow-y-auto max-h-32">
@@ -2992,6 +3003,7 @@ export function ConversationsView({
                 )}
             </div>
 
+            <InboxHealth inbox={inbox}/>
             {paymentView ? <PaymentList key={queue} payments={payments} paid={queue === "paid"}
                 search={paymentSearch} channel={channelTab} open={openPayment}/> : <>
             {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
@@ -3004,7 +3016,7 @@ export function ConversationsView({
                 className={`flex-1 overflow-y-auto scrollbar-none ${sunrise.chatList} ${phone ? "pb-16" : ""}`}
                 style={{ backgroundColor: "#ffffff" }}
             >
-                {filteredConvs.length === 0 && (
+                {filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
                     <div className="py-16 text-center">
                         <p className="text-sm" style={{ color: "#b5c9a8" }}>
                             {/* A filter's first page is on its way — "none found"
@@ -3044,7 +3056,9 @@ export function ConversationsView({
                     const chipConv = conv.intercept_mode === "human" ? conv : humanSib ?? conv;
                     // What they last said about buying (Stage 3) — only the states
                     // that change what the team should do next are shown.
-                    const rowState = group.siblings.map((s) => (s as any).customer_state as string | null)
+                    const paymentClaim = canSeePayments && group.siblings.some(s => claims.has(s.id));
+                    const followUpDue = group.siblings.some(s => s.follow_up_due);
+                    const rowState = group.siblings.map(s => s.customer_state)
                         .find((v) => v && CUSTOMER_STATE_WORD[v]) ?? null;
                     // Completed (paid) orders for the person behind this row —
                     // siblings of one person carry the same count, so max is it.
@@ -3229,7 +3243,9 @@ export function ConversationsView({
                                                 );
                                             })}
                                             <CustomerFacts conversation={identities.get(conv.id) ?? conv} handler={chipConv} agent={currentAgentId}/>
-                                            {rowState && (
+                                            {followUpDue && <span className={sunrise.due}>Follow-up due</span>}
+                                            {paymentClaim && <span className={sunrise.claim}>Payment reported</span>}
+                                            {rowState && (!paymentClaim || rowState !== "paid_claim") && (
                                                 <span
                                                     className="text-[10px] font-semibold px-1.5 h-[16px] rounded border flex items-center leading-none"
                                                     title={`They said: ${CUSTOMER_STATE_WORD[rowState]}`}
@@ -3275,7 +3291,7 @@ export function ConversationsView({
                                 className="text-xs font-medium hover:underline"
                                 style={{ color: "#589b31" }}
                             >
-                                Load more conversations
+                                {inbox.moreError ? "Couldn’t load more · Retry" : "Load more conversations"}
                             </button>
                         )}
                     </div>
@@ -3356,7 +3372,7 @@ export function ConversationsView({
                             )}
                             <ThreadIdentity conversation={identities.get(activeConv.id) ?? activeConv} agent={currentAgentId}
                                 locked={convOwnedByOther && !canOverride}
-                                onProfile={profileDrawer ? () => setMobileCrmOpen(true) : undefined}/>
+                                onProfile={profileDrawer || !crmOpen ? showProfile : undefined}/>
                             {/* More: the actions used least */}
                             {(profileDrawer || canActOnThisConv || isAdminOrSuper || activeConv.channel !== "whatsapp") && (
                                 <div className="relative flex-shrink-0">
@@ -3377,7 +3393,7 @@ export function ConversationsView({
                                                  style={{ border: "1px solid #e3e8dc" }}>
                                                 {profileDrawer && (
                                                     <button className="w-full text-left px-3.5 py-2.5 text-sm font-medium hover:bg-[#f5f6f3]" style={{ color: "#1c2917" }}
-                                                            onClick={() => { setHeadMenu(false); setMobileCrmOpen(true); }}>
+                                                            onClick={() => { setHeadMenu(false); showProfile(); }}>
                                                         View profile
                                                     </button>
                                                 )}
@@ -3418,7 +3434,15 @@ export function ConversationsView({
                                     )}
                                 </div>
                             )}
+                            <SalesSummary key={JSON.stringify([activeConv.id, currentAgentId, canSeePayments, activeConv.person_id])}
+                                id={activeConv.id} allowed={canSeePayments} usePanel={!profileDrawer && crmOpen}
+                                panel={panelFacts?.id === activeConv.id ? panelFacts.facts : undefined}/>
                             <div className={sunrise.threadActions}>
+                                {(profileDrawer || !crmOpen) && <button className={sunrise.shortcut} onClick={showProfile}>Profile</button>}
+                                <button className={sunrise.shortcut} onClick={() => {
+                                    if (isMobile) { setProfileTab("activity"); setMobileCrmOpen(true); }
+                                    else setActivityLogOpen(open => !open);
+                                }}>Activity</button>
                                 {/* ── Note — any agent/admin, no ownership restriction */}
                                 {canHandleConversations && (
                                     <Btn
@@ -5070,7 +5094,7 @@ export function ConversationsView({
                 !noChat &&
                 !profileDrawer &&
                 (crmOpen ? (
-                    <CustomerSidebar
+                    <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId])}
                         conversation={activeConv}
                         orders={orders}
                         onToast={onToast}
@@ -5083,6 +5107,7 @@ export function ConversationsView({
                         onClose={() => setCrmOpen(false)}
                         onOpenIdentity={openIdentityConversation}
                         onPrefillReply={putInComposer}
+                        onSummary={canSeePayments ? onPanelFacts : undefined}
                         onFactsChange={refetchConversations}
                         onNameChange={(wa_id, newName) => {
                             setConversations((prev) =>
@@ -5331,7 +5356,7 @@ export function ConversationsView({
                                 </button>
                             </div>
                             <div className="overflow-y-auto flex-1 w-full">
-                                <CustomerSidebar
+                                <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId])}
                                     conversation={activeConv}
                                     orders={orders}
                                     onToast={onToast}
@@ -5340,6 +5365,7 @@ export function ConversationsView({
                                     onPrefillReply={putInComposer}
                                     className="w-full flex flex-col overflow-hidden"
                                     hideHeader
+                                    initialTab={profileTab}
                                     hideActivityTab={!isMobile}
                                     onFactsChange={refetchConversations}
                                     onNameChange={(wa_id, newName) => {
@@ -5373,6 +5399,7 @@ export function ConversationsView({
                     ) : (
                         <div className={`flex flex-col flex-1 overflow-hidden ${phone ? "pb-16" : ""}`}>
                             <SunriseTabs {...tabProps} thread/>
+                            <InboxHealth inbox={inbox}/>
                             {ThreadPanel}
                         </div>
                     )}
