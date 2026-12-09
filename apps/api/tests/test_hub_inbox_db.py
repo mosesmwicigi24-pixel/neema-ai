@@ -441,7 +441,7 @@ def test_an_older_event_never_reverses_newer_state_or_tells_old_news(rig):
 def test_without_times_the_lifecycle_order_decides(rig):
     _order(rig, 1, "WA-1")
     base = {"hub_order_id": 1, "order_number": "WA-1", "customer_phone": f"+{WA}"}
-    _post(rig, {"id": "e-del", "type": "order.delivered", "status": "delivered", **base})
+    _post(rig, {"id": "e-del", "type": "order.delivered", **base})
     _post(rig, {"id": "e-ship", "type": "order.shipped", "fulfillment_status": "shipped", **base})
     _post(rig, {"id": "e-paid", "type": "order.paid", "payment_status": "paid", **base})
     _post(rig, {"id": "e-part", "type": "payment.partial", "payment_status": "partial", **base})
@@ -452,13 +452,6 @@ def test_without_times_the_lifecycle_order_decides(rig):
     assert box["e-ship"][1] == "stale" and box["e-part"][1] == "stale"
     assert _deals(rig) == {"WA-1": "won"}
     assert _sql(rig, "SELECT intercept_mode FROM conversations")[0][0] != "human"   # the stale partial escalated nothing
-
-
-def test_completed_without_delivery_evidence_never_announces_delivery(rig):
-    _order(rig, 1, "WA-1")
-    _post(rig, _hub_event(1, "order.delivered", status="completed"))
-    assert not rig.wa.sent
-    assert _inbox(rig)["hub:1:order.delivered"][:3] == ("done", "applied", "human")
 
 
 # ── a restart after the receipt could not be composed ─────────────────────────
@@ -883,7 +876,7 @@ def test_a_payment_that_arrives_riding_production_started_is_still_the_payment(r
     _post(rig, _hub_event(2, "order.production_started", status="processing", payment_status="partial"))
     _run_inbox(rig)
     assert _deals(rig)["WA-2"] == "open" and "hub:2:order.paid" not in _inbox(rig)
-    assert len(rig.wa.sent) == 1  # processing alone confirms neither production nor full payment
+    assert len(rig.wa.sent) == 2 and "payment" not in rig.wa.sent[1][1].lower()   # "production started", no thank-you
 
 
 

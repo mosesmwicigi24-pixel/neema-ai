@@ -2681,7 +2681,6 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                       market_locked=bool(loc.get("country_iso")),
                       seen_products=(product_sink if product_sink is not None else []),
                       read_only=read_only,
-                      public_comment=public_comment,
                       said=frozenset(k for k in _said if str(k).startswith("set:")),
                       customer_words=((user_text,) if (user_text or "").strip() else ()))
     if not read_only and not scribe_only and getattr(settings, "media_after_check", False):
@@ -3172,7 +3171,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             _log.info("conversation budget skipped for %s: %s", key, exc)
     if turn_facts is not None:
         turn_facts.update({"tools": tool_log, "held": list(_held), "review": _gate_outcome,
-                           "usage": dict(totals), "hub_order_check": (ctx.hub_order_checks or [None])[-1]})
+                           "usage": dict(totals)})
 
     # Measure spend so cost is visible, not guessed at (best-effort). Two
     # honesty rules learned when the bill was audited (2026-08-18): log the
@@ -3614,11 +3613,9 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 # never resend (audit, 2026-11-05).
                 wamid, unknown = None, str(exc)[:120]
                 _log.warning("reply to %s: outcome unknown (%s) — recorded, not resent", wa_id, unknown)
-            from app.services import follow_up, quote_followup
+            from app.services import quote_followup
             quote = quote_followup.accepted_quote(facts.get("tools"), reply) if not unknown and wamid else []
             reply_meta = {"delivery": {"status": "unknown", "error": unknown}} if unknown else {}
-            if facts.get("hub_order_check") and not any(facts.get(k) for k in ("held", "guard", "pacing")):
-                reply_meta.update(follow_up.stamp(inbound_ids, hub=facts.get("hub_order_check")))
             if quote:
                 reply_meta[quote_followup.QUOTE_META] = quote
             async with AsyncSessionLocal() as db2:
@@ -4055,10 +4052,8 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 unknown = str(exc)[:120]
                 _log.warning("reply on %s to %s: outcome unknown (%s) — recorded, not resent",
                              channel, external_id, unknown)
-            from app.services import follow_up, quote_followup
+            from app.services import quote_followup
             quote = quote_followup.accepted_quote(facts.get("tools"), reply) if not unknown else []
-            if facts.get("hub_order_check") and not any(facts.get(k) for k in ("held", "guard", "pacing")):
-                reply_meta.update(follow_up.stamp(inbound_ids, hub=facts.get("hub_order_check")))
             if quote:
                 reply_meta[quote_followup.QUOTE_META] = quote
             if unknown:

@@ -139,7 +139,7 @@ def test_outside_window_uses_template_or_human(monkeypatch):
     monkeypatch.setattr(settings, "wa_event_template", "order_update", raising=False)
     out = asyncio.run(he._celebrate(None, r, conv,
                                     {"id": "e5", "type": "order.shipped",
-                                     "order_number": "ORD-2", "status": "shipped"}))
+                                     "order_number": "ORD-2"}))
     assert out["sent"] == "template"
     # (to, template, lang, params) — the REAL signature; the lang slot once
     # swallowed the params list and would have failed at the Graph.
@@ -153,7 +153,7 @@ def test_outside_window_uses_template_or_human(monkeypatch):
     # No template configured → dashboard notification, never a policy breach.
     monkeypatch.setattr(settings, "wa_event_template", "", raising=False)
     out2 = asyncio.run(he._celebrate(None, r, conv,
-                                     {"id": "e6", "type": "order.shipped", "status": "shipped"}))
+                                     {"id": "e6", "type": "order.shipped"}))
     assert out2["sent"] == "notified_human"
     assert any(p[1]["type"] == "hub_event" for p in r.published)
 
@@ -297,7 +297,7 @@ def test_every_celebrate_branch_says_whether_the_customer_was_told(monkeypatch):
     monkeypatch.setattr(svc, "save_outbound_message", fake_save)
     monkeypatch.setattr(svc, "save_outbound_channel_message", fake_save_ch)
     monkeypatch.setattr(he, "is_quiet_hours", lambda now=None: False)
-    ev = {"id": "e9", "type": "order.shipped", "order_number": "ORD-9", "status": "shipped"}
+    ev = {"id": "e9", "type": "order.shipped", "order_number": "ORD-9"}
     async def within(db, c): return True
     monkeypatch.setattr(he, "_within_window", within)
 

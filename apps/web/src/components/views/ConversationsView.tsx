@@ -1,12 +1,11 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { Activity, ArrowUpRight, History, MessageCircle, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, MessageCircle, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
-import { FollowUpView } from "./ConversationFollowUp";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { threadEvidence } from "@/lib/customerJourney";
 import sunrise from "./SunriseInbox.module.css";
@@ -1187,10 +1186,9 @@ export function ConversationsView({
         human_agent_until?: string | null;
         reason?: string;
     } | null>(null);
-    const [threadView, setThreadView] = useState<"chat" | "activity" | "followUp">("chat");
-    const activityLogOpen = threadView === "activity";
+    const [activityLogOpen, setActivityLogOpen] = useState(false);
     const profileDrawer = isMobile || drawer;
-    const threadObscured = threadView === "followUp" || (activityLogOpen && profileDrawer);
+    const threadObscured = activityLogOpen && profileDrawer;
     const [neemaTool, setNeemaTool] = useState<{id: string; mode: "ask" | "answer"}>();
     const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; orders?:boolean; failed?:boolean}>();
     const [activityRetry, retryActivity] = useState(0);
@@ -1544,7 +1542,7 @@ export function ConversationsView({
         const land = (id: string) => {
             setInspecting(true);
             opening.current++;
-            setThreadView("chat");
+            setActivityLogOpen(false);
             setNoChat(null);
             if (id === activeConvId) { if (isMobile) setMobilePanel("thread"); }
             else handleSelectConv(id);
@@ -2003,7 +2001,7 @@ export function ConversationsView({
 
     const handleSelectConv = (id: string) => {
         opening.current++;
-        setThreadView("chat");
+        setActivityLogOpen(false);
         setHeadMenu(false);
         setInspecting(true);
         // Snapshot the unread count before clearing it so we can show the divider
@@ -2867,7 +2865,7 @@ export function ConversationsView({
             setChannelTab("all"); setSelectMode(false); setSelected(new Set());
         }
         setInspecting(false);
-        setThreadView("chat");
+        setActivityLogOpen(false);
         setMobileCrmOpen(false);
         setHeadMenu(false);
         setQueue(next);
@@ -3351,11 +3349,11 @@ export function ConversationsView({
     const ActivityPanel = activeConv && activityLogOpen && (<CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} messages={threadItems}
                             events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
                             partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
-                            retry={() => retryActivity(n => n + 1)} close={() => setThreadView("chat")}
+                            retry={() => retryActivity(n => n + 1)} close={() => setActivityLogOpen(false)}
                             closeLabel={profileDrawer ? "Back to chat" : "Close activity"}
                             older={!!threadHasMore[activeConvId]} loadingOlder={loadingOlder} loadOlder={loadOlder}/>);
 
-    const toggleActivity = () => setThreadView(activityLogOpen ? "chat" : "activity");
+    const toggleActivity = () => setActivityLogOpen(open => !open);
     const activityButton = <button type="button" className={sunrise.contextAction}
         aria-expanded={activityLogOpen} onClick={toggleActivity}>
         <Activity size={15} aria-hidden/> Activity
@@ -3381,7 +3379,7 @@ export function ConversationsView({
                         <div className={sunrise.threadHead}>
                             {(isMobile || paymentView) && (
                                 <button
-                                    onClick={() => {opening.current++; setThreadView("chat"); setInspecting(false); setMobilePanel("list");}}
+                                    onClick={() => {opening.current++; setActivityLogOpen(false); setInspecting(false); setMobilePanel("list");}}
                                     aria-label={paymentView ? "Back to payment desk" : "Back to inbox"} className={sunrise.back}
                                 >
                                     <svg
@@ -3456,11 +3454,8 @@ export function ConversationsView({
                                                     setHeadMenu(false); setNeemaTool({id:activeConv.id, mode:"answer"});
                                                 }}><MessageCircle size={15} aria-hidden/> Neema team answer</button>}
                                                 <button onClick={() => {
-                                                    setHeadMenu(false); setThreadView("activity");
+                                                    setHeadMenu(false); setActivityLogOpen(true);
                                                 }}><Activity size={15} aria-hidden/> Activity log</button>
-                                                <button onClick={() => {
-                                                    setHeadMenu(false); setThreadView("followUp");
-                                                }}><History size={15} aria-hidden/> Follow-up</button>
                                                 {isAdminOrSuper && (
                                                     <button data-danger
                                                             onClick={() => { setHeadMenu(false); setClearConfirm(true); }}>
@@ -3604,8 +3599,6 @@ export function ConversationsView({
                         {!threadObscured && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
                         {profileDrawer && ActivityPanel}
-                        {threadView === "followUp" && <FollowUpView key={activityScope} id={activeConvId}
-                            close={() => setThreadView("chat")}/>}
                         {/* Keep the real thread mounted so going back preserves media and scroll position. */}
                         <div inert={threadObscured}
                             ref={threadScrollRef}

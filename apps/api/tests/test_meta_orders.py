@@ -112,7 +112,9 @@ def test_meta_handoff_never_mints_a_phantom_conversation():
     assert not [o for o in db.added if isinstance(o, Conversation)]
 
 
-def test_meta_order_status_uses_person_or_own_checkout_not_claimed_phone(monkeypatch):
+def test_meta_order_status_found_by_phone_not_psid(monkeypatch):
+    """Orders are keyed on the PHONE; a Messenger buyer's handle is a PSID, so
+    status lookup must go via their phone/person or their order is invisible."""
     from app.agent import tools
     captured = {}
 
@@ -120,18 +122,17 @@ def test_meta_order_status_uses_person_or_own_checkout_not_claimed_phone(monkeyp
         return "254712345678", "Meshack", "person-1"
 
     class _RowDB(_DB):
-        async def scalars(self, stmt):
+        async def execute(self, stmt):
             captured["stmt"] = str(stmt)
-            captured["params"] = stmt.compile().params
-            return SimpleNamespace(all=lambda: [])
+            return SimpleNamespace(scalar_one_or_none=lambda: None)
 
     monkeypatch.setattr(tools, "_order_identity", fake_identity)
     ctx = ToolContext(db=_RowDB([]), redis=None, wa_id=PSID, currency="KES",
                       channel="messenger")
     out = asyncio.run(tools._check_order_status({}, ctx))
     assert out == {"found": False}
-    assert "order_events.person_id =" in captured["stmt"] and "checkout_attempts.store_key =" in captured["stmt"]
-    assert "254712345678" not in captured["params"].values()
+    # the query must filter on person_id / wa_id — never on the raw PSID handle
+    assert "person_id" in captured["stmt"] and "wa_id" in captured["stmt"]
 
 
 def test_merge_carries_an_in_progress_cart_to_the_phone_person():

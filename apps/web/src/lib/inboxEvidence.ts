@@ -1,6 +1,6 @@
 import type { PaymentEvidence } from "./api";
 
-export function closedReport(row: Pick<PaymentEvidence, "review_state">) {
+export function closedReport(row: PaymentEvidence) {
     return row.review_state === "cancelled" || row.review_state === "refunded";
 }
 
@@ -46,7 +46,7 @@ export function dispatchPriority(row: PaymentEvidence) {
 
 // Hub's till and order receipt both print order_number. Route by the verified
 // numeric ID, never by customer text, an external payment ref or a public token.
-export function hubOrderHref(row: Pick<PaymentEvidence, "order" | "reference" | "review_state" | "hub_id">) {
+export function hubOrderHref(row: PaymentEvidence) {
     const verified = row.order ? !row.review_state && row.order.trim()
         : row.reference?.trim() && (row.review_state === "awaiting" || row.review_state === "partial" || closedReport(row));
     if (!verified || !row.hub_id || !Number.isSafeInteger(row.hub_id) || row.hub_id < 1) return null;
