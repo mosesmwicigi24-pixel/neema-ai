@@ -13,21 +13,17 @@
 :is(.inbox,.threadHead,.compact,.sunBar) :where(button,span,div,b,p,h1,small,strong,input,em,bdi) {font-family:inherit}
 .inbox button:focus-visible,.compact button:focus-visible {outline:2px solid var(--teal);outline-offset:-2px}
 .mast,.compact { flex:none; position:relative; isolation:isolate; padding:0 13px 10px }
-.mast { background:linear-gradient(110deg,var(--paper) 10%,transparent),linear-gradient(#fff2d7, var(--paper) 94%); padding-top:1px }
-.mast::before,.mast::after {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none}
+.mast {
+    background:linear-gradient(115deg,#fffbf7 0%,#fbf1e8 65%,#f4e4d5 100%);
+    padding-top:1px;
+}
 .mast::before {
-    background:radial-gradient(circle at 81% 32%,#ffb233 0 23px,transparent 24px),
-      repeating-radial-gradient(circle at 81% 32%,transparent 0 30px,#f0aa3940 30px 31px,transparent 31px 37px,#eab16045 37px 38px,transparent 38px 45px);
-    mask-image:linear-gradient(100deg,transparent 3%,#000 90%);
+    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+    background: url("/neema-inbox-plant.png") right 4px top 1px / 112px 96px no-repeat,
+        repeating-radial-gradient(circle at 88% 32%,transparent 0 44px,#ead3c2 44px 45px,transparent 45px 62px);
 }
-.mast::after {
-    background:radial-gradient(ellipse 54% 61% at 110% 86%,#709c83 0 78%,transparent 79%),
-        radial-gradient(ellipse 64% 57% at 115% 72%,#e6c17c 0 85%,transparent 86%),
-        radial-gradient(ellipse 45% 50% at 53% 83%,#c4d1a8 0 88%,transparent 89%);
-    mask-image:linear-gradient(#000 54%,transparent 98%);
-}
-:global(.dark) .mast {background:linear-gradient(120deg,#101b30,#29344d)}
-:global(.dark) .mast::after {opacity:.65}
+.mast .heading {min-height:88px}
+:global(.dark) .mast {background:linear-gradient(115deg,#1b2638,#3c302f)}
 .mast h1 {font-size:23px;line-height:1.2;font-weight:700;letter-spacing:-.6px;margin:10px 6px;color:var(--ink)}
 .compact {padding:6px 10px; border-bottom:1px solid var(--line)}
 .tabs,.channels,.owner {display:flex;align-items:stretch}
@@ -178,6 +174,7 @@
 }
 @media(max-height:560px) {
     .mast h1 {display:none}
+    .mast .heading {min-height:0}
     .mast {padding-top:3px}
     .filters {max-height:43dvh;overflow-y:auto;scroll-padding-block:6px}
 }
@@ -262,19 +259,16 @@
 /* On phones the one fixed workspace bar owns the artwork, title and live count. */
 header.sunBar {
     isolation:isolate;gap:9px;padding-inline:15px 8px;border-color:var(--line);
-    background:linear-gradient(102deg,var(--paper) 20%,var(--wash-sky,#fff3d9));
+    background:linear-gradient(102deg,var(--paper) 20%,var(--wash-sky,#f7e8db));
 }
 .sunBar::before {
     content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-    background:radial-gradient(ellipse 46% 65% at 105% 135%,#699478 0 95%,transparent 98%),
-      radial-gradient(ellipse 51% 53% at 83% 134%,#e8c278 0 95%,transparent 98%),
-      radial-gradient(ellipse 45% 62% at 50% 147%,#b7c999 0 94%,transparent 97%),
-      radial-gradient(circle at 66% 91%,#ffba46 0 16px,transparent 17px),
-      repeating-radial-gradient(circle at 66% 91%,transparent 0 20px,#e9af4438 21px,transparent 22px 30px);
-    mask-image:linear-gradient(to right,transparent 25%,black 61%);
+    background: url("/neema-inbox-plant.png") right 4px center / 60px 52px no-repeat,
+        repeating-radial-gradient(circle at 91% 50%,transparent 0 27px,#ead3c2 27px 28px,transparent 28px 39px);
+    opacity:.55;
 }
 :global(.dark) .sunBar {--wash-sky:#303c54}
-:global(.dark) .sunBar::before {opacity:.62}
+:global(.dark) .sunBar::before {opacity:.35}
 .sunBar .heading {gap:9px;white-space:nowrap}
 .sunBar h1 {font-size:18px;line-height:1.25;font-weight:680;letter-spacing:-.3px}
 .sunBar .heading > span {font-size:11px;gap:4px;padding:2px 6px;font-variant-numeric:tabular-nums}
@@ -284,7 +278,7 @@ header.sunBar {
 @media (max-width:767px) {
     .mast,.compact {padding:0 7px;border-bottom:1px solid var(--line)}
     .mast,:global(.dark) .mast {background:var(--paper)}
-    .mast::before,.mast::after,.mast .heading {display:none}
+    .mast::before,.mast .heading {display:none}
     .tabs {border:0;border-radius:0;padding:3px 0}
     .filters {padding-top:2px}
     /* Keep the focused value at iOS native size without restricting page zoom. */
@@ -296,7 +290,6 @@ header.sunBar {
     header.sunBar {padding-inline:10px 4px;gap:6px}
     .sunBar .heading {gap:6px}
     .sunBar > div:last-child button {width:36px}
-    .sunBar::before {background-position:10px 6px;background-repeat:no-repeat}
 }
 
 /* Focus adapts to the thread width, including when the CRM is pinned. */
