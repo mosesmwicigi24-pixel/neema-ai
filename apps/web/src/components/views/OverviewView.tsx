@@ -32,19 +32,19 @@ const STAT_ICONS: Record<string, string> = {
     "🤖": "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z",
 };
 
-const STAT_COLORS: Record<string, { bg: string; icon: string; accent: string }> = {
-    "border-t-green-600":  { bg: "#f0f9ec", icon: "#589b31", accent: "#589b31" },
-    "border-t-emerald-400":{ bg: "#f0fdf4", icon: "#427425", accent: "#427425" },
-    "border-t-blue-400":   { bg: "#ebeefa", icon: "#2a48a2", accent: "#2a48a2" },
-    "border-t-orange-400": { bg: "#fff7ed", icon: "#bcc13e", accent: "#bcc13e" },
-    "border-t-violet-400": { bg: "#f5f3ff", icon: "#4d66b3", accent: "#4d66b3" },
+const STAT_COLORS: Record<string, { bg: string; icon: string; accent: string; card: string }> = {
+    "border-t-green-600":  { bg: "#f0f9ec", icon: "#589b31", accent: "#589b31", card: "#effbf1" },
+    "border-t-emerald-400":{ bg: "#f0fdf4", icon: "#427425", accent: "#427425", card: "#f0faf6" },
+    "border-t-blue-400":   { bg: "#ebeefa", icon: "#2a48a2", accent: "#2a48a2", card: "#f0f6ff" },
+    "border-t-orange-400": { bg: "#fff7ed", icon: "#bcc13e", accent: "#bcc13e", card: "#fff9e7" },
+    "border-t-violet-400": { bg: "#f5f3ff", icon: "#4d66b3", accent: "#4d66b3", card: "#f8f3ff" },
 };
 
 function StatCard({ label, value, sub, icon, accent, trend, loading }: StatCardProps) {
     const colorMeta = STAT_COLORS[accent] ?? STAT_COLORS["border-t-green-600"];
     const iconPath  = STAT_ICONS[icon];
     return (
-        <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm p-4 relative overflow-hidden">
+        <div className="rounded-xl border border-[#e8e7e1] shadow-sm p-4 relative overflow-hidden" style={{ backgroundColor: colorMeta.card }}>
             {/* Colored accent strip */}
             <div className="absolute top-0 left-0 right-0 h-0.5 rounded-t-xl"
                 style={{ backgroundColor: colorMeta.accent }} />
