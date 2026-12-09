@@ -67,13 +67,14 @@ interface Props {
     loading: boolean;
     retry: () => void;
     close: () => void;
+    closeLabel?: string;
     older: boolean;
     loadingOlder: boolean;
     loadOlder: () => void;
 }
 
 export function CustomerJourney({ ordersAllowed, messages, events, evidence, partial, paymentError, failed, loading,
-    retry, close, older, loadingOlder, loadOlder }: Props) {
+    retry, close, closeLabel = "Back to chat", older, loadingOlder, loadOlder }: Props) {
     const [technical, showTechnical] = useState(true);
     const [messagesOnly, setMessagesOnly] = useState(false);
     const log = useRef<HTMLDivElement>(null);
@@ -91,7 +92,7 @@ export function CustomerJourney({ ordersAllowed, messages, events, evidence, par
                 <button aria-pressed={!messagesOnly} onClick={() => setMessagesOnly(false)}>All activity</button>
                 <button aria-pressed={messagesOnly} onClick={() => setMessagesOnly(true)}>Messages</button>
             </div>
-            <button onClick={close}>Back to chat</button>
+            <button onClick={close}>{closeLabel}</button>
         </div>
         {!messagesOnly && <div className={s.scope}>
             <span>Customer activity across channels · {ordersAllowed ? "Messages and payments" : "Message times"} from this chat</span>

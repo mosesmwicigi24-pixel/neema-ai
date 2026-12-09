@@ -484,6 +484,7 @@ export function Sidebar({
                     <NavTooltip label="Expand sidebar">
                         <button
                             onClick={() => setCollapsed(false)}
+                            aria-label="Expand sidebar"
                             style={{
                                 width: "100%", height: 36, marginBottom: 6,
                                 display: "flex", alignItems: "center", justifyContent: "center",
