@@ -63,6 +63,15 @@ class Hub:
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/customers/search"):
             return httpx.Response(200, json={"data": []})
+        if request.method == "GET" and "/admin/orders/" in request.url.path:
+            order_id = int(request.url.path.rsplit("/", 1)[-1])
+            saved = next((o for o in self.orders if o["order_id"] == order_id), None)
+            if saved is None:
+                return httpx.Response(404, json={})
+            return httpx.Response(200, json={"order": {
+                "id": order_id, "order_number": saved["order_number"], "customer_id": saved["order"]["customer_id"],
+                "status": "pending", "payment_status": "unpaid",
+            }})
         body = json.loads(request.content)
         self.posts.append(body)
         if self.on_post:
@@ -112,7 +121,8 @@ class Hub:
                 self.transform_saved_items(saved_items)
             order = {"order_id": n, "order_number": f"WA-{n}",
                      "total_amount": self.total if self.total is not None else total,
-                     "currency_code": self.reply_currency or ccy, "order": {"items": saved_items}, "public_url": f"https://hub/order/tok{n}",
+                     "currency_code": self.reply_currency or ccy, "order": {"items": saved_items, "customer_id": 84},
+                     "public_url": f"https://hub/order/tok{n}",
                      "public_token": f"tok{n}"}
             self.orders.append(order)
             self.reserved += sum(ln["quantity"] for ln in lines)
@@ -620,6 +630,61 @@ def test_status_checks_the_named_order_and_keeps_other_orders_private(rig, monke
             assert (await rig.tools.run_tool("check_order_status", {}, web))["order_number"] == "WA-DEMO-901"
     asyncio.run(verify())
     assert looked_up == [901, 901]
+
+
+def test_hub_outage_uses_only_dated_confirmed_status_of_the_linked_order(rig, monkeypatch):
+    from app.agent.review import status_without_source
+    from app.models.order_event import OrderEvent
+
+    assert _order(rig)["ok"]
+    assert _order_rows(rig)[0][3]["hub_customer_id"] == 84
+
+    async def verify():
+        async with rig.maker() as db:
+            row = (await db.scalars(sa.select(OrderEvent))).one()
+            at = "2026-12-08T12:00:00+00:00"
+            row.state = {**row.state, "hub_seen": {
+                "status": {"v": "shipped", "at": at, "explicit": True},
+                "fulfillment": {"v": "delivered", "at": at},  # legacy inferred event, no proof
+            }}
+            await db.commit()
+            ctx = rig.tools.ToolContext(db=db, redis=rig.redis, wa_id=WA)
+
+            async def unavailable(order_id, redis):
+                raise httpx.ConnectError("Hub unavailable")
+
+            monkeypatch.setattr("app.core.hub_client.fetch_order_status", unavailable)
+            report = await rig.tools.run_tool("check_order_status", {}, ctx)
+            assert report["found"] and report["live"] is False and report["payment_url"] is None
+            assert [entry.get("status") for entry in report["last_confirmed"]] == ["shipped"]
+            assert not report["milestones"]
+            tools = [{"tool": "check_order_status", "out": report}]
+            assert status_without_source("Your order has been shipped.", tools, [])
+            assert not status_without_source(
+                "Your order was last confirmed shipped at 08 Dec 2026, 15:00 EAT. I can’t yet verify its current status.",
+                tools, [],
+            )
+            assert status_without_source(
+                "Your order was last confirmed delivered at 08 Dec 2026, 15:00 EAT. I can't confirm the current status.",
+                tools, [],
+            )
+
+            async def revoked(order_id, redis):
+                request = httpx.Request("GET", "https://hub.invalid/order/1")
+                raise httpx.HTTPStatusError("not found", request=request,
+                                            response=httpx.Response(404, request=request))
+
+            monkeypatch.setattr("app.core.hub_client.fetch_order_status", revoked)
+            hidden = await rig.tools.run_tool("check_order_status", {}, ctx)
+            assert not hidden["found"] and "last_confirmed" not in hidden
+
+            async def buyer_changed(order_id, redis):
+                return {"hub_customer_id": 85, "status": "shipped"}
+
+            monkeypatch.setattr("app.core.hub_client.fetch_order_status", buyer_changed)
+            changed = await rig.tools.run_tool("check_order_status", {}, ctx)
+            assert not changed["found"] and "order_number" not in changed
+    asyncio.run(verify())
 
 
 def test_a_changed_total_is_released_only_by_a_yes_to_the_revised_figure(rig):

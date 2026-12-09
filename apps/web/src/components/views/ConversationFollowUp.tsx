@@ -25,6 +25,9 @@ function HubSource({ hub }: {hub: NonNullable<FollowUpExchange["hub"]>}) {
             </a>
             : <p>{hub.number}</p>)}
         {hub.checked_at && <time dateTime={hub.checked_at}>Confirmed at {time(hub.checked_at)}</time>}
+        {hub.last_confirmed?.map(({ at, update }) => <p key={at + update}>
+            Last confirmed · {update} <time dateTime={at}>{time(at)}</time>
+        </p>)}
         {(hub.status || hub.payment_status || hub.fulfillment_status) && <details className={s.followUpDetails}>
             <summary>Staff details</summary>
             <dl>{([

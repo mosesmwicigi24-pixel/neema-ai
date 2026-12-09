@@ -207,12 +207,14 @@ async def process(db, redis, eid: str) -> dict:
         if effect is None:
             applied = await he.apply_order_state(db, event)
             detail = {"mirrored": applied["mirrored"], "match": applied["match"]}
+            if applied.get("customer_link_conflict"):
+                detail["customer_link_conflict"] = True
             if applied["stale"]:
                 effect = "stale"
             else:
                 effect = "applied" if applied["match"] == "exact" else (
                     "ambiguous" if applied["match"] == "ambiguous" else "no_order")
-                if etype == "order.paid":
+                if etype == "order.paid" and not detail.get("customer_link_conflict"):
                     settled = await he.settle_paid(db, event, applied["match"], applied["order"])
                     detail["settled"] = {k: v for k, v in settled.items()}
                     # ONE reading of the payment, for the deal and for the message
@@ -227,6 +229,7 @@ async def process(db, redis, eid: str) -> dict:
                 # news: it is recorded as the order.paid the hub would have
                 # sent, under the hub's own id, and handled as one.
                 if (etype != "order.paid" and applied["match"] == "exact" and not applied["paid_before"]
+                        and not detail.get("customer_link_conflict")
                         and he._PAY_RANK.get(str(event.get("payment_status") or "").lower(), 0) == 2):
                     paid_id = f"hub:{event.get('hub_order_id') or applied['order'].hub_order_id}:order.paid"
                     _ok, _new = await record(db, {**event, "id": paid_id, "type": "order.paid",
@@ -263,6 +266,11 @@ async def process(db, redis, eid: str) -> dict:
                 await he.staff_note(db, redis, conv, "Hub order identifiers disagree. Check the order before replying.")
             await _save(db, eid, state=DONE, notify="human", lease_until=None,
                         notify_detail={"why": "Hub order identifiers disagree"})
+            return {"id": eid, "state": DONE, "notify": "human"}
+        if detail.get("customer_link_conflict"):
+            await he.staff_note(db, redis, conv, "Hub’s customer link changed. Confirm the recipient before replying.")
+            await _save(db, eid, state=DONE, notify="human", lease_until=None,
+                        notify_detail={"why": "Hub customer link changed"})
             return {"id": eid, "state": DONE, "notify": "human"}
 
         # ── 2. what the customer is told: tracked apart, retried on its own ──

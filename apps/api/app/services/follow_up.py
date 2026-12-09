@@ -34,6 +34,11 @@ def order_check(order_id: int, result: dict) -> dict:
         or "Order record found",
         **statuses,
     }
+    if result.get("last_confirmed"):
+        entry["last_confirmed"] = [
+            {"at": item["checked_at"], "update": _MILESTONE_LABELS[key]}
+            for item in result["last_confirmed"] for key in milestones(item)
+        ]
     return entry
 
 

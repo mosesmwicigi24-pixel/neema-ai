@@ -272,11 +272,11 @@ def test_the_panel_keeps_collected_and_open_apart_and_ignores_the_cancelled_orde
 
 # ── Neema's own sales context ─────────────────────────────────────────────────
 
-def _context(env, key=WA, channel="whatsapp", redis=None):
+def _context(env, key=WA, channel="whatsapp", redis=None, **options):
     async def go():
         from app.agent import memory
         async with env.maker() as db:
-            return await memory.build_memory_context(db, redis, key, channel=channel)
+            return await memory.build_memory_context(db, redis, key, channel=channel, **options)
     return asyncio.run(go()) or ""
 
 
@@ -336,6 +336,15 @@ def test_a_returning_customer_verified_across_channels_is_known_on_messenger(env
     hub.by_phone[PHONE2] = [_o(1, "T-1", total=8000, days=20)]
     ctx = _context(env, PSID, "messenger")
     assert "RETURNING CUSTOMER — 1 paid purchase(s)" in ctx and "T-1" in ctx and hub.calls[-1] == PHONE2
+
+    from app.agent.memory import wants_purchase_history
+    greeting = _context(env, PSID, "messenger", order_details=wants_purchase_history("Hello again"))
+    assert "RETURNING CUSTOMER" in greeting and "T-1" not in greeting and "8000" not in greeting
+    repeat = _context(env, PSID, "messenger", order_details=wants_purchase_history("Same wafers as last time"))
+    assert "T-1" in repeat
+    before = len(hub.calls)
+    comment = _context(env, PSID, "messenger", private=False)
+    assert len(hub.calls) == before and "RETURNING CUSTOMER" not in comment and "T-1" not in comment
 
 
 def test_a_number_someone_typed_never_brings_another_persons_history_into_the_chat(env, world, hub):

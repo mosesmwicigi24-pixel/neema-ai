@@ -1990,6 +1990,10 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
         "accepted": {"total": quoted_total, "currency": ctx.currency},
         "buyer": {"name": first_name, "phone": order_wa_id},
         "delivery": delivery or None}}
+    from app.services.order_milestones import customer_id
+    hub_customer_id = customer_id(pushed.get("hub_customer_id"))
+    if hub_customer_id is not None:
+        _order_state["hub_customer_id"] = hub_customer_id
     if review:
         _order_state["link_held"] = review["kind"]
     # THE DEAL THIS ORDER BELONGS TO (services/deals.deal_for_order): a
@@ -2027,6 +2031,10 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
         )
         ctx.db.add(order_row)
     else:
+        prior_id = (order_row.state or {}).get("hub_customer_id")
+        if prior_id and hub_customer_id and prior_id != hub_customer_id:
+            _order_state["hub_customer_id"] = prior_id
+            _order_state["hub_customer_link_conflict"] = True
         order_row.state = {**(order_row.state or {}), **_order_state}
     if _ship_iso and order_person_id is not None:
         try:
@@ -2519,9 +2527,10 @@ _ORDER_REF_RE = re.compile(r"\b[A-Z]{2,8}-(?:[A-Z0-9]+-)*[A-Z0-9]+\b", re.I)
 
 
 async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
+    import httpx
     from app.core.phone import is_plausible_phone
     from app.models.checkout_attempt import CheckoutAttempt
-    from app.services.order_milestones import milestones
+    from app.services.order_milestones import customer_id, last_confirmed, milestones
     from sqlalchemy import or_
 
     if ctx.public_comment:
@@ -2560,7 +2569,10 @@ async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
         return clarify if rows or refs else {"found": False}
     row = rows[0]
     from app.routers.order_link import customer_link
-    _held = (row.state or {}).get("link_held") if isinstance(row.state, dict) else None
+    state = row.state if isinstance(row.state, dict) else {}
+    if state.get("hub_customer_link_conflict"):
+        return clarify
+    _held = state.get("link_held")
     out = {"found": True, "order_number": row.hub_order_number,
            "payment_url": (None if _held else (customer_link(row) or None))}
     if _held:
@@ -2568,20 +2580,35 @@ async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
         out["link_note"] = ("this order's total is not the one the customer accepted — give no link "
                             "until they confirm the revised total (create_order releases it) or a "
                             "colleague settles it")
+    unavailable = False
     try:
         live = await hub_client.fetch_order_status(row.hub_order_id, ctx.redis)
         if live:
+            expected, actual = customer_id(state.get("hub_customer_id")), customer_id(live.get("hub_customer_id"))
+            if expected and actual and expected != actual:
+                return clarify
             out.update({k: live.get(k) for k in ("status", "payment_status", "fulfillment_status", "total_amount")})
             if live.get("checked_at"):
                 out["checked_at"] = live["checked_at"]
         else:
-            out["live"] = False
+            unavailable = True
+    except (httpx.RequestError, TimeoutError):
+        unavailable = True
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 429 or exc.response.status_code >= 500:
+            unavailable = True
+        else:
+            return {"found": False, "live": False, "note": "The order cannot be verified. Ask the team to check it."}
     except Exception:
-        out["live"] = False
+        _log.warning("Could not read Hub order status", exc_info=True)
+        return {"found": False, "live": False, "note": "The order cannot be verified. Ask the team to check it."}
+    if unavailable:
+        out.update(live=False, last_confirmed=last_confirmed(state), payment_url=None)
     out["milestones"] = sorted(milestones(out))
     if out.get("live") is False:
-        out["note"] = ("the hub did not answer just now — the order exists; say you will "
-                       "confirm its status shortly, never guess it")
+        out["note"] = ("Current status is unavailable. For any earlier milestone, explicitly say it was last "
+                       "confirmed at the supplied as_of time, and that you cannot confirm the current status. "
+                       "Never confirm a newly reported payment, give a new ETA or offer a payment link from this record.")
     try:
         # when it was delivered, from our own record of the hub's event — the
         # date the 14-day repair window is counted from (decision D5)

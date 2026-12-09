@@ -461,6 +461,15 @@ def test_completed_without_delivery_evidence_never_announces_delivery(rig):
     assert _inbox(rig)["hub:1:order.delivered"][:3] == ("done", "applied", "human")
 
 
+def test_customer_reassignment_in_hub_holds_the_update_for_staff(rig):
+    _order(rig, 1, "WA-1")
+    _post(rig, _hub_event(1, "order.confirmed", status="confirmed", hub_customer_id=84))
+    _post(rig, _hub_event(1, "order.shipped", status="shipped", hub_customer_id=85))
+    assert not rig.wa.sent
+    assert _inbox(rig)["hub:1:order.shipped"][2] == "human"
+    assert _order_row(rig, 1)[3]["hub_customer_link_conflict"] is True
+
+
 # ── a restart after the receipt could not be composed ─────────────────────────
 
 def test_a_failed_receipt_is_retried_after_a_restart_and_the_deal_is_not_reopened(rig):

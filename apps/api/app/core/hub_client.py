@@ -783,6 +783,7 @@ async def push_pending_order(
     saved_order = data.get("order")
     return {
         "hub_order_items": saved_order.get("items") if isinstance(saved_order, dict) else None,
+        "hub_customer_id": saved_order.get("customer_id") if isinstance(saved_order, dict) else None,
         "order_id": data.get("order_id"),
         "order_number": data.get("order_number"),
         "total_amount": data.get("total_amount"),
@@ -993,6 +994,7 @@ async def fetch_order_status(order_id: int, redis=None) -> dict | None:
 
     status = {
         "order_id": order_id,
+        "hub_customer_id": o.get("customer_id"),
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "order_number": o.get("order_number"),
         "status": o.get("status"),
