@@ -5,6 +5,7 @@ import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { FollowUpView } from "./ConversationFollowUp";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { threadEvidence } from "@/lib/customerJourney";
 import sunrise from "./SunriseInbox.module.css";
@@ -1186,7 +1187,9 @@ export function ConversationsView({
         reason?: string;
     } | null>(null);
     const [crmOpen, setCrmOpen] = useState(false);
-    const [activityLogOpen, setActivityLogOpen] = useState(false);
+    const [threadView, setThreadView] = useState<"chat" | "activity" | "followUp">("chat");
+    const activityLogOpen = threadView === "activity";
+    const threadObscured = threadView !== "chat";
     const profileDrawer = isMobile || drawer;
     const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; orders?:boolean; failed?:boolean}>();
     const [activityRetry, retryActivity] = useState(0);
@@ -1543,7 +1546,7 @@ export function ConversationsView({
         const land = (id: string) => {
             setInspecting(true);
             opening.current++;
-            setActivityLogOpen(false);
+            setThreadView("chat");
             setNoChat(null);
             if (id === activeConvId) { if (isMobile) setMobilePanel("thread"); }
             else handleSelectConv(id);
@@ -1702,7 +1705,7 @@ export function ConversationsView({
     // Keep the latest message visible without moving a reader in older history.
     useEffect(() => {
         const el = threadScrollRef.current;
-        if (!el || fullDesk || noChat || activityLogOpen || !activeConvId) return;
+        if (!el || fullDesk || noChat || threadObscured || !activeConvId) return;
         const observer = new ResizeObserver(() => {
             if (nearBottomRef.current && !holdAutoScroll.current && el.clientHeight > 0) {
                 el.scrollTop = el.scrollHeight;
@@ -1710,7 +1713,7 @@ export function ConversationsView({
         });
         observer.observe(el);
         return () => observer.disconnect();
-    }, [activeConvId, mobilePanel, fullDesk, noChat, activityLogOpen, isMobile, !!activeConv]);
+    }, [activeConvId, mobilePanel, fullDesk, noChat, threadObscured, isMobile, !!activeConv]);
 
     // ── Poll active thread as a WebSocket fallback (WS is primary; skip
     // ticks while the tab is hidden) ──────────────────────────────────────────
@@ -2002,7 +2005,7 @@ export function ConversationsView({
 
     const handleSelectConv = (id: string) => {
         opening.current++;
-        setActivityLogOpen(false);
+        setThreadView("chat");
         setHeadMenu(false);
         setInspecting(true);
         // Snapshot the unread count before clearing it so we can show the divider
@@ -2866,7 +2869,7 @@ export function ConversationsView({
             setChannelTab("all"); setSelectMode(false); setSelected(new Set());
         }
         setInspecting(false);
-        setActivityLogOpen(false);
+        setThreadView("chat");
         setMobileCrmOpen(false);
         setHeadMenu(false);
         setQueue(next);
@@ -3365,7 +3368,7 @@ export function ConversationsView({
                         <div className={sunrise.threadHead}>
                             {(isMobile || paymentView) && (
                                 <button
-                                    onClick={() => {opening.current++; setActivityLogOpen(false); setInspecting(false); setMobilePanel("list");}}
+                                    onClick={() => {opening.current++; setThreadView("chat"); setInspecting(false); setMobilePanel("list");}}
                                     aria-label={paymentView ? "Back to payment desk" : "Back to inbox"} className={sunrise.back}
                                 >
                                     <svg
@@ -3452,23 +3455,25 @@ export function ConversationsView({
                                 panel={panelFacts?.id === activeConv.id ? panelFacts.facts : undefined}/>
                         </div>
 
-                        {!activityLogOpen && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
+                        {!threadObscured && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
                         {activityLogOpen && <CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} messages={threadItems}
                             events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
                             partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
-                            retry={() => retryActivity(n => n + 1)} close={() => setActivityLogOpen(false)}
+                            retry={() => retryActivity(n => n + 1)} close={() => setThreadView("chat")}
                             older={!!threadHasMore[activeConvId]} loadingOlder={loadingOlder} loadOlder={loadOlder}/>}
+                        {threadView === "followUp" && <FollowUpView key={activityScope} id={activeConvId}
+                            close={() => setThreadView("chat")}/>}
                         {/* Keep the real thread mounted so going back preserves media and scroll position. */}
-                        <div inert={activityLogOpen}
+                        <div inert={threadObscured}
                             ref={threadScrollRef}
                             onScroll={(e) => {
                                 const el = e.currentTarget;
                                 nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                                if (!activityLogOpen && !fullDesk && el.scrollTop < 80) loadOlder();
+                                if (!threadObscured && !fullDesk && el.scrollTop < 80) loadOlder();
                             }}
                             className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3 bg-[#f5f7f2] dark:bg-[#0b1424]"
-                            style={{ visibility: activityLogOpen ? "hidden" : undefined, paddingBottom: kbLift ? kbLift + 12 : undefined }}
+                            style={{ visibility: threadObscured ? "hidden" : undefined, paddingBottom: kbLift ? kbLift + 12 : undefined }}
                         >
                             {activeConvId && threadHasMore[activeConvId] && (
                                 <div className="flex justify-center py-1">
@@ -4290,7 +4295,9 @@ export function ConversationsView({
                             <div className={sunrise.threadActions}>
                                 {(profileDrawer || !crmOpen) && <button className={sunrise.shortcut} onClick={showProfile}>Profile</button>}
                                 <button className={sunrise.shortcut} aria-pressed={activityLogOpen}
-                                    onClick={() => setActivityLogOpen(open => !open)}>{activityLogOpen ? "Chat" : "Activity"}</button>
+                                    onClick={() => setThreadView(activityLogOpen ? "chat" : "activity")}>{activityLogOpen ? "Chat" : "Activity"}</button>
+                                <button className={sunrise.shortcut} aria-pressed={threadView === "followUp"}
+                                    onClick={() => setThreadView(threadView === "followUp" ? "chat" : "followUp")}>Follow-up</button>
                                 {/* ── Note — any agent/admin, no ownership restriction */}
                                 {canHandleConversations && (
                                     <Btn

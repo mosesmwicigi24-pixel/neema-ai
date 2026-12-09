@@ -969,6 +969,7 @@ async def fetch_customer_summary(wa_id: str, redis=None, *, proven: bool = False
 
 async def fetch_order_status(order_id: int, redis=None) -> dict | None:
     """Live status of a hub order (for "where's my order?"). Cached briefly."""
+    from datetime import datetime, timezone
     key = f"hub:order:{order_id}"
     if redis is not None:
         try:
@@ -992,6 +993,7 @@ async def fetch_order_status(order_id: int, redis=None) -> dict | None:
 
     status = {
         "order_id": order_id,
+        "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "order_number": o.get("order_number"),
         "status": o.get("status"),
         "payment_status": o.get("payment_status"),

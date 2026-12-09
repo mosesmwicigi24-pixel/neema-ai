@@ -90,6 +90,7 @@ def test_team_answer_is_composed_and_sent_by_neema(monkeypatch):
     async def _fake_turn(*a, **k):
         assert "TEAM ANSWER" in k["user_text"]
         assert "KES 3,500" in k["user_text"]        # the facts reach the composer
+        assert "Workshop scheduling is private" not in k["user_text"]
         assert k["read_only"] is True               # composing must write nothing
         return "Good news Pastor Moses — yes, we make it: KES 3,500, about 5 days. Shall I add it?"
 
@@ -97,7 +98,14 @@ def test_team_answer_is_composed_and_sent_by_neema(monkeypatch):
         sent["to"], sent["text"] = wa_id, text
         return "wamid.X"
 
-    async def _fake_save(db, redis, wa_id, text, **k): pass
+    async def _fake_save(db, redis, wa_id, text, **k):
+        sent["evidence"] = k["raw_meta"]["follow_up_evidence"]
+
+    async def _latest(db, conv_id):
+        assert conv_id == "c1"
+        return types.SimpleNamespace(id="customer-question")
+
+    monkeypatch.setattr("app.services.follow_up.latest_customer_message", _latest)
     async def _window_open(db, conv): return True
 
     monkeypatch.setattr("app.agent.runtime.run_turn", _fake_turn)
@@ -108,10 +116,15 @@ def test_team_answer_is_composed_and_sent_by_neema(monkeypatch):
 
     db = _DB([_Res(one=_conv())])
     out = asyncio.run(admin.answer_through_neema(
-        "c1", _req(), {"facts": "yes we can make it, KES 3,500, ~5 days"},
-        db, types.SimpleNamespace(id="agent1")))
+        "c1", _req(), {"customer_answer": "yes we can make it, KES 3,500, ~5 days",
+                       "internal_note": "Workshop scheduling is private"},
+        db, types.SimpleNamespace(id="agent1", name="Mary")))
     assert out["ok"] and "KES 3,500" in out["sent"]
     assert sent["to"] == "254712345678"
+    assert sent["evidence"]["question_ids"] == ["customer-question"]
+    assert sent["evidence"]["team"] == {"name": "Mary", "text": "yes we can make it, KES 3,500, ~5 days",
+                                        "internal_note": "Workshop scheduling is private"}
+    assert "Workshop scheduling is private" not in sent["text"]
     # The audit note is filed, internal-only.
     assert any(getattr(m, "media_type", "") == "note" for m in db.added)
     assert db.committed

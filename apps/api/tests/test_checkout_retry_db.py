@@ -586,6 +586,42 @@ def test_a_currency_the_hub_did_not_use_never_releases_a_link(rig):
     assert "order_url" not in _order(rig, currency="USD")
 
 
+def test_status_checks_the_named_order_and_keeps_other_orders_private(rig, monkeypatch):
+    from app.models.checkout_attempt import CheckoutAttempt
+    from app.models.order_event import OrderEvent
+
+    looked_up = []
+
+    async def live(order_id, redis):
+        looked_up.append(order_id)
+        return {"status": "shipped" if order_id == 901 else "pending"}
+
+    monkeypatch.setattr("app.core.hub_client.fetch_order_status", live)
+
+    async def verify():
+        async with rig.maker() as db:
+            for order_id, contact in ((901, WA), (902, WA), (903, "254700000999")):
+                db.add(OrderEvent(id=f"test-{order_id}", wa_id=contact,
+                                  hub_order_id=order_id, hub_order_number=f"WA-DEMO-{order_id}"))
+            db.add(CheckoutAttempt(channel="whatsapp", store_key="web_fixture",
+                                   client_request_id="test-attempt", fingerprint="test", state="placed",
+                                   hub_order_id=901))
+            await db.commit()
+            ctx = rig.tools.ToolContext(db=db, redis=rig.redis, wa_id=WA)
+            assert (await rig.tools.run_tool("check_order_status", {}, ctx))["ambiguous"]
+            ctx.customer_words = ("Has WA-DEMO-901 shipped?",)
+            selected = await rig.tools.run_tool("check_order_status", {"order_number": "WA-DEMO-902"}, ctx)
+            assert selected["order_number"] == "WA-DEMO-901" and selected["milestones"] == ["shipped"]
+            ctx.customer_words = ("Please tell me about WA-DEMO-903.",)
+            assert not (await rig.tools.run_tool("check_order_status", {}, ctx))["found"]
+            ctx.public_comment = True
+            assert not (await rig.tools.run_tool("check_order_status", {"order_number": "WA-DEMO-901"}, ctx))["found"]
+            web = rig.tools.ToolContext(db=db, redis=rig.redis, wa_id="web_fixture")
+            assert (await rig.tools.run_tool("check_order_status", {}, web))["order_number"] == "WA-DEMO-901"
+    asyncio.run(verify())
+    assert looked_up == [901, 901]
+
+
 def test_a_changed_total_is_released_only_by_a_yes_to_the_revised_figure(rig):
     rig.hub.total = 45500                          # the hub's order is KES 1,500 more
     _says(rig, "Yes, KES 44,000 is fine, go ahead", seconds_ahead=-5)      # their yes to the ORIGINAL price
