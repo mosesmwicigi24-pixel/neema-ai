@@ -219,14 +219,14 @@ export function ThreadNoteDock({
             type="button"
             onClick={() => (empty && !team?.text ? startEdit() : setOpenTo(true))}
             aria-expanded={false}
-            aria-label={summary ? `Thread note: ${summary.text}` : "Add a thread note"}
+            aria-label={summary ? `Internal notes: ${summary.text}` : "Internal notes"}
             className="group w-full flex items-center gap-2 h-9 pl-2.5 pr-2 rounded-xl text-left transition-colors
                        bg-[#fffaf0] hover:bg-[#fef3c7] border border-amber-200/60 dark:bg-slate-800 dark:border-slate-700 dark:hover:bg-slate-700
                        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
         >
             <span aria-hidden className="text-[13px] leading-none">{summary?.icon ?? <StickyNote size={14} className="text-amber-700 dark:text-amber-300"/>}</span>
             <span className={`flex-1 min-w-0 truncate text-[12px] dark:text-amber-100 ${summary ? "text-amber-950" : "text-amber-800"}`}>
-                {summary?.text ?? "Add a note for the team…"}
+                <strong className="font-semibold">Internal notes</strong>{summary ? ` · ${summary.text}` : ""}
             </span>
             {unseen > 0 && (
                 <span className="flex-shrink-0 inline-flex items-center gap-1 rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-semibold text-white"

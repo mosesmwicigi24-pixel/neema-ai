@@ -208,6 +208,18 @@
 .threadHead .more {color:var(--ink);border:1px solid var(--line);border-radius:12px;width:36px;height:36px;display:grid;place-items:center}
 .threadHead .more:hover {background:var(--subtle)}
 .threadActions:empty {display:none}
+.threadContext {display:flex;align-items:center;gap:5px;margin-left:auto}
+.contextAction {display:inline-flex;align-items:center;gap:5px;padding:0 7px;min-height:36px;border-radius:8px;color:var(--teal);font-size:12px;font-weight:700}
+.contextAction:hover,.contextAction[aria-expanded=true] {background:var(--subtle)}
+.profileColumn,.activityColumn {position:relative;flex:none;min-height:0;background:var(--paper);border-left:1px solid var(--line)}
+.profileColumn {display:flex;flex-direction:column;width:clamp(255px,21vw,360px)}
+.activityColumn {width:clamp(240px,21vw,340px)}
+.profileHeading {display:flex;align-items:center;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--line);color:var(--ink)}
+.profileHeading h2 {display:flex;align-items:center;gap:7px;font-size:13px;font-weight:750}
+.threadMenu {position:absolute;right:0;top:calc(100% + 4px);z-index:40;width:14rem;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 10px 28px #001d1926;color:var(--ink)}
+.threadMenu button {display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;min-height:36px;text-align:left;border-radius:7px;font-size:13px;font-weight:650}
+.threadMenu button:hover {background:var(--subtle)}
+.threadMenu [data-danger] {color:var(--danger,#b42332);border-top:1px solid var(--line)}
 @media (max-width:767px) {
     .threadHead {padding:10px 8px;gap:8px 3px}
     .identity {gap:5px 10px;flex-basis:0}

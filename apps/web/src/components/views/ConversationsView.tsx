@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { Activity, ArrowUpRight, History, MessageCircle, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
@@ -25,7 +26,7 @@ import { conversationsApi, mapConversation, profileApi, whatsappApi, type ApiAct
 import { useCallPresence } from "@/lib/callContext";
 import type { Inbox } from "@/hooks/useInbox";
 import { useConversationEvents, buildSystemEventFromWs } from "@/lib/websocket";
-import { CustomerSidebar } from "@/components/ui/CustomerSidebar";
+import { AnswerViaNeemaBox, AskNeemaBox, CustomerSidebar } from "@/components/ui/CustomerSidebar";
 import type {
     Conversation,
     Message,
@@ -1110,7 +1111,7 @@ export function ConversationsView({
     // Only the inbox switches to a single pane on small tablets.
     const singlePane = useMaxWidth(959);
     const isMobile = phone || singlePane;
-    const drawer = useMaxWidth(1379);
+    const drawer = useMaxWidth(1199);
     const [activeConvId, setActiveConvId] = useState<string>("");
     const [mobilePanel, setMobilePanel] = useState<MobilePanel>("list");
     useEffect(() => {
@@ -1186,11 +1187,11 @@ export function ConversationsView({
         human_agent_until?: string | null;
         reason?: string;
     } | null>(null);
-    const [crmOpen, setCrmOpen] = useState(false);
     const [threadView, setThreadView] = useState<"chat" | "activity" | "followUp">("chat");
     const activityLogOpen = threadView === "activity";
-    const threadObscured = threadView !== "chat";
     const profileDrawer = isMobile || drawer;
+    const threadObscured = threadView === "followUp" || (activityLogOpen && profileDrawer);
+    const [neemaTool, setNeemaTool] = useState<{id: string; mode: "ask" | "answer"}>();
     const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; orders?:boolean; failed?:boolean}>();
     const [activityRetry, retryActivity] = useState(0);
     const [clearConfirm, setClearConfirm] = useState(false);
@@ -1312,10 +1313,7 @@ export function ConversationsView({
     const voice = useVoiceRecorder(useCallback((m: string) => onToast(m, "error"), [onToast]));
     const messagesEndRef = useRef<HTMLDivElement>(null);
     // How far the on-screen keyboard covers the pane right now (mobile only).
-    const showProfile = () => {
-        if (profileDrawer) setMobileCrmOpen(true);
-        else setCrmOpen(true);
-    };
+    const showProfile = () => { if (profileDrawer) setMobileCrmOpen(true); };
     const kbLift = useKeyboardLift(isMobile);
     useEffect(() => {
         // When the keyboard rises, keep the conversation's tail in view above
@@ -2567,7 +2565,7 @@ export function ConversationsView({
     // over a paged list, they would be counts of one page. The chips and the
     // Unread tab count unread CHATS (inbox rows), not messages.
     const summary = inbox?.summary ?? null;
-    useEffect(() => { setPanelFacts(undefined); }, [currentAgentId, canSeePayments, activeConv?.id, activeConv?.person_id, crmOpen, profileDrawer]);
+    useEffect(() => { setPanelFacts(undefined); }, [currentAgentId, canSeePayments, activeConv?.id, activeConv?.person_id, profileDrawer]);
     const payments = usePayments(canSeePayments ? currentAgentId : undefined, paymentView);
     const evidence = useMemo(() => canSeePayments && activeConv && !payments.error
         ? threadEvidence(payments, activeConv.id, activeConv.person_id) : [],
@@ -3006,14 +3004,16 @@ export function ConversationsView({
                 )}
             </div>
     </>);
+    const listWidth = isMobile || fullDesk ? "100%"
+        : activityLogOpen && !profileDrawer ? "clamp(300px, 24vw, 385px)" : LIST_WIDTH;
     const ConvList = (
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
             data-reading={scrollBands && foldBands}
             style={{
-                width: isMobile || fullDesk ? "100%" : LIST_WIDTH,
-                minWidth: isMobile || fullDesk ? "100%" : LIST_WIDTH,
+                width: listWidth,
+                minWidth: listWidth,
                 borderRight: "1px solid #edf0ea",
             }}
         >
@@ -3348,6 +3348,19 @@ export function ConversationsView({
         </div>
     );
 
+    const ActivityPanel = activeConv && activityLogOpen && (<CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} messages={threadItems}
+                            events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
+                            partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
+                            retry={() => retryActivity(n => n + 1)} close={() => setThreadView("chat")}
+                            closeLabel={profileDrawer ? "Back to chat" : "Close activity"}
+                            older={!!threadHasMore[activeConvId]} loadingOlder={loadingOlder} loadOlder={loadOlder}/>);
+
+    const toggleActivity = () => setThreadView(activityLogOpen ? "chat" : "activity");
+    const activityButton = <button type="button" className={sunrise.contextAction}
+        aria-expanded={activityLogOpen} onClick={toggleActivity}>
+        <Activity size={15} aria-hidden/> Activity
+    </button>;
+
     const ThreadPanel = (
         <div className={fullDesk ? "hidden" : "flex flex-1 min-w-0 overflow-hidden relative"}>
             <div className={`flex flex-col flex-1 min-w-0 overflow-hidden relative bg-[#f8fafc] dark:bg-[#101b30] ${sunrise.focus}`}>
@@ -3388,9 +3401,8 @@ export function ConversationsView({
                             )}
                             <ThreadIdentity conversation={identities.get(activeConv.id) ?? activeConv} agent={currentAgentId}
                                 locked={convOwnedByOther && !canOverride}
-                                onProfile={profileDrawer || !crmOpen ? showProfile : undefined}/>
+                                onProfile={profileDrawer ? showProfile : undefined}/>
                             {/* More: the actions used least */}
-                            {(profileDrawer || canActOnThisConv || isAdminOrSuper || activeConv.channel !== "whatsapp") && (
                                 <div className="relative flex-shrink-0">
                                     <button
                                         onClick={() => setHeadMenu((v) => !v)}
@@ -3405,20 +3417,14 @@ export function ConversationsView({
                                     {headMenu && (
                                         <>
                                             <div className="fixed inset-0 z-30" onClick={() => setHeadMenu(false)} />
-                                            <div className="absolute right-0 top-10 z-40 w-56 rounded-xl bg-white py-1 shadow-lg"
-                                                 style={{ border: "1px solid #e3e8dc" }}>
-                                                {profileDrawer && (
-                                                    <button className="w-full text-left px-3.5 py-2.5 text-sm font-medium hover:bg-[#f5f6f3]" style={{ color: "#1c2917" }}
-                                                            onClick={() => { setHeadMenu(false); showProfile(); }}>
-                                                        View profile
-                                                    </button>
-                                                )}
+                                            <div className={sunrise.threadMenu} aria-label="Conversation actions">
                                                 {activeConv.channel !== "whatsapp" && (
-                                                    <button className="w-full text-left px-3.5 py-2.5 text-sm font-medium hover:bg-[#f5f6f3]" style={{ color: "#1c2917" }}
+                                                    <button
                                                             onClick={async () => {
                                                                 setHeadMenu(false);
                                                                 // Opened before the request so a popup blocker lets it through.
                                                                 const tab = window.open("", "_blank");
+                                                                if (tab) tab.opener = null;
                                                                 try {
                                                                     const { url } = await conversationsApi.directLink(activeConv.id);
                                                                     if (url && tab) tab.location.href = url;
@@ -3428,19 +3434,35 @@ export function ConversationsView({
                                                                     window.alert("Could not open it on the platform. Please try again.");
                                                                 }
                                                             }}>
+                                                        <ArrowUpRight size={15} aria-hidden/>
                                                         {activeConv.channel === "facebook" ? "Open the comment on Facebook"
                                                             : activeConv.channel === "instagram" ? "Open on Instagram"
                                                             : "Open in the Page inbox"}
                                                     </button>
                                                 )}
                                                 {canActOnThisConv && (
-                                                    <button className="w-full text-left px-3.5 py-2.5 text-sm font-medium hover:bg-[#f5f6f3]" style={{ color: "#1c2917" }}
+                                                    <button
                                                             onClick={() => { setHeadMenu(false); setTransferModal(true); }}>
-                                                        Hand to a colleague
+                                                        <UsersRound size={15} aria-hidden/> Hand to a colleague
                                                     </button>
                                                 )}
+                                                {canHandleConversations && <button onClick={() => {
+                                                    setHeadMenu(false); setNoteEditSignal((n) => n + 1);
+                                                }}><StickyNote size={15} aria-hidden/> Add internal note</button>}
+                                                <button onClick={() => {
+                                                    setHeadMenu(false); setNeemaTool({id:activeConv.id, mode:"ask"});
+                                                }}><Sparkles size={15} aria-hidden/> Ask Neema</button>
+                                                {canHandleConversations && <button onClick={() => {
+                                                    setHeadMenu(false); setNeemaTool({id:activeConv.id, mode:"answer"});
+                                                }}><MessageCircle size={15} aria-hidden/> Neema team answer</button>}
+                                                <button onClick={() => {
+                                                    setHeadMenu(false); setThreadView("activity");
+                                                }}><Activity size={15} aria-hidden/> Activity log</button>
+                                                <button onClick={() => {
+                                                    setHeadMenu(false); setThreadView("followUp");
+                                                }}><History size={15} aria-hidden/> Follow-up</button>
                                                 {isAdminOrSuper && (
-                                                    <button className="w-full text-left px-3.5 py-2.5 text-sm font-medium hover:bg-red-50" style={{ color: "#b91c1c" }}
+                                                    <button data-danger
                                                             onClick={() => { setHeadMenu(false); setClearConfirm(true); }}>
                                                         Clear history
                                                     </button>
@@ -3449,19 +3471,139 @@ export function ConversationsView({
                                         </>
                                     )}
                                 </div>
-                            )}
                             <SalesSummary key={JSON.stringify([activeConv.id, currentAgentId, canSeePayments, activeConv.person_id])}
-                                id={activeConv.id} allowed={canSeePayments} usePanel={!profileDrawer && crmOpen}
+                                id={activeConv.id} allowed={canSeePayments} usePanel={!profileDrawer}
                                 panel={panelFacts?.id === activeConv.id ? panelFacts.facts : undefined}/>
                         </div>
 
+                        <div className={sunrise.threadActions}>
+                                {/* ── Note — any agent/admin, no ownership restriction */}
+                                {canHandleConversations && (
+                                    <Btn
+                                        key="note"
+                                        small
+                                        onClick={() => setNoteEditSignal((n) => n + 1)}
+                                        variant="secondary"
+                                    >
+                                        <StickyNote size={14} aria-hidden/> Note
+                                    </Btn>
+                                )}
+
+                                {/* ── Pause ──
+                                    Any agent/admin can pause unless another agent owns
+                                    it (regular agents blocked; admin/super can override). */}
+                                {activeConv.intercept_mode !== "paused" &&
+                                    canActOnThisConv && (
+                                        <Btn
+                                            key="pause"
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                pauseConv(activeConv.id)
+                                            }
+                                            variant="secondary"
+                                        >
+                                            {convBusy === "pause" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Pause
+                                        </Btn>
+                                    )}
+
+                                {/* ── Resume — same rules as Pause */}
+                                {activeConv.intercept_mode === "paused" &&
+                                    canActOnThisConv && (
+                                        <Btn
+                                            key="resume"
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                release(activeConv.id)
+                                            }
+                                            variant="primary"
+                                        >
+                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "▶"} Resume
+                                        </Btn>
+                                    )}
+
+                                {/* ── Intercept ──
+                                    Any agent/admin can intercept an AI conv.
+                                    Not ownership-restricted — whoever picks it up owns it. */}
+                                {activeConv.intercept_mode === "ai" &&
+                                    canHandleConversations && (
+                                        <Btn
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                intercept(activeConv.id)
+                                            }
+                                            variant="primary"
+                                        >
+                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Intercept
+                                        </Btn>
+                                    )}
+                                {/* ── Pick up ──
+                                    Shown when conversation was auto-escalated (media received)
+                                    but not yet claimed by any agent. First one to click gets it. */}
+                                {activeConv.intercept_mode === "human" &&
+                                    !activeConv.assigned_agent_id &&
+                                    canHandleConversations && (
+                                        <Btn
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                intercept(activeConv.id)
+                                            }
+                                            variant="primary"
+                                        >
+                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Pick up
+                                        </Btn>
+                                    )}
+
+                                {/* ── Take over ──
+                                    The super admin — only the super admin — is never locked out:
+                                    a chat someone else holds — and never released —
+                                    moves to them, noted in the timeline and told to
+                                    the team (owner, 2026-11-04). */}
+                                {convOwnedByOther && canOverride && (
+                                    <Btn
+                                        small
+                                        disabled={!!convBusy}
+                                        onClick={() => intercept(activeConv.id)}
+                                        variant="primary"
+                                    >
+                                        {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Take over
+                                    </Btn>
+                                )}
+
+                                {/* ── Release ──
+                                    Owner-restricted: only the intercepting agent or admin/super can release. */}
+                                {activeConv.intercept_mode === "human" &&
+                                    (isOwner || adminHere) && (
+                                        <Btn
+                                            key="release"
+                                            small
+                                            disabled={!!convBusy}
+                                            onClick={() =>
+                                                release(activeConv.id)
+                                            }
+                                            variant="primary"
+                                        >
+                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "↩"} Release
+                                        </Btn>
+                                    )}
+
+                                {canActOnThisConv && <Btn small variant="secondary" onClick={() => setTransferModal(true)}>
+                                    <UsersRound size={14} aria-hidden/> Colleague
+                                </Btn>}
+                                {profileDrawer && <div className={sunrise.threadContext}>
+                                    <button type="button" className={sunrise.contextAction} onClick={showProfile}>
+                                        <UserRound size={15} aria-hidden/> Profile
+                                    </button>
+                                    {activityButton}
+                                </div>}
+                            </div>
+
                         {!threadObscured && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
-                        {activityLogOpen && <CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} messages={threadItems}
-                            events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
-                            partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
-                            retry={() => retryActivity(n => n + 1)} close={() => setThreadView("chat")}
-                            older={!!threadHasMore[activeConvId]} loadingOlder={loadingOlder} loadOlder={loadOlder}/>}
+                        {profileDrawer && ActivityPanel}
                         {threadView === "followUp" && <FollowUpView key={activityScope} id={activeConvId}
                             close={() => setThreadView("chat")}/>}
                         {/* Keep the real thread mounted so going back preserves media and scroll position. */}
@@ -4292,153 +4434,6 @@ export function ConversationsView({
                         </div>
 
                         </div>
-                            <div className={sunrise.threadActions}>
-                                {(profileDrawer || !crmOpen) && <button className={sunrise.shortcut} onClick={showProfile}>Profile</button>}
-                                <button className={sunrise.shortcut} aria-pressed={activityLogOpen}
-                                    onClick={() => setThreadView(activityLogOpen ? "chat" : "activity")}>{activityLogOpen ? "Chat" : "Activity"}</button>
-                                <button className={sunrise.shortcut} aria-pressed={threadView === "followUp"}
-                                    onClick={() => setThreadView(threadView === "followUp" ? "chat" : "followUp")}>Follow-up</button>
-                                {/* ── Note — any agent/admin, no ownership restriction */}
-                                {canHandleConversations && (
-                                    <Btn
-                                        key="note"
-                                        small
-                                        onClick={() => setNoteEditSignal((n) => n + 1)}
-                                        variant="secondary"
-                                    >
-                                        Note
-                                    </Btn>
-                                )}
-
-                                {/* ── Pause ──
-                                    Any agent/admin can pause unless another agent owns
-                                    it (regular agents blocked; admin/super can override). */}
-                                {activeConv.intercept_mode !== "paused" &&
-                                    canActOnThisConv && (
-                                        <Btn
-                                            key="pause"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                pauseConv(activeConv.id)
-                                            }
-                                            variant="secondary"
-                                        >
-                                            {convBusy === "pause" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Pause
-                                        </Btn>
-                                    )}
-
-                                {/* ── Resume — same rules as Pause */}
-                                {activeConv.intercept_mode === "paused" &&
-                                    canActOnThisConv && (
-                                        <Btn
-                                            key="resume"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                release(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "▶"} Resume
-                                        </Btn>
-                                    )}
-
-                                {/* ── Intercept ──
-                                    Any agent/admin can intercept an AI conv.
-                                    Not ownership-restricted — whoever picks it up owns it. */}
-                                {activeConv.intercept_mode === "ai" &&
-                                    canHandleConversations && (
-                                        <Btn
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                intercept(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Intercept
-                                        </Btn>
-                                    )}
-                                {/* ── Pick up ──
-                                    Shown when conversation was auto-escalated (media received)
-                                    but not yet claimed by any agent. First one to click gets it. */}
-                                {activeConv.intercept_mode === "human" &&
-                                    !activeConv.assigned_agent_id &&
-                                    canHandleConversations && (
-                                        <Btn
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                intercept(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Pick up
-                                        </Btn>
-                                    )}
-
-                                {/* ── Take over ──
-                                    The super admin — only the super admin — is never locked out:
-                                    a chat someone else holds — and never released —
-                                    moves to them, noted in the timeline and told to
-                                    the team (owner, 2026-11-04). */}
-                                {convOwnedByOther && canOverride && (
-                                    <Btn
-                                        small
-                                        disabled={!!convBusy}
-                                        onClick={() => intercept(activeConv.id)}
-                                        variant="primary"
-                                    >
-                                        {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Take over
-                                    </Btn>
-                                )}
-
-                                {/* ── Release ──
-                                    Owner-restricted: only the intercepting agent or admin/super can release. */}
-                                {activeConv.intercept_mode === "human" &&
-                                    (isOwner || adminHere) && (
-                                        <Btn
-                                            key="release"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                release(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "↩"} Release
-                                        </Btn>
-                                    )}
-
-                                {/* ── Close — any agent/admin, no ownership restriction */}
-                                {/* {activeConv.status === "open" &&
-                                    canHandleConversations && (
-                                        <Btn
-                                            key="close"
-                                            small
-                                            onClick={() =>
-                                                closeConv(activeConv.id)
-                                            }
-                                            variant="danger"
-                                        >
-                                            ✓
-                                        </Btn>
-                                    )} */}
-                            </div>
-
-                        {/* The thread note: one floating line above the reply box,
-                            opening into the team note, Neema's brief and the history. */}
-                        <ThreadNoteDock
-                            convId={activeConv.id}
-                            notes={threadNotes}
-                            editSignal={noteEditSignal}
-                            hasNoteShortcut={canHandleConversations}
-                            onUseLine={activeConv.intercept_mode === "human" &&
-                                (activeConv.assigned_agent_id === currentAgentId || adminHere)
-                                ? (t) => setReplyText(t) : undefined}
-                        />
-
                         {/* Reply box — shown when agent owns the conv, or is admin/superuser (canCompose) */}
                         {activeConv.intercept_mode === "human" &&
                             (activeConv.assigned_agent_id === currentAgentId ||
@@ -4949,21 +4944,40 @@ export function ConversationsView({
                                 })()}
                             </div>
                         ) : null}
+                        {/* The internal notes dock stays at the bottom of the conversation,
+                            opening into the team note, Neema's brief and the history. */}
+                        <ThreadNoteDock
+                            convId={activeConv.id}
+                            notes={threadNotes}
+                            editSignal={noteEditSignal}
+                            hasNoteShortcut={canHandleConversations}
+                            onUseLine={activeConv.intercept_mode === "human" &&
+                                (activeConv.assigned_agent_id === currentAgentId || adminHere)
+                                ? (t) => setReplyText(t) : undefined}
+                        />
+
                     </>
                 )}
             </div>
-            {/* Focus starts with two panes. Staff can pin the full profile on wider screens. */}
-            {activeConv && !noChat && !profileDrawer && crmOpen && (
+            {activeConv && !noChat && !profileDrawer && ActivityPanel && (
+                <aside className={`${sunrise.focus} ${sunrise.activityColumn}`} aria-label="Activity column">
+                    {ActivityPanel}
+                </aside>
+            )}
+            {activeConv && !noChat && !profileDrawer && (
+                <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Customer profile">
+                    <div className={sunrise.profileHeading}>
+                        <h2><UserRound size={16} aria-hidden/> Profile</h2>
+                        {activityButton}
+                    </div>
                     <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
                         orders={orders}
                         onToast={onToast}
-                        // Wider than the old 320px so the profile and insights
-                        // breathe; clamped so a narrow laptop keeps the thread.
-                        className="w-[clamp(320px,23vw,380px)] flex-shrink-0 flex flex-col overflow-hidden"
-                        // Journey is available directly from the conversation.
+                        className="min-h-0 flex flex-1 flex-col overflow-hidden"
+                        hideHeader
                         hideActivityTab
-                        onClose={() => setCrmOpen(false)}
+                        hideNeemaTools
                         onOpenIdentity={openIdentityConversation}
                         onPrefillReply={putInComposer}
                         onSummary={canSeePayments ? onPanelFacts : undefined}
@@ -4982,7 +4996,8 @@ export function ConversationsView({
                             );
                         }}
                     />
-                )}
+                </aside>
+            )}
         </div>
     );
 
@@ -5145,6 +5160,14 @@ export function ConversationsView({
         </Modal>
     );
 
+    const NeemaToolModal = neemaTool?.id === activeConv?.id && neemaTool && (
+        <Modal show onClose={() => setNeemaTool(undefined)}
+            title={neemaTool.mode === "ask" ? "Ask Neema" : "Neema team answer"}>
+            {neemaTool.mode === "ask" ? <AskNeemaBox conversationId={neemaTool.id}/>
+                : <AnswerViaNeemaBox conversationId={neemaTool.id}/>}
+        </Modal>
+    );
+
     const profilePanel = profileDrawer && mobileCrmOpen && activeConv && !noChat && (
                     <div className="fixed inset-0 z-50 flex justify-end">
                         {/* Backdrop */}
@@ -5191,6 +5214,7 @@ export function ConversationsView({
                                     className="w-full flex flex-col overflow-hidden"
                                     hideHeader
                                     hideActivityTab
+                                    hideNeemaTools
                                     onFactsChange={refetchConversations}
                                     onNameChange={(wa_id, newName) => {
                                         setConversations((prev) =>
@@ -5231,6 +5255,7 @@ export function ConversationsView({
                 {TransferModalEl}
                 {NoteModalEl}
                 {ClearHistoryModalEl}
+                {NeemaToolModal}
 
                 {profilePanel}
             </div>
@@ -5244,6 +5269,7 @@ export function ConversationsView({
             {TransferModalEl}
             {NoteModalEl}
             {ClearHistoryModalEl}
+            {NeemaToolModal}
             {profilePanel}
 
             {/* {typeof window !== "undefined" && (

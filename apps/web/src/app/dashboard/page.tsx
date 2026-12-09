@@ -169,8 +169,8 @@ export default function NeemaDashboard(): React.ReactElement {
     const [callsFocusKey, setCallsFocusKey] = useState<string | null>(null);
     const [messages, setMessages] = useState<MessagesMap>({});
     const [toast, setToast] = useState<ToastState | null>(null);
-    // ── Sidebar expanded by default (Figma) — collapsible to an icon rail ──────
-    const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+    // Start with the icon rail and let staff expand it for navigation labels.
+    const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(true);
     const [sessionExpired, setSessionExpired] = useState(false);
     const isMobile = useIsMobile();
     // A chat open on a phone takes the row the "Neema · Inbox" bar used.

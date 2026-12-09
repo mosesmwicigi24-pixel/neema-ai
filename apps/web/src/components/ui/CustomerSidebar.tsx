@@ -256,7 +256,7 @@ interface Props {
     conversation: Conversation;
     orders?: Order[];
     onToast: (msg: string, type?: "success" | "error" | "warning") => void;
-    onClose: () => void;
+    onClose?: () => void;
     /** Refresh the row and open thread after a saved stage or country change. */
     onFactsChange?: () => void;
     /** Called after a successful name save so parent can update conv list */
@@ -273,6 +273,7 @@ interface Props {
     /** Leave out the Activity tab — on desktop the activity log beside the
      *  thread shows the same events (owner, 2026-11-09: no repeat). */
     hideActivityTab?: boolean;
+    hideNeemaTools?: boolean;
     canSeeOrders?: boolean;
     initialTab?: "profile" | "activity";
     onSummary?: (id: string, facts: CustomerGlance) => void;
@@ -675,7 +676,7 @@ function CustomerTimeline({ conversationId }: { conversationId: string }) {
     );
 }
 
-function AskNeemaBox({ conversationId }: { conversationId: string }) {
+export function AskNeemaBox({ conversationId }: { conversationId: string }) {
     const [q, setQ] = useState("");
     const [answer, setAnswer] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -723,7 +724,7 @@ function AskNeemaBox({ conversationId }: { conversationId: string }) {
 /** Answer-via-Neema: type the confirmed FACTS; Neema delivers them to the
  *  customer in her own voice and language, and the thread stays in AI mode.
  *  This is how "let me confirm with the team" promises get kept. */
-function AnswerViaNeemaBox({ conversationId }: { conversationId: string }) {
+export function AnswerViaNeemaBox({ conversationId }: { conversationId: string }) {
     const [facts, setFacts] = useState("");
     const [internalNote, setInternalNote] = useState("");
     const [status, setStatus] = useState<string | null>(null);
@@ -1173,6 +1174,7 @@ export function CustomerSidebar({
     hideHeader,
     onPrefillReply,
     hideActivityTab,
+    hideNeemaTools,
     canSeeOrders = false,
     initialTab = "profile",
     onSummary,
@@ -1934,8 +1936,10 @@ export function CustomerSidebar({
             >
                 {activeTab === "profile" && (
                     <>
-                        <AskNeemaBox conversationId={conversation.id} />
-                        <AnswerViaNeemaBox conversationId={conversation.id} />
+                        {!hideNeemaTools && <>
+                            <AskNeemaBox conversationId={conversation.id} />
+                            <AnswerViaNeemaBox conversationId={conversation.id} />
+                        </>}
                         <Section title="Contact Details">
                             {profile.lead_source && (
                                 <div
