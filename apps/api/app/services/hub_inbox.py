@@ -150,26 +150,6 @@ async def _conversation_of_order(db, event: dict):
     return await db.get(Conversation, deal.conversation_id)
 
 
-async def _thanked_lately(db, row, within_s: int = 3600) -> bool:
-    """Is this order's payment thank-you going out, or gone out within the
-    hour? (It says what happens next; "production has started" straight
-    after it is the same news twice.)"""
-    from sqlalchemy import or_, select
-    from app.models.hub_event import HubEventRecord as E
-    conds = []
-    if row.hub_order_id:
-        conds.append(E.hub_order_id == row.hub_order_id)
-    if row.order_number:
-        conds.append(E.order_number == row.order_number)
-    if not conds:
-        return False
-    hit = (await db.execute(select(E.id).where(
-        E.id != row.id, E.type == "order.paid", or_(*conds),
-        E.notify.in_(("pending", "sending", "sent", "unknown")),
-        E.received_at >= _now() - timedelta(seconds=within_s)).limit(1))).scalar_one_or_none()
-    return hit is not None
-
-
 async def _follow(db, redis, detail: dict) -> None:
     """Handle the payment event this one gave rise to, straight away."""
     nxt = (detail or {}).get("payment_first_seen_here")
@@ -207,6 +187,7 @@ async def process(db, redis, eid: str) -> dict:
     from any worker; never raises."""
     from app.models.hub_event import HubEventRecord as E
     from app.services import hub_events as he
+    from app.services.order_milestones import confirms_event
     try:
         if not await _lease(db, eid):
             return {"id": eid, "skipped": "not due or held"}
@@ -277,6 +258,12 @@ async def process(db, redis, eid: str) -> dict:
             await he.staff_note(db, redis, conv, staff, title="💰 Payment needs matching")
             detail["staff_told"] = True
             await _save(db, eid, effect_detail=_plain(detail))
+        if detail.get("match") == "ambiguous":
+            if not staff:
+                await he.staff_note(db, redis, conv, "Hub order identifiers disagree. Check the order before replying.")
+            await _save(db, eid, state=DONE, notify="human", lease_until=None,
+                        notify_detail={"why": "Hub order identifiers disagree"})
+            return {"id": eid, "state": DONE, "notify": "human"}
 
         # ── 2. what the customer is told: tracked apart, retried on its own ──
         notify, nd = row.notify, dict(row.notify_detail or {})
@@ -336,10 +323,11 @@ async def process(db, redis, eid: str) -> dict:
                         notify_detail={"why": "escalated"})
             return {"id": eid, "state": DONE, "notify": "human"}
 
-        if etype == "order.production_started" and await _thanked_lately(db, row):
-            # the payment thank-you already tells them production begins
+        # Hub can put a verified payment on a generic processing event.
+        # Continue that payment even when there is no production news.
+        if etype == "order.production_started" and not confirms_event(event):
             await _save(db, eid, state=DONE, notify="none", lease_until=None,
-                        notify_detail={"why": "said with the payment thank-you"})
+                        notify_detail={"why": "production not confirmed"})
             await _follow(db, redis, detail)
             return {"id": eid, "state": DONE, "notify": "none"}
 

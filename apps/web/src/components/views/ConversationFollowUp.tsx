@@ -17,17 +17,21 @@ function HubSource({ hub }: {hub: NonNullable<FollowUpExchange["hub"]>}) {
     const link = hubOrderHref({ order: hub.number || undefined, hub_id: hub.id ?? undefined });
     return <div>
         <h3><Landmark size={15} aria-hidden/>Hub update</h3>
+        <p>{!hub.available ? "Order status was unavailable when Neema checked."
+            : hub.update || "Order record found"}</p>
         {hub.number && (link
             ? <a className={s.hubReceipt} href={link} target="_blank" rel="noopener noreferrer">
                 {hub.number} <ExternalLink size={13} aria-hidden/>
             </a>
             : <p>{hub.number}</p>)}
-        {!hub.available ? <p>Order status was unavailable when Neema checked.</p>
-            : hub.update ? <p>{hub.update}</p>
-            : <dl>{([
+        {hub.checked_at && <time dateTime={hub.checked_at}>Confirmed at {time(hub.checked_at)}</time>}
+        {(hub.status || hub.payment_status || hub.fulfillment_status) && <details className={s.followUpDetails}>
+            <summary>Staff details</summary>
+            <dl>{([
                 ["Order", hub.status], ["Payment", hub.payment_status], ["Fulfilment", hub.fulfillment_status],
             ] as const).map(([label, value]) => value &&
-                <div key={label}><dt>{label}</dt><dd>{value.replace(/_/g, " ")}</dd></div>)}</dl>}
+                <div key={label}><dt>{label}</dt><dd>{value.replace(/_/g, " ")}</dd></div>)}</dl>
+        </details>}
     </div>;
 }
 
@@ -43,8 +47,12 @@ function Exchange({ exchange }: {exchange: FollowUpExchange}) {
         </div>}
         {hub && <HubSource hub={hub}/>}
         {team && <div>
-            <h3><UserRound size={15} aria-hidden/>{team.name || "Staff"} · Team guidance</h3>
+            <h3><UserRound size={15} aria-hidden/>{team.name || "Staff"} · Answer for the customer</h3>
             <p>{team.text}</p>
+            {team.internal_note && <details className={s.followUpDetails}>
+                <summary>Internal note</summary>
+                <p>{team.internal_note}</p>
+            </details>}
         </div>}
         <div className={s.followUpReply}>
             <h3><Sparkles size={15} aria-hidden/>{kind === "hub_update" ? "Neema’s order notification" : "Neema’s reply"}</h3>

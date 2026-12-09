@@ -90,6 +90,7 @@ def test_team_answer_is_composed_and_sent_by_neema(monkeypatch):
     async def _fake_turn(*a, **k):
         assert "TEAM ANSWER" in k["user_text"]
         assert "KES 3,500" in k["user_text"]        # the facts reach the composer
+        assert "Workshop scheduling is private" not in k["user_text"]
         assert k["read_only"] is True               # composing must write nothing
         return "Good news Pastor Moses — yes, we make it: KES 3,500, about 5 days. Shall I add it?"
 
@@ -115,12 +116,15 @@ def test_team_answer_is_composed_and_sent_by_neema(monkeypatch):
 
     db = _DB([_Res(one=_conv())])
     out = asyncio.run(admin.answer_through_neema(
-        "c1", _req(), {"facts": "yes we can make it, KES 3,500, ~5 days"},
+        "c1", _req(), {"customer_answer": "yes we can make it, KES 3,500, ~5 days",
+                       "internal_note": "Workshop scheduling is private"},
         db, types.SimpleNamespace(id="agent1", name="Mary")))
     assert out["ok"] and "KES 3,500" in out["sent"]
     assert sent["to"] == "254712345678"
     assert sent["evidence"]["question_ids"] == ["customer-question"]
-    assert sent["evidence"]["team"] == {"name": "Mary", "text": "yes we can make it, KES 3,500, ~5 days"}
+    assert sent["evidence"]["team"] == {"name": "Mary", "text": "yes we can make it, KES 3,500, ~5 days",
+                                        "internal_note": "Workshop scheduling is private"}
+    assert "Workshop scheduling is private" not in sent["text"]
     # The audit note is filed, internal-only.
     assert any(getattr(m, "media_type", "") == "note" for m in db.added)
     assert db.committed

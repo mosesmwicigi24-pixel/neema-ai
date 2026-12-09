@@ -165,8 +165,8 @@ export const askNeema = (convId: string, question: string) =>
 /** Answer-via-Neema: give her the confirmed facts ("yes, we make it — KES 3,500,
  *  ~5 days") and she delivers them to the customer in her own voice, in the
  *  thread's language. Closes the "let me confirm and come right back" promise. */
-export const answerViaNeema = (convId: string, facts: string) =>
-    post<{ ok: boolean; sent: string }>(`/admin/conversations/${convId}/answer`, { facts });
+export const answerViaNeema = (convId: string, customer_answer: string, internal_note: string) =>
+    post<{ ok: boolean; sent: string }>(`/admin/conversations/${convId}/answer`, { customer_answer, internal_note });
 
 /** Deals + planned actions — the shared board and Neema's initiative queue. */
 export interface ApiDeal {
@@ -362,8 +362,9 @@ export interface FollowUpExchange {
         payment_status?: string;
         fulfillment_status?: string;
         update?: string;
+        checked_at?: string | null;
     } | null;
-    team: { name: string | null; text: string } | null;
+    team: { name: string | null; text: string; internal_note?: string } | null;
     reply: FollowUpMessage & { delivery: string | null };
 }
 

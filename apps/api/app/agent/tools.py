@@ -75,6 +75,7 @@ class ToolContext:
     # The message being answered — one of the places a removal's quote may be
     # found (the stored record is the other).
     customer_words: tuple = ()
+    public_comment: bool = False
     # PHOTOS AND CARDS GO OUT WITH A REPLY THAT PASSED (audit H2). A live turn
     # sets this to a list: a tool that would send media queues the send here
     # and the turn delivers it once the reply has cleared the gate and the
@@ -283,12 +284,16 @@ TOOLS: list[dict] = [
     },
     {
         "name": "check_order_status",
-        "description": "Look up the live status of the customer's most recent order "
-                       "(payment + fulfilment). Call it to answer 'where's my order?', "
+        "description": "Look up the live status of the customer's exact order "
+                       "(payment + fulfilment). Pass the order or receipt number if they gave it. "
+                       "If more than one order is possible, ask which one they mean. "
+                       "Call it to answer 'where's my order?', "
                        "to VERIFY any payment claim in the SAME turn the customer says "
                        "they've paid — never confirm payment without it — and before "
                        "answering any complaint about an order.",
-        "input_schema": {"type": "object", "properties": {}},
+        "input_schema": {"type": "object", "properties": {
+            "order_number": {"type": "string", "description": "Exact Hub order or receipt number given in the chat"},
+        }},
     },
     {
         "name": "capture_customer",
@@ -2510,26 +2515,50 @@ async def _hand_failed_order_to_team(ctx: ToolContext, *, phone: str, why: str, 
         return False
 
 
+_ORDER_REF_RE = re.compile(r"\b[A-Z]{2,8}-(?:[A-Z0-9]+-)*[A-Z0-9]+\b", re.I)
+
+
 async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
-    # Orders are keyed on the customer's PHONE and stamped with their person — a
-    # Messenger/IG buyer's handle is a PSID, so look them up by either, or their
-    # own order comes back "not found".
+    from app.core.phone import is_plausible_phone
+    from app.models.checkout_attempt import CheckoutAttempt
+    from app.services.order_milestones import milestones
     from sqlalchemy import or_
-    phone, _name, person_id = await _order_identity(ctx)
-    conds = []
-    if person_id is not None:
-        conds.append(OrderEvent.person_id == person_id)
-    if phone:
-        conds.append(OrderEvent.wa_id == phone)
-    if not conds:
-        return {"found": False}
-    row = (await ctx.db.execute(
-        select(OrderEvent)
-        .where(or_(*conds), OrderEvent.hub_order_id.isnot(None))
-        .order_by(OrderEvent.created_at.desc()).limit(1)
-    )).scalar_one_or_none()
-    if row is None:
-        return {"found": False}
+
+    if ctx.public_comment:
+        return {"found": False, "note": "Keep order and payment details private. Ask them to continue in a private message."}
+    typed = {m.group().upper() for words in ctx.customer_words for m in
+             _ORDER_REF_RE.finditer(words) if any(ch.isdigit() for ch in m.group())}
+    supplied = str(args.get("order_number") or "").strip().upper()
+    refs = typed or ({supplied} if supplied else set())
+    clarify = {"found": False, "ambiguous": True,
+               "note": "Ask which order they mean. Give no payment, delivery or link details until it is matched."}
+    if len(refs) > 1:
+        return clarify
+
+    # A placed attempt proves the originating thread even for an anonymous web
+    # shopper. A phone typed into another channel does not prove ownership.
+    own_attempt = select(CheckoutAttempt.hub_order_id).where(
+        CheckoutAttempt.channel == ctx.channel, CheckoutAttempt.store_key == ctx.wa_id,
+        CheckoutAttempt.state == _checkout.PLACED)
+    owners = [OrderEvent.hub_order_id.in_(own_attempt)]
+    if not ctx.wa_id.startswith("web_"):
+        _phone, _name, person_id = await _order_identity(ctx)
+        if person_id is not None:
+            owners.append(OrderEvent.person_id == person_id)
+        if ctx.channel == "whatsapp" and is_plausible_phone(ctx.wa_id):
+            owners.append((OrderEvent.wa_id == ctx.wa_id) & OrderEvent.person_id.is_(None))
+    query = select(OrderEvent).where(or_(*owners), OrderEvent.hub_order_id.isnot(None))
+    if refs:
+        from sqlalchemy import func
+        query = query.where(func.upper(OrderEvent.hub_order_number) == next(iter(refs)))
+    rows = (await ctx.db.scalars(
+        query.distinct(OrderEvent.hub_order_id)
+        .order_by(OrderEvent.hub_order_id, OrderEvent.created_at.desc(), OrderEvent.id.desc())
+        .limit(2)
+    )).all()
+    if len(rows) != 1:
+        return clarify if rows or refs else {"found": False}
+    row = rows[0]
     from app.routers.order_link import customer_link
     _held = (row.state or {}).get("link_held") if isinstance(row.state, dict) else None
     out = {"found": True, "order_number": row.hub_order_number,
@@ -2543,10 +2572,13 @@ async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
         live = await hub_client.fetch_order_status(row.hub_order_id, ctx.redis)
         if live:
             out.update({k: live.get(k) for k in ("status", "payment_status", "fulfillment_status", "total_amount")})
+            if live.get("checked_at"):
+                out["checked_at"] = live["checked_at"]
         else:
             out["live"] = False
     except Exception:
         out["live"] = False
+    out["milestones"] = sorted(milestones(out))
     if out.get("live") is False:
         out["note"] = ("the hub did not answer just now — the order exists; say you will "
                        "confirm its status shortly, never guess it")

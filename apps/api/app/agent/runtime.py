@@ -2681,6 +2681,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                       market_locked=bool(loc.get("country_iso")),
                       seen_products=(product_sink if product_sink is not None else []),
                       read_only=read_only,
+                      public_comment=public_comment,
                       said=frozenset(k for k in _said if str(k).startswith("set:")),
                       customer_words=((user_text,) if (user_text or "").strip() else ()))
     if not read_only and not scribe_only and getattr(settings, "media_after_check", False):

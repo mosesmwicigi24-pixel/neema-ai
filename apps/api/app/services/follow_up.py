@@ -6,14 +6,17 @@ from uuid import UUID
 from sqlalchemy import or_, select
 
 from app.models.message import Message, MsgDirection, MsgSender
+from app.services.order_milestones import milestones
 
 KEY = "follow_up_evidence"
 HUB_EVENTS = {
     "order.paid": "Payment confirmed",
-    "order.production_started": "Production started",
+    "order.production_started": "Hub reported a production update",
     "order.shipped": "Shipped",
-    "order.delivered": "Delivered or completed",
+    "order.delivered": "Hub reported a fulfilment update",
 }
+_MILESTONE_LABELS = {"paid": "Payment confirmed", "production": "In production",
+                     "pickup": "Ready for collection", "shipped": "Dispatched", "delivered": "Delivered"}
 
 
 def order_check(order_id: int, result: dict) -> dict:
@@ -26,6 +29,9 @@ def order_check(order_id: int, result: dict) -> dict:
         "id": order_id,
         "number": str(result.get("order_number") or "")[:80],
         "available": bool(statuses),
+        "checked_at": result.get("checked_at"),
+        "update": " · ".join(_MILESTONE_LABELS[k] for k in _MILESTONE_LABELS if k in milestones(result))
+        or "Order record found",
         **statuses,
     }
     return entry
@@ -97,7 +103,7 @@ async def view(db, conv_id, *, show_orders):
         meta = reply.raw_meta or {}
         evidence = _payload(reply)
         hub = evidence.get("hub") if show_orders else None
-        if show_orders and meta.get("source") == "hub_events":
+        if show_orders and not hub and meta.get("source") == "hub_events":
             label = HUB_EVENTS.get(meta.get("action_kind"))
             if label:
                 hub = {"id": meta.get("hub_order_id"), "number": meta.get("reference"),

@@ -485,3 +485,6 @@ header.sunBar {
 .followUpCard time {display:inline-block;margin-top:5px}
 .followUpCard dd {margin:0;text-transform:capitalize;overflow-wrap:anywhere}
 .followUpReply {background:var(--subtle)}
+.followUpDetails {margin-top:8px;color:var(--muted-ink);font-size:12px}
+.followUpDetails summary {cursor:pointer;color:var(--teal);font-weight:650;width:fit-content;padding:4px 0}
+.followUpDetails[open] summary {margin-bottom:4px}

@@ -52,8 +52,8 @@ LAST_EVENT_KEY = "hubevents:last_at"
 _EVENT_BRIEF = {
     "order.paid":
         "Their payment{amount} for order {order} has just been received successfully. "
-        "Thank them warmly and tell them what happens next (production/preparation "
-        "begins; we'll keep them posted).",
+        "Thank them warmly. Keep the update to the confirmed payment and receipt. "
+        "Do not say that production, preparation, collection or shipping has started.",
     "order.production_started":
         "The workshop has just STARTED PRODUCTION on their order {order}. Share the "
         "good news in one warm line.",
@@ -261,6 +261,12 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
     quiet-hours deferral and the one-thank-you-per-order guard are ITS
     records, not Redis keys that a failed send would leave burned."""
     from app.services import messaging as svc
+    from app.services.order_milestones import confirms_event
+    if not confirms_event(event):
+        await _notify_agents(redis, "Hub status needs confirmation",
+                             f"{event.get('order_number') or 'Order'}: Hub has not confirmed this customer milestone.", conv)
+        return {"handled": True, "sent": "notified_human", "customer_told": False,
+                "reason": "milestone_not_confirmed"}
     if event.get("type") == "order.shipped" and not event.get("_order_link"):
         # the customer's own durable order page rides the shipping news
         link = await _order_link_for(db, event)
@@ -334,6 +340,10 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
     hub_id = event.get("hub_order_id")
     if str(hub_id).isascii() and str(hub_id).isdigit():
         _stamp["hub_order_id"] = int(hub_id)
+        from app.services.follow_up import order_check, stamp
+        _stamp.update(stamp(hub=order_check(int(hub_id), {
+            **event, "checked_at": (occurred_at(event) or datetime.now(timezone.utc)).isoformat(),
+        })))
     if event.get("id"):
         _stamp["hub_event"] = str(event["id"])     # the row this event's news went out in
 
@@ -348,9 +358,11 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
             return {"handled": False, "reason": "compose_failed"}
         # an announcement is composed read-only and never met the gate: the
         # deterministic rules at least (verification pass 1, finding 1.3)
-        from app.agent.review import initiated_issues
+        from app.agent.review import initiated_issues, unconfirmed_milestones
         _issues = initiated_issues(text, paid_known=str(event.get("type") or "").endswith(".paid"),
                                    status_known=True)       # the hub's event IS the status
+        if unconfirmed_milestones(text, [event]):
+            _issues["hard"].append("milestone not confirmed by Hub")
         try:
             # THE POLICY LAYER (agent/policy.py) — audit C1, 2026-11-20
             from app.agent import policy as _pol
@@ -430,7 +442,7 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
                 _name = None
         name = _templates.first_name_param(_name)
         status_word = {
-            "order.paid": "payment received — thank you! Production begins",
+            "order.paid": "payment received — thank you!",
             "order.production_started": "in production at our workshop",
             "order.shipped": "shipped and on its way to you",
             "order.delivered": "delivered — we hope it serves you beautifully",
@@ -592,6 +604,7 @@ async def apply_order_state(db, event: dict) -> dict:
     record already holds — nothing is undone and nobody is told old news.
     """
     from sqlalchemy.orm.attributes import flag_modified
+    from app.services.order_milestones import confirms_event
     out = {"mirrored": False, "stale": False, "match": "none", "order": None, "paid_before": False}
     number = (event.get("order_number") or "").strip()
     if not number and not event.get("hub_order_id"):
@@ -607,6 +620,8 @@ async def apply_order_state(db, event: dict) -> dict:
     when = occurred_at(event)
     now = datetime.now(timezone.utc)
     own_dim, own_val = _IMPLIES.get(event.get("type") or "", (None, None))
+    if not confirms_event(event):
+        own_dim, own_val = None, None
     changed = False
     # was this order already known to be paid before this event? (the hub
     # reports a staff-recorded payment only as the state riding another event)
@@ -655,7 +670,7 @@ async def apply_order_state(db, event: dict) -> dict:
         out["mirrored"] = False
         return out
     if not out["stale"] and (
-            event.get("type") == "order.delivered"
+            (event.get("type") == "order.delivered" and confirms_event(event))
             or str(event.get("fulfillment_status") or "").lower() == "delivered"):
         from app.models.order_event import OrderEvent
         conds = []
@@ -1013,6 +1028,10 @@ async def handle_event(db, redis, event: dict) -> dict:
             except Exception:
                 pass
         conv = await _conversation_for_phone(db, event.get("customer_phone") or "")
+        if applied["match"] == "ambiguous":
+            await staff_note(db, redis, conv, "Hub order identifiers disagree. Check the order before replying.")
+            return {"handled": True, "sent": "notified_human", "customer_told": False,
+                    "reason": "order_match_ambiguous", "mirrored": mirrored}
         if etype == "order.paid":
             # the exact order, then ITS deal — before any thank-you
             settled = await settle_paid(db, event, applied["match"], applied["order"])

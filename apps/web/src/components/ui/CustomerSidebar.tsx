@@ -725,6 +725,7 @@ function AskNeemaBox({ conversationId }: { conversationId: string }) {
  *  This is how "let me confirm with the team" promises get kept. */
 function AnswerViaNeemaBox({ conversationId }: { conversationId: string }) {
     const [facts, setFacts] = useState("");
+    const [internalNote, setInternalNote] = useState("");
     const [status, setStatus] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
 
@@ -734,14 +735,12 @@ function AnswerViaNeemaBox({ conversationId }: { conversationId: string }) {
         setBusy(true);
         setStatus(null);
         try {
-            const r = await answerViaNeema(conversationId, f);
+            const r = await answerViaNeema(conversationId, f, internalNote.trim());
             setStatus(`Neema sent: “${r.sent}”`);
             setFacts("");
+            setInternalNote("");
         } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : "";
-            setStatus(msg.includes("409") || msg.toLowerCase().includes("window")
-                ? "Outside the messaging window — reply yourself when they next write."
-                : "Couldn't send right now — try again.");
+            setStatus(apiErrorDetail(e) || "Couldn't send right now — try again.");
         } finally {
             setBusy(false);
         }
@@ -749,16 +748,21 @@ function AnswerViaNeemaBox({ conversationId }: { conversationId: string }) {
 
     return (
         <div className="mb-4 rounded-xl border border-stone-200 bg-white p-2.5">
-            <div className="flex gap-1.5">
-                <input
-                    value={facts}
-                    onChange={(e) => setFacts(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && send()}
-                    placeholder="Team answer… “yes, we make it — KES 3,500, ~5 days”"
-                    className="flex-1 text-xs rounded-lg px-2.5 py-1.5 border border-stone-200 focus:outline-none focus:ring-2 focus:ring-[#589b31]/40"
-                />
+            <div className="flex flex-col gap-2 text-xs">
+                <label className="grid gap-1 font-semibold">Answer for the customer
+                    <textarea value={facts} onChange={(e) => setFacts(e.target.value)} maxLength={400}
+                        rows={2} disabled={busy}
+                        placeholder="What has the team confirmed?"
+                        className="w-full rounded-lg border border-stone-200 px-2.5 py-1.5 font-normal" />
+                </label>
+                <label className="grid gap-1 font-semibold">Internal note <span className="sr-only">(optional)</span>
+                    <textarea value={internalNote} onChange={(e) => setInternalNote(e.target.value)} maxLength={1500}
+                        rows={2} disabled={busy}
+                        placeholder="Optional · visible to staff in Follow-up"
+                        className="w-full rounded-lg border border-stone-200 px-2.5 py-1.5 font-normal" />
+                </label>
                 <button onClick={send} disabled={busy || !facts.trim()}
-                        className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white disabled:opacity-50"
+                        className="self-start text-xs font-semibold px-3 py-1.5 rounded-lg text-white disabled:opacity-50"
                         style={{ backgroundColor: "#589b31" }}>
                     {busy ? "…" : "Neema delivers"}
                 </button>
