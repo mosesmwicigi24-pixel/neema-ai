@@ -277,7 +277,7 @@ def test_a_messenger_order_event_outside_the_window_asks_a_human(monkeypatch):
         return False
     monkeypatch.setattr(hub, "_within_window", _win_closed)
     out = asyncio.run(hub._celebrate(None, None, conv,
-                                     {"type": "order.shipped", "order_number": "ORD-1"}))
+                                     {"type": "order.shipped", "order_number": "ORD-1", "status": "shipped"}))
     assert out == {"handled": True, "sent": "notified_human", "customer_told": False}
     assert not sends, "nothing automated may go out after 24h"
     assert notified and "only a person may message them" in notified[0]
@@ -309,7 +309,7 @@ def test_a_messenger_order_event_inside_the_window_sends_untagged(monkeypatch):
     conv = types.SimpleNamespace(id="c1", channel="messenger", wa_id=None,
                                  external_id="psid1")
     out = asyncio.run(hub._celebrate(None, None, conv,
-                                     {"type": "order.shipped", "order_number": "ORD-1"}))
+                                     {"type": "order.shipped", "order_number": "ORD-1", "status": "shipped"}))
     assert out == {"handled": True, "sent": "freeform", "customer_told": True}
     assert calls[-1]["tag"] is None and not calls[-1].get("human_agent")
 
@@ -329,6 +329,6 @@ def test_an_instagram_order_event_outside_the_window_still_asks_a_human(monkeypa
     conv = types.SimpleNamespace(id="c1", channel="instagram", wa_id=None,
                                  external_id="ig1", contact_name=None)
     out = asyncio.run(hub._celebrate(None, None, conv,
-                                     {"type": "order.shipped", "order_number": "ORD-2"}))
+                                     {"type": "order.shipped", "order_number": "ORD-2", "status": "shipped"}))
     assert out == {"handled": True, "sent": "notified_human", "customer_told": False}
     assert notified, "nobody was told to send the news by hand"
