@@ -604,7 +604,7 @@ async def apply_order_state(db, event: dict) -> dict:
     record already holds — nothing is undone and nobody is told old news.
     """
     from sqlalchemy.orm.attributes import flag_modified
-    from app.services.order_milestones import confirms_event
+    from app.services.order_milestones import confirms_event, customer_id
     out = {"mirrored": False, "stale": False, "match": "none", "order": None, "paid_before": False}
     number = (event.get("order_number") or "").strip()
     if not number and not event.get("hub_order_id"):
@@ -634,6 +634,19 @@ async def apply_order_state(db, event: dict) -> dict:
         st = dict(r.state or {})
         seen = dict(st.get("hub_seen") or {})
         touched = False
+        buyer = customer_id(event.get("hub_customer_id"))
+        linked = customer_id(st.get("hub_customer_id"))
+        if buyer and linked and buyer != linked:
+            out["customer_link_conflict"] = True
+            st["hub_customer_link_conflict"] = True
+            touched = True
+        elif buyer and not linked:
+            st["hub_customer_id"] = buyer
+            touched = True
+        elif buyer and st.pop("hub_customer_link_conflict", None):
+            touched = True
+        elif st.get("hub_customer_link_conflict"):
+            out["customer_link_conflict"] = True
         for key, col, dim, rank in _COLS:
             val = event.get(key) or (own_val if dim == own_dim else None)
             if not val:
@@ -646,7 +659,7 @@ async def apply_order_state(db, event: dict) -> dict:
                 setattr(r, col, event[key])
                 out["mirrored"] = True
             seen[dim] = {"v": str(val), "at": (when or now).isoformat(timespec="seconds"),
-                         "occurred": when is not None}
+                         "occurred": when is not None, "explicit": bool(event.get(key))}
             touched = True
         if event.get("public_url") and r.hub_public_url != event["public_url"]:
             r.hub_public_url = event["public_url"]
@@ -1028,6 +1041,10 @@ async def handle_event(db, redis, event: dict) -> dict:
             except Exception:
                 pass
         conv = await _conversation_for_phone(db, event.get("customer_phone") or "")
+        if applied.get("customer_link_conflict"):
+            await staff_note(db, redis, conv, "Hub’s customer link changed. Confirm the recipient before replying.")
+            return {"handled": True, "sent": "notified_human", "customer_told": False,
+                    "reason": "customer_link_changed", "mirrored": mirrored}
         if applied["match"] == "ambiguous":
             await staff_note(db, redis, conv, "Hub order identifiers disagree. Check the order before replying.")
             return {"handled": True, "sent": "notified_human", "customer_told": False,

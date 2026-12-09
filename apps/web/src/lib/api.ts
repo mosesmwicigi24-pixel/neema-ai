@@ -363,6 +363,7 @@ export interface FollowUpExchange {
         fulfillment_status?: string;
         update?: string;
         checked_at?: string | null;
+        last_confirmed?: { at: string; update: string }[];
     } | null;
     team: { name: string | null; text: string; internal_note?: string } | null;
     reply: FollowUpMessage & { delivery: string | null };

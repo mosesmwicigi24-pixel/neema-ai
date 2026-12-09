@@ -17,7 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.llm import LLM, LLMResponse, TURN_NOTE_HEADER
-from app.agent.memory import build_memory_context
+from app.agent.memory import build_memory_context, wants_purchase_history
 from app.agent.prompt import customer_context, market_block, shared_rules
 from app.agent.tools import TOOLS, ToolContext, run_tool
 from app.core import money
@@ -2627,7 +2627,10 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # every comment: on the transcript's FIRST message either one re-wrote the
     # whole conversation to the cache. They ride on the current message.
     if settings.tier2_memory:
-        mem_ctx = await build_memory_context(db, redis, key, user=user, channel=channel)
+        mem_ctx = await build_memory_context(
+            db, redis, key, user=user, channel=channel, private=not public_comment,
+            order_details=wants_purchase_history(user_text or ""),
+        )
         if mem_ctx:
             turn_notes.append(f"\n\n(Context — what you know about this customer:\n{mem_ctx})")
     if private_quote:

@@ -1519,22 +1519,24 @@ def initiated_issues(text: str, *, paid_known: bool = False, status_known: bool 
 _MILESTONE_CLAIMS = {
     "production": re.compile(r"\b(?:production (?:has |just )*(?:started|begun)|(?:your|the) (?:order|robe|cassock|vestments?|garment) (?:is|are) (?:now )?in production|uzalishaji umeanza|fabrication a commencé|produção começou)\b", re.I),
     "pickup": re.compile(r"\b(?:ready (?:for|to be) (?:collection|pick[ -]?up)|ready to (?:collect|pick up)|tayari kuchukuliwa|prêt[e]? à retirer|pronto para retirada)\b", re.I),
-    "shipped": re.compile(r"\b(?:(?:(?:has |had |have )?been|was|were|is now) (?:shipped|dispatched|sent out)"
+    "shipped": re.compile(r"\b(?:(?:(?:has |had |have )?been|has|was|were|is now|last confirmed) (?:shipped|dispatched|sent out)"
                           r"|(?:is |already )on its way|imeshatumwa|imetumwa|iko njiani|a été expédiée?|foi enviad[oa])\b", re.I),
-    "delivered": re.compile(r"\b(?:(?:has been |was )delivered|(?:order|parcel|package) (?:is |has been )?delivered|imeshafika|imefika|a été livré[e]?|foi entregu[e])\b", re.I),
+    "delivered": re.compile(r"\b(?:(?:has been |was |last confirmed )delivered|(?:order|parcel|package) (?:is |has been )?delivered|imeshafika|imefika|a été livré[e]?|foi entregu[e])\b", re.I),
 }
 
 
 def unconfirmed_milestones(answer: str, orders: list[dict]) -> set[str]:
-    from app.services.order_milestones import milestones
+    from app.services.order_milestones import supported_milestones
 
-    allowed = set().union(*(milestones(o) for o in orders))
+    allowed = set().union(*(supported_milestones(o, answer) for o in orders))
     claims = {kind for kind, pattern in _MILESTONE_CLAIMS.items()
               if any(not _conditional_or_negated(answer, m) for m in pattern.finditer(answer))}
     return claims - allowed
 
 
 def status_without_source(answer: str, tool_results: list | None, transcript: list | None) -> bool:
+    from app.services.order_milestones import supported_milestones
+
     checks = [e.get("out") for e in (tool_results or [])
               if e.get("tool") == "check_order_status" and isinstance(e.get("out"), dict)]
     if unconfirmed_milestones(answer or "", checks):
@@ -1544,8 +1546,7 @@ def status_without_source(answer: str, tool_results: list | None, transcript: li
         return False
     if "tracking" in claim.group().lower():
         return not any((o.get("tracking") or o.get("tracking_number")) and o.get("live") is not False for o in checks)
-    return not any(o.get("found") is not False and o.get("live") is not False
-                   and (o.get("status") or o.get("fulfillment_status")) for o in checks)
+    return not any(supported_milestones(o, answer) for o in checks)
 
 
 HARD_KINDS = ("figure", "item", "link", "status", "photos", "variants", "domain", "colour")

@@ -11,6 +11,7 @@ person for Meta) so the agent sells like it remembers them.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -24,6 +25,18 @@ from app.models.user import User
 _KEY = "agent_memory"
 _AT_KEY = "agent_memory_at"      # fact (lower-cased) → the day it was noted or last confirmed
 _MAX_FACTS = 20
+
+_REPEAT_PURCHASE = re.compile(
+    r"\b(?:reorder|repeat (?:my|the) order|order again|buy again|bought before|purchased before|"
+    r"what did i (?:buy|order)|past (?:purchases|orders)|last time|"
+    r"same as before|same ones?|refill|replenish|another (?:set|pack|box)|nilichoagiza|agiza tena|"
+    r"mara ya mwisho|commander à nouveau|dernière fois|comprar novamente|última vez)\b", re.I
+)
+
+
+def wants_purchase_history(text: str) -> bool:
+    """Only supply past baskets when the customer might need them."""
+    return bool(_REPEAT_PURCHASE.search(text))
 
 
 async def _load_user(db: AsyncSession, wa_id: str, *, lock: bool = False) -> User | None:
@@ -270,7 +283,8 @@ async def _purchase_history(db: AsyncSession, redis, wa_id: str, channel: str, s
 
 
 async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User | None = None,
-                               channel: str = "whatsapp") -> str | None:
+                               channel: str = "whatsapp", *, order_details: bool = True,
+                               private: bool = True) -> str | None:
     """Return a short block combining stored facts + a past-orders summary, or
     None if there's nothing worth telling the model about this customer yet.
 
@@ -311,9 +325,9 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
     # THREE ANSWERS, NEVER TWO (services/purchase_history): the shop's record
     # has purchases, has none, or could not be read. Only the first two say
     # anything about whether this is a returning customer.
-    history = await _purchase_history(db, redis, wa_id, channel, store)
+    history = await _purchase_history(db, redis, wa_id, channel, store) if private else None
     orders = None
-    if history is None or history.get("status") in ("unavailable", "unverified"):
+    if private and order_details and (history is None or history.get("status") in ("unavailable", "unverified")):
         # the hub was not asked, or could not say: Neema's own mirror of the
         # orders placed in chat
         orders = await _recent_orders_summary(db, wa_id, person_id=person_id)
@@ -350,7 +364,8 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
             parts.append(f"RETURNING CUSTOMER — {len(bought)} paid purchase(s) on the shop's record. "
                          "Greet them like the familiar friend they are (karibu tena), "
                          "never like a stranger.")
-        parts.append("\n".join(_ph.context_lines(history)))
+        if order_details:
+            parts.append("\n".join(_ph.context_lines(history)))
         if orders and history.get("status") in ("unavailable", "unverified"):
             parts.append("Orders they placed with you in chat (your own record — whether they were "
                          "paid is not known here):\n" + "\n".join(f"- {o}" for o in orders))
@@ -359,9 +374,7 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
         # Lead with the relationship: being remembered is the cheapest luxury
         # we can offer, and the greeting should carry it ("karibu tena"), not
         # bury it under facts.
-        parts.append(f"RETURNING CUSTOMER — {len(orders)} past order(s) on file. "
-                     "Greet them like the familiar friend they are (karibu tena), "
-                     "never like a stranger.")
+        parts.append("CHAT ORDERS ON FILE — payment is unverified. Do not assume these were purchases.")
     if parish_line:
         parts.append(parish_line)
     if facts:
