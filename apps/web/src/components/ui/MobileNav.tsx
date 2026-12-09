@@ -70,10 +70,10 @@ export function MobileHeader({
                 </div>)}
                 {!!notifications.length && <button className="text-sm py-3 underline" onClick={()=>tray.update("clear")}>Clear all</button>}
             </dialog>
-            <Image src="/neema-agentic-icon.png" alt="Neema Agentic" width={28} height={28} className="rounded-lg flex-shrink-0" />
+            <Image src="/neema-agentic-icon.png" alt="" width={28} height={28} className="rounded-lg flex-shrink-0" />
             {view === "conversations" ? (
                 <div className={sunrise.heading}>
-                    <h1>Inbox</h1>
+                    <h1>Neema</h1>
                     {liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
                 </div>
             ) : (
