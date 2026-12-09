@@ -3,6 +3,7 @@ import React, { useState, useEffect } from "react";
 import { signIn, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 
 export default function LoginPage(): React.ReactElement {
     const { status } = useSession();
@@ -56,7 +57,7 @@ export default function LoginPage(): React.ReactElement {
                 <div
                     className="w-6 h-6 border-2 border-t-transparent rounded-full animate-spin"
                     style={{
-                        borderColor: "#589b31",
+                        borderColor: "#ff5900",
                         borderTopColor: "transparent",
                     }}
                 />
@@ -79,62 +80,32 @@ export default function LoginPage(): React.ReactElement {
                     className="absolute inset-0 pointer-events-none"
                     style={{
                         background:
-                            "radial-gradient(ellipse at top left, rgba(88,155,49,0.15) 0%, transparent 60%)",
+                            "radial-gradient(ellipse at top left, rgba(255,89,0,0.15) 0%, transparent 60%)",
                     }}
                 />
 
                 {/* Logo */}
-                <div className="relative flex items-center gap-3">
-                    <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shadow-lg flex-shrink-0"
-                        style={{
-                            backgroundColor: "#589b31",
-                            boxShadow: "0 4px 20px rgba(88,155,49,0.4)",
-                        }}
-                    >
-                        <svg
-                            className="w-6 h-6 text-white"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2.2}
-                                d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
-                            />
-                        </svg>
-                    </div>
-                    <div>
-                        <div className="text-white font-bold text-lg leading-none tracking-tight">
-                            Neema
-                        </div>
-                        <div
-                            className="text-[10px] uppercase tracking-widest font-medium mt-0.5"
-                            style={{ color: "#699a32" }}
-                        >
-                            Bethany House · Admin
-                        </div>
-                    </div>
+                <div className="relative">
+                    <Image src="/neema-agentic-logo.png" alt="Neema Agentic" width={2172} height={724} priority className="w-64 max-w-full h-auto rounded-xl bg-white" />
+                    <div className="text-[10px] uppercase tracking-widest font-medium mt-2" style={{ color: "#de5f36" }}>Bethany House · Admin</div>
                 </div>
 
                 {/* Feature list */}
                 <div className="relative space-y-6">
                     <div>
                         <h2
-                            className="text-2xl font-bold leading-snug mb-2"
-                            style={{ color: "#f3f9ec" }}
+                            className="text-3xl leading-tight mb-3"
+                            style={{ color: "#fff8f3", fontFamily: "var(--font-display)" }}
                         >
                             Manage conversations,
                             <br />
-                            <span style={{ color: "#9ccd65" }}>
+                            <span style={{ color: "#f19a75" }}>
                                 grow your business.
                             </span>
                         </h2>
                         <p
                             className="text-sm leading-relaxed"
-                            style={{ color: "#699a32" }}
+                            style={{ color: "#cbbdb6" }}
                         >
                             AI-powered WhatsApp assistant for Bethany House —
                             handling orders, queries, and sales around the
@@ -162,7 +133,7 @@ export default function LoginPage(): React.ReactElement {
                                     className="w-8 h-8 rounded-lg flex items-center justify-center text-sm flex-shrink-0 border"
                                     style={{
                                         backgroundColor: "#2c4e18",
-                                        borderColor: "#427425",
+                                        borderColor: "#de5f36",
                                     }}
                                 >
                                     {icon}
@@ -178,7 +149,7 @@ export default function LoginPage(): React.ReactElement {
                     </div> */}
                 </div>
 
-                <div className="relative text-xs" style={{ color: "#427425" }}>
+                <div className="relative text-xs" style={{ color: "#b8aaa5" }}>
                     © {new Date().getFullYear()} Bethany House · Nairobi, Kenya
                 </div>
             </div>
@@ -187,46 +158,19 @@ export default function LoginPage(): React.ReactElement {
             <div className="flex-1 flex items-center justify-center p-6">
                 <div className="w-full max-w-sm">
                     {/* Mobile logo */}
-                    <div className="lg:hidden flex items-center gap-2.5 mb-8">
-                        <div
-                            className="w-9 h-9 rounded-xl flex items-center justify-center shadow-lg"
-                            style={{ backgroundColor: "#589b31" }}
-                        >
-                            <svg
-                                className="w-5 h-5 text-white"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2.2}
-                                    d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
-                                />
-                            </svg>
-                        </div>
-                        <div>
-                            <div className="text-white font-bold text-base">
-                                Neema
-                            </div>
-                            <div
-                                className="text-[10px] uppercase tracking-widest mt-0.5"
-                                style={{ color: "#699a32" }}
-                            >
-                                Admin
-                            </div>
-                        </div>
+                    <div className="lg:hidden mb-8">
+                        <Image src="/neema-agentic-logo.png" alt="Neema Agentic" width={2172} height={724} priority className="w-56 max-w-full h-auto rounded-xl bg-white" />
+                        <div className="text-[10px] uppercase tracking-widest mt-2" style={{ color: "#de5f36" }}>Admin</div>
                     </div>
 
                     <div className="mb-8">
                         <h1
-                            className="text-2xl font-bold tracking-tight mb-1"
-                            style={{ color: "#f3f9ec" }}
+                            className="text-4xl leading-tight tracking-tight mb-2"
+                            style={{ color: "#fff8f3", fontFamily: "var(--font-display)" }}
                         >
                             Sign in
                         </h1>
-                        <p className="text-sm" style={{ color: "#699a32" }}>
+                        <p className="text-sm leading-relaxed" style={{ color: "#cbbdb6" }}>
                             Enter your credentials to access the dashboard
                         </p>
                     </div>
@@ -234,8 +178,8 @@ export default function LoginPage(): React.ReactElement {
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div>
                             <label
-                                className="block text-xs font-semibold uppercase tracking-wider mb-2"
-                                style={{ color: "#699a32" }}
+                                className="block text-xs font-semibold tracking-wide mb-2"
+                                style={{ color: "#ead5c9" }}
                             >
                                 Email address
                             </label>
@@ -249,7 +193,7 @@ export default function LoginPage(): React.ReactElement {
                                     setError("");
                                 }}
                                 placeholder="admin@bethanyhouse.com"
-                                className="w-full h-11 px-4 rounded-xl text-sm placeholder-[#427425] focus:outline-none focus:ring-2 transition-all"
+                                className="w-full h-12 px-4 rounded-xl text-sm placeholder-[#b8aaa5] focus:outline-none transition-all"
                                 style={{
                                     backgroundColor: "#0a1229",
                                     border: "1px solid #152451",
@@ -258,9 +202,9 @@ export default function LoginPage(): React.ReactElement {
                                     boxShadow: "none",
                                 }}
                                 onFocus={(e) => {
-                                    e.target.style.borderColor = "#589b31";
+                                    e.target.style.borderColor = "#de5f36";
                                     e.target.style.boxShadow =
-                                        "0 0 0 3px rgba(88,155,49,0.2)";
+                                        "0 0 0 3px rgba(222,95,54,0.2)";
                                 }}
                                 onBlur={(e) => {
                                     e.target.style.borderColor = "#152451";
@@ -271,8 +215,8 @@ export default function LoginPage(): React.ReactElement {
 
                         <div>
                             <label
-                                className="block text-xs font-semibold uppercase tracking-wider mb-2"
-                                style={{ color: "#699a32" }}
+                                className="block text-xs font-semibold tracking-wide mb-2"
+                                style={{ color: "#ead5c9" }}
                             >
                                 Password
                             </label>
@@ -287,7 +231,7 @@ export default function LoginPage(): React.ReactElement {
                                         setError("");
                                     }}
                                     placeholder="••••••••"
-                                    className="w-full h-11 px-4 pr-11 rounded-xl text-sm focus:outline-none transition-all"
+                                    className="w-full h-12 px-4 pr-11 rounded-xl text-sm placeholder-[#b8aaa5] focus:outline-none transition-all"
                                     style={{
                                         backgroundColor: "#0a1229",
                                         border: "1px solid #152451",
@@ -295,9 +239,9 @@ export default function LoginPage(): React.ReactElement {
                                         fontSize: 14,
                                     }}
                                     onFocus={(e) => {
-                                        e.target.style.borderColor = "#589b31";
+                                        e.target.style.borderColor = "#de5f36";
                                         e.target.style.boxShadow =
-                                            "0 0 0 3px rgba(88,155,49,0.2)";
+                                            "0 0 0 3px rgba(222,95,54,0.2)";
                                     }}
                                     onBlur={(e) => {
                                         e.target.style.borderColor = "#152451";
@@ -309,7 +253,7 @@ export default function LoginPage(): React.ReactElement {
                                     tabIndex={-1}
                                     onClick={() => setShowPass((s) => !s)}
                                     className="absolute right-3 top-1/2 -translate-y-1/2 transition-colors"
-                                    style={{ color: "#699a32" }}
+                                    style={{ color: "#f19a75" }}
                                 >
                                     {showPass ? (
                                         <svg
@@ -377,25 +321,25 @@ export default function LoginPage(): React.ReactElement {
                         <button
                             type="submit"
                             disabled={loading}
-                            className="w-full h-11 rounded-xl text-sm font-semibold text-white transition-all mt-2 flex items-center justify-center gap-2 disabled:opacity-60"
+                            className="w-full h-12 rounded-xl text-sm font-bold text-[#170d20] transition-colors mt-2 flex items-center justify-center gap-2 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f19a75]"
                             style={{
-                                backgroundColor: "#589b31",
-                                boxShadow: "0 4px 20px rgba(88,155,49,0.3)",
+                                backgroundColor: "#ed805a",
+                                boxShadow: "0 8px 24px rgba(222,95,54,0.18)",
                             }}
                             onMouseEnter={(e) => {
                                 (
                                     e.currentTarget as HTMLElement
-                                ).style.backgroundColor = "#427425";
+                                ).style.backgroundColor = "#f19a75";
                             }}
                             onMouseLeave={(e) => {
                                 (
                                     e.currentTarget as HTMLElement
-                                ).style.backgroundColor = "#589b31";
+                                ).style.backgroundColor = "#ed805a";
                             }}
                         >
                             {loading ? (
                                 <>
-                                    <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                                    <div className="w-4 h-4 border-2 border-[#170d20]/40 border-t-[#170d20] rounded-full animate-spin" />
                                     Signing in…
                                 </>
                             ) : (
@@ -404,8 +348,8 @@ export default function LoginPage(): React.ReactElement {
                         </button>
                     </form>
 
-                    <p className="mt-4 text-center text-xs">
-                        <Link href="/forgot-password" className="underline" style={{ color: "#9ccd65" }}>
+                    <p className="mt-5 text-center text-xs font-semibold">
+                        <Link href="/forgot-password" className="underline underline-offset-4" style={{ color: "#f19a75" }}>
                             Forgot your password?
                         </Link>
                     </p>
@@ -416,7 +360,7 @@ export default function LoginPage(): React.ReactElement {
                     >
                         <p
                             className="text-center text-xs"
-                            style={{ color: "#427425" }}
+                            style={{ color: "#b8aaa5" }}
                         >
                             Access restricted to Bethany House staff.
                             <br />

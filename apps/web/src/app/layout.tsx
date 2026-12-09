@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     },
     description: "AI-powered customer engagement platform for Bethany House",
     icons: {
-        icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23589b31'/><path d='M8 16c0-4.4 3.6-8 8-8s8 3.6 8 8c0 2.8-1.4 5.2-3.6 6.7l-1.1 3.3H12.7l-1.1-3.3A8 8 0 0 1 8 16z' fill='white'/></svg>",
+        icon: [{ url: "/favicon-transparent.png", type: "image/png", sizes: "64x64" }],
     },
 };
 
