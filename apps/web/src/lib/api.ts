@@ -344,6 +344,34 @@ export interface ApiConversation {
     tags?: string[];
 }
 
+export interface FollowUpMessage {
+    id: string;
+    text: string;
+    media_type: string | null;
+    at: string;
+}
+
+export interface FollowUpExchange {
+    kind: "reply" | "team" | "hub_update";
+    questions: FollowUpMessage[];
+    hub: {
+        id?: number | null;
+        number?: string | null;
+        available: boolean;
+        status?: string;
+        payment_status?: string;
+        fulfillment_status?: string;
+        update?: string;
+    } | null;
+    team: { name: string | null; text: string } | null;
+    reply: FollowUpMessage & { delivery: string | null };
+}
+
+export interface ConversationFollowUp {
+    latest_customer: FollowUpMessage | null;
+    exchanges: FollowUpExchange[];
+}
+
 /**
  * Raw shape returned by GET /admin/conversations/{id}/messages.
  * The backend merges regular messages and system-event rows into one
@@ -479,6 +507,9 @@ export const conversationsApi = {
         get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null}>(
             `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`),
     summary: () => get<InboxSummary>(`/admin/conversations/summary`),
+
+    followUp: (id: string) =>
+        get<ConversationFollowUp>(`/admin/conversations/${id}/follow-up`),
 
     /** The person-scoped journey ledger the Activity Log panel renders. */
     activity: (id: string, level?: "customer" | "technical") =>

@@ -469,3 +469,19 @@ header.sunBar {
     .scrollBands[data-fold=true]:has(:focus-visible, input:focus) {position:sticky}
     body:has(.inbox[data-reading=true]) .mobileDock:not(:focus-within) {display:none}
 }
+
+.followUpFeed {flex:1;overflow:auto;padding:12px;background:var(--subtle);display:flex;flex-direction:column;gap:12px}
+.followUpFeed > p,.followUpFeed > button {padding:8px;color:var(--muted-ink);font-size:13px}
+.followUpFeed > button {align-self:flex-start;color:var(--teal)}
+.followUpCard {width:100%;max-width:720px;margin-inline:auto;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper);color:var(--ink);font-size:14px}
+.followUpCard > div {padding:12px 16px}
+.followUpCard > div + div {border-top:1px solid var(--line)}
+.followUpCard h3 {display:flex;align-items:center;gap:7px;color:var(--teal);font-size:12px;font-weight:700;margin-bottom:5px}
+.followUpCard p {white-space:pre-wrap;overflow-wrap:anywhere}
+.followUpCard p + p {margin-top:8px}
+.followUpCard dl > div {display:flex;gap:8px;flex-wrap:wrap}
+.followUpCard dt,.followUpCard time {color:var(--muted-ink)}
+.followUpCard time,.followUpCard time + strong {font-size:11px}
+.followUpCard time {display:inline-block;margin-top:5px}
+.followUpCard dd {margin:0;text-transform:capitalize;overflow-wrap:anywhere}
+.followUpReply {background:var(--subtle)}

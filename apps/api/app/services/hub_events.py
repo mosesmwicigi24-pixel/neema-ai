@@ -331,6 +331,9 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
         pass
     _stamp = ol.stamp("hub_events", ol.TRANSACTIONAL, reference=event.get("order_number"),
                       kind=event.get("type"))
+    hub_id = event.get("hub_order_id")
+    if str(hub_id).isascii() and str(hub_id).isdigit():
+        _stamp["hub_order_id"] = int(hub_id)
     if event.get("id"):
         _stamp["hub_event"] = str(event["id"])     # the row this event's news went out in
 

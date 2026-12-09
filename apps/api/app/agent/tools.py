@@ -50,6 +50,7 @@ class ToolContext:
     seen_products: list = field(default_factory=list)
     # hub ids of rows that matched only SOME of the customer's words (audit C11)
     partial_products: set = field(default_factory=set)
+    hub_order_checks: list = field(default_factory=list)
     # Draft/preview mode: look-only. Tools must not write ANYTHING — not even a
     # best-effort side log like a demand signal.
     read_only: bool = False
@@ -2563,6 +2564,8 @@ async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
             out["repair_window"] = rd["window"]
     except Exception:
         pass
+    from app.services.follow_up import order_check
+    ctx.hub_order_checks.append(order_check(row.hub_order_id, out))
     return out
 
 

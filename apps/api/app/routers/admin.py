@@ -1569,6 +1569,22 @@ def _call_label(r: dict) -> str:
     }.get(r.get("status") or "", "Call")
 
 
+@router.get("/conversations/{conv_id}/follow-up")
+async def get_conversation_follow_up(
+    conv_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    from app.services import follow_up
+
+    perms = await permissions_of(db, agent)
+    if "view_conversations" not in perms:
+        raise HTTPException(status_code=403, detail="Inbox access required")
+    if await db.get(Conversation, conv_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return await follow_up.view(db, conv_id, show_orders="view_orders" in perms)
+
+
 @router.get("/conversations/{conv_id}/activity")
 async def get_conversation_activity(
     conv_id: str,
@@ -2018,6 +2034,7 @@ async def answer_through_neema(conv_id: str, request: Request, body: dict,
     Refused outside the messaging window (409) — send a template or reply as
     yourself when they next write."""
     from app.agent import runtime
+    from app.services import follow_up
     from app.services.hub_events import _within_window
     from app.agent.composer import CONTINUATION_NOTE as _CONTINUATION
     facts = (body.get("facts") or body.get("text") or "").strip()
@@ -2070,6 +2087,8 @@ async def answer_through_neema(conv_id: str, request: Request, body: dict,
             raise
         except Exception:
             pass
+    customer_message = await follow_up.latest_customer_message(db, conv.id)
+    turn_facts: dict = {}
     text = (await runtime.run_turn(
         db, request.app.state.redis, wa_id=key,
         user_text=("[TEAM ANSWER — not a customer message. A colleague has "
@@ -2082,7 +2101,7 @@ async def answer_through_neema(conv_id: str, request: Request, body: dict,
                    "the team's internals.] " + _CONTINUATION),
         llm=runtime.build_llm(purpose="admin"), channel=conv.channel,
         external_id=(None if conv.channel == "whatsapp" else conv.external_id),
-        read_only=True)).strip()
+        read_only=True, turn_facts=turn_facts)).strip()
     if not text:
         raise HTTPException(status_code=502, detail="Neema could not compose the answer")
     # THE POLICY LAYER (agent/policy.py): what Neema wrote is read against the
@@ -2108,6 +2127,11 @@ async def answer_through_neema(conv_id: str, request: Request, body: dict,
     from app.services import messaging as svc
     from app.services import outreach_log as _ol
     _meta = _ol.stamp("team_answer", _ol.ANSWER, reference=str(agent.id))
+    _meta.update(follow_up.stamp(
+        [customer_message.id] if customer_message else [],
+        hub=turn_facts.get("hub_order_check"),
+        team={"name": agent.name, "text": facts[:300]},
+    ))
     if conv.channel == "whatsapp":
         wamid = await svc._send_waba(key, text)
         await svc.save_outbound_message(db, request.app.state.redis, key, text,
