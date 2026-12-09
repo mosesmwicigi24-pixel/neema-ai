@@ -1,5 +1,6 @@
 import type { AlertTray } from "@/hooks/useAlertTray";
 import React, { useState, useRef, useEffect, useCallback } from "react";
+import Image from "next/image";
 import { signOut } from "next-auth/react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Notifications } from "@/components/ui/Notifications";
@@ -440,24 +441,12 @@ export function Sidebar({
             {/* ── Header: logo + bell [+ brand + collapse btn] ─────────────── */}
             <div style={headerStyle}>
                 {/* Logo */}
-                <div style={{
-                    width: 32, height: 32,
-                    borderRadius: 10,
-                    backgroundColor: GOLD,
-                    boxShadow: "0 2px 8px rgba(245,158,11,0.35)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    flexShrink: 0,
-                }}>
-                    <svg width="16" height="16" fill="none" stroke="white" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5}
-                            d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                    </svg>
-                </div>
+                <Image src="/neema-agentic-icon.png" alt="" width={32} height={32} style={{ borderRadius: 10, flexShrink: 0 }} />
 
                 {/* Brand — expanded only */}
                 {!collapsed && (
                     <div style={{ flex: 1, minWidth: 0, marginLeft: 6 }}>
-                        <div style={{ fontWeight: 600, fontSize: 13, color: TEXT_LIGHT, lineHeight: 1 }}>Neema AI</div>
+                        <div style={{ fontWeight: 600, fontSize: 13, color: TEXT_LIGHT, lineHeight: 1 }}>Neema Agentic</div>
                         <div style={{ fontSize: 10, fontWeight: 500, color: TEXT_MUTED, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 2 }}>Admin Portal</div>
                     </div>
                 )}
