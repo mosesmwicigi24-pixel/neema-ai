@@ -4975,6 +4975,7 @@ export function ConversationsView({
                         orders={orders}
                         onToast={onToast}
                         className="min-h-0 flex flex-1 flex-col overflow-hidden"
+                        nameClassName={sunrise.profileName}
                         hideHeader
                         hideActivityTab
                         hideNeemaTools
@@ -5212,6 +5213,7 @@ export function ConversationsView({
                                     onOpenIdentity={openIdentityConversation}
                                     onPrefillReply={putInComposer}
                                     className="w-full flex flex-col overflow-hidden"
+                                    nameClassName={sunrise.profileName}
                                     hideHeader
                                     hideActivityTab
                                     hideNeemaTools

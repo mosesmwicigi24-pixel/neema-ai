@@ -265,6 +265,7 @@ interface Props {
     onOpenIdentity?: (channel: string, externalId: string) => void;
     /** Override root container width — pass "w-full" when used inside mobile drawer */
     className?: string;
+    nameClassName?: string;
     /** Hide the built-in "Customer" header bar — useful when a parent drawer provides its own header */
     hideHeader?: boolean;
     /** Put text in the reply composer (never sends) — e.g. asking a Messenger
@@ -1171,6 +1172,7 @@ export function CustomerSidebar({
     onFactsChange,
     onOpenIdentity,
     className,
+    nameClassName,
     hideHeader,
     onPrefillReply,
     hideActivityTab,
@@ -1539,7 +1541,7 @@ export function CustomerSidebar({
                     />
                     <div className="flex-1 min-w-0">
                         <div
-                            className="text-sm font-bold truncate"
+                            className={`${nameClassName ?? "text-sm"} font-bold truncate`}
                             style={{ color: "#16270c" }}
                         >
                             {profile.name || (

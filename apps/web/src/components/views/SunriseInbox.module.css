@@ -106,7 +106,7 @@
 .owner [aria-pressed=true] {color:white;font-weight:700;isolation:isolate}
 .owner [aria-pressed=true]::after {content:"";position:absolute;inset:2px;border-radius:8px;z-index:-1;background:var(--accent)}
 .owner button[aria-pressed=true]:focus-visible {outline-color:white;outline-offset:-4px}
-.name {color:var(--ink)!important;font-size:15px;line-height:1.35}
+.name {color:var(--ink)!important;font-size:calc(15px - 2pt);line-height:1.35}
 .preview {font-size:calc(13px - 1pt);line-height:calc(1.5em + 0.3pt);margin-top:2px}
 .time {color:#68736f;font-size:11px;font-weight:550}
 :global(.dark) .time {color:#a5b2b7}
@@ -188,7 +188,8 @@
 .back {display:grid;place-items:center;width:36px;height:44px;flex:none;color:var(--ink)}
 .identity {flex:1 1 min(330px, calc(100% - 44px));min-width:0;display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:7px 12px}
 .contact,.facts,.contactLine {min-width:0;overflow-wrap:anywhere}
-.customerName {display:block;text-align:left;font-size:16px;font-weight:670;line-height:1.3;color:var(--ink)}
+.customerName {display:block;text-align:left;font-size:calc(16px - 2pt);font-weight:670;line-height:1.3;color:var(--ink)}
+.profileName {font-size:calc(0.875rem - 2pt);line-height:1.25rem}
 .contactLine,.facts,.handler,.stage {display:flex;flex-wrap:wrap;align-items:center}
 .contactLine {gap:2px 9px;color:var(--muted-ink);font-size:13px;line-height:1.45;margin-top:2px}
 .contactLine span {font-weight:600}
@@ -327,7 +328,7 @@ header.sunBar {
 @container focus (min-width:740px) {
     .threadHead {padding:16px 22px}
     .focus .stats {max-width:49%}
-    .customerName {font-size:17px}
+    .customerName {font-size:calc(17px - 2pt)}
 }
 @container focus (max-width:739px) {
     .focus .stats:not(:empty) {flex-basis:100%;padding-top:10px;border-top:1px solid var(--line);order:3}
