@@ -1,0 +1,55 @@
+@font-face {
+    font-family: "Neema Plus Jakarta Sans";
+    src: url("/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 400 800;
+    font-display: swap;
+}
+
+.tile, .tile :where(div, span) {
+    font-family: "Neema Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+.tile {
+    position: relative;
+    min-height: 88px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    border: 1px solid rgb(255 255 255 / 70%);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+
+.icon {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 32px;
+    height: 32px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(to bottom right, rgb(255 255 255 / 95%), rgb(255 255 255 / 60%));
+    box-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 0 0 1px rgb(255 255 255 / 60%);
+}
+
+.value {
+    padding-right: 32px;
+    overflow-wrap: anywhere;
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+}
+
+.label {
+    margin-top: 6px;
+    color: #565c54;
+    font-size: 12px;
+}
+
+.sub {
+    margin-top: 2px;
+    color: #646b61;
+    font-size: 12px;
+}

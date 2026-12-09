@@ -5,6 +5,7 @@ import { ALL_CHANNELS, CHANNEL_CONFIG } from "@/lib/channels";
 import { statsApi, attributionApi, conversationsApi, mapConversation } from "@/lib/api";
 import type { Conversation, Agent, Order, CatalogItem, SharedViewProps } from "@/types";
 import type { ApiStats, ApiAttribution } from "@/lib/api";
+import styles from "./OverviewCards.module.css";
 
 interface OverviewViewProps extends SharedViewProps {
     conversations: Conversation[];
@@ -18,7 +19,8 @@ interface StatCardProps {
     value: string | number;
     sub: string;
     icon: string;
-    accent: string;
+    cardColor: string;
+    iconColor: string;
     trend?: { value: number; positive: boolean };
     loading?: boolean;
 }
@@ -32,47 +34,31 @@ const STAT_ICONS: Record<string, string> = {
     "🤖": "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z",
 };
 
-const STAT_COLORS: Record<string, { bg: string; icon: string; accent: string }> = {
-    "border-t-green-600":  { bg: "#f0f9ec", icon: "#589b31", accent: "#589b31" },
-    "border-t-emerald-400":{ bg: "#f0fdf4", icon: "#427425", accent: "#427425" },
-    "border-t-blue-400":   { bg: "#ebeefa", icon: "#2a48a2", accent: "#2a48a2" },
-    "border-t-orange-400": { bg: "#fff7ed", icon: "#bcc13e", accent: "#bcc13e" },
-    "border-t-violet-400": { bg: "#f5f3ff", icon: "#4d66b3", accent: "#4d66b3" },
-};
-
-function StatCard({ label, value, sub, icon, accent, trend, loading }: StatCardProps) {
-    const colorMeta = STAT_COLORS[accent] ?? STAT_COLORS["border-t-green-600"];
+function StatCard({ label, value, sub, icon, cardColor, iconColor, trend, loading }: StatCardProps) {
     const iconPath  = STAT_ICONS[icon];
     return (
-        <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm p-4 relative overflow-hidden">
-            {/* Colored accent strip */}
-            <div className="absolute top-0 left-0 right-0 h-0.5 rounded-t-xl"
-                style={{ backgroundColor: colorMeta.accent }} />
-            <div className="flex items-start justify-between mb-3">
-                {/* Flat icon in colored circle */}
-                <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                    style={{ backgroundColor: colorMeta.bg }}>
-                    {iconPath ? (
-                        <svg className="w-5 h-5" fill="none" stroke={colorMeta.icon} viewBox="0 0 24 24" strokeWidth={1.8}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d={iconPath} />
-                        </svg>
-                    ) : (
-                        <span className="text-lg">{icon}</span>
-                    )}
-                </div>
-                {trend && (
-                    <span className={`text-xs font-semibold flex items-center gap-0.5 ${trend.positive ? "text-[#589b31]" : "text-red-500"}`}>
-                        {trend.positive ? "↑" : "↓"} {trend.value}%
-                    </span>
+        <div className={styles.tile} style={{ backgroundColor: cardColor }}>
+            <div className={styles.icon} style={{ color: iconColor }}>
+                {iconPath ? (
+                    <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={1.8} aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d={iconPath} />
+                    </svg>
+                ) : (
+                    <span className="text-lg">{icon}</span>
                 )}
             </div>
-            {loading ? (
-                <div className="h-7 w-14 bg-[#e6f3d8] rounded animate-pulse mb-1" />
-            ) : (
-                <div className="text-2xl font-bold text-[#16270c] mb-0.5 tabular-nums">{value}</div>
+            {trend && (
+                <span className={`text-xs font-semibold flex items-center gap-0.5 ${trend.positive ? "text-[#15803d]" : "text-[#dc2626]"}`}>
+                    {trend.positive ? "↑" : "↓"} {trend.value}%
+                </span>
             )}
-            <div className="text-xs font-semibold" style={{ color: colorMeta.accent }}>{label}</div>
-            <div className="text-xs text-[#9ccd65] mt-0.5">{sub}</div>
+            {loading ? (
+                <div className="h-6 w-14 bg-black/10 rounded animate-pulse" />
+            ) : (
+                <div className={styles.value} style={{ color: iconColor }}>{value}</div>
+            )}
+            <div className={styles.label}>{label}</div>
+            <div className={styles.sub}>{sub}</div>
         </div>
     );
 }
@@ -245,22 +231,28 @@ export function OverviewView({
             {/* Stat grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-5">
                 <StatCard label="Open Conversations" value={stats.openConvs}
-                    sub={`${stats.humanConvs} with agents`} icon="💬" accent="border-t-green-600"
+                    sub={`${stats.humanConvs} with agents`} icon="💬"
+                    cardColor="#eff6ff" iconColor="#1d4ed8"
                     loading={statsLoading && !apiStats} />
                 <StatCard label="Active Agents" value={stats.activeAgents}
-                    sub={`of ${stats.totalAgents} total`} icon="👥" accent="border-t-emerald-400"
+                    sub={`of ${stats.totalAgents} total`} icon="👥"
+                    cardColor="#f2f3f2" iconColor="#565c54"
                     loading={statsLoading && !apiStats} />
                 <StatCard label="Total Revenue" value={fmtCurrency(stats.revenue)}
-                    sub={`${stats.totalOrders} orders`} icon="💰" accent="border-t-green-600"
+                    sub={`${stats.totalOrders} orders`} icon="💰"
+                    cardColor="#fff4ef" iconColor="#b23514"
                     loading={statsLoading && !apiStats} />
                 <StatCard label="Pending Orders" value={stats.pendingOrders}
-                    sub="Awaiting confirmation" icon="📦" accent="border-t-orange-400"
+                    sub="Awaiting confirmation" icon="📦"
+                    cardColor="#fef9c3" iconColor="#713f12"
                     loading={statsLoading && !apiStats} />
                 <StatCard label="Neema's conversations" value={stats.aiConvs}
-                    sub="Fully automated" icon="🤖" accent="border-t-blue-400"
+                    sub="Fully automated" icon="🤖"
+                    cardColor="#eff6ff" iconColor="#1d4ed8"
                     loading={statsLoading && !apiStats} />
                 <StatCard label="Catalog Items" value={stats.totalItems}
-                    sub={`${stats.inStockItems} in stock`} icon="📦" accent="border-t-violet-400"
+                    sub={`${stats.inStockItems} in stock`} icon="📦"
+                    cardColor="#f2f3f2" iconColor="#565c54"
                     loading={statsLoading && !apiStats} />
             </div>
 
