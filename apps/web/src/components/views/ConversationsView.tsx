@@ -2621,12 +2621,26 @@ export function ConversationsView({
     // Next page when the list nears its end. And if a page does not fill the
     // pane at all there is nothing to scroll, so top it up once rendered.
     const listRef = useRef<HTMLDivElement>(null);
+    const scrollBands = phone && !paymentView && mobilePanel === "list";
+    const [scrollingDown, setScrollingDown] = useState(false);
+    const scrollMark = useRef(0);
+    const foldBands = scrollingDown && !selectMode && !showFilters;
+    useEffect(() => {
+        scrollMark.current = listRef.current?.scrollTop ?? 0;
+        setScrollingDown(false);
+    }, [scrollBands, queue, channelTab, owner]);
     const loadMoreInbox = inbox?.moreError ? undefined : inbox?.loadMore;
     const onListScroll = useCallback(() => {
         const el = listRef.current;
-        if (!el || !loadMoreInbox) return;
-        if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) loadMoreInbox();
-    }, [loadMoreInbox]);
+        if (!el) return;
+        // Clamp elastic scrolling on iOS and ignore tiny changes of direction.
+        const top = Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
+        if (scrollBands && (top === 0 || Math.abs(top - scrollMark.current) >= 8)) {
+            setScrollingDown(top > scrollMark.current);
+            scrollMark.current = top;
+        }
+        if (el.scrollHeight - top - el.clientHeight < 400) loadMoreInbox?.();
+    }, [loadMoreInbox, scrollBands]);
     const inboxHasMore = inbox?.hasMore ?? false;
     const inboxLoadingMore = inbox?.loadingMore ?? false;
     useEffect(() => {
@@ -2859,16 +2873,7 @@ export function ConversationsView({
         setMobilePanel("list");
     };
     const tabProps = {queue, choose, payments, allowed: canSeePayments, summary};
-    const ConvList = (
-        <div
-            className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
-            data-desk={fullDesk}
-            style={{
-                width: isMobile || fullDesk ? "100%" : LIST_WIDTH,
-                minWidth: isMobile || fullDesk ? "100%" : LIST_WIDTH,
-                borderRight: "1px solid #edf0ea",
-            }}
-        >
+    const inboxBands = (<>
             <SunriseTabs {...tabProps}/>
             <div className={sunrise.filters}>
                 <div className={sunrise.channels} role="group" aria-label="Channels">
@@ -2997,11 +3002,24 @@ export function ConversationsView({
                     </div>
                 )}
             </div>
+    </>);
+    const ConvList = (
+        <div
+            className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
+            data-desk={fullDesk}
+            data-reading={scrollBands && foldBands}
+            style={{
+                width: isMobile || fullDesk ? "100%" : LIST_WIDTH,
+                minWidth: isMobile || fullDesk ? "100%" : LIST_WIDTH,
+                borderRight: "1px solid #edf0ea",
+            }}
+        >
+            {!scrollBands && inboxBands}
 
             <InboxHealth inbox={inbox}/>
             {paymentView ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} paid={queue === "paid"}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}/> : <>
-            {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
+            {!scrollBands && work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
                 "Unread requests for help and due follow-ups"}</div>}
             {/* Conversation list — paged: the next page of people loads as the
                 list nears its end. */}
@@ -3011,6 +3029,11 @@ export function ConversationsView({
                 className={`flex-1 overflow-y-auto scrollbar-none ${sunrise.chatList} ${phone ? "pb-16" : ""}`}
                 style={{ backgroundColor: "#ffffff" }}
             >
+                {scrollBands && <div className={sunrise.scrollBands} data-fold={foldBands}>
+                    {inboxBands}
+                    {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null
+                        ? "Waiting for inbox data…" : "Unread requests for help and due follow-ups"}</div>}
+                </div>}
                 {filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
                     <div className="py-16 text-center">
                         <p className="text-sm" style={{ color: "#b5c9a8" }}>
