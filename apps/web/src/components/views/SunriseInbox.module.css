@@ -461,3 +461,11 @@ header.sunBar {
     .hubRow>.hubActions {margin-left:51px}
     .reports>div {margin-left:51px}
 }
+
+/* Keep the bands in the list's scroll flow so folding them never moves a chat. */
+@media (max-width: 767px) {
+    .scrollBands {position:sticky;top:0;z-index:5;background:var(--paper)}
+    .scrollBands[data-fold=true] {position:relative}
+    .scrollBands[data-fold=true]:has(:focus-visible, input:focus) {position:sticky}
+    body:has(.inbox[data-reading=true]) .mobileDock:not(:focus-within) {display:none}
+}
