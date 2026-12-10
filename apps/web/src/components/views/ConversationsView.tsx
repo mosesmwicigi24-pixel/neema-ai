@@ -2876,14 +2876,17 @@ export function ConversationsView({
             <SunriseTabs {...tabProps}/>
             <div className={sunrise.filters}>
                 <div className={sunrise.channels} role="group" aria-label="Channels">
-                    {CHANNEL_TABS.map(({id, label}) => (
-                        <button key={id} data-source={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
-                            aria-label={id === "all" ? "All channels" : label}>
+                    {CHANNEL_TABS.map(({id, label, short}) => {
+                        const title = id === "all" ? "All channels" : label;
+                        const name = id === "all" ? title : title + " (" + short + ")";
+                        const unread = paymentView || id === "all" ? 0 : channelCounts[id] ?? 0;
+                        return <button key={id} data-source={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
+                            title={title} aria-label={unread > 0 ? name + ", " + unread + " unread" : name}>
                             <ChannelIcon channel={id}/>
-                            {id === "all" ? "All apps" : id === "whatsapp" ? "WhatsApp" : label}
-                            {!paymentView && id !== "all" && channelCounts[id] > 0 && <small title={channelCounts[id]+" unread"}>{channelCounts[id] > 99 ? "99+" : channelCounts[id]}</small>}
-                        </button>
-                    ))}
+                            {short}
+                            {unread > 0 && <small title={unread + " unread"}>{unread > 99 ? "99+" : unread}</small>}
+                        </button>;
+                    })}
                 </div>
                 {!paymentView && (selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">

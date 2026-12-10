@@ -19,42 +19,79 @@
 }
 .mast::before {
     content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-    background: url("/neema-inbox-plant.png") right 4px top 1px / 112px 96px no-repeat,
-        repeating-radial-gradient(circle at 88% 32%,transparent 0 44px,#ead3c2 44px 45px,transparent 45px 62px);
+    background:url("/neema-inbox-plant.png") right 10px center / 90px 78px no-repeat;
+    opacity:.3;
 }
 .mast .heading {min-height:88px}
 :global(.dark) .mast {background:linear-gradient(115deg,#1b2638,#3c302f)}
 .mast h1 {font-size:23px;line-height:1.2;font-weight:700;letter-spacing:-.6px;margin:10px 6px;color:var(--ink)}
 .compact {padding:6px 10px; border-bottom:1px solid var(--line)}
 .tabs,.channels,.owner {display:flex;align-items:stretch}
-.tabs {background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:3px}
+.tabs {background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:3px;gap:2px}
 .tabs button,.channels button,.owner button {
     flex:1;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;gap:4px;
     color:var(--muted-ink);font-size:12px;font-weight:550;min-height:36px;line-height:1.25;
 }
-.tabs button {flex-direction:column;gap:3px;min-height:48px;border-radius:10px;font-size:clamp(10px,2.86cqw,11.5px);letter-spacing:-.05px}
-.tabs button[data-view=returning] {flex:1.24;--icon:#2869c0}
-.tabs button[data-view=attention] {flex:1.23;--icon:#b44a42}
-:global(.dark) .tabs button[data-view=attention] {--icon:#ffa697}
-.tabs button[data-view=pending] {flex:2.1;--icon:var(--amber);text-wrap:balance}
-.tabs button[data-view=paid] {flex:.85}
-:global(.dark) .tabs button[data-view=returning] {--icon:#8dbdff}
-.tabs button span {display:flex;align-items:center;font-weight:650;font-size:clamp(12px,3.5cqw,13.5px);gap:4px;color:var(--ink)}
-.tabs button svg {color:var(--icon,var(--teal));width:14px;height:14px;stroke-width:1.8}
-.tabs button[aria-pressed=true] {background:#174b3b;color:white;font-weight:650}
-.tabs [aria-pressed=true] span,.tabs [aria-pressed=true] svg {color:inherit}
-.tabs [aria-pressed=true]::after,.channels [aria-pressed=true]::after {
-    content:"";position:absolute;bottom:0;height:2px;width:33%;background:#f59e0b;border-radius:3px 3px 0 0;
+.tabs button {
+    --queue-color:var(--teal);
+    flex-direction:column;gap:1px;min-height:44px;border-radius:9px;isolation:isolate;
+    color:var(--queue-color);font-size:clamp(10px,2.86cqw,11.5px);white-space:nowrap;
 }
-.compact .tabs button {min-height:45px;gap:2px}
+.tabs button[data-view=returning] {--queue-color:#175ab7}
+.tabs button[data-view=attention] {--queue-color:#a33331}
+.tabs button[data-view=pending] {--queue-color:var(--amber)}
+.tabs button[data-view=paid] {--queue-color:#007643}
+:global(.dark) .tabs button[data-view=returning] {--queue-color:#91c5ff}
+:global(.dark) .tabs button[data-view=attention] {--queue-color:#ffaaa4}
+:global(.dark) .tabs button[data-view=paid] {--queue-color:#77e9a7}
+.queueCount {
+    display:flex;align-items:center;gap:3px;color:var(--ink);font-weight:680;
+    font-size:clamp(12px,3.5cqw,13.5px);font-variant-numeric:tabular-nums;
+}
+.queueIcon {
+    display:grid;place-items:center;flex:none;width:20px;height:20px;border-radius:6px;color:var(--queue-color);
+    background:linear-gradient(155deg,color-mix(in srgb,var(--queue-color) 6%,var(--paper)),color-mix(in srgb,var(--queue-color) 17%,var(--paper)));
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--queue-color) 14%,transparent);
+}
+.queueIcon svg {width:16px;height:16px;stroke-width:1.9}
+.tabs button[aria-pressed=true] {font-weight:750}
+.tabs [aria-pressed=true]::before {
+    content:"";position:absolute;inset:3px 5px;z-index:-1;border-radius:8px;pointer-events:none;
+    background:color-mix(in srgb,var(--queue-color) 13%,var(--paper));
+}
+.tabs [data-view=all][aria-pressed=true] {color:white}
+.tabs [data-view=all][aria-pressed=true]::before {background:linear-gradient(150deg,#196150,#134535)}
+.tabs [data-view=all][aria-pressed=true] .queueCount {color:inherit}
+.tabs [data-view=all][aria-pressed=true] .queueIcon {
+    background:linear-gradient(145deg,#ffffff24,#ffffff0b);color:#e9fff5;box-shadow:inset 0 1px #ffffff37;
+}
+.tabs [aria-pressed=true]::after,.channels [aria-pressed=true]::after {
+    content:"";position:absolute;bottom:0;height:2px;width:33%;background:var(--queue-color,#f59e0b);border-radius:3px 3px 0 0;
+    pointer-events:none;
+}
+.tabs [aria-pressed=true]::after {bottom:3px;width:22%}
+.tabs [data-view=all][aria-pressed=true]::after {background:#fab32e}
 .filters {padding:0 15px;border-bottom:1px solid var(--line);flex:none}
 .channels {margin:5px 0 3px;gap:3px}
-.channels [data-source=all] {--brand:#f59e0b;--label:#8c4b00}
-.channels [data-source=whatsapp] {--brand:#16b968;--label:#087342}
-.channels [data-source=facebook] {--brand:#1877f2;--label:#105cc1}
-.channels [data-source=messenger] {--brand:#8050ee;--label:#6540ba;--stripe:linear-gradient(95deg,#2685ff,#864af6,#ee538f)}
-.channels [data-source=instagram] {--brand:#e43280;--label:#ad245e;--stripe:linear-gradient(95deg,#f6a627,#ed3878,#8843ca)}
+.channels [data-source=all] {
+    --brand:#f5a30d;--label:#8c4b00;--icon-fill:linear-gradient(148deg,#ffd86c 5%,#ffb42a 48%,#ee8900 100%);
+}
+.channels [data-source=whatsapp] {
+    --brand:#17af68;--label:#087342;--icon-fill:linear-gradient(155deg,#46df8b,#11b866 48%,#007b51);
+}
+.channels [data-source=facebook] {
+    --brand:#207bf0;--label:#105cc1;--icon-fill:linear-gradient(155deg,#63afff,#237cf5 51%,#014ec3);
+}
+.channels [data-source=messenger] {
+    --brand:#7953e7;--label:#613ab1;--stripe:linear-gradient(95deg,#2685ff,#864af6,#ee538f);
+    --icon-fill:linear-gradient(148deg,#ef62bd,#8c49f3 50%,#1768fa);
+}
+.channels [data-source=instagram] {
+    --brand:#dd3786;--label:#a61a56;--stripe:linear-gradient(95deg,#f6a627,#ed3878,#8843ca);
+    --icon-fill:radial-gradient(ellipse at 11% 100%,#ffd36e,#fa7754 32%,#e52a79 56%,#833fd0 83%,#5643c6);
+}
 .channels button[data-source] {
+    color:var(--label);
     border-radius:10px;background:color-mix(in srgb,var(--brand) 3%,var(--paper));
 }
 .channels button[aria-pressed=true] {
@@ -63,12 +100,19 @@
 .channels button[aria-pressed=true]::after {background:var(--stripe,var(--brand));width:42%}
 :global(.dark) .channels button[aria-pressed=true] {
     background:color-mix(in srgb,var(--brand) 19%,var(--paper));
+}
+:global(.dark) .channels button[data-source] {
     color:color-mix(in srgb,var(--brand) 36%,white);
 }
-.channels button {flex:1.12;flex-direction:column;gap:3px;color:var(--ink);font-size:clamp(10px,2.8cqw,11.5px);font-weight:550;min-height:46px;padding-bottom:3px}
-.channels button:first-child {flex:.85}
-.channels button:nth-child(4) {flex:1.23}
-.channels small {position:absolute;top:-3px;left:min(56%,calc(100% - 30px));padding:0 3px;border-radius:12px;color:white;background:#007b60;font:bold 10px/15px system-ui;border:1px solid var(--paper)}
+.channels button {flex-direction:column;gap:3px;font-size:clamp(10px,2.8cqw,11.5px);font-weight:650;min-height:52px;padding-bottom:3px}
+.channels [data-source] .icon {
+    width:30px;height:30px;background:var(--icon-fill);
+    box-shadow:inset 0 1px 0 #ffffff5c,inset 0 -1px 0 #15213b26,0 2px 4px color-mix(in srgb,var(--brand) 22%,transparent);
+}
+.channels .icon svg {width:64%;height:64%}
+.channels .icon[data-channel=all],.channels .icon[data-channel=instagram] {border-radius:9px}
+.channels small {position:absolute;top:3px;right:max(1px,calc(50% - 26px));padding:0 3px;border-radius:12px;color:white;background:#006d57;font:bold 9px/13px system-ui;border:1px solid var(--paper)}
+:global(.dark) .channels small {color:#0c3b2d;background:#77e7bf}
 .icon {display:inline-grid;place-items:center;width:21px;height:21px;background:#5d7081;border-radius:50%;color:white;flex:none}
 .icon svg {width:70%;height:70%}
 .icon[data-channel=all] {background:#ffad20;color:#302400;border-radius:6px}
@@ -89,15 +133,8 @@
 :global(.dark) .owner [data-handler=waiting] {--tone:#ffacbf}
 .owner button {
     color:var(--tone,var(--accent));font-size:clamp(10px,2.85cqw,11.5px);font-weight:620;
-    min-height:38px;flex:1.05;border-radius:10px;
+    min-height:38px;border-radius:10px;
 }
-.owner [data-handler=yours] {flex:.66;min-width:31px}
-.owner [data-handler=team] {flex:1.55}
-.owner [data-handler=waiting] {flex:1.14}
-.owner button+button::before {
-    content:"";position:absolute;left:0;width:1px;height:13px;background:color-mix(in srgb,var(--ink) 13%,transparent);
-}
-.owner [aria-pressed=true]::before,.owner [aria-pressed=true]+button::before {display:none}
 .owner button:disabled {opacity:.55;cursor:default}
 .owner [aria-pressed=true] {color:white;font-weight:700;isolation:isolate}
 .owner [aria-pressed=true]::after {content:"";position:absolute;inset:2px;border-radius:8px;z-index:-1;background:var(--accent)}
@@ -131,6 +168,7 @@
     .owner button[aria-pressed=false]:enabled:hover {background-color:color-mix(in srgb,currentColor 8%,transparent)}
 }
 .toolbar svg {width:17px;height:17px;stroke-width:1.9}
+.toolbar > button svg {width:19px;height:19px}
 .toolbar .search {margin:7px 0 0;color:var(--teal)}
 .search {order:9;flex:1 0 100%;display:flex;align-items:center;gap:7px;margin-block:5px;padding:0 0 0 10px;height:38px;color:var(--muted-ink)}
 .search input {min-width:0}
@@ -161,16 +199,14 @@
 
 @container (max-width:355px) {
     .mast,.filters {padding-inline:7px}
-    .tabs button span {font-size:11.5px;gap:2px}
-    .tabs button svg {width:12px;height:12px}
+    .queueCount {font-size:11.5px;gap:2px}
+    .tabs [aria-pressed=true]::before {inset-inline:3px}
 }
 @media(max-width:767px) { .payments {padding-bottom:calc(78px + env(safe-area-inset-bottom))} }
 @media(max-height:720px) {
     .mast h1 {margin:5px;font-size:27px}
     .mast {padding-bottom:5px}
-    .tabs button {min-height:47px;gap:3px}
     .channels {margin:2px 0}
-    .channels button {min-height:48px}
 }
 @media(max-height:560px) {
     .mast h1 {display:none}
@@ -272,22 +308,25 @@
 /* On phones the one fixed workspace bar owns the artwork, title and live count. */
 header.sunBar {
     isolation:isolate;gap:9px;padding-inline:15px 8px;border-color:var(--line);
-    background:linear-gradient(102deg,var(--paper) 20%,var(--wash-sky,#f7e8db));
+    background:linear-gradient(102deg,var(--paper) 28%,var(--wash-sky,#f7eadc));
 }
 .sunBar::before {
     content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-    background: url("/neema-inbox-plant.png") right 4px center / 60px 52px no-repeat,
-        repeating-radial-gradient(circle at 91% 50%,transparent 0 27px,#ead3c2 27px 28px,transparent 28px 39px);
-    opacity:.55;
+    background:url("/neema-inbox-plant.png") right 92px center / 48px 42px no-repeat;
+    opacity:.3;
 }
-:global(.dark) .sunBar {--wash-sky:#303c54}
-:global(.dark) .sunBar::before {opacity:.35}
+:global(.dark) .sunBar {--wash-sky:#243149}
+:global(.dark) .sunBar::before {opacity:.2}
 .sunBar .heading {gap:9px;white-space:nowrap}
 .sunBar h1 {font-size:18px;line-height:1.25;font-weight:680;letter-spacing:-.3px}
 .sunBar .heading > span {font-size:11px;gap:4px;padding:2px 6px;font-variant-numeric:tabular-nums}
 .sunBar > div:last-child {gap:0;flex:none}
 .sunBar > div:last-child button {width:40px;height:42px;color:var(--ink)}
-.sunBar > div:last-child svg {width:18px;height:18px}
+.sunBar > button {color:var(--teal)}
+.sunBar > div:last-child > button:first-child {color:var(--amber)}
+.sunBar > div:last-child > button:last-child {color:#4c4aaf}
+:global(.dark) .sunBar > div:last-child > button:last-child {color:#c3baff}
+.sunBar > div:last-child svg {width:20px;height:20px}
 @media (max-width:767px) {
     .mast,.compact {padding:0 7px;border-bottom:1px solid var(--line)}
     .mast,:global(.dark) .mast {background:var(--paper)}
@@ -397,7 +436,8 @@ header.sunBar {
 .inbox[data-desk=true] .tabs {flex:1 1 540px;max-width:670px}
 .inbox[data-desk=true] .filters {padding:3px 22px 5px}
 .inbox[data-desk=true] .channels {gap:8px}
-.inbox[data-desk=true] .channels button {flex-direction:row;gap:8px;min-height:40px;font-size:12px}
+.inbox[data-desk=true] .channels button {flex-direction:row;gap:8px;min-height:44px;font-size:12px}
+.inbox[data-desk=true] .channels .icon {width:26px;height:26px}
 .inbox[data-desk=true] .channels small {position:static}
 .inbox[data-desk=true] .tabs button {font-size:12px}
 .inbox[data-desk=true] .payments {padding-top:12px}
