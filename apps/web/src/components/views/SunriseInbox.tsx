@@ -12,8 +12,11 @@ import { HubOrderLink } from "./CustomerJourney";
 import s from "./SunriseInbox.module.css";
 
 const tabs = [
-    ["all", "Chats", MessagesSquare], ["returning", "Returning", UserRoundCheck],
-    ["attention", "Needs you", Hand], ["pending", "Payment pending confirmation", Wallet], ["paid", "Paid", BadgeCheck],
+    ["all", "Chats", "Chats", "All chats, everyone", MessagesSquare],
+    ["returning", "Repeat", "Repeat customers", "Previous Hub buyers · read and unread chats", UserRoundCheck],
+    ["attention", "Action", "Action needed", "Unread chats that need you and follow-ups due", Hand],
+    ["pending", "Pending", "Pending payment confirmation", "Customer reported payment · awaiting Hub confirmation", Wallet],
+    ["paid", "Paid", "Paid", "Payments confirmed in Hub", BadgeCheck],
 ] as const;
 export type Queue = typeof tabs[number][0];
 export type Owner = "all" | "yours" | "team" | "waiting";
@@ -193,14 +196,14 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
             {summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
-            {tabs.map(([key,label,Icon]) => {
+            {tabs.map(([key,short,label,hint,Icon]) => {
                 if (!allowed && (key === "returning" || key === "paid" || key === "pending")) return null;
                 const n = counts[key];
                 const display = n == null ? "–" : n > 999 ? "999+" : key === "paid" && payments.more ? n + "+" : n;
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
-                    title={key === "returning" ? "Previous Hub buyers · read and unread chats" : key === "attention" ? "Unread chats that need you and follow-ups due" : key === "all" ? "All chats, everyone" : undefined}
+                    title={hint}
                     aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
-                    <span><Icon/>{display}</span>{label}
+                    <span><Icon/>{display}</span>{short}
                 </button>;
             })}
         </nav>
@@ -210,8 +213,8 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
 const handlers = [
     ["ai","Neema","Handled by Neema"],
     ["yours","Me","Assigned to me"],
-    ["team","Colleagues","Assigned to another staff member"],
-    ["waiting","Waiting","In human mode, awaiting assignment"],
+    ["team","Team","Assigned to another staff member"],
+    ["waiting","Wait","In human mode, awaiting assignment"],
 ] as const;
 
 export function OwnerFilters({value, onChange}: {
@@ -220,7 +223,7 @@ export function OwnerFilters({value, onChange}: {
     return <div role="group" aria-label="Handling the conversation" className={s.owner}>
         {handlers.map(([key,label,hint])=>
             <button key={key} data-handler={key} aria-pressed={value===key} onClick={()=>onChange(value===key ? "all" : key)}
-                title={hint}>
+                aria-label={label + " · " + hint} title={hint}>
                 {label}
             </button>)}
     </div>;
