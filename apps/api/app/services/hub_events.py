@@ -39,7 +39,7 @@ ESCALATE = {"order.delayed", "payment.partial", "refund.requested"}
 # Mirror the state, send the customer nothing. Confirmation is an internal
 # milestone — the buyer already got the thank-you when they paid, and a second
 # ping saying "confirmed" reads as a duplicate.
-QUIET = {"order.confirmed", "order.cancelled"}
+QUIET = {"order.confirmed", "order.cancelled", "order.completed"}
 
 DEFER_ZSET = "hubevents:deferred"
 LEADER_KEY = "hubevents:leader"
@@ -261,6 +261,8 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
     quiet-hours deferral and the one-thank-you-per-order guard are ITS
     records, not Redis keys that a failed send would leave burned."""
     from app.services import messaging as svc
+    if event.get("status") == "completed":
+        return {"handled": True, "sent": "notified_human", "reason": "order closed"}
     if event.get("type") == "order.shipped" and not event.get("_order_link"):
         # the customer's own durable order page rides the shipping news
         link = await _order_link_for(db, event)
@@ -284,7 +286,8 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
     # The tailor's call-back: six days after delivery, ask how it fits. Planned
     # here (whatever send mode the delivery news itself takes) and executed by
     # the initiative scheduler with its own window/quiet-hour rules.
-    if event.get("type") == "order.delivered":
+    if (event.get("type") == "order.delivered" and not event.get("_polled")
+            and event.get("status") != "completed"):
         try:
             await _plan_fit_check(db, redis, conv, event)
         except Exception:
@@ -532,7 +535,7 @@ def _older(when, value: str, seen: dict | None, rank: dict) -> bool:
     return a is not None and b is not None and a < b
 
 
-async def _order_rows(db, event: dict) -> list:
+async def _order_rows(db, event: dict, *, lock: bool = False) -> list:
     """Neema's order records this event names — by the hub's order id, and by
     its number."""
     from sqlalchemy import or_
@@ -546,8 +549,10 @@ async def _order_rows(db, event: dict) -> list:
         conds.append(OrderEvent.hub_order_number == number)
     if not conds:
         return []
-    return list((await db.execute(
-        select(OrderEvent).where(or_(*conds)).order_by(OrderEvent.created_at.asc()))).scalars().all())
+    query = select(OrderEvent).where(or_(*conds)).order_by(OrderEvent.created_at.asc(), OrderEvent.id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list((await db.execute(query)).scalars().all())
 
 
 def match_order(rows: list, event: dict) -> tuple[str, object]:
@@ -561,7 +566,9 @@ def match_order(rows: list, event: dict) -> tuple[str, object]:
     hub_id = event.get("hub_order_id")
     if hub_id:
         mine = [r for r in rows if r.hub_order_id == hub_id]
-        if not mine or len(ids) > 1:
+        number = str(event.get("order_number") or "").strip()
+        if (not mine or len(ids) > 1 or
+                (number and any(r.hub_order_number != number for r in mine))):
             return "ambiguous", None
         rows = mine
     elif len(ids) != 1:
@@ -594,12 +601,12 @@ async def apply_order_state(db, event: dict) -> dict:
     if not number and not event.get("hub_order_id"):
         return out
     try:
-        rows = await _order_rows(db, event)
+        rows = await _order_rows(db, event, lock=True)
     except Exception:
         _log.warning("could not read the order for %s", number or event.get("hub_order_id"), exc_info=True)
         return out
     out["match"], out["order"] = match_order(rows, event)
-    if out["match"] == "ambiguous":
+    if out["match"] != "exact":
         return out                       # which order is it? nothing is written on a guess
     when = occurred_at(event)
     now = datetime.now(timezone.utc)
@@ -613,6 +620,8 @@ async def apply_order_state(db, event: dict) -> dict:
     _prev = _prev or (getattr(_first, "hub_payment_status", None) if _first is not None else None)
     out["paid_before"] = _PAY_RANK.get(str(_prev or "").lower(), 0) >= 2
     for r in rows:
+        if r.hub_order_id != out["order"].hub_order_id:
+            continue
         st = dict(r.state or {})
         seen = dict(st.get("hub_seen") or {})
         touched = False
@@ -620,7 +629,8 @@ async def apply_order_state(db, event: dict) -> dict:
             val = event.get(key) or (own_val if dim == own_dim else None)
             if not val:
                 continue
-            if _older(when, val, seen.get(dim), rank):
+            regresses_closed = dim == "status" and r.hub_status == "completed" and val not in {"completed", "refunded"}
+            if regresses_closed or _older(when, val, seen.get(dim), rank):
                 if dim == own_dim:
                     out["stale"] = True
                 continue
@@ -651,16 +661,14 @@ async def apply_order_state(db, event: dict) -> dict:
             pass
         out["mirrored"] = False
         return out
-    if not out["stale"] and (
-            event.get("type") == "order.delivered"
+    if out["match"] == "exact" and not out["stale"] and (
+            event.get("type") == "order.delivered" or event.get("delivered_at")
             or str(event.get("fulfillment_status") or "").lower() == "delivered"):
         from app.models.order_event import OrderEvent
-        conds = []
-        if event.get("hub_order_id"):
-            conds.append(OrderEvent.hub_order_id == event["hub_order_id"])
-        if number:
-            conds.append(OrderEvent.hub_order_number == number)
-        await _stamp_delivered(conds, event)
+        matched = out["order"]
+        await _stamp_delivered(
+            [OrderEvent.hub_order_id == matched.hub_order_id,
+             OrderEvent.hub_order_number == matched.hub_order_number], event)
     return out
 
 
@@ -799,22 +807,30 @@ async def _stamp_delivered(conds: list, event: dict) -> None:
     a later event. The 14-day repair window is counted from it
     (services/repair_window). Its own session; never raises."""
     try:
-        from sqlalchemy import or_, select
+        from sqlalchemy import select
         from sqlalchemy.orm.attributes import flag_modified
         from app.database import AsyncSessionLocal
         from app.models.order_event import OrderEvent
         from app.services.repair_window import _parse
-        when = (_parse(event.get("delivered_at")) or _parse(event.get("occurred_at"))
-                or datetime.now(timezone.utc))
+        from app.services.repair_window import hub_receipt_date
+        exact = hub_receipt_date(event)
+        when = exact
+        if when is None and not event.get("_polled") and event.get("status") != "completed":
+            when = _parse(event.get("occurred_at")) if event.get("type") == "order.delivered" else None
+        if when is None:
+            return
         async with AsyncSessionLocal() as db2:
-            rows = (await db2.execute(select(OrderEvent).where(or_(*conds)))).scalars().all()
+            rows = (await db2.execute(select(OrderEvent).where(*conds).with_for_update())).scalars().all()
             changed = False
             for r in rows:
                 st = dict(r.state or {})
-                if st.get("delivered_at"):
+                updated = dict(st)
+                updated.setdefault("delivered_at", when.isoformat(timespec="seconds"))
+                if exact is not None:
+                    updated.setdefault("customer_received_at", exact.isoformat(timespec="seconds"))
+                if updated == st:
                     continue
-                st["delivered_at"] = when.isoformat(timespec="seconds")
-                r.state = st
+                r.state = updated
                 flag_modified(r, "state")
                 changed = True
             if changed:

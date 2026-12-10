@@ -2677,6 +2677,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             messages.insert(0, {"role": "user", "content": content})
 
     ctx = ToolContext(db=db, redis=redis, wa_id=key, channel=channel,
+                      public_comment=public_comment,
                       currency=currency, usd_rate=settings.usd_kes_rate,
                       market_locked=bool(loc.get("country_iso")),
                       seen_products=(product_sink if product_sink is not None else []),
@@ -2834,8 +2835,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         for call in resp.tool_calls:
             out = await run_tool(call.name, call.input, ctx)
             tool_log.append({"tool": call.name, "input": call.input, "out": out})
-            _log.info("agent tool %s(%s) -> %s", call.name, json.dumps(call.input)[:120],
-                      json.dumps(out)[:160])
+            if call.name == "check_order_status":
+                _log.info("agent tool check_order_status found=%s live=%s", out.get("found"), out.get("live"))
+            else:
+                _log.info("agent tool %s(%s) -> %s", call.name, json.dumps(call.input)[:120],
+                          json.dumps(out)[:160])
             # The Activity Log's per-turn trail: every tool call becomes a row
             # a human can read (owner's rule, 2026-08-19 — "every activity in
             # the interaction"). Real turns only — a read-only draft or scribe
@@ -2845,7 +2849,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                     from app.services import activity_trail
                     await activity_trail.record(db, channel=channel, contact=key,
                                                 tool=call.name, args=call.input,
-                                                out=out)
+                                                out=({k: v for k, v in out.items() if not k.endswith("_url")}
+                                                     if call.name == "check_order_status" else out))
                 except Exception:
                     pass
             results.append({

@@ -15,7 +15,7 @@ is what the writer is then told.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 REPAIR_DAYS = 14
 
@@ -59,6 +59,35 @@ def _parse(v) -> datetime | None:
         return _aware(datetime.fromisoformat(str(v).replace("Z", "+00:00")))
     except (TypeError, ValueError):
         return None
+
+
+EXCHANGE_DAYS = 14
+
+
+def hub_receipt_date(order: dict) -> datetime | None:
+    """Accept actual handover dates only, from the exact order's Hub record."""
+    events = order.get("status_history")
+    candidates = [order.get("collected_at"), order.get("delivered_at")]
+    if isinstance(events, list):
+        candidates.extend(e.get("created_at") for e in events if isinstance(e, dict)
+                          and e.get("to_status") in {"delivered", "collected"})
+    valid = []
+    for v in candidates:
+        try:
+            when = v if isinstance(v, datetime) else datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        except (ValueError, TypeError):
+            continue
+        if when.tzinfo is not None and when <= datetime.now(timezone.utc):
+            valid.append(when)
+    return min(valid, default=None)
+
+
+def exchange_window(received_at, *, now: datetime | None = None) -> str:
+    now = now or datetime.now(timezone.utc)
+    received = hub_receipt_date({"delivered_at": received_at})
+    if received is None or received > now:
+        return "unverified"
+    return "inside" if now - received <= timedelta(days=EXCHANGE_DAYS) else "outside"
 
 
 def reading(*, delivered_at=None, hub_status: str | None = None,

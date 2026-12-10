@@ -227,8 +227,8 @@ def test_code_composed_rows_send_their_draft_the_rest_are_composed(monkeypatch):
             _row("buying_follow_up", id="a2", conversation_id="c2", reason="They built a cart — Alb",
                  source="cart_recovery", dedupe_key="buying:c2")]
     act, db, sent, composed = _dispatcher(monkeypatch, rows, verdicts={})
-    async def unpaid(redis, action): return "unpaid"
-    monkeypatch.setattr("app.jobs.payment_followup.live_verdict", unpaid)
+    async def unpaid(db, conv, action): return "open", action.draft, "501"
+    monkeypatch.setattr("app.jobs.payment_followup.live_reminder", unpaid)
     recorded = []
     async def rec(job, conv, *, ref=None): recorded.append((job, ref))
     monkeypatch.setattr("app.services.recovery_results.record_send", rec)
@@ -242,24 +242,25 @@ def test_a_payment_reminder_never_chases_money_that_landed(monkeypatch):
     paid = _row("payment_reminder", id="a1", draft="reminder", dedupe_key="payment:501")
     unknown = _row("payment_reminder", id="a2", conversation_id="c2", draft="reminder", dedupe_key="payment:502")
     act, db, sent, _ = _dispatcher(monkeypatch, [paid, unknown], verdicts={})
-    async def verdict(redis, action):
-        return {"payment:501": "paid", "payment:502": "unknown"}[action.dedupe_key]
-    monkeypatch.setattr("app.jobs.payment_followup.live_verdict", verdict)
+    async def verdict(db, conv, action):
+        return {"payment:501": "closed", "payment:502": "unknown"}[action.dedupe_key], None, None
+    monkeypatch.setattr("app.jobs.payment_followup.live_reminder", verdict)
     assert asyncio.run(act.process_due(db, None, now=now)) == 0 and sent == []
-    assert paid.status == "vetoed" and "paid — nothing to remind" in paid.reason
+    assert paid.status == "vetoed" and "nothing payable to remind" in paid.reason
     assert unknown.status == "planned" and unknown.due_at > now
 
 
-def test_live_verdict_reads_every_order_in_the_reminder(monkeypatch):
+def test_payment_reminder_state_requires_an_open_unpaid_order():
     from app.jobs import payment_followup as pf
-    statuses = {501: {"payment_status": "paid"}, 502: {"payment_status": "unpaid"}, 503: None}
-    async def fetch(oid, redis=None): return statuses[oid]
-    monkeypatch.setattr("app.core.hub_client.fetch_order_status", fetch)
-    row = lambda key: types.SimpleNamespace(dedupe_key=key)   # noqa: E731
-    assert asyncio.run(pf.live_verdict(None, row("payment:501"))) == "paid"
-    assert asyncio.run(pf.live_verdict(None, row("payment:501,502"))) == "unpaid"
-    assert asyncio.run(pf.live_verdict(None, row("payment:501,503"))) == "unknown"
-    assert asyncio.run(pf.live_verdict(None, row("buying:x"))) == "unpaid"
+
+    assert pf.reminder_state({"payment_status": "unpaid"}) == "open"
+    assert pf.reminder_state({"payment_status": "paid"}) == "closed"
+    assert pf.reminder_state({"status": "completed", "payment_status": "pending"}) == "closed"
+    assert pf.reminder_state({"fulfillment_status": "delivered", "payment_status": "pending"}) == "closed"
+    assert pf.reminder_state({"payment_status": "deposit"}) == "closed"
+    assert pf.reminder_state({"status": "cancelled", "payment_status": "pending"}) == "closed"
+    assert pf.reminder_state(None) == "unknown"
+    assert pf.reminder_state({"status": "processing"}) == "unknown"
 
 
 # ── C. planners, not senders ─────────────────────────────────────────────────

@@ -525,3 +525,46 @@ def test_prompt_measures_from_the_hub_and_offers_ready_made_first():
     # looks, and same-day collection is only promised once confirmed.
     assert "collect at the shop or have sent the same day" in flat
     assert "never a wait and never a downgrade" in flat
+
+
+
+def test_exchange_clock_uses_receipt_and_includes_exact_day_fourteen():
+    from app.services.repair_window import exchange_window, hub_receipt_date
+
+    received = datetime(2026, 1, 8, 17, tzinfo=timezone.utc)
+    assert hub_receipt_date({"created_at": received, "completed_at": received}) is None
+    assert hub_receipt_date({"status_history": [{"to_status": "delivered", "created_at": received}]}) == received
+    assert hub_receipt_date({"collected_at": received}) == received
+    assert exchange_window(received, now=received + timedelta(days=14)) == "inside"
+    assert exchange_window(received, now=received + timedelta(days=14, seconds=1)) == "outside"
+    assert exchange_window(None, now=received) == "unverified"
+    assert exchange_window(received.replace(tzinfo=None), now=received) == "unverified"
+    assert exchange_window(received + timedelta(seconds=1), now=received) == "unverified"
+
+
+def test_exchange_review_distinguishes_eligibility_from_approval():
+    from app.agent.review import exchange_findings
+
+    eligible = [{"tool": "check_order_status", "out": {"exchange_window": "inside"}}]
+    assert not exchange_findings("Your purchase is non-refundable. Our team can check a same-value exchange.", [])
+    assert exchange_findings("We will issue a refund.", eligible)
+    assert exchange_findings("Your exchange is approved.", eligible)
+    assert not exchange_findings("You are within the exchange window. Our team can check a swap.", eligible)
+    assert exchange_findings("Your return window has closed.", [])
+    assert not exchange_findings("Your return window has closed.", [
+        {"tool": "check_order_status", "out": {"exchange_window": "outside"}}])
+
+
+
+def test_a_complete_order_or_an_old_status_is_not_payment_confirmation():
+    from app.agent.review import paid_ack_without_source, status_without_source
+
+    closed = {"tool": "check_order_status", "out": {"live": True, "status": "completed", "payment_status": "pending"}}
+    assert paid_ack_without_source("Thanks, your payment is confirmed.", [closed])
+    offline = {"tool": "check_order_status", "out": {"live": False,
+               "last_confirmed_order_status": {"status": "delivered", "as_of": "2026-12-08T17:33:00Z"}}}
+    assert status_without_source("Your order was delivered.", [offline], [])
+    assert not status_without_source("When last confirmed on 8 December, your order was delivered.", [offline], [])
+    assert paid_ack_without_source("Thanks, your payment is confirmed.", [offline])
+    closed["out"]["payment_status"] = "paid"
+    assert not paid_ack_without_source("Thanks, your payment is confirmed.", [closed])

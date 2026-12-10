@@ -162,3 +162,18 @@ def test_unpaid_order_shows_products_without_implying_staff_approval():
         "products": ["1 × Tray"], "fulfillment": "Processing"}
     data["payment_status"] = "cancelled"
     assert review._review_detail(data, 42, "BH-42") == {"review_state": "cancelled"}
+
+
+
+def test_completed_with_staff_approval_stays_in_paid_history():
+    data = {**order(), "status": "completed", "delivered_at": "2026-01-08T18:00:00+03:00"}
+    detail = review._review_detail(data, 42, "BH-42")
+    assert "review_state" not in detail
+    assert detail["completion_confirmed"] is True
+    assert detail["delivered_at"] == "2026-01-08T18:00:00+03:00"
+
+
+def test_completed_with_unverified_payment_is_an_exception():
+    data = {**order(), "status": "completed", "payment_status": "pending"}
+    assert review._review_detail(data, 42, "BH-42") == {
+        "review_state": "closed_unverified", "fulfillment": "Completed"}

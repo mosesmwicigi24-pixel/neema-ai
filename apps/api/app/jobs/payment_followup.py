@@ -91,6 +91,22 @@ def is_paid(status: str | None) -> bool:
     return s in PAID_STATES
 
 
+_REMINDER_STOP = {"delivered", "completed", "collected", "fulfilled", "cancelled", "canceled",
+                  "refunded", "void", "partial", "partially_paid", "deposit"}
+_REMINDER_OPEN = {"pending", "unpaid"}
+
+
+def reminder_state(live: dict | None) -> str:
+    if not live:
+        return "unknown"
+    payment = str(live.get("payment_status") or "").strip().lower()
+    states = {str(live.get(key) or "").strip().lower()
+              for key in ("status", "fulfillment_status", "payment_status")}
+    if states & _REMINDER_STOP or is_paid(payment):
+        return "closed"
+    return "open" if payment in _REMINDER_OPEN else "unknown"
+
+
 async def _make_redis():
     import redis.asyncio as aioredis
     try:
@@ -165,15 +181,15 @@ async def find_unpaid(db, redis=None) -> list[dict]:
             live = None
         if live is None:
             continue                                   # can't confirm → say nothing
-        from app.services.insights import CANCELLED_STATES as _dead
-        if str(live.get("status") or "").strip().lower() in _dead \
-                or str(live.get("payment_status") or "").strip().lower() in _dead \
-                or str(o.hub_status or "").strip().lower() in _dead:
-            continue                                   # cancelled: nothing is owed, nothing is chased
+        if o.hub_status in _REMINDER_STOP or o.hub_fulfillment_status in _REMINDER_STOP:
+            continue
+        if live.get("order_number") and live["order_number"] != o.hub_order_number:
+            continue
         if is_paid(live.get("payment_status")):
             # Reconcile quietly: they paid, our mirror just hadn't caught up.
             o.payment_status = "paid"
             await db.commit()
+        if reminder_state(live) != "open":
             continue
         conv, recipient = await _conversation_for(db, o)
         if conv is None or recipient is None \
@@ -331,26 +347,49 @@ async def _handle(redis, group: dict, *, send: bool, write: bool = True) -> dict
     return res
 
 
-async def live_verdict(redis, action) -> str:
-    """At send time: 'paid' when every order in the reminder is settled on
-    the hub (nothing to remind), 'unknown' when the hub cannot say for one of
-    them (we say nothing on a guess), else 'unpaid'."""
-    key = getattr(action, "dedupe_key", "") or ""
-    ids = [i for i in key.split(":", 1)[-1].split(",") if i.strip().isdigit()] if key.startswith("payment:") else []
-    if not ids:
-        return "unpaid"
+async def live_reminder(db, conv, action) -> tuple[str, str | None, str | None]:
+    """Recheck every order before a reminder. Rebuild mixed messages from the
+    remaining orders, preserving a vetted draft when every order is open."""
+    key = action.dedupe_key or ""
+    ids = key.removeprefix("payment:").split(",") if key.startswith("payment:") else []
+    if not ids or not all(i.isascii() and i.isdigit() and 0 < len(i) <= 19 for i in ids):
+        return "unknown", None, None
     from app.core import hub_client
-    paid = 0
+    from app.models.user import User
+
+    ids = list(dict.fromkeys(int(i) for i in ids))
+    rows = (await db.scalars(select(OrderEvent).where(OrderEvent.hub_order_id.in_(ids)))).all()
+    eligible = []
     for oid in ids:
+        # Older records can mirror one checkout more than once. Prefer the
+        # newest row that is still bound to the conversation being messaged.
+        owned = [o for o in rows if o.hub_order_id == oid and (
+            (o.person_id is not None and o.person_id == conv.person_id)
+            or (o.person_id is None and conv.channel == "whatsapp" and o.wa_id == conv.wa_id))]
+        if not owned:
+            return "unknown", None, None
+        order = max(owned, key=lambda o: o.created_at)
+        if is_paid(order.payment_status) or order.hub_status in _REMINDER_STOP \
+                or order.hub_fulfillment_status in _REMINDER_STOP:
+            continue
         try:
-            live = await hub_client.fetch_order_status(int(oid), redis)
+            live = await hub_client.fetch_order_status(oid)  # bypass Redis for the send decision
         except Exception:
-            live = None
-        if live is None:
-            return "unknown"
-        if is_paid(live.get("payment_status")):
-            paid += 1
-    return "paid" if paid == len(ids) else "unpaid"
+            return "unknown", None, None
+        if live and live.get("order_number") and live["order_number"] != order.hub_order_number:
+            return "unknown", None, None
+        state = reminder_state(live)
+        if state == "unknown":
+            return "unknown", None, None
+        if state == "open" and customer_link(order) and not (order.state or {}).get("link_held"):
+            eligible.append(order)
+    if not eligible:
+        return "closed", None, None
+    reference = ",".join(str(o.hub_order_id) for o in eligible)
+    if len(eligible) == len(ids) and action.draft:
+        return "open", action.draft, reference
+    name = await db.scalar(select(User.name).where(User.wa_id == (conv.wa_id or conv.external_id)))
+    return "open", compose_many(eligible, name), reference
 
 
 async def run(send: bool, ignore_quiet_hours: bool = False, *, redis=None,

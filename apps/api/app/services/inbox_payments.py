@@ -15,6 +15,7 @@ from app.models.conversation import Conversation
 from app.models.deal import Deal
 from app.models.message import Message
 from app.models.order_event import OrderEvent
+from app.services.repair_window import hub_receipt_date
 
 log = logging.getLogger(__name__)
 BATCH = 8
@@ -112,6 +113,11 @@ def _order_fields(order):
         state = "dispatched"
     if state in states:
         extra["fulfillment"] = states[state]
+    received = hub_receipt_date(order)
+    if received:
+        extra["delivered_at"] = received.isoformat()
+    if state == "completed" and received:
+        extra["completion_confirmed"] = True
     return extra
 
 
@@ -126,7 +132,15 @@ def _review_detail(order, oid, number):
         result = _confirmed_credit(order, oid, partial=True)
     if result:
         result.update(_desk_fields(order))
-    elif order.get("payment_status") in {"pending", "unpaid"}:
+    if (order.get("status") in {"delivered", "completed"}
+            or order.get("fulfillment_status") in {"delivered", "collected"}):
+        if not result or result.get("review_state") == "partial":
+            # Closing fulfilment does not grant financial approval. This is
+            # a staff exception, rather than an actionable collection claim.
+            return {**(result or _order_fields(order)), "review_state": "closed_unverified"}
+    if result:
+        return result
+    if order.get("payment_status") in {"pending", "unpaid"}:
         result = {"review_state": "awaiting", **_order_fields(order)}
         currency, amount = order.get("currency_code"), order.get("total_amount")
         if amount is not None and re.fullmatch("[A-Z]{3}", currency or ""):
@@ -147,6 +161,7 @@ async def invalidate_order(redis, order):
         await redis.delete("inbox:approval:v1:" + suffix)
         await redis.delete("inbox:review:v2:" + suffix)
         await redis.delete(_SCAN + ":order:" + suffix)
+        await redis.delete(f"hub:order:{order.hub_order_id}")
     except Exception:
         log.warning("Inbox payment cache invalidation failed; refresh on expiry")
 
@@ -437,17 +452,37 @@ async def payment_page(db, redis, before, verify):
         incomplete |= missing
         if evidence and not evidence.get("review_state"):
             paid[oid] = dict(conversation_id=str(cid), person=person, order=number, hub_id=oid, **evidence)
+    # A Hub outage cannot turn a verified closed fulfilment into a payment
+    # collection task. Preserve only the last observed fulfilment label, never
+    # a payment decision, and only for the same linked order.
+    missing_targets = {oid for oid in targets & linked.keys() if oid not in checks or checks[oid][4]}
+    last_closed = {}
+    if missing_targets:
+        rows = await db.execute(select(o.hub_order_id, o.hub_order_number, o.hub_status)
+                                .where(o.hub_order_id.in_(missing_targets),
+                                       o.hub_status.in_(("delivered", "completed"))))
+        for oid, number, status in rows.all():
+            if linked[oid][0] == number and (oid not in last_closed or status == "completed"):
+                last_closed[oid] = status.title()
     unresolved = []
     for claim in items:
         oid = claim.get("hub_id")
         if oid not in checks:
-            if oid:
+            if oid in last_closed and str(linked[oid][2] or linked[oid][1]) == claim["person"] \
+                    and linked[oid][0] == claim["reference"]:
+                claim.update(review_state="closed_unverified", fulfillment=last_closed[oid], last_known=True)
+            elif oid:
                 claim["review_state"] = "unavailable"
             unresolved.append(claim)
             continue
         number, cid, person, evidence, missing = checks[oid]
-        if person != claim["person"] or number != claim["reference"] or missing:
+        if person != claim["person"] or number != claim["reference"]:
             claim["review_state"] = "unavailable"
+        elif missing:
+            if oid in last_closed:
+                claim.update(review_state="closed_unverified", fulfillment=last_closed[oid], last_known=True)
+            else:
+                claim["review_state"] = "unavailable"
         elif oid in paid:
             # Keep the actual claim in its original thread for audit and unlink.
             paid[oid].setdefault("reports", []).append(claim)

@@ -239,6 +239,15 @@ def test_reconcile_without_history_page_or_matching_timestamp(env, world, monkey
                 rows = await page()
                 assert not any(r.get("order") == "BH-42" for r in rows)
                 assert [r["review_state"] for r in rows if r.get("reference") == "BH-42"] == [state, state]
+            row.hub_status = "completed"
+            await db.commit()
+            hub.clear()
+            hub.update(down=True)
+            await review.invalidate_order(cache, row)
+            rows = await page()
+            closed = [r for r in rows if r.get("reference") == "BH-42"]
+            assert len(closed) == 2
+            assert all(r["review_state"] == "closed_unverified" and r["last_known"] for r in closed)
             await db.execute(sa.text("""UPDATE agents SET custom_permissions='["view_orders","view_conversations"]'
                                         WHERE id=:id"""), {"id": staff.id})
             with pytest.raises(HTTPException) as exc:

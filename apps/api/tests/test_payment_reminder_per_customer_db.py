@@ -54,7 +54,8 @@ def pay(fresh_db, monkeypatch):  # noqa: F811
     hub_states: dict = {}
 
     async def status(order_id, redis=None):
-        return {"payment_status": hub_states.get(order_id, "unpaid")}
+        state = hub_states.get(order_id, "unpaid")
+        return state if isinstance(state, dict) else {"payment_status": state}
     monkeypatch.setattr(hub_client, "fetch_order_status", status)
 
     sent = []
@@ -183,3 +184,18 @@ def test_a_dry_run_composes_one_message_and_claims_nothing(pay):
     assert pay["sent"] == [] and not r.kv
     assert out["would_send"] == 1 and len(out["samples"]) == 1
     assert "BH-941" in out["samples"][0]["text"] and "BH-942" in out["samples"][0]["text"]
+
+
+
+def test_a_completed_order_drops_from_the_already_queued_group(pay):
+    from app.jobs import payment_followup as pf
+    _seed(pay["maker"], {ONE_WA: "Grace"},
+          [(ONE_WA, 951, "BH-951", 4500, "KES", 3),
+           (ONE_WA, 952, "BH-952", 9000, "KES", 3)])
+    redis = FakeRedis()
+    run(pf.run(send=True, redis=redis))
+    pay["hub"][952] = {"status": "completed", "payment_status": "pending"}
+    assert _deliver(pay, redis) == 1
+    to, text = pay["sent"][0]
+    assert to == ONE_WA and "BH-951" in text and "https://pay.example/951" in text
+    assert "BH-952" not in text and "https://pay.example/952" not in text

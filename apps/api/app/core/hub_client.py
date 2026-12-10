@@ -990,10 +990,16 @@ async def fetch_order_status(order_id: int, redis=None) -> dict | None:
         # tolerate a {"data": {...}} or bare-object shape too.
         o = body.get("order") or body.get("data") or body
 
+    from app.services.repair_window import hub_receipt_date
+    if not isinstance(o, dict) or str(o.get("id")) != str(order_id) or not o.get("order_number"):
+        return None
+    received = hub_receipt_date(o)
     status = {
         "order_id": order_id,
         "order_number": o.get("order_number"),
         "status": o.get("status"),
+        "hub_customer_id": o.get("customer_id"),
+        "delivered_at": received.isoformat() if received else None,
         "payment_status": o.get("payment_status"),
         "fulfillment_status": o.get("fulfillment_status") or o.get("fulfilment_status"),
         "total_amount": o.get("total_amount") or o.get("total"),

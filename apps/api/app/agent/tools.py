@@ -74,6 +74,7 @@ class ToolContext:
     # The message being answered — one of the places a removal's quote may be
     # found (the stored record is the other).
     customer_words: tuple = ()
+    public_comment: bool = False
     # PHOTOS AND CARDS GO OUT WITH A REPLY THAT PASSED (audit H2). A live turn
     # sets this to a list: a tool that would send media queues the send here
     # and the turn delivers it once the reply has cleared the gate and the
@@ -282,12 +283,13 @@ TOOLS: list[dict] = [
     },
     {
         "name": "check_order_status",
-        "description": "Look up the live status of the customer's most recent order "
-                       "(payment + fulfilment). Call it to answer 'where's my order?', "
-                       "to VERIFY any payment claim in the SAME turn the customer says "
-                       "they've paid — never confirm payment without it — and before "
-                       "answering any complaint about an order.",
-        "input_schema": {"type": "object", "properties": {}},
+        "description": "Verify payment, delivery, receipt date, or exchange window for the customer's exact order. "
+                       "Pass the reference supplied by the customer. Ask which order when several match. "
+                       "Use this in private to VERIFY any payment claim. You must never confirm payment without it. "
+                       "Use it before answering an exchange request or an order complaint.",
+        "input_schema": {"type": "object", "properties": {
+            "order_number": {"type": "string", "description": "Exact order or receipt reference given by the customer"},
+        }},
     },
     {
         "name": "capture_customer",
@@ -2509,46 +2511,84 @@ async def _hand_failed_order_to_team(ctx: ToolContext, *, phone: str, why: str, 
         return False
 
 
+_ORDER_CODE = re.compile(r"\b[A-Z]{2,8}-(?:[A-Z0-9]+-)*[A-Z0-9]+\b", re.I)
+
+
 async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
-    # Orders are keyed on the customer's PHONE and stamped with their person — a
-    # Messenger/IG buyer's handle is a PSID, so look them up by either, or their
-    # own order comes back "not found".
-    from sqlalchemy import or_
-    phone, _name, person_id = await _order_identity(ctx)
-    conds = []
-    if person_id is not None:
-        conds.append(OrderEvent.person_id == person_id)
-    if phone:
-        conds.append(OrderEvent.wa_id == phone)
-    if not conds:
-        return {"found": False}
-    row = (await ctx.db.execute(
-        select(OrderEvent)
-        .where(or_(*conds), OrderEvent.hub_order_id.isnot(None))
-        .order_by(OrderEvent.created_at.desc()).limit(1)
-    )).scalar_one_or_none()
-    if row is None:
-        return {"found": False}
+    from sqlalchemy import func, or_
+    from app.core.phone import is_plausible_phone
+    from app.models.checkout_attempt import CheckoutAttempt
     from app.routers.order_link import customer_link
-    _held = (row.state or {}).get("link_held") if isinstance(row.state, dict) else None
-    out = {"found": True, "order_number": row.hub_order_number,
-           "payment_url": (None if _held else (customer_link(row) or None))}
-    if _held:
-        out["link_held"] = True
-        out["link_note"] = ("this order's total is not the one the customer accepted — give no link "
-                            "until they confirm the revised total (create_order releases it) or a "
-                            "colleague settles it")
+    from app.services.repair_window import exchange_window
+
+    if ctx.public_comment:
+        return {"found": False, "note": "Continue in private before sharing order details."}
+    explicit = {match.group().upper() for words in ctx.customer_words for match in _ORDER_CODE.finditer(words)
+                if any(c.isdigit() for c in match.group())}
+    arg = str(args.get("order_number") or "").strip().upper().removeprefix("#")
+    refs = explicit or ({arg} if arg else set())
+    clarify = {"found": False, "ambiguous": True,
+               "note": "Ask which order they mean or ask staff to verify it. Keep order details private until matched."}
+    if len(refs) > 1:
+        return clarify
+    own_attempts = select(CheckoutAttempt.hub_order_id).where(
+        CheckoutAttempt.channel == ctx.channel, CheckoutAttempt.store_key == ctx.wa_id,
+        CheckoutAttempt.state == _checkout.PLACED)
+    owners = [OrderEvent.hub_order_id.in_(own_attempts)]
+    if not ctx.wa_id.startswith("web_"):
+        _phone, _name, person_id = await _order_identity(ctx)
+        if person_id is not None:
+            owners.append(OrderEvent.person_id == person_id)
+        if ctx.channel == "whatsapp" and is_plausible_phone(ctx.wa_id):
+            owners.append((OrderEvent.wa_id == ctx.wa_id) & OrderEvent.person_id.is_(None))
+    query = select(OrderEvent).where(or_(*owners), OrderEvent.hub_order_id.isnot(None))
+    if refs:
+        ref = refs.pop()
+        number = func.upper(OrderEvent.hub_order_number) == ref
+        if ref.isascii() and ref.isdigit() and len(ref) <= 9:
+            number = or_(number, OrderEvent.hub_order_id == int(ref))
+        query = query.where(number)
+    rows = (await ctx.db.scalars(query.distinct(OrderEvent.hub_order_id)
+                                .order_by(OrderEvent.hub_order_id, OrderEvent.created_at.desc())
+                                .limit(2))).all()
+    if len(rows) != 1:
+        return clarify if rows or arg or explicit else {"found": False}
+    row = rows[0]
+    state = row.state or {}
+    if state.get("hub_customer_link_conflict"):
+        return clarify
     try:
         live = await hub_client.fetch_order_status(row.hub_order_id, ctx.redis)
-        if live:
-            out.update({k: live.get(k) for k in ("status", "payment_status", "fulfillment_status", "total_amount")})
-        else:
-            out["live"] = False
     except Exception:
-        out["live"] = False
-    if out.get("live") is False:
-        out["note"] = ("the hub did not answer just now — the order exists; say you will "
-                       "confirm its status shortly, never guess it")
+        live = None
+    if live and (live.get("order_number") != row.hub_order_number or (
+            state.get("hub_customer_id") and live.get("hub_customer_id") and
+            str(state["hub_customer_id"]) != str(live["hub_customer_id"]))):
+        return clarify
+    out = {"found": True, "order_number": row.hub_order_number, "live": bool(live),
+           "payment_url": None, "exchange_window": "unverified"}
+    if live:
+        out.update({k: live.get(k) for k in ("status", "payment_status", "fulfillment_status",
+                                               "total_amount", "currency_code")})
+        received = live.get("delivered_at") or state.get("customer_received_at")
+        window = exchange_window(received)
+        if window != "unverified":
+            out.update(received_at=received, exchange_window=window)
+        status, fulfillment, payment = (live.get(k) for k in ("status", "fulfillment_status", "payment_status"))
+        closed = status in {"delivered", "completed", "cancelled", "refunded"} or fulfillment == "delivered"
+        if not closed and payment in {"pending", "unpaid"} and not state.get("link_held"):
+            out["payment_url"] = customer_link(row) or None
+        if (closed or payment == "paid") and row.hub_public_url:
+            out["receipt_url"] = customer_link(row)
+    else:
+        seen = (state.get("hub_seen") or {}).get("status") or {}
+        if row.hub_status in {"delivered", "completed"} and seen.get("occurred") and seen.get("at"):
+            out["last_confirmed_order_status"] = {"status": row.hub_status, "as_of": seen["at"]}
+        out["note"] = ("Current status unavailable. Say when any earlier status was last confirmed. "
+                       "Ask the team to verify current progress, payment or exchange eligibility.")
+    if state.get("link_held"):
+        out["link_held"] = True
+        out["link_note"] = "Keep the payment link held until the accepted total is verified."
     try:
         # when it was delivered, from our own record of the hub's event — the
         # date the 14-day repair window is counted from (decision D5)

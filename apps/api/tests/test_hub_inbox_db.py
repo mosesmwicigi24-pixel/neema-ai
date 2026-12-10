@@ -895,3 +895,17 @@ def test_payment_event_expires_only_its_own_review_evidence_after_commit(rig):
     _post(rig, _paid(1))
     assert rig.redis.kv["inbox:approval:v1:1:WA-1"] == "fresh"
     assert len(rig.wa.sent) == 1
+
+
+
+def test_legacy_delivered_then_completed_wire_id_keeps_both_steps_silent_at_closure(rig):
+    _order(rig, 1, "WA-1")
+    delivery = _hub_event(1, "order.delivered", payment_status="paid", status="delivered")
+    _post(rig, delivery)
+    count = len(rig.wa.sent)
+    status, result = _post(rig, {**delivery, "status": "completed"})
+    assert status == 200 and not result["duplicate"]
+    assert _order_row(rig, 1)[2] == "completed"
+    assert _inbox(rig)["hub:1:order.completed"][:3] == ("done", "applied", "none")
+    assert _post(rig, {**delivery, "status": "completed"})[1]["duplicate"]
+    assert len(rig.wa.sent) == count

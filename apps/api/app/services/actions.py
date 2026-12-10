@@ -205,6 +205,40 @@ async def upsert_follow_up(db, deal, *, due_at: datetime, kind: str,
                due_at=due_at, reason=reason, source="scribe", dedupe_key=key)
 
 
+async def order_send_check(db, conv, action) -> tuple[str, str | None, str | None]:
+    """Fresh order evidence for order-specific follow-ups, including a staff tap."""
+    if action.kind == "payment_reminder":
+        from app.jobs.payment_followup import live_reminder
+        return await live_reminder(db, conv, action)
+    if action.kind != "fit_check" or getattr(action, "source", None) != "hub":
+        return "open", getattr(action, "draft", None), None
+    from sqlalchemy import or_
+    from app.core.hub_client import fetch_order_status
+    from app.models.order_event import OrderEvent as O
+    number = (action.dedupe_key or "").removeprefix("care:")
+    owned = []
+    if conv.person_id is not None:
+        owned.append(O.person_id == conv.person_id)
+    if conv.channel == "whatsapp" and conv.wa_id:
+        owned.append((O.person_id.is_(None)) & (O.wa_id == conv.wa_id))
+    if not number or not owned:
+        return "unknown", None, None
+    rows = (await db.scalars(select(O).where(O.hub_order_number == number,
+                                            O.hub_order_id.isnot(None), or_(*owned)))).all()
+    if len({o.hub_order_id for o in rows}) != 1:
+        return "unknown", None, None
+    terminal = {"completed", "cancelled", "refunded"}
+    if any(o.hub_status in terminal for o in rows):
+        return "closed", None, None
+    try:
+        order = await fetch_order_status(rows[0].hub_order_id)
+    except Exception:
+        return "unknown", None, None
+    if not order or order.get("order_number") != number or not order.get("status"):
+        return "unknown", None, None
+    return ("closed" if order["status"] in terminal else "open"), action.draft, None
+
+
 async def withdraw_routine(db, conversation_id, *, why: str) -> int:
     """Veto this conversation's pending ROUTINE rows (quote nudges, Neema's own
     promise follow-ups): the customer or a colleague has moved the thread on.
@@ -895,15 +929,16 @@ async def process_due(db, redis, *, now: datetime | None = None, limit: int = 10
                     continue
             # A payment reminder never chases money that has landed: the hub is
             # re-read live at send time; an unconfirmable status waits a day.
-            if getattr(action, "kind", None) == "payment_reminder":
-                from app.jobs import payment_followup as _pay
-                verdict = await _pay.live_verdict(redis, action)
-                if verdict == "paid":
+            payment_draft, verified_payment_refs = None, None
+            order_kind = getattr(action, "kind", None)
+            if order_kind == "payment_reminder" or (order_kind == "fit_check" and getattr(action, "source", None) == "hub"):
+                verdict, payment_draft, verified_payment_refs = await order_send_check(db, conv, action)
+                if verdict == "closed":
                     if await claim(db, action, ("planned",), "vetoed"):
                         await finish(db, action, "vetoed",
-                                     reason=f"{action.reason or ''} [paid — nothing to remind]")
-                    ol.decision("actions", conv.channel, who, "suppress", "order paid",
-                                kind="payment_reminder", action=getattr(action, "id", None))
+                                     reason=f"{action.reason or ''} [nothing payable to remind]")
+                    ol.decision("actions", conv.channel, who, "suppress", "order settled or closed",
+                                kind=action.kind, action=getattr(action, "id", None))
                     continue
                 if verdict == "unknown":
                     from app.services.hub_events import next_morning_utc
@@ -911,7 +946,7 @@ async def process_due(db, redis, *, now: datetime | None = None, limit: int = 10
                     await db.commit()
                     ol.decision("actions", conv.channel, who, "defer",
                                 "hub status unconfirmable — not chasing on a guess",
-                                kind="payment_reminder", action=getattr(action, "id", None))
+                                kind=action.kind, action=getattr(action, "id", None))
                     continue
             # What the customer themselves said (Stage 3) — never shadowed:
             # "give me time / I'm comparing / I must ask the bishop" holds every
@@ -1049,7 +1084,8 @@ async def process_due(db, redis, *, now: datetime | None = None, limit: int = 10
             # code when it was planned — its figures can't drift; everything
             # else is composed now, into the open conversation.
             code_composed = getattr(action, "kind", None) in CODE_COMPOSED_KINDS
-            text = ((action.draft or "").strip() if code_composed else
+            saved_draft = payment_draft if order_kind == "payment_reminder" else getattr(action, "draft", None)
+            text = ((saved_draft or "").strip() if code_composed else
                     await _compose_follow_up(db, redis, conv, action.reason or "follow up"))
             if not text:
                 action.status = "failed"
@@ -1109,8 +1145,8 @@ async def process_due(db, redis, *, now: datetime | None = None, limit: int = 10
             if getattr(action, "source", None) in ("cart_recovery", "payment_followup"):
                 try:
                     from app.services.recovery_results import record_send
-                    await record_send(action.source, conv,
-                                      ref=(getattr(action, "dedupe_key", "") or "").split(":", 1)[-1])
+                    reference = verified_payment_refs or (getattr(action, "dedupe_key", "") or "").split(":", 1)[-1]
+                    await record_send(action.source, conv, ref=reference)
                 except Exception:
                     pass
             ol.decision("actions", conv.channel, who, "send", "planned action sent",

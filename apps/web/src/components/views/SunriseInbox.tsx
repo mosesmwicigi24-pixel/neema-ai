@@ -329,7 +329,8 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
     const name = row.name || "Customer";
     const ref = row.order || row.reference;
     const paid = !!row.order && !row.review_state;
-    const partial = row.review_state === "partial";
+    const partial = row.review_state === "partial"
+        || (row.review_state === "closed_unverified" && !!row.confirmed_amount);
     const closed = closedReport(row);
     const ItemIcon = paid ? ReceiptText : ref ? Package : ScanSearch;
     const StatusIcon = paid ? BadgeCheck : ref ? Clock3 : Link2;
@@ -368,7 +369,10 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
             </div>}
             <div className={s.hubState}>Hub status
                 <span data-state={paid ? "paid" : closed ? "closed" : "pending"}><StatusIcon size={13}/>{hubStatus(row)}</span>
-                {row.fulfillment && !closed && <span data-state="shipping"><Truck size={13}/>{row.fulfillment}</span>}
+                {row.fulfillment && (!closed || row.review_state === "closed_unverified") &&
+                    <span data-state="shipping"><Truck size={13}/>{row.last_known && "Last known · "}
+                        {row.completion_confirmed ? "Delivered · Completed" : row.fulfillment}</span>}
+                {row.delivered_at && <p>Received {stamp(row.delivered_at)}</p>}
             </div>
         </div>
         <div className={s.hubActions}>
@@ -427,7 +431,7 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
             <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
         {rows.map(renderRow)}
         {!paid && closed.length > 0 && <details className={s.closed}>
-            <summary>Cancelled and refunded reports ({closed.length})</summary>
+            <summary>Closed and exception reports ({closed.length})</summary>
             {closed.map(renderRow)}
         </details>}
     </div>;
