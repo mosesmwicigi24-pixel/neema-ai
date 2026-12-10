@@ -217,7 +217,9 @@
 .threadHead {
     display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;flex:none;
     padding:12px 16px;border-bottom:1px solid var(--line);container-type:normal;
+    background:linear-gradient(110deg,#fffdf9 0%,#f5faf7 100%);
 }
+:global(.dark) .threadHead {background:linear-gradient(110deg,#19283a 0%,#122c2d 100%)}
 .back {display:grid;place-items:center;width:36px;height:44px;flex:none;color:var(--ink)}
 .identity {flex:1 1 min(330px, calc(100% - 44px));min-width:0;display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:7px 12px}
 .contact,.facts,.contactLine {min-width:0;overflow-wrap:anywhere}
@@ -226,22 +228,50 @@
 .contactLine,.facts,.handler,.stage {display:flex;flex-wrap:wrap;align-items:center}
 .contactLine {gap:2px 9px;color:var(--muted-ink);font-size:13px;line-height:1.45;margin-top:2px}
 .contactLine span {font-weight:600}
-.contactLine bdi {font-variant-numeric:tabular-nums}
+.contactLine bdi {font-variant-numeric:tabular-nums;font-size:11.5px;font-weight:700;color:var(--ink)}
+.contactLine .icon {position:static;width:17px;height:17px;border:0}
+.avatarFlag {position:absolute;right:-3px;top:-3px;display:grid;place-items:center;width:22px;height:22px;border:2px solid var(--paper);border-radius:50%;background:var(--paper);font-size:15px;line-height:1}
+.neemaIcon {display:inline-block;flex:none;width:14px;height:14px;border-radius:4px;background:center/cover no-repeat url('/neema-agentic-icon.png')}
 .facts {color:var(--muted-ink);gap:3px 9px;font-size:11.5px;line-height:1.45;font-weight:550;max-width:100%}
 .identity .facts {grid-column:2}
+.identityMeta,.listIdentity {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 9px;min-width:0}
+.identityMeta .facts,.listIdentity .facts {display:contents}
+.identityMeta .customerName,.listIdentity .name {min-width:0;overflow-wrap:anywhere}
+.listIdentity {flex:1 1 auto}
 .handler,.stage {gap:4px;max-width:100%;flex-wrap:nowrap}
 .handler svg {flex:none}
 .handler[data-mine=true] {color:var(--amber);background:var(--peach);padding:2px 7px;border-radius:7px;font-weight:700}
 .stage {text-transform:capitalize;color:var(--muted-ink)}
 .stage::before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
 .stage:is([data-stage=qualified],[data-stage=won]) {color:var(--teal)}
+.focus .identityMeta .stage {padding:1px 6px;border-radius:6px;background:color-mix(in srgb,var(--teal) 9%,var(--paper));font-weight:700}
+.focus .identityMeta .country {color:var(--muted-ink)}
 .stage[data-stage=contacted]::before {background:#409bf2}
 .stage:is([data-stage=proposal],[data-stage=negotiation])::before {background:#9270f6}
 .stage[data-stage=lost]::before {background:#ef5757}
 .threadActions {display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px;flex:none;padding:6px 14px;background:var(--paper);border-top:1px solid var(--line)}
-.threadHead .more {color:var(--ink);border:1px solid var(--line);border-radius:12px;width:36px;height:36px;display:grid;place-items:center}
-.threadHead .more:hover {background:var(--subtle)}
-.threadActions:empty {display:none}
+.headerControls {display:flex;align-items:center;gap:4px;flex:none}
+.headerControls > button {min-height:44px;padding:0 7px;border-radius:10px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.headerControls > button svg {width:12px;height:12px}
+.headerControls .headerNote,.headerControls .headerIntercept,.headerControls .headerRelease {position:relative;isolation:isolate;background:transparent;border-color:transparent;box-shadow:none}
+.headerControls .headerNote {color:#17685d}
+.headerControls .headerIntercept {color:#352100}
+.headerControls .headerRelease {color:#7140a4}
+.headerControls .headerNote::before,.headerControls .headerIntercept::before,.headerControls .headerRelease::before {content:"";position:absolute;inset:6px 0;z-index:-1;border:1px solid;border-radius:8px}
+.headerControls .headerNote::before {background:#e8f3f1;border-color:#d0e7e2}
+.headerControls .headerIntercept::before {background:#ff9b0a;border-color:#e99008}
+.headerControls .headerRelease::before {background:#f3ebff;border-color:#e5d7fa}
+:global(.dark) .headerControls .headerIntercept {color:#2f1b00}
+:global(.dark) .headerControls .headerRelease {color:#e1c5ff}
+:global(.dark) .headerControls .headerNote {color:#a6eee0}
+:global(.dark) .headerControls .headerNote::before {background:#193d39;border-color:#28534b}
+:global(.dark) .headerControls .headerIntercept::before {background:#ffad27;border-color:#ffad27}
+:global(.dark) .headerControls .headerRelease::before {background:#352846;border-color:#543a6b}
+.headerMore {position:relative;flex:none}
+.headerMore .more {position:relative;isolation:isolate;color:var(--ink);border:0;border-radius:10px;width:44px;height:44px;display:grid;place-items:center;background:transparent}
+.headerMore .more::before {content:"";position:absolute;inset:6px;z-index:-1;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+.headerMore .more:hover::before,.headerMore .more[aria-expanded=true]::before {background:var(--subtle)}
+.headerControls button:focus-visible {outline:2px solid var(--teal);outline-offset:2px}
 .threadContext {display:flex;align-items:center;gap:5px;margin-left:auto}
 .contextAction {display:inline-flex;align-items:center;gap:5px;padding:0 7px;min-height:36px;border-radius:8px;color:var(--teal);font-size:12px;font-weight:700}
 .contextAction:hover,.contextAction[aria-expanded=true] {background:var(--subtle)}
@@ -250,7 +280,7 @@
 .activityColumn {width:clamp(240px,21vw,340px)}
 .profileHeading {display:flex;align-items:center;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--line);color:var(--ink)}
 .profileHeading h2 {display:flex;align-items:center;gap:7px;font-size:13px;font-weight:750}
-.threadMenu {position:absolute;right:0;top:calc(100% + 4px);z-index:40;width:14rem;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 10px 28px #001d1926;color:var(--ink)}
+.threadMenu {position:absolute;right:0;top:calc(100% + 4px);z-index:40;width:14rem;max-height:min(70dvh, 480px);overflow-y:auto;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 10px 28px #001d1926;color:var(--ink)}
 .threadMenu button {display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;min-height:36px;text-align:left;border-radius:7px;font-size:13px;font-weight:650}
 .threadMenu button:hover {background:var(--subtle)}
 .threadMenu [data-danger] {color:var(--danger,#b42332);border-top:1px solid var(--line)}
@@ -346,7 +376,7 @@ header.sunBar {
 
 /* Focus adapts to the thread width, including when the CRM is pinned. */
 .focus {container-name:focus}
-.focus .threadHead {align-items:center;gap:10px}
+.focus .threadHead {align-items:center;gap:6px}
 .focus .identity {flex:1 1 0;gap:5px 12px}
 .focus .identity .photo {grid-row:1/3}
 .focus .customerName {font-weight:750;letter-spacing:-.25px}
@@ -354,24 +384,33 @@ header.sunBar {
 .focus .stats span {display:grid;text-align:center;gap:3px;padding-inline:14px;flex:1 1 auto}
 .focus .stats span+span {border-left:1px solid var(--line)}
 .focus .stats b {font-size:14px;font-weight:750}
+.focus .stats .leadScore {background:color-mix(in srgb,var(--teal) 7%,var(--paper));border-radius:8px;color:var(--muted-ink)}
+.focus .stats .leadScore b {color:var(--ink)}
 .focus .threadActions button {font-family:inherit;font-weight:650}
 .focus .shortcut[aria-pressed=true] {background:var(--subtle);border-radius:8px}
 .focus .threadHead > .identity + div:not(.stats) {order:2}
 @container focus (min-width:740px) {
-    .threadHead {padding:16px 22px}
+    .threadHead {padding:9px 16px}
     .focus .stats {max-width:49%}
     .customerName {font-size:calc(17px - 2pt)}
 }
 @container focus (max-width:739px) {
     .focus .stats:not(:empty) {flex-basis:100%;padding-top:10px;border-top:1px solid var(--line);order:3}
     .focus .stats span {padding-inline:6px}
-    .focus .stats:has(span:only-child) {flex-basis:auto;order:0;border:0;padding-top:0}
+    .focus .stats.scoreStats:not(:empty) {flex-basis:auto;order:0;border:0;padding-top:0}
 }
 @container focus (max-width:480px) {
-    .focus .threadHead {padding:10px 8px;gap:9px 3px}
-    .focus .identity {gap:4px 9px}
-    .focus .stats:has(span:only-child) {flex-basis:100%;order:3;justify-content:flex-start;padding:0 0 0 4px}
-    .focus .stats span:only-child {display:flex;gap:7px;align-items:center}
+    .focus .threadHead {padding:5px 8px;gap:3px}
+    .focus .identity {gap:2px 7px;flex:1 0 calc(100% - 42px)}
+    .focus .identityMeta {gap:2px 6px}
+    .focus .identityMeta .facts,.focus .contactLine {line-height:1.2}
+    .focus .contactLine {margin-top:1px}
+    .focus .headerControls {margin-left:auto}
+    .focus .stats.scoreStats:not(:empty) {flex-basis:auto;order:1;justify-content:flex-start;padding:0 0 0 4px;margin-right:auto}
+    .focus .scoreStats span {display:flex;gap:7px;align-items:center}
+    .focus .salesStats {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 0}
+    .focus .salesStats span+span {border-left:0}
+    .focus .salesStats span:nth-child(even) {border-left:1px solid var(--line)}
     .focus .stats b {font-size:13px}
     .focus .threadActions {padding:4px 7px;gap:5px}
     .focus .threadActions button {min-height:39px;font-size:12px}
@@ -380,8 +419,13 @@ header.sunBar {
     .focus .threadActions {gap:3px;padding-inline:4px}
     .focus .threadActions button {font-size:11.5px}
     .focus .shortcut {padding-inline:3px}
-    .focus .threadHead .back,.focus .threadHead .more {width:30px}
+    .focus .threadHead .back {width:30px}
+    .focus .headerControls {gap:0}
+    .focus .headerControls > button {padding-inline:4px;gap:3px;font-size:11px}
     .focus .stats span {padding-inline:4px}
+    .focus .stats.scoreStats:not(:empty) {padding-left:0}
+    .focus .scoreStats span {gap:3px;font-size:10px}
+    .focus .stats b {font-size:12px}
 }
 .paymentStrip {flex:none;max-height:34%;overflow:auto;background:var(--paper);font-size:12px}
 .paymentStrip>button {width:100%;display:flex;align-items:center;gap:8px;padding:9px 14px;min-height:40px;text-align:left;font-weight:600;background:var(--peach);color:var(--amber)}

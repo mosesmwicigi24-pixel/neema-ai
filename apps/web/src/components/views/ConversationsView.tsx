@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { Activity, ArrowUpRight, MessageCircle, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, Hand, MessageCircle, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
@@ -3179,8 +3179,9 @@ export function ConversationsView({
                                 </div>
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center justify-between mb-0.5">
+                                        <div className={sunrise.listIdentity}>
                                         <span
-                                            className={`truncate ${sunrise.name}`}
+                                            className={sunrise.name}
                                             style={{
                                                 fontWeight: hasUnread ? 750 : 600,
                                                 color: "#1c2917",
@@ -3188,6 +3189,8 @@ export function ConversationsView({
                                         >
                                             {rowName}
                                         </span>
+                                        <CustomerFacts conversation={identities.get(conv.id) ?? conv} handler={chipConv} agent={currentAgentId}/>
+                                        </div>
                                         <span className="flex items-center gap-1.5 flex-shrink-0 ml-2">
                                             {hasUnread && (
                                                 <span aria-label={group.unread+" unread messages"} className="min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
@@ -3265,7 +3268,6 @@ export function ConversationsView({
                                                     </span>
                                                 );
                                             })}
-                                            <CustomerFacts conversation={identities.get(conv.id) ?? conv} handler={chipConv} agent={currentAgentId}/>
                                             {followUpDue && <span className={sunrise.due}>Follow-up due</span>}
                                             {paymentClaim && <span className={sunrise.claim}>Payment reported</span>}
                                             {rowState && (!paymentClaim || rowState !== "paid_claim") && (
@@ -3403,21 +3405,33 @@ export function ConversationsView({
                             <ThreadIdentity conversation={identities.get(activeConv.id) ?? activeConv} agent={currentAgentId}
                                 locked={convOwnedByOther && !canOverride}
                                 onProfile={profileDrawer ? showProfile : undefined}/>
-                            {/* More: the actions used least */}
-                                <div className="relative flex-shrink-0">
-                                    <button
-                                        onClick={() => setHeadMenu((v) => !v)}
-                                        aria-label="More actions"
-                                        aria-expanded={headMenu}
-                                        className={sunrise.more}
-                                    >
+                            <div className={sunrise.headerControls}>
+                                {canHandleConversations && (
+                                    <Btn small className={sunrise.headerNote} onClick={() => setNoteEditSignal(n => n + 1)} variant="secondary">
+                                        <StickyNote size={14} aria-hidden/> Note
+                                    </Btn>
+                                )}
+                                {activeConv.intercept_mode === "ai" && canHandleConversations && (
+                                    <Btn small className={sunrise.headerIntercept} disabled={!!convBusy}
+                                        onClick={() => intercept(activeConv.id)} variant="primary">
+                                        {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Hand size={14} aria-hidden/>} Intercept
+                                    </Btn>
+                                )}
+                                {activeConv.intercept_mode === "human" && (isOwner || adminHere) && (
+                                    <Btn small className={sunrise.headerRelease} disabled={!!convBusy}
+                                        onClick={() => release(activeConv.id)} variant="secondary">
+                                        {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "↩"} Release
+                                    </Btn>
+                                )}
+                                <div className={sunrise.headerMore}>
+                                    <button onClick={() => setHeadMenu(v => !v)} aria-label="More actions"
+                                        aria-expanded={headMenu} className={sunrise.more}>
                                         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                                             <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
                                         </svg>
                                     </button>
-                                    {headMenu && (
-                                        <>
-                                            <div className="fixed inset-0 z-30" onClick={() => setHeadMenu(false)} />
+                                    {headMenu && <>
+                                        <div className="fixed inset-0 z-30" onClick={() => setHeadMenu(false)} />
                                             <div className={sunrise.threadMenu} aria-label="Conversation actions">
                                                 {activeConv.channel !== "whatsapp" && (
                                                     <button
@@ -3441,6 +3455,21 @@ export function ConversationsView({
                                                             : "Open in the Page inbox"}
                                                     </button>
                                                 )}
+                                                {profileDrawer && <button onClick={() => {
+                                                    setHeadMenu(false); showProfile();
+                                                }}><UserRound size={15} aria-hidden/> Profile</button>}
+                                                {canActOnThisConv && activeConv.intercept_mode !== "paused" && <button disabled={!!convBusy} onClick={() => {
+                                                    setHeadMenu(false); pauseConv(activeConv.id);
+                                                }}><Pause size={15} aria-hidden/> Pause</button>}
+                                                {canActOnThisConv && activeConv.intercept_mode === "paused" && <button disabled={!!convBusy} onClick={() => {
+                                                    setHeadMenu(false); release(activeConv.id);
+                                                }}>▶ Resume</button>}
+                                                {activeConv.intercept_mode === "human" && !activeConv.assigned_agent_id && canHandleConversations && <button disabled={!!convBusy} onClick={() => {
+                                                    setHeadMenu(false); intercept(activeConv.id);
+                                                }}><Hand size={15} aria-hidden/> Pick up</button>}
+                                                {convOwnedByOther && canOverride && <button disabled={!!convBusy} onClick={() => {
+                                                    setHeadMenu(false); intercept(activeConv.id);
+                                                }}><Hand size={15} aria-hidden/> Take over</button>}
                                                 {canActOnThisConv && (
                                                     <button
                                                             onClick={() => { setHeadMenu(false); setTransferModal(true); }}>
@@ -3456,8 +3485,8 @@ export function ConversationsView({
                                                 {canHandleConversations && <button onClick={() => {
                                                     setHeadMenu(false); setNeemaTool({id:activeConv.id, mode:"answer"});
                                                 }}><MessageCircle size={15} aria-hidden/> Neema team answer</button>}
-                                                <button onClick={() => {
-                                                    setHeadMenu(false); setActivityLogOpen(true);
+                                                <button aria-expanded={activityLogOpen} onClick={() => {
+                                                    setHeadMenu(false); toggleActivity();
                                                 }}><Activity size={15} aria-hidden/> Activity log</button>
                                                 {isAdminOrSuper && (
                                                     <button data-danger
@@ -3466,138 +3495,13 @@ export function ConversationsView({
                                                     </button>
                                                 )}
                                             </div>
-                                        </>
-                                    )}
+                                    </>}
                                 </div>
+                            </div>
                             <SalesSummary key={JSON.stringify([activeConv.id, currentAgentId, canSeePayments, activeConv.person_id])}
                                 id={activeConv.id} allowed={canSeePayments} usePanel={!profileDrawer}
                                 panel={panelFacts?.id === activeConv.id ? panelFacts.facts : undefined}/>
                         </div>
-
-                        <div className={sunrise.threadActions}>
-                                {/* ── Note — any agent/admin, no ownership restriction */}
-                                {canHandleConversations && (
-                                    <Btn
-                                        key="note"
-                                        small
-                                        onClick={() => setNoteEditSignal((n) => n + 1)}
-                                        variant="secondary"
-                                    >
-                                        <StickyNote size={14} aria-hidden/> Note
-                                    </Btn>
-                                )}
-
-                                {/* ── Pause ──
-                                    Any agent/admin can pause unless another agent owns
-                                    it (regular agents blocked; admin/super can override). */}
-                                {activeConv.intercept_mode !== "paused" &&
-                                    canActOnThisConv && (
-                                        <Btn
-                                            key="pause"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                pauseConv(activeConv.id)
-                                            }
-                                            variant="secondary"
-                                        >
-                                            {convBusy === "pause" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Pause
-                                        </Btn>
-                                    )}
-
-                                {/* ── Resume — same rules as Pause */}
-                                {activeConv.intercept_mode === "paused" &&
-                                    canActOnThisConv && (
-                                        <Btn
-                                            key="resume"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                release(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "▶"} Resume
-                                        </Btn>
-                                    )}
-
-                                {/* ── Intercept ──
-                                    Any agent/admin can intercept an AI conv.
-                                    Not ownership-restricted — whoever picks it up owns it. */}
-                                {activeConv.intercept_mode === "ai" &&
-                                    canHandleConversations && (
-                                        <Btn
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                intercept(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : null} Intercept
-                                        </Btn>
-                                    )}
-                                {/* ── Pick up ──
-                                    Shown when conversation was auto-escalated (media received)
-                                    but not yet claimed by any agent. First one to click gets it. */}
-                                {activeConv.intercept_mode === "human" &&
-                                    !activeConv.assigned_agent_id &&
-                                    canHandleConversations && (
-                                        <Btn
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                intercept(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Pick up
-                                        </Btn>
-                                    )}
-
-                                {/* ── Take over ──
-                                    The super admin — only the super admin — is never locked out:
-                                    a chat someone else holds — and never released —
-                                    moves to them, noted in the timeline and told to
-                                    the team (owner, 2026-11-04). */}
-                                {convOwnedByOther && canOverride && (
-                                    <Btn
-                                        small
-                                        disabled={!!convBusy}
-                                        onClick={() => intercept(activeConv.id)}
-                                        variant="primary"
-                                    >
-                                        {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "🙋"} Take over
-                                    </Btn>
-                                )}
-
-                                {/* ── Release ──
-                                    Owner-restricted: only the intercepting agent or admin/super can release. */}
-                                {activeConv.intercept_mode === "human" &&
-                                    (isOwner || adminHere) && (
-                                        <Btn
-                                            key="release"
-                                            small
-                                            disabled={!!convBusy}
-                                            onClick={() =>
-                                                release(activeConv.id)
-                                            }
-                                            variant="primary"
-                                        >
-                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "↩"} Release
-                                        </Btn>
-                                    )}
-
-                                {canActOnThisConv && <Btn small variant="secondary" onClick={() => setTransferModal(true)}>
-                                    <UsersRound size={14} aria-hidden/> Colleague
-                                </Btn>}
-                                {profileDrawer && <div className={sunrise.threadContext}>
-                                    <button type="button" className={sunrise.contextAction} onClick={showProfile}>
-                                        <UserRound size={15} aria-hidden/> Profile
-                                    </button>
-                                    {activityButton}
-                                </div>}
-                            </div>
 
                         {!threadObscured && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">

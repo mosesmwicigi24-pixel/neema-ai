@@ -21,32 +21,40 @@ const tabs = [
 export type Queue = typeof tabs[number][0];
 export type Owner = "all" | "yours" | "team" | "waiting";
 
-function Country({ iso, fallback }: {iso?: string | null; fallback?: string | null}) {
+function Country({ iso, fallback, hideFlag = false }: {iso?: string | null; fallback?: string | null; hideFlag?: boolean}) {
     const code = iso?.trim().toUpperCase();
     const valid = code && /^[A-Z]{2}$/.test(code);
     const label = valid ? countryName(code) : fallback?.trim();
     if (!label) return null;
     const flag = valid && Array.from(code, c => String.fromCodePoint(127397 + c.charCodeAt(0))).join("");
-    return <span className={s.country}>{flag && <span aria-hidden>{flag}</span>}{label}</span>;
+    return <span className={s.country}>{flag && !hideFlag && <span aria-hidden>{flag}</span>}{label}</span>;
 }
 
-export function CustomerFacts({ conversation, agent, handler = conversation, locked, full }: {
+function Handler({ conversation, agent, handler = conversation, locked, full }: {
     conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean;
+}) {
+    const { label, mine, assigned } = handlingLabel(handler, agent);
+    return <span className={s.handler} data-mine={mine}
+        title={locked ? "This colleague must release or transfer the chat first" : undefined}>
+        {locked ? <LockKeyhole size={13} aria-label="Locked"/> : handler.intercept_mode === "ai"
+            ? <span className={s.neemaIcon} aria-hidden/>
+            : <UserRound size={13} aria-hidden/>}
+        {full && assigned ? <span><span className={s.by}>Handled by </span>{mine ? "you" : label}</span> : label}
+        {handler.channel !== conversation.channel && <span>· {CHANNEL_CONFIG[handler.channel]?.label || handler.channel}</span>}
+    </span>;
+}
+
+export function CustomerFacts({ conversation, agent, handler = conversation, locked, full, hideFlag, hideHandler }: {
+    conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean; hideFlag?: boolean; hideHandler?: boolean;
 }) {
     // The CRM starts unstaged leads at New. Pickup is channel-specific.
     const stage = conversation.lead_stage?.trim() || "new";
-    const { label, mine, assigned } = handlingLabel(handler, agent);
     return <span className={s.facts}>
-        <Country iso={conversation.country_iso} fallback={conversation.country}/>
+        <Country iso={conversation.country_iso} fallback={conversation.country} hideFlag={hideFlag}/>
         <span className={s.stage} data-stage={stage} title={`Lead stage: ${stage}`}>
             {stage.replace(/_/g, " ")}
         </span>
-        <span className={s.handler} data-mine={mine}
-            title={locked ? "This colleague must release or transfer the chat first" : undefined}>
-            {locked ? <LockKeyhole size={13} aria-label="Locked"/> : <UserRound size={13} aria-hidden/>}
-            {full && assigned ? <span><span className={s.by}>Handled by </span>{mine ? "you" : label}</span> : label}
-            {handler.channel !== conversation.channel && <span>· {CHANNEL_CONFIG[handler.channel]?.label || handler.channel}</span>}
-        </span>
+        {!hideHandler && <Handler conversation={conversation} agent={agent} handler={handler} locked={locked} full={full}/>}
     </span>;
 }
 
@@ -56,20 +64,27 @@ export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
     const phone = formatPhone(chatNumber(c));
     const name = displayName(c.name, phone);
     const duplicate = phone && name.replace(/\D/g, "") === phone.replace(/\D/g, "") && !/\p{L}/u.test(name);
+    const countryCode = c.country_iso?.trim().toUpperCase();
+    const flag = countryCode && /^[A-Z]{2}$/.test(countryCode)
+        ? Array.from(countryCode, char => String.fromCodePoint(127397 + char.charCodeAt(0))).join("") : null;
     return <div className={s.identity}>
         <div className={s.photo}>
             <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={44}/>
-            <ChannelIcon channel={c.channel}/>
+            {flag && <span className={s.avatarFlag} aria-label={countryName(countryCode!)}>{flag}</span>}
         </div>
         <div className={s.contact}>
             {onProfile ? <button className={s.customerName} onClick={onProfile} title="View customer profile">{name}</button>
                 : <strong className={s.customerName}>{name}</strong>}
+            <div className={s.identityMeta}>
+                <CustomerFacts conversation={c} agent={agent} locked={locked} full hideFlag hideHandler/>
+            </div>
             <div className={s.contactLine}>
-                <span>{CHANNEL_CONFIG[c.channel]?.label || c.channel}</span>
+                <ChannelIcon channel={c.channel}/>
+                <span className="sr-only">{CHANNEL_CONFIG[c.channel]?.label || c.channel}</span>
                 {phone && !duplicate && <bdi dir="ltr">{phone}</bdi>}
+                <Handler conversation={c} agent={agent} locked={locked} full/>
             </div>
         </div>
-        <CustomerFacts conversation={c} agent={agent} locked={locked} full/>
     </div>;
 }
 
@@ -117,11 +132,15 @@ export function SalesSummary({ id, allowed, panel, usePanel }: {
     if (!facts) return null;
     const money = (facts.collected ?? []).filter(m => /^[A-Z]{3}$/.test(m.currency) && Number.isFinite(m.amount) && m.amount > 0);
     const orders = money.reduce((n,m)=>n+m.orders,0);
-    return <div className={s.stats} aria-label="Sales summary">
-        {facts.lead_score != null && <span>Lead score <b>{facts.lead_score}/100</b></span>}
-        {orders > 0 && <span>Past purchases <b>{orders}</b></span>}
-        {money.map(m=><span key={m.currency}>Collected <b>{m.currency} {m.amount.toLocaleString("en-KE",{maximumFractionDigits:2})}</b></span>)}
-    </div>;
+    return <>
+        {facts.lead_score != null && <div className={`${s.stats} ${s.scoreStats}`} aria-label="Lead score">
+            <span className={s.leadScore}>Lead score <b>{facts.lead_score}/100</b></span>
+        </div>}
+        {(orders > 0 || money.length > 0) && <div className={`${s.stats} ${s.salesStats}`} aria-label="Sales summary">
+            {orders > 0 && <span>Past purchases <b>{orders}</b></span>}
+            {money.map(m=><span key={m.currency}>Collected <b>{m.currency} {m.amount.toLocaleString("en-KE",{maximumFractionDigits:2})}</b></span>)}
+        </div>}
+    </>;
 }
 
 interface PaymentPage {
