@@ -203,7 +203,8 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
                     title={hint}
                     aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
-                    <span><Icon/>{display}</span>{short}
+                    <span className={s.queueCount}><span className={s.queueIcon}><Icon aria-hidden="true"/></span>{display}</span>
+                    {short}
                 </button>;
             })}
         </nav>
