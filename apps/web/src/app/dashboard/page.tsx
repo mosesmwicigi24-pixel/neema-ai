@@ -227,7 +227,7 @@ export default function NeemaDashboard(): React.ReactElement {
     // Update page title
     useEffect(() => {
         const labels: Record<string, string> = {
-            conversations: "Inbox", orders: "Orders", leads: "Leads",
+            conversations: "Inbox", calls: "Calls", orders: "Orders", leads: "Leads",
             overview: "Analytics", catalog: "Catalog", agents: "Team",
             profile: "Profile", settings: "Settings", reports: "Reports",
             performance: "Performance",
@@ -751,7 +751,7 @@ export default function NeemaDashboard(): React.ReactElement {
                 )}
                 <main
                     className="relative flex flex-col flex-1 overflow-hidden"
-                    style={{ marginTop: isMobile && view !== "conversations" ? 56 : 0 }}
+                    style={{ marginTop: isMobile && view !== "conversations" && view !== "calls" ? 56 : 0 }}
                 >
                     {/* A minimised call (and "{First} allowed calls") sits in the
                         flow above the view, so it never covers the view's header. */}
@@ -770,7 +770,7 @@ export default function NeemaDashboard(): React.ReactElement {
                         navItems={baseNavItems}
                         view={view}
                         setView={setView}
-                        inboxLayout={view === "conversations" && !hideMobileHeader}
+                        workspaceLayout={(view === "conversations" && !hideMobileHeader) || view === "calls"}
                     />
                 )}
             </div>
