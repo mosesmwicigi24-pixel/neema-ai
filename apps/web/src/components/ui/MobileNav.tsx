@@ -31,9 +31,10 @@ export function MobileHeader({
     const menu = React.useRef<HTMLDialogElement>(null);
     const alerts = React.useRef<HTMLDialogElement>(null);
     const current = navItems.find((n) => n.id === view);
+    const inbox = view === "conversations";
     return (
-        <header className={cn("fixed top-0 left-0 right-0 z-50 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 flex items-center px-4 gap-3",
-            view === "conversations" && sunrise.sunBar)}>
+        <header className={cn("z-50 flex items-center", inbox ? sunrise.sunBar
+            : "fixed top-0 left-0 right-0 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-4 gap-3")}>
             <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
                 aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}><Menu size={19}/></button>
             <dialog ref={menu} aria-label="Workspace" className="m-0 h-dvh max-h-dvh w-72 max-w-[90vw] p-4 bg-[#101b30] text-white backdrop:bg-black/30">
@@ -70,10 +71,11 @@ export function MobileHeader({
                 </div>)}
                 {!!notifications.length && <button className="text-sm py-3 underline" onClick={()=>tray.update("clear")}>Clear all</button>}
             </dialog>
-            <Image src="/neema-agentic-icon.png" alt="" width={28} height={28} className="rounded-lg flex-shrink-0" />
-            {view === "conversations" ? (
+            <Image src={inbox ? "/inbox/brand.png" : "/neema-agentic-icon.png"} alt=""
+                width={inbox ? 32 : 28} height={inbox ? 32 : 28} className="rounded-lg flex-shrink-0" />
+            {inbox ? (
                 <div className={sunrise.heading}>
-                    <h1>Neema</h1>
+                    <strong className={sunrise.brandName}>Neema</strong>
                     {liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
                 </div>
             ) : (
@@ -153,30 +155,37 @@ interface MobileBottomNavProps {
     navItems: NavItem[];
     view: ViewId;
     setView: (id: ViewId) => void;
+    inboxLayout: boolean;
 }
 
 export function MobileBottomNav({
     navItems,
     view,
     setView,
+    inboxLayout,
 }: MobileBottomNavProps): React.ReactElement {
     return (
-        <nav className={`fixed bottom-0 left-0 right-0 z-50 bg-white dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 flex pb-safe ${sunrise.mobileDock}`}>
+        <nav aria-label="Main navigation" className={cn(
+            "z-50 flex border-t", sunrise.mobileDock,
+            inboxLayout ? sunrise.inboxDock
+                : "fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 pb-safe",
+        )}>
             {navItems.slice(0, 5).map((item) => {
                 const isActive = view === item.id;
                 return (
                     <button
                         key={item.id}
                         onClick={() => setView(item.id as ViewId)}
+                        aria-current={isActive ? "page" : undefined}
                         className={cn(
                             "flex-1 flex flex-col items-center justify-center gap-1 py-2 min-h-[56px] relative touch-manipulation transition-colors",
                             isActive ? "text-amber-500" : "text-gray-400",
                         )}
                     >
-                        {isActive && (
+                        {isActive && !inboxLayout && (
                             <div className="absolute top-0 left-1/4 right-1/4 h-0.5 bg-amber-500 rounded-b-full" />
                         )}
-                        <span className="text-xl leading-none">
+                        <span className={cn("text-xl leading-none", inboxLayout && sunrise.dockIcon)} aria-hidden="true">
                             {item.icon}
                         </span>
                         <span
@@ -188,7 +197,8 @@ export function MobileBottomNav({
                             {item.label}
                         </span>
                         {item.badge != null && (
-                            <span className="absolute top-2 left-1/2 ml-2 bg-amber-500 text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5">
+                            <span className={cn("absolute top-2 left-1/2 ml-2 bg-amber-500 text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5",
+                                inboxLayout && sunrise.dockBadge)}>
                                 {item.badge}
                             </span>
                         )}

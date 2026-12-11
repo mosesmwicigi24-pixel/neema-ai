@@ -3015,7 +3015,7 @@ export function ConversationsView({
             style={{
                 width: listWidth,
                 minWidth: listWidth,
-                borderRight: "1px solid #edf0ea",
+                borderRight: phone ? undefined : "1px solid #edf0ea",
             }}
         >
             {!scrollBands && inboxBands}
@@ -3030,13 +3030,17 @@ export function ConversationsView({
             <div
                 ref={listRef}
                 onScroll={onListScroll}
-                className={`flex-1 overflow-y-auto scrollbar-none ${sunrise.chatList} ${phone ? "pb-16" : ""}`}
+                className={`flex-1 overflow-y-auto scrollbar-none ${sunrise.chatList}`}
                 style={{ backgroundColor: "#ffffff" }}
             >
                 {scrollBands && <div className={sunrise.scrollBands} data-fold={foldBands}>
                     {inboxBands}
                     {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null
                         ? "Waiting for inbox data…" : "Unread requests for help and due follow-ups"}</div>}
+                </div>}
+                {phone && <div className={sunrise.inboxTitle}>
+                    <h1>Inbox</h1>
+                    <span>{channelTab === "all" ? "All channels" : CHANNEL_CONFIG[channelTab]?.label ?? channelTab}</span>
                 </div>}
                 {filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
                     <div className="py-16 text-center">
@@ -3173,12 +3177,12 @@ export function ConversationsView({
                                         name={rowName}
                                         customerKey={conv.person_id || conv.id}
                                         src={conv.avatar_url}
-                                        size={40}
+                                        size={phone ? 41 : 40}
                                     />
                                     <span className={sunrise.overlay}><ChannelIcon channel={conv.channel}/></span>
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between mb-0.5">
+                                    <div className={`flex items-center justify-between mb-0.5 ${sunrise.rowSummary}`}>
                                         <div className={sunrise.listIdentity}>
                                         <span
                                             className={sunrise.name}
@@ -3191,7 +3195,7 @@ export function ConversationsView({
                                         </span>
                                         <CustomerFacts conversation={identities.get(conv.id) ?? conv} handler={chipConv} agent={currentAgentId}/>
                                         </div>
-                                        <span className="flex items-center gap-1.5 flex-shrink-0 ml-2">
+                                        <span className={`flex items-center gap-1.5 flex-shrink-0 ml-2 ${sunrise.rowMetrics}`}>
                                             {hasUnread && (
                                                 <span aria-label={group.unread+" unread messages"} className="min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
                                                     {group.unread > 99
@@ -5141,7 +5145,7 @@ export function ConversationsView({
             <div className="flex-1 overflow-hidden flex flex-col">
                 <div
                     className="flex flex-col flex-1 overflow-hidden"
-                    style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+                    style={{ paddingBottom: phone && mobilePanel === "list" ? undefined : "env(safe-area-inset-bottom)" }}
                 >
                     {mobilePanel === "list" ? (
                         ConvList
