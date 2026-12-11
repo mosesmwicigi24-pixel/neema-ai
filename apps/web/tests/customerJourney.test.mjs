@@ -35,30 +35,32 @@ test("a matching approval clears that claim and leaves unmatched reports in view
 });
 
 test("timeline sorts absolute times, keeps source identities and handles unknown dates", () => {
-    const rows = journeyEntries([{id:"1",created_at:at}], [
-        {id:"1",at:"2026-12-08T06:55:00Z"}, {id:"missing",at:null}, {id:"bad",at:"invalid"},
-    ], [paid]);
-    assert.deepEqual(rows.map(e => e.key),["a:missing","a:bad","a:1","m:1","p:0"]);
-});
-
-test("notes, system dividers, unsent drafts and flag cards do not repeat in Journey", () => {
     const rows = journeyEntries([
-        {id:"note",isNote:true}, {id:"system",type:"system_event"},
-        {id:"optimistic-1"}, {id:"sent",created_at:at, text:"Hello"},
-    ], [{id:"flag1",kind:"flag",at},{id:"steps",level:"technical",count:3,at}],[]);
-    assert.deepEqual(rows.map(e => e.key),["m:sent","a:steps"]);
-    assert.equal(rows[1].event.count,3);
+        {id:"1",at:"2026-12-08T06:55:00Z",source_conversation_id:"sibling"},
+        {id:"missing",at:null}, {id:"bad",at:"invalid"},
+    ], [paid]);
+    assert.deepEqual(rows.map(e => e.key),["a:missing","a:bad","a:1","p:0"]);
+    assert.equal(rows[2].event.source_conversation_id, "sibling");
 });
 
-test("restricted Activity shows message times and safe events even with a stale privileged response", () => {
-    const messages = [{id:"m", direction:"inbound", text:"USD 4321", media_caption:"USD 4321", created_at:at}];
+test("Activity keeps decisions and skips chat flags and technical steps", () => {
+    const rows = journeyEntries([
+        {id:"decision",kind:"tool",level:"customer",actor:"neema",at},
+        {id:"flag1",kind:"flag",at},{id:"steps",kind:"tool",level:"technical",count:3,at},
+    ], []);
+    assert.deepEqual(rows.map(e => e.key),["a:decision"]);
+    assert.equal(rows[0].event.actor,"neema");
+});
+
+test("restricted Activity keeps only safe events even with a stale privileged response", () => {
     const events = ["order","tool","future_kind","stage"].map(kind => ({id:kind, at, kind,
-        label:"USD 4321", detail:"USD 4321", details:["USD 4321"]}));
-    const rows = journeyEntries(messages, events, [{...paid, amount:"4321"}], false);
-    assert.deepEqual(rows.map(r=>r.kind), ["message","activity"]);
-    assert.equal(rows[1].event.label, "Lead stage updated");
+        label:"USD 4321", detail:"USD 4321", details:["USD 4321"], source_conversation_id:"other"}));
+    const rows = journeyEntries(events, [{...paid, amount:"4321"}], false);
+    assert.deepEqual(rows.map(r=>r.kind), ["activity"]);
+    assert.equal(rows[0].event.label, "Lead stage updated");
+    assert.equal(rows[0].event.source_conversation_id, undefined);
     assert.doesNotMatch(JSON.stringify(rows), /4321/);
-    assert.match(JSON.stringify(journeyEntries(messages, events, [paid], true)), /4321/);
+    assert.match(JSON.stringify(journeyEntries(events, [paid], true)), /4321/);
 });
 
 test("only the linked reporter can see the order in another thread of the same person", () => {

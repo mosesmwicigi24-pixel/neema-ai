@@ -293,6 +293,8 @@ export interface ApiActivityEvent {
     label: string;
     detail?: string | null;
     at: string | null;
+    source_conversation_id?: string | null;
+    actor?: "neema";
     /** "customer" (what happened to them) or "technical" (how Neema got there). */
     level?: "customer" | "technical";
     /** Set on a folded row: how many repeated technical steps it stands for. */

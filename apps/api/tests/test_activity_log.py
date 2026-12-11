@@ -44,17 +44,18 @@ def _ts(h):
 
 def _world():
     conv_id = uuid.uuid4()
+    sibling_id = uuid.uuid4()
     person_id = uuid.uuid4()
     conv = types.SimpleNamespace(id=conv_id, person_id=person_id, wa_id="254700000001")
     icpt = types.SimpleNamespace(
-        id=uuid.uuid4(), action=InterceptAction.escalated, agent_id=None,
+        id=uuid.uuid4(), conversation_id=conv_id, action=InterceptAction.escalated, agent_id=None,
         note="customer asked for a human", created_at=_ts(9))
     act = types.SimpleNamespace(
-        id=uuid.uuid4(), status="planned", kind="customer_promise",
+        id=uuid.uuid4(), conversation_id=conv_id, status="planned", kind="customer_promise",
         reason="they said next Sunday", due_at=_ts(18),
         created_at=_ts(10), updated_at=_ts(10))
     deal = types.SimpleNamespace(
-        id=uuid.uuid4(), title="4 altar cloths", stage="qualified", status="open",
+        id=uuid.uuid4(), conversation_id=None, title="4 altar cloths", stage="qualified", status="open",
         next_action={"kind": "customer_promise", "note": "they said: next sunday"},
         created_at=_ts(8), updated_at=_ts(11))
     order = types.SimpleNamespace(
@@ -65,27 +66,29 @@ def _world():
         started_at=_ts(13), agent_id=None)
     # The agent's own step (2026-08-19): every tool call is part of the journey.
     step = types.SimpleNamespace(
-        id=uuid.uuid4(), summary="Searched the catalogue",
+        id=uuid.uuid4(), conversation_id=conv_id, summary="Searched the catalogue",
         detail="“tray” → 2 result(s)", created_at=_ts(14))
+    check = types.SimpleNamespace(
+        id=uuid.uuid4(), conversation_id=sibling_id, summary="Asked the team to confirm availability",
+        detail="Check whether the blue stole is available", created_at=_ts(15))
     # Query order: conv → sibling ids → intercepts → actions → deals → orders
     # → agent steps → calls
-    db = _SeqDB([conv, [(conv_id,)], [icpt], [act], [deal], [order], [step], [call]])
-    return conv_id, db
+    db = _SeqDB([conv, [(conv_id,), (sibling_id,)], [icpt], [act], [deal], [order], [step, check], [call]])
+    return conv_id, sibling_id, db
 
 
 def test_activity_aggregates_every_journey_source():
-    conv_id, db = _world()
+    conv_id, _, db = _world()
     out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True)))
     kinds = {e["kind"] for e in out["events"]}
     assert {"escalated", "checkin_planned", "deal", "promise", "order", "call",
             "tool"} <= kinds
-    step = next(e for e in out["events"] if e["kind"] == "tool")
-    assert step["label"] == "Searched the catalogue"
+    step = next(e for e in out["events"] if e["label"] == "Searched the catalogue")
     assert "2 result(s)" in step["detail"]
 
 
 def test_activity_is_newest_first_and_labels_read_like_english():
-    conv_id, db = _world()
+    conv_id, _, db = _world()
     events = asyncio.run(
         get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True)))["events"]
     ats = [e["at"] for e in events]
@@ -96,6 +99,22 @@ def test_activity_is_newest_first_and_labels_read_like_english():
     assert by_kind["checkin_planned"]["label"].startswith("Check-in planned")
     assert "Escalated" in by_kind["escalated"]["label"]
     assert by_kind["call"]["label"] == "Missed call"   # the words the Calls view uses
+
+
+def test_customer_activity_links_only_a_recorded_source_chat():
+    conv_id, sibling_id, db = _world()
+    events = asyncio.run(get_conversation_activity(
+        str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True), level="customer",
+    ))["events"]
+    by_kind = {e["kind"]: e for e in events}
+    assert by_kind["tool"]["label"] == "Asked the team to confirm availability"
+    assert by_kind["tool"]["actor"] == "neema"
+    assert by_kind["tool"]["source_conversation_id"] == str(sibling_id)
+    assert by_kind["escalated"]["source_conversation_id"] == str(conv_id)
+    assert by_kind["deal"]["source_conversation_id"] is None
+    assert "source_conversation_id" not in by_kind["order"]
+    assert "source_conversation_id" not in by_kind["call"]
+    assert all(e["level"] == "customer" for e in events)
 
 
 def test_activity_404s_on_a_missing_conversation():

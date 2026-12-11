@@ -440,22 +440,36 @@ header.sunBar {
 .proof p {margin-top:4px;white-space:pre-wrap;line-height:1.55;color:var(--ink)}
 .proof span {display:block;color:var(--muted-ink);margin-top:4px}
 /* Preserve the actual conversation below Journey, including scroll & media state. */
-.journey {position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
-.journeyNav,.journeyNav div,.scope,.scope label {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.journey {--journey-amber:#f59e0c;position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
+.journeyNav,.scope {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .journeyNav {padding:10px 15px;justify-content:space-between}
-.journeyNav div {background:var(--subtle);padding:3px;border-radius:10px;gap:1px}
-.journeyNav button,.ledger>button,.scope button {color:var(--teal);font-size:12px;font-weight:650;min-height:36px}
-.journeyNav div button {padding-inline:12px;color:var(--muted-ink);border-radius:8px}
-.journeyNav button[aria-pressed=true] {color:var(--teal);background:var(--paper);box-shadow:0 1px 3px #001d1917}
+.journeyNav h2 {font-size:15px;font-weight:750}
+.journeyNav button,.scope button {color:var(--teal);font-size:12px;font-weight:650;min-height:36px}
 .scope {padding:0 16px 10px;font-size:11.5px;color:var(--muted-ink);border-bottom:1px solid var(--line);gap:5px 14px;max-height:28%;overflow:auto}
-.scope label {cursor:pointer}
-.scope input {accent-color:var(--teal)}
 .ledger {min-height:0;overflow-y:auto;overscroll-behavior:contain;flex:1;padding:10px clamp(12px,4cqw,40px) 15px;overflow-wrap:anywhere;font-size:13px}
 .ledger h3 {color:var(--muted-ink);font-size:12px;font-weight:700;margin:10px 0}
-.event {display:grid;grid-template-columns:65px 30px minmax(0,1fr);gap:11px;position:relative;padding:8px 0 14px}
+.event {
+    --event-time:65px;--marker-size:30px;--event-gap:11px;
+    display:grid;grid-template-columns:var(--event-time) var(--marker-size) minmax(0,1fr);
+    gap:var(--event-gap);position:relative;padding:8px 0 14px;
+}
 .event time {font-size:11px;color:var(--muted-ink);font-variant-numeric:tabular-nums;padding-top:7px}
-.event>span {display:grid;place-items:center;background:var(--subtle);color:var(--teal);border-radius:50%;width:30px;height:30px;position:relative}
-.ledger>div:not(:last-child) .event::before {content:"";position:absolute;top:35px;bottom:-8px;left:90px;border-left:1px solid var(--line)}
+.eventMarker {
+    display:grid;place-items:center;background:var(--subtle);color:var(--teal);border-radius:50%;
+    width:var(--marker-size);height:var(--marker-size);position:relative;
+}
+.ledger>div:not(:last-child)>.event::before {
+    content:"";position:absolute;top:calc(6px + var(--marker-size));bottom:-8px;
+    left:calc(var(--event-time) + var(--event-gap) + var(--marker-size) / 2 - 1px);width:2px;
+    background:linear-gradient(var(--rail-start,var(--teal)),var(--rail-end,var(--teal)));
+}
+.event[data-author=neema] {--rail-start:var(--journey-amber)}
+.ledger>div:has(+ div>.event[data-author=neema])>.event {--rail-end:var(--journey-amber)}
+.event[data-author=neema] .eventMarker {
+    background:#fff5e7;box-shadow:inset 0 0 0 1.5px var(--journey-amber);
+}
+.event[data-author=neema]>article>strong {color:var(--amber)}
+.activityChatLink {display:inline-flex;align-items:center;gap:4px;margin-top:5px;color:var(--teal);font-size:12px;font-weight:700;text-decoration:underline;text-underline-offset:2px}
 .event article {padding-top:4px;min-width:0}
 .event strong {font-weight:700}
 .event p {font-size:13px;line-height:1.55;color:var(--muted-ink);margin-top:4px;white-space:pre-wrap}
@@ -465,10 +479,7 @@ header.sunBar {
 .event[data-status] p {color:inherit}
 @container focus (max-width:440px) {
     .journeyNav {padding:7px 10px}
-    .journeyNav div button {padding-inline:8px}
-    .event {grid-template-columns:52px 26px minmax(0,1fr);gap:7px}
-    .event>span {width:26px;height:26px}
-    .ledger>div:not(:last-child) .event::before {left:71px}
+    .event {--event-time:52px;--marker-size:26px;--event-gap:7px}
 }
 
 .byline {display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;font-size:11.5px}

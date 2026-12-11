@@ -6,6 +6,7 @@
 // - Open by default; can be minimised with the chevron toggle
 
 import React, { useState, useEffect, useCallback } from "react";
+import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Btn } from "@/components/ui/Btn";
 import {
@@ -381,16 +382,6 @@ const SOURCE_META: Record<string, { label: string; icon: string }> = {
     google:    { label: "Google",    icon: "🔍" },
     other:     { label: "Other",     icon: "•" },
 };
-
-const STAGE_ORDER: LeadStage[] = [
-    "new",
-    "contacted",
-    "qualified",
-    "proposal",
-    "negotiation",
-    "won",
-    "lost",
-];
 
 // ── Lead-pipeline stepper ────────────────────────────────────────────────────
 // Horizontal gold stepper matched to the reference design. Displays the linear
@@ -778,25 +769,40 @@ function Section({
     title,
     children,
     action,
+    cardIcon,
 }: {
     title: string;
     children: React.ReactNode;
     action?: React.ReactNode;
+    cardIcon?: React.ReactNode;
 }) {
     return (
-        <div className="mb-5">
-            <div className="flex items-center justify-between mb-2">
-                <span
-                    className="text-[10px] font-bold uppercase tracking-widest"
-                    style={{ color: "#334155" }}
-                >
+        <section className={cardIcon
+            ? "mb-3 rounded-xl border border-[#e4ebe6] bg-white p-3 dark:border-[#314359] dark:bg-[#101b30]"
+            : "mb-5"}>
+            <div className={cardIcon ? "mb-3 flex items-center justify-between gap-2" : "mb-2 flex items-center justify-between"}>
+                <h3 className={cardIcon
+                    ? "flex items-center gap-2 text-[13px] font-bold text-[#18332b] dark:text-[#f3faf6]"
+                    : "text-[10px] font-bold uppercase tracking-widest text-[#334155]"}>
+                    {cardIcon && <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-[#eaf4ef] text-[#007761] dark:bg-[#1b3740] dark:text-[#75e5bd]">{cardIcon}</span>}
                     {title}
-                </span>
+                </h3>
                 {action}
             </div>
             {children}
-        </div>
+        </section>
     );
+}
+
+function InsightRows({ rows }: { rows: { label: string; value: React.ReactNode; title?: string }[] }) {
+    return <dl className="divide-y divide-[#e4ebe6] dark:divide-[#314359]">
+        {rows.map(({ label, value, title }) => (
+            <div key={label} title={title} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2 py-2.5 first:pt-0 last:pb-0">
+                <dt className="min-w-0 text-[11px] leading-relaxed text-[#536b63] dark:text-[#b2c7c2]">{label}</dt>
+                <dd className="min-w-0 whitespace-pre-line break-words text-right text-xs font-semibold leading-relaxed tabular-nums text-[#18332b] dark:text-[#f3faf6]">{value}</dd>
+            </div>
+        ))}
+    </dl>;
 }
 
 function EditableField({
@@ -2082,18 +2088,9 @@ export function CustomerSidebar({
                                     </span>
                                 </div>
                             )}
-                            <EditableField
-                                label="Age"
-                                value={profile.age ? String(profile.age) : ""}
-                                onChange={(v) =>
-                                    patch({ age: parseInt(v) || (null as any) })
-                                }
-                                placeholder="e.g. 35"
-                                type="number"
-                            />
                         </Section>
 
-                        <Section title="Lead Pipeline">
+                        <Section title="Lead Pipeline" cardIcon={<GitBranch size={15} aria-hidden/>}>
                             {profile.lead_stage_source === "auto" && (
                                 <div className="text-[10px] text-violet-600 mb-1.5 flex items-center gap-1">
                                     <span className="inline-flex items-center rounded px-1 py-0.5 bg-violet-50 border border-violet-200 font-semibold">
@@ -2189,9 +2186,11 @@ export function CustomerSidebar({
                                     els.push(
                                         <button
                                             key={`n-${stage}`}
+                                            type="button"
                                             onClick={() =>
                                                 patch({ lead_stage: stage })
                                             }
+                                            aria-current={state === "active" ? "step" : undefined}
                                             title={stageLabel(stage)}
                                             className="relative flex-shrink-0"
                                         >
@@ -2705,32 +2704,25 @@ export function CustomerSidebar({
                 {activeTab === "insights" && (
                     <>
                         {showOrders && profile.snapshot && (
-                            <Section title="Right now">
+                            <Section title="Right now" cardIcon={<Target size={15} aria-hidden/>}>
                                 {/* The commercial snapshot — every line a recorded fact
                                     (the deal, the customer-state floor, the orders with
                                     their payment status, the open commitment), and ONE
                                     next best action with its reason. No model behind it. */}
                                 {profile.snapshot.next_best_action && (
-                                    <div
-                                        className="rounded-md px-2.5 py-2 mb-2 text-[11px]"
-                                        style={{
-                                            backgroundColor:
-                                                profile.snapshot.next_best_action.kind === "none" ? "#f8fafc" : "#eef7e3",
-                                            border: "1px solid #e2e8f0",
-                                            color: "#16270c",
-                                        }}
-                                        title={profile.snapshot.next_best_action.reason}
-                                    >
-                                        <div className="font-semibold">
+                                    <div className={`mb-3 rounded-lg border-l-2 px-3 py-2.5
+                                        ${profile.snapshot.next_best_action.kind === "none"
+                                            ? "border-[#e4ebe6] bg-[#f3f6f4] dark:border-[#314359] dark:bg-[#1d2c41]"
+                                            : "border-[#f59e0c] bg-[#fff5e7] dark:border-[#ffbf60] dark:bg-[#362a22]"}`}>
+                                        <p className="text-xs font-bold leading-relaxed text-[#18332b] dark:text-[#f3faf6]">
                                             {profile.snapshot.next_best_action.action}
-                                        </div>
-                                        <div className="text-[10px] mt-0.5" style={{ color: "#334155" }}>
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] leading-relaxed text-[#536b63] dark:text-[#b2c7c2]">
                                             {profile.snapshot.next_best_action.reason}
-                                        </div>
+                                        </p>
                                     </div>
                                 )}
-                                <div className="space-y-1.5">
-                                    {[
+                                <InsightRows rows={[
                                         profile.snapshot.customer_state?.label && {
                                             label: "They said",
                                             value: profile.snapshot.customer_state.label,
@@ -2765,28 +2757,12 @@ export function CustomerSidebar({
                                             value: `${profile.snapshot.cart_items} item(s)`,
                                             title: undefined,
                                         },
-                                    ]
-                                        .filter((r): r is { label: string; value: string; title: string | undefined } => Boolean(r))
-                                        .map((row) => (
-                                            <div
-                                                key={row.label}
-                                                className="flex items-start justify-between gap-2"
-                                                title={row.title}
-                                            >
-                                                <span className="text-xs flex-shrink-0" style={{ color: "#334155" }}>
-                                                    {row.label}
-                                                </span>
-                                                <span className="text-xs font-semibold text-right" style={{ color: "#16270c" }}>
-                                                    {row.value}
-                                                </span>
-                                            </div>
-                                        ))}
-                                </div>
+                                    ].filter((r): r is { label: string; value: string; title: string | undefined } => Boolean(r))}/>
                             </Section>
                         )}
 
                         {showOrders && <>
-                        <Section title="Purchase Summary">
+                        <Section title="Purchase Summary" cardIcon={<ReceiptText size={15} aria-hidden/>}>
                             {profile.purchase_history?.status === "unavailable" && (
                                 <div
                                     className="mb-2 rounded-md px-2 py-1.5 text-[11px]"
@@ -2816,8 +2792,7 @@ export function CustomerSidebar({
                                     One of their numbers could not be checked — there may be more orders.
                                 </div>
                             )}
-                            <div className="space-y-2">
-                                {[
+                            <InsightRows rows={[
                                     {
                                         label: "Total orders",
                                         value:
@@ -2837,7 +2812,7 @@ export function CustomerSidebar({
                                                   value: profile.purchase_history.collected.length
                                                       ? profile.purchase_history.collected
                                                             .map((c) => `${c.currency} ${c.amount.toLocaleString()} · ${c.orders}`)
-                                                            .join("  |  ")
+                                                            .join("\n")
                                                       : "—",
                                               },
                                               {
@@ -2851,7 +2826,7 @@ export function CustomerSidebar({
                                                                         ? `${c.balance_unknown_orders} part-paid, balance not known (order total ${c.currency} ${(c.balance_unknown_order_total ?? 0).toLocaleString()})`
                                                                         : "",
                                                                 ].filter(Boolean).join(" + "))
-                                                            .join("  |  ")
+                                                            .join("\n")
                                                       : "—",
                                               },
                                               ...(profile.purchase_history.cancelled_orders
@@ -2908,32 +2883,12 @@ export function CustomerSidebar({
                                             ? fmtDate(profile.first_seen_at)
                                             : "—",
                                     },
-                                ].map((row) => (
-                                    <div
-                                        key={row.label}
-                                        className="flex items-center justify-between"
-                                    >
-                                        <span
-                                            className="text-xs"
-                                            style={{ color: "#334155" }}
-                                        >
-                                            {row.label}
-                                        </span>
-                                        <span
-                                            className="text-xs font-semibold"
-                                            style={{ color: "#16270c" }}
-                                        >
-                                            {row.value}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
+                                ]}/>
                         </Section>
 
                         {profile.buying_rhythm && (
-                            <Section title="Buying Rhythm">
-                                <div className="space-y-2">
-                                    {[
+                            <Section title="Buying Rhythm" cardIcon={<CalendarClock size={15} aria-hidden/>}>
+                                <InsightRows rows={[
                                         {
                                             label: "Buys",
                                             value: profile.buying_rhythm.cadence_label || "—",
@@ -2951,34 +2906,17 @@ export function CustomerSidebar({
                                                     ? `${profile.buying_rhythm.days_since_last} days`
                                                     : "—",
                                         },
-                                    ].map((row) => (
-                                        <div
-                                            key={row.label}
-                                            className="flex items-center justify-between"
-                                        >
-                                            <span className="text-xs" style={{ color: "#334155" }}>
-                                                {row.label}
-                                            </span>
-                                            <span
-                                                className="text-xs font-semibold"
-                                                style={{ color: "#16270c" }}
-                                            >
-                                                {row.value}
-                                            </span>
-                                        </div>
-                                    ))}
-                                    {profile.buying_rhythm.overdue && (
-                                        <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mt-1">
-                                            ⏰ Overdue — it's been longer than their usual gap.
-                                            A good moment to check in.
-                                        </div>
-                                    )}
-                                </div>
+                                    ]}/>
+                                {profile.buying_rhythm.overdue && (
+                                    <p className="mt-3 rounded-lg bg-[#fff5e7] px-3 py-2 text-[11px] leading-relaxed text-[#9e4c00] dark:bg-[#362a22] dark:text-[#ffbf60]">
+                                        Overdue · It’s been longer than their usual gap. A good moment to check in.
+                                    </p>
+                                )}
                             </Section>
                         )}
 
                         {customerOrders.length > 0 && (
-                            <Section title="Top Products">
+                            <Section title="Top Products" cardIcon={<Package size={15} aria-hidden/>}>
                                 {(() => {
                                     const itemMap: Record<
                                         string,
@@ -3008,18 +2946,18 @@ export function CustomerSidebar({
                                         .map((item) => (
                                             <div
                                                 key={item.name}
-                                                className="flex items-center justify-between py-1.5 border-b border-stone-50 last:border-0"
+                                                className="flex items-start justify-between gap-3 border-b border-[#e4ebe6] py-2.5 first:pt-0 last:border-0 last:pb-0 dark:border-[#314359]"
                                             >
-                                                <span className="text-xs text-stone-600 truncate flex-1 mr-2">
+                                                <span className="min-w-0 flex-1 break-words text-xs leading-relaxed text-[#18332b] dark:text-[#f3faf6]">
                                                     {item.name}
                                                 </span>
                                                 <div className="text-right flex-shrink-0">
-                                                    <div className="text-xs font-semibold text-stone-800">
+                                                    <div className="text-xs font-semibold tabular-nums text-[#18332b] dark:text-[#f3faf6]">
                                                         {fmtCurrency(
                                                             item.total,
                                                         )}
                                                     </div>
-                                                    <div className="text-[10px] text-stone-400">
+                                                    <div className="text-[11px] text-[#536b63] dark:text-[#b2c7c2]">
                                                         ×{item.qty}
                                                     </div>
                                                 </div>
@@ -3029,22 +2967,22 @@ export function CustomerSidebar({
                             </Section>
                         )}
 
-                        <Section title="Lead Score Breakdown">
+                        {!!profile.lead_score_breakdown?.length && <Section title="Lead Score Breakdown" cardIcon={<Gauge size={15} aria-hidden/>}>
                             {/* Straight from the API — the server owns the scoring,
                                 so this panel can never drift from the ranking. */}
-                            {(profile.lead_score_breakdown ?? []).map((row) => (
-                                <div key={row.label} className="mb-2">
-                                    <div className="flex justify-between mb-0.5">
-                                        <span className="text-[10px] text-stone-500">
+                            {profile.lead_score_breakdown.map((row) => (
+                                <div key={row.label} className="mb-3 last:mb-0">
+                                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                                        <span className="text-[11px] text-[#536b63] dark:text-[#b2c7c2]">
                                             {row.label}
                                         </span>
-                                        <span className="text-[10px] text-stone-600">
+                                        <span className="shrink-0 text-xs font-semibold tabular-nums text-[#18332b] dark:text-[#f3faf6]">
                                             {row.pts}/{row.max}
                                         </span>
                                     </div>
-                                    <div className="h-1 bg-stone-100 rounded-full overflow-hidden">
+                                    <div className="h-1.5 overflow-hidden rounded-full bg-[#eaf4ef] dark:bg-[#24384b]" aria-hidden="true">
                                         <div
-                                            className="h-full bg-green-500 rounded-full"
+                                            className="h-full rounded-full bg-[#168467] dark:bg-[#53d8ae]"
                                             style={{
                                                 width: `${row.max ? (row.pts / row.max) * 100 : 0}%`,
                                             }}
@@ -3052,7 +2990,7 @@ export function CustomerSidebar({
                                     </div>
                                 </div>
                             ))}
-                        </Section>
+                        </Section>}
                         </>}
                     </>
                 )}
@@ -3241,54 +3179,6 @@ export function CustomerSidebar({
                 </div>
             )}
 
-            {/* Quick actions */}
-            <div
-                className="px-4 py-3 bg-white"
-                style={{ borderTop: "1px solid #e2e8f0" }}
-            >
-                <div
-                    className="text-[10px] font-bold uppercase tracking-widest mb-2"
-                    style={{ color: "#334155" }}
-                >
-                    Quick Actions
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                    <button
-                        onClick={() => patch({ lead_stage: "won" })}
-                        className="flex-1 text-[10px] font-semibold py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors"
-                    >
-                        ✓ Mark Won
-                    </button>
-                    <button
-                        onClick={() => patch({ lead_stage: "lost" })}
-                        className="flex-1 text-[10px] font-semibold py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 transition-colors"
-                    >
-                        ✕ Mark Lost
-                    </button>
-                    <button
-                        onClick={() => {
-                            const idx = STAGE_ORDER.indexOf(profile.lead_stage);
-                            const next =
-                                STAGE_ORDER[
-                                    Math.min(
-                                        idx + 1,
-                                        STAGE_ORDER.indexOf("won"),
-                                    )
-                                ];
-                            if (next !== profile.lead_stage)
-                                patch({ lead_stage: next });
-                        }}
-                        className="w-full text-[10px] font-semibold py-1.5 rounded-lg transition-colors"
-                        style={{
-                            backgroundColor: "#f8fafc",
-                            color: "#1e293b",
-                            border: "1px solid #b5da8b",
-                        }}
-                    >
-                        → Advance Stage
-                    </button>
-                </div>
-            </div>
         </div>
     );
 }
