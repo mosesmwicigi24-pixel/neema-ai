@@ -1639,6 +1639,7 @@ async def get_conversation_activity(
         events.append({
             "id": f"icpt-{e.id}", "kind": e.action.value, "label": label,
             "detail": e.note, "at": e.created_at.isoformat() if e.created_at else None,
+            "source_conversation_id": str(e.conversation_id),
         })
 
     # ── Check-ins Neema planned / sent (the initiative engine) ────────────────
@@ -1657,6 +1658,7 @@ async def get_conversation_activity(
                      + (f" — {a.kind.replace('_', ' ')}" if a.kind and a.kind != "follow_up" else ""),
             "detail": (a.reason or "") + (f" (due {due} UTC)" if due and a.status == "planned" else ""),
             "at": (a.updated_at or a.created_at).isoformat() if (a.updated_at or a.created_at) else None,
+            "source_conversation_id": str(a.conversation_id) if a.conversation_id else None,
         })
 
     # ── Deals ─────────────────────────────────────────────────────────────────
@@ -1668,11 +1670,13 @@ async def get_conversation_activity(
              ).scalars().all()
     for d in deals:
         nxt = d.next_action or {}
+        source = str(d.conversation_id) if d.conversation_id in conv_ids else None
         events.append({
             "id": f"deal-{d.id}", "kind": "deal",
             "label": f"Deal {d.status}" + (f" — {d.title}" if d.title else ""),
             "detail": (f"stage {d.stage}" if d.stage else None),
             "at": d.created_at.isoformat() if d.created_at else None,
+            "source_conversation_id": source,
         })
         if isinstance(nxt, dict) and nxt.get("note"):
             kind_label = ("Customer promised" if nxt.get("kind") == "customer_promise"
@@ -1683,6 +1687,7 @@ async def get_conversation_activity(
                 "detail": nxt.get("note"),
                 "at": (d.updated_at or d.created_at).isoformat()
                       if (d.updated_at or d.created_at) else None,
+                "source_conversation_id": source,
             })
 
     # ── Orders ────────────────────────────────────────────────────────────────
@@ -1723,6 +1728,8 @@ async def get_conversation_activity(
                 "label": t.summary,
                 "detail": t.detail,
                 "at": t.created_at.isoformat() if t.created_at else None,
+                "source_conversation_id": str(t.conversation_id) if t.conversation_id else None,
+                "actor": "neema",
             })
     except Exception:
         pass          # a missing table (pre-migration box) must not break the ledger

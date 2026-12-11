@@ -1,8 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, ChevronDown, ExternalLink, Clock3, History, Landmark, MessageCircle, Sparkles, UserRound } from "lucide-react";
-import type { Message } from "@/types";
+import Image from "next/image";
+import { ArrowUpRight, BadgeCheck, ChevronDown, ExternalLink, Clock3, History, Landmark, MessageCircle } from "lucide-react";
 import type { ApiActivityEvent, PaymentEvidence } from "@/lib/api";
-import { templatePreview } from "@/lib/messageKinds";
 import { hubStatus, hubOrderHref, hubReceiptHref } from "@/lib/inboxEvidence";
 import { journeyEntries } from "@/lib/customerJourney";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
@@ -57,7 +56,7 @@ export function ThreadPayments({ rows, partial }: { rows: PaymentEvidence[]; par
 }
 
 interface Props {
-    messages: Message[];
+    conversationId: string;
     events: ApiActivityEvent[];
     evidence: PaymentEvidence[];
     partial: boolean;
@@ -68,65 +67,63 @@ interface Props {
     retry: () => void;
     close: () => void;
     closeLabel?: string;
-    older: boolean;
-    loadingOlder: boolean;
-    loadOlder: () => void;
 }
 
-export function CustomerJourney({ ordersAllowed, messages, events, evidence, partial, paymentError, failed, loading,
-    retry, close, closeLabel = "Back to chat", older, loadingOlder, loadOlder }: Props) {
-    const [technical, showTechnical] = useState(true);
-    const [messagesOnly, setMessagesOnly] = useState(false);
+export function CustomerJourney({ conversationId, ordersAllowed, events, evidence, partial, paymentError, failed, loading,
+    retry, close, closeLabel = "Back to chat" }: Props) {
     const log = useRef<HTMLDivElement>(null);
     const atEnd = useRef(true);
-    const steps = ordersAllowed ? events.filter(e => e.kind !== "flag" && e.level === "technical").length : 0;
-    const entries = useMemo(() => journeyEntries(messages,
-        messagesOnly ? [] : events.filter(e => technical || e.level !== "technical"),
-        messagesOnly ? [] : evidence, ordersAllowed), [ordersAllowed, messages, events, evidence, technical, messagesOnly]);
+    const entries = useMemo(() => journeyEntries(events, evidence, ordersAllowed), [events, evidence, ordersAllowed]);
     useLayoutEffect(() => {
         if (log.current && atEnd.current) log.current.scrollTop = log.current.scrollHeight;
     }, [entries]);
     return <section className={s.journey} aria-label="Customer journey">
         <div className={s.journeyNav}>
-            <div role="group" aria-label="Journey views">
-                <button aria-pressed={!messagesOnly} onClick={() => setMessagesOnly(false)}>All activity</button>
-                <button aria-pressed={messagesOnly} onClick={() => setMessagesOnly(true)}>Messages</button>
-            </div>
+            <h2>Activity</h2>
             <button onClick={close}>{closeLabel}</button>
         </div>
-        {!messagesOnly && <div className={s.scope}>
-            <span>Customer activity across channels · {ordersAllowed ? "Messages and payments" : "Message times"} from this chat</span>
-            {steps > 0 && <label><input type="checkbox" checked={technical} onChange={e => showTechnical(e.target.checked)}/> Show Neema’s steps ({steps})</label>}
+        <div className={s.scope}>
+            <span>Key updates across channels</span>
             {failed && <button onClick={retry}>Activity unavailable · Retry</button>}
             {loading && <span>Loading activity…</span>}
             {paymentError ? <span>Payment records unavailable</span> : partial && <span>Payment list incomplete</span>}
-        </div>}
+        </div>
         <div ref={log} className={s.ledger} onScroll={e => {
             const el = e.currentTarget;
             atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         }}>
-            {older && <button onClick={loadOlder} disabled={loadingOlder}>{loadingOlder ? "Loading…" : "Load earlier messages"}</button>}
-            {!entries.length && !loading && <p>No entries to show.</p>}
+            {!entries.length && !loading && <p>No activity recorded yet.</p>}
             {entries.map((entry, i) => {
-                const m = entry.kind === "message" ? entry.message : null;
                 const event = entry.kind === "activity" ? entry.event : null;
                 const pay = entry.kind === "payment" ? entry.evidence : null;
-                const Icon = pay ? pay.order ? BadgeCheck : Clock3 : event ? History
-                    : m?.direction === "inbound" ? MessageCircle : m?.sender === "ai" ? Sparkles : UserRound;
+                const fromNeema = event?.actor === "neema";
+                const source = event?.source_conversation_id ?? (pay?.claim_id ? pay.conversation_id : null);
+                const Icon = pay ? pay.order ? BadgeCheck : Clock3 : History;
                 const valid = entry.at && Number.isFinite(Date.parse(entry.at)) ? entry.at : null;
                 return <div key={entry.key}>
                     {valid && (!i || dayKey(entries[i-1].at || "") !== dayKey(valid)) &&
                         <h3>{dayLabel(valid)}</h3>}
-                    <div className={s.event} data-status={pay ? pay.order ? "paid" : "pending" : undefined}>
-                        <time>{valid ? clockTime(valid) : "—"}</time><span><Icon size={15}/></span>
+                    <div className={s.event} data-author={fromNeema ? "neema" : undefined}
+                        data-status={pay ? pay.order ? "paid" : "pending" : undefined}>
+                        <time dateTime={valid ?? undefined}>{valid ? clockTime(valid) : "—"}</time>
+                        <span className={s.eventMarker} aria-hidden="true">
+                            {fromNeema ? <Image src="/favicon-transparent.png" width={20} height={20} alt="" unoptimized/>
+                                : <Icon size={15}/>}
+                        </span>
                         <article>
-                            {m && <><strong>{m.direction === "inbound" ? "Customer" : m.sender === "ai" ? "Neema" : m.agent_name || "Staff"}</strong>
-                                <p>{templatePreview(m.text, m.direction) || m.media_caption || m.media_type || "View in chat"}</p></>}
-                            {event && <><strong>{event.kind === "order" && "Order history · "}{event.label}{(event.count ?? 1) > 1 && " ×" + event.count}</strong>
+                            {event && <><strong>{fromNeema && <span className="sr-only">Neema · </span>}{event.kind === "order" && "Order history · "}{event.label}{(event.count ?? 1) > 1 && " ×" + event.count}</strong>
                                 {event.detail && <p>{event.detail}</p>}</>}
                             {pay && <><strong>{pay.order ? "Staff confirmed in Hub" : "Customer reported payment"}</strong>
                                 <p>{description(pay)}</p>
-                                <details><summary>Review details</summary><EvidenceDetail row={pay}/></details></>}
+                                {pay.order && <details><summary>Review details</summary><EvidenceDetail row={pay}/></details>}</>}
+                            {source && <a className={s.activityChatLink} href={"/dashboard?conversation=" + encodeURIComponent(source)}
+                                onClick={e => {
+                                    if (source !== conversationId || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                                    e.preventDefault();
+                                    close();
+                                }}>
+                                View chat <ArrowUpRight size={13} aria-hidden/>
+                            </a>}
                         </article>
                     </div>
                 </div>;

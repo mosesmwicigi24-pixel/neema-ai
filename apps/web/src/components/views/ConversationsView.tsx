@@ -1735,7 +1735,7 @@ export function ConversationsView({
             if (busy || document.hidden) return;
             busy = true;
             try {
-                const data = await conversationsApi.activity(activeConvId);
+                const data = await conversationsApi.activity(activeConvId, "customer");
                 if (!stale) setActivity({scope:activityScope, events:data.events, orders:canSeePayments && data.orders_visible === true});
             } catch {
                 if (!stale) setActivity({scope:activityScope, events:[], failed:true});
@@ -3351,12 +3351,11 @@ export function ConversationsView({
         </div>
     );
 
-    const ActivityPanel = activeConv && activityLogOpen && (<CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} messages={threadItems}
+    const ActivityPanel = activeConv && activityLogOpen && (<CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} conversationId={activeConv.id}
                             events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
                             partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
                             retry={() => retryActivity(n => n + 1)} close={() => setActivityLogOpen(false)}
-                            closeLabel={profileDrawer ? "Back to chat" : "Close activity"}
-                            older={!!threadHasMore[activeConvId]} loadingOlder={loadingOlder} loadOlder={loadOlder}/>);
+                            closeLabel={profileDrawer ? "Back to chat" : "Close activity"}/>);
 
     const toggleActivity = () => setActivityLogOpen(open => !open);
     const activityButton = <button type="button" className={sunrise.contextAction}

@@ -121,7 +121,9 @@ def _ts(h, m=0):
 
 
 def _row(tool, summary, detail, h, m=0):
-    return types.SimpleNamespace(id=uuid.uuid4(), tool=tool, summary=summary, detail=detail, created_at=_ts(h, m))
+    return types.SimpleNamespace(
+        id=uuid.uuid4(), conversation_id=None, tool=tool, summary=summary, detail=detail, created_at=_ts(h, m),
+    )
 
 
 def _world():
