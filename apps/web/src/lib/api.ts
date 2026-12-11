@@ -1517,7 +1517,7 @@ export interface PaymentEvidence {
     reports?: PaymentReport[];
     linked_by_staff?: boolean;
     suggestions?: {id: number; number: string}[];
-    review_state?: "awaiting" | "partial" | "cancelled" | "refunded" | "unavailable";
+    review_state?: "awaiting" | "partial" | "cancelled" | "refunded" | "unavailable" | "closed_unverified";
     balance?: string;
     confirmed_at?: string;
     person: string;
@@ -1531,6 +1531,9 @@ export interface PaymentEvidence {
     methods?: string[];
     confirmed_amount?: string;
     fulfillment?: string;
+    delivered_at?: string;
+    completion_confirmed?: boolean;
+    last_known?: boolean;
     quote?: string | null;
     reference?: string | null;
     order?: string;

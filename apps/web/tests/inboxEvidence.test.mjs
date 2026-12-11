@@ -77,3 +77,11 @@ test("verified pending orders open in Hub without implying a receipt", () => {
         {...claim,review_state:"partial"}, {hub_id:42,review_state:"awaiting"}])
         assert.equal(hubOrderHref(row),null);
 });
+
+
+test("closed fulfilment with missing payment evidence stays out of Pending and Paid", () => {
+    const exception = {...claim, hub_id:42, claim_id:"one", review_state:"closed_unverified", fulfillment:"Completed"};
+    assert.deepEqual(splitEvidence([exception]), {paid:[],pending:[]});
+    assert.equal(hubStatus(exception), "Payment evidence needs checking");
+    assert.equal(hubStatus({...exception, last_known:true}), "Hub check unavailable");
+});

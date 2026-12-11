@@ -47,7 +47,15 @@ def _now() -> datetime:
 
 
 def event_id(event: dict) -> str:
-    return str(event.get("id") or "").strip()[:160]
+    eid = str(event.get("id") or "").strip()[:160]
+    if not eid:
+        return eid
+    # The current Hub uses the same wire id for delivery and completion.
+    if event.get("type") == "order.delivered" and event.get("status") == "completed":
+        oid = _int(event.get("hub_order_id"))
+        if oid:
+            return f"hub:{oid}:order.completed"
+    return eid
 
 
 def _int(v):
@@ -67,8 +75,11 @@ async def record(db, event: dict) -> tuple[bool, bool]:
     eid = event_id(event)
     if not eid:
         return False, False
+    etype = str(event.get("type") or "")[:60]
+    if etype == "order.delivered" and event.get("status") == "completed" and _int(event.get("hub_order_id")):
+        etype = "order.completed"
     stmt = insert(HubEventRecord).values(
-        id=eid, type=str(event.get("type") or "")[:60], payload=event,
+        id=eid, type=etype, payload={**event, "id": eid, "type": etype},
         hub_order_id=_int(event.get("hub_order_id")),
         order_number=(str(event.get("order_number") or "").strip()[:40] or None),
         occurred_at=occurred_at(event), received_at=_now(), state=RECEIVED,
@@ -214,6 +225,7 @@ async def process(db, redis, eid: str) -> dict:
         await db.refresh(row)
         event = dict(row.payload or {})
         etype = row.type or ""
+        event["type"] = etype
 
         if etype in ("catalog.updated", "product.updated"):
             out = await he.handle_event(db, redis, event)
@@ -310,6 +322,18 @@ async def process(db, redis, eid: str) -> dict:
                             notify_detail=_plain({**nd, "why": "delivery could not be confirmed"}))
                 return {"id": eid, "state": DONE, "notify": "human"}
 
+        if etype in he.CELEBRATE:
+            match, order = he.match_order(await he._order_rows(db, event), event)
+            status = event.get("status")
+            current = order.hub_status if order is not None else None
+            # Never send a deferred milestone after closure. A prior unknown
+            # send was reconciled above, before this decision.
+            if (match == "ambiguous" or status == "completed"
+                    or current in {"completed", "cancelled", "refunded"}
+                    or (event.get("_polled") and status in {"delivered", "completed"})):
+                await _save(db, eid, state=DONE, notify="none", lease_until=None,
+                            notify_detail={"why": "order closed or identity ambiguous"})
+                return {"id": eid, "state": DONE, "notify": "none"}
         if conv is None:
             await he._notify_agents(redis, "Hub event — no conversation",
                                     f"{etype} for {row.order_number or '?'} "
@@ -451,11 +475,11 @@ async def run_due(redis, limit: int = 20) -> int:
 
 POLL_EVERY_S = 600
 POLL_DAYS = 45
-_FINISHED = ("delivered", "completed", "cancelled")
+_FINISHED = ("completed", "cancelled", "refunded")
 _PAY_EVENT = {"paid": "order.paid", "partially_paid": "payment.partial", "refunded": "refund.requested"}
 _STATUS_EVENT = {"confirmed": "order.confirmed", "processing": "order.production_started",
                  "shipped": "order.shipped", "delivered": "order.delivered",
-                 "completed": "order.delivered", "cancelled": "order.cancelled"}
+                 "completed": "order.completed", "cancelled": "order.cancelled"}
 
 
 def missed_events(row, live: dict) -> list[dict]:
@@ -466,6 +490,7 @@ def missed_events(row, live: dict) -> list[dict]:
             "payment_status": live.get("payment_status"),
             "fulfillment_status": live.get("fulfillment_status"),
             "amount": live.get("total_amount"), "currency": live.get("currency_code"),
+            "delivered_at": live.get("delivered_at"),
             "_polled": True}
     out = []
     pay = str(live.get("payment_status") or "").lower()
@@ -502,7 +527,7 @@ async def poll_open_orders(redis, limit: int = 30) -> int:
                     live = await hub_client.fetch_order_status(row.hub_order_id, None)
                 except Exception:
                     continue                      # the hub did not answer: ask again next pass
-                if not live:
+                if not live or live.get("order_number") != row.hub_order_number:
                     continue
                 st = dict(row.state or {})
                 st["hub_polled_at"] = _now().isoformat(timespec="seconds")

@@ -1197,6 +1197,11 @@ async def approve_action(
             if action.conversation_id else None)
     if conv is None:
         raise HTTPException(status_code=404, detail="Conversation gone")
+    verdict, checked_draft, _ = await act.order_send_check(db, conv, action)
+    if verdict != "open":
+        if verdict == "closed" and await act.claim(db, action, act.PENDING, "vetoed"):
+            await act.finish(db, action, "vetoed", reason=f"{action.reason or ''} [order closed]")
+        raise HTTPException(status_code=409, detail="There is no verified open order for this follow-up")
     before = action.status
     # Claim it before the slow part: of two taps (or a tap and the
     # scheduler), exactly one sends; a veto that landed first wins.
@@ -1205,7 +1210,10 @@ async def approve_action(
         raise HTTPException(status_code=409, detail=f"Action is {action.status}")
     redis = getattr(request.app.state, "redis", None)
     try:
-        text = ((body or {}).get("draft") or action.draft or "").strip()
+        if action.kind == "payment_reminder" and checked_draft != action.draft:
+            text = (checked_draft or "").strip()
+        else:
+            text = ((body or {}).get("draft") or action.draft or "").strip()
         if not text:
             text = await act._compose_follow_up(db, redis, conv, action.reason or "follow up")
         if not text:

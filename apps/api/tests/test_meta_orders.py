@@ -112,7 +112,7 @@ def test_meta_handoff_never_mints_a_phantom_conversation():
     assert not [o for o in db.added if isinstance(o, Conversation)]
 
 
-def test_meta_order_status_found_by_phone_not_psid(monkeypatch):
+def test_meta_order_status_uses_the_verified_person_and_checkout_ownership(monkeypatch):
     """Orders are keyed on the PHONE; a Messenger buyer's handle is a PSID, so
     status lookup must go via their phone/person or their order is invisible."""
     from app.agent import tools
@@ -122,17 +122,18 @@ def test_meta_order_status_found_by_phone_not_psid(monkeypatch):
         return "254712345678", "Meshack", "person-1"
 
     class _RowDB(_DB):
-        async def execute(self, stmt):
+        async def scalars(self, stmt):
             captured["stmt"] = str(stmt)
-            return SimpleNamespace(scalar_one_or_none=lambda: None)
+            return SimpleNamespace(all=lambda: [])
 
     monkeypatch.setattr(tools, "_order_identity", fake_identity)
     ctx = ToolContext(db=_RowDB([]), redis=None, wa_id=PSID, currency="KES",
                       channel="messenger")
     out = asyncio.run(tools._check_order_status({}, ctx))
     assert out == {"found": False}
-    # the query must filter on person_id / wa_id — never on the raw PSID handle
-    assert "person_id" in captured["stmt"] and "wa_id" in captured["stmt"]
+    assert "order_events.person_id =" in captured["stmt"]
+    assert "checkout_attempts.store_key =" in captured["stmt"]
+    assert "order_events.wa_id =" not in captured["stmt"]
 
 
 def test_merge_carries_an_in_progress_cart_to_the_phone_person():
@@ -238,3 +239,44 @@ def test_meta_order_does_not_duplicate_an_existing_identifier():
 
     assert phone == "254700111222"
     assert db.added == [], "UNIQUE(type, value) — a second claim is never written"
+
+
+
+def test_order_exchange_uses_exact_live_receipt_and_never_returns_a_payment_link(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.agent import tools
+    from app.core import hub_client
+
+    received = (datetime.now(timezone.utc) - timedelta(days=13)).isoformat()
+    older = SimpleNamespace(hub_order_id=1537, hub_order_number="BH-1537", state={},
+                            hub_public_url="https://shop.example/receipt", hub_status="completed",
+                            hub_fulfillment_status="delivered", hub_status_at=None)
+    newer = SimpleNamespace(hub_order_id=1538, hub_order_number="BH-1538")
+    calls = []
+
+    class DB:
+        async def scalars(self, stmt):
+            return SimpleNamespace(all=lambda: [older] if "BH-1537" in str(stmt.compile().params.values()) else [older, newer])
+
+    async def identity(ctx):
+        return None, None, "mine"
+
+    async def live(order_id, redis=None):
+        calls.append(order_id)
+        return {"order_number": "BH-1537", "status": "completed", "payment_status": "paid",
+                "fulfillment_status": "delivered", "delivered_at": received}
+
+    monkeypatch.setattr(tools, "_order_identity", identity)
+    monkeypatch.setattr(hub_client, "fetch_order_status", live)
+    ctx = ToolContext(db=DB(), redis=None, wa_id=PSID, channel="messenger")
+    assert asyncio.run(tools._check_order_status({}, ctx))["ambiguous"] is True
+    assert not calls
+    ctx.customer_words = ("Can I exchange the item on BH-1537?",)
+    result = asyncio.run(tools._check_order_status({"order_number": "BH-1538"}, ctx))
+    assert calls == [1537]
+    assert result["order_number"] == "BH-1537" and result["received_at"] == received
+    assert result["exchange_window"] == "inside" and result["payment_url"] is None
+    assert result["receipt_url"] == "https://shop.example/receipt"
+    ctx.public_comment = True
+    assert not asyncio.run(tools._check_order_status({}, ctx))["found"]
+    assert calls == [1537]

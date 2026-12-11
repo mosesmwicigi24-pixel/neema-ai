@@ -1,7 +1,8 @@
 import type { PaymentEvidence } from "./api";
 
 export function closedReport(row: PaymentEvidence) {
-    return row.review_state === "cancelled" || row.review_state === "refunded";
+    return row.review_state === "cancelled" || row.review_state === "refunded"
+        || row.review_state === "closed_unverified";
 }
 
 export function splitEvidence(rows: PaymentEvidence[]) {
@@ -28,6 +29,7 @@ export function splitEvidence(rows: PaymentEvidence[]) {
 
 export function hubStatus(row: PaymentEvidence) {
     switch (row.review_state) {
+        case "closed_unverified": return row.last_known ? "Hub check unavailable" : "Payment evidence needs checking";
         case "refunded": return "Refunded";
         case "cancelled": return "Cancelled";
         case "unavailable": return "Check unavailable";

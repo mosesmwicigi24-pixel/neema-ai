@@ -281,7 +281,7 @@ def test_two_independent_orders_get_one_reminder_naming_both(maker, monkeypatch)
                                draft="reminder", reference="501,502")
     run(replan())
     assert _tick(maker, r) == 0 and len(sent) == 1
-    assert _rows(maker, cid)[-1][1] == "vetoed" and "paid — nothing to remind" in _rows(maker, cid)[-1][4]
+    assert _rows(maker, cid)[-1][1] == "vetoed" and "nothing payable to remind" in _rows(maker, cid)[-1][4]
 
 
 # ── the contextual rules, shadow and enforce ─────────────────────────────────

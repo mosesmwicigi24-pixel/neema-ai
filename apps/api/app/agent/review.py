@@ -1320,8 +1320,14 @@ def paid_ack_without_source(answer: str, tool_results: list | None) -> bool:
     m = _PAID_ACK_RE.search(answer or "")
     if not m or _conditional_or_negated(answer or "", m):
         return False
-    for e in tool_results or []:
-        if str((e or {}).get("tool") or "") in _ORDER_TOOLS and _result_says_paid((e or {}).get("out")):
+    for e in reversed(tool_results or []):
+        tool, out = e.get("tool"), e.get("out")
+        if tool == "check_order_status":
+            # 'completed' describes fulfilment. A last-known milestone (or
+            # another order checked earlier) cannot confirm this payment.
+            return not (isinstance(out, dict) and out.get("live") is not False
+                        and str(out.get("payment_status") or "").lower() in _PAID_STATES)
+        if tool in _ORDER_TOOLS and _result_says_paid(out):
             return False
     return True
 
@@ -1514,8 +1520,19 @@ def initiated_issues(text: str, *, paid_known: bool = False, status_known: bool 
 def status_without_source(answer: str, tool_results: list | None, transcript: list | None) -> bool:
     if not _STATUS_CLAIM_RE.search(answer or ""):
         return False
-    if any(str((e or {}).get("tool") or "") in _ORDER_TOOLS for e in (tool_results or [])):
-        return False
+    for e in reversed(tool_results or []):
+        tool, out = e.get("tool"), e.get("out")
+        if tool == "check_order_status" and isinstance(out, dict) and "live" in out:
+            if out.get("live") is not False:
+                return False
+            last = out.get("last_confirmed_order_status") or {}
+            return not (last.get("as_of") and re.search(
+                r"\b(?:last (?:verified|confirmed|checked)|as of|mara ya mwisho|derni[eè]re v[ée]rification)\b",
+                answer, re.I) and re.search(r"\d", answer))
+        if tool == "check_order_status" and isinstance(out, dict) and out.get("found") is False:
+            return True
+        if tool in _ORDER_TOOLS:
+            return False
     return not any(role == "assistant" and _STATUS_CLAIM_RE.search(t)
                    for role, t in transcript_text(transcript, limit=40))
 
@@ -1927,6 +1944,29 @@ def payment_line_issues(comment: str, answer: str, transcript: list | None = Non
                      "personal, unofficial, a scam, fraud or impersonation"}]
 
 
+_REFUND_PROMISE = re.compile(
+    r"\b(?:(?:we (?:can|will)|we['’]ll|i (?:can|will)|i['’]ll) (?:issue |give |process |send )?(?:a )?refund"
+    r"|refund (?:has been|is) (?:approved|issued|processed)|(?:tutakurudishia|nitakurudishia) (?:pesa|fedha))\b", re.I)
+_EXCHANGE_OK = re.compile(r"\b(?:your (?:return|exchange) is approved|we (?:will|can) exchange (?:it|the item)|"
+                          r"you (?:are|['’]re) (?:eligible|within the (?:return|exchange) window))\b", re.I)
+_EXCHANGE_OUTSIDE = re.compile(r"\b(?:(?:your|the) (?:return|exchange) window has closed|"
+                               r"you (?:are|['’]re) outside the (?:return|exchange) window)\b", re.I)
+
+
+def exchange_findings(answer: str, tool_results: list | None) -> list[str]:
+    findings = []
+    if _REFUND_PROMISE.search(answer or ""):
+        findings.append("Purchases are non-refundable. Acknowledge delivery complaints and refer them to staff.")
+    checks = [t.get("out") for t in tool_results or () if t.get("tool") == "check_order_status"]
+    exchange_state = checks[-1].get("exchange_window") if checks and isinstance(checks[-1], dict) else None
+    if _EXCHANGE_OK.search(answer or "") and (
+            exchange_state != "inside" or re.search(r"(?:is approved|we (?:will|can) exchange)", answer, re.I)):
+        findings.append("Staff decide same-value exchanges. Give eligibility only from verified receipt evidence.")
+    if _EXCHANGE_OUTSIDE.search(answer or "") and exchange_state != "outside":
+        findings.append("Do not say the return window closed before verifying receipt of the exact order.")
+    return findings
+
+
 def rule_findings(comment: str, answer: str, seen: list,
                   known_figures: set[float] | frozenset[float] = frozenset(), *,
                   tool_results: list | None = None, transcript: list | None = None,
@@ -1940,7 +1980,8 @@ def rule_findings(comment: str, answer: str, seen: list,
     are the ones that may hold a reply; SOFT ones ask for a rewrite and then
     stand aside (owner, 2026-09-25: "change from gating to double
     verifying" — a reply is corrected, not strangled)."""
-    out: list[dict] = []
+    out = [{"kind": "exchange_policy", "hard": True, "text": problem}
+           for problem in exchange_findings(answer, tool_results)]
     # The facts: a tool's numbers, figures already said in this conversation,
     # and the customer's own figure in THIS message ("my budget is KES 15,000").
     facts = figures_in_results(tool_results) | transcript_figures(transcript) \
@@ -2383,6 +2424,10 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
         "customer sees a shop, not a system.\n"
         "11. PROMISE ONLY — it only promises to check, confirm or come back when the "
         "answer (a price, a row, a fact) is already in the rows or the conversation.\n"
+        "12. RETURNS — purchases are non-refundable. A same-value exchange may be requested within 14 days "
+        "of verified receipt or collection. Only staff approve an exchange. A missing or disputed date goes "
+        "to staff, and damage or a wrong item is a service complaint. Reject a promise of refund, approval, "
+        "or an eligibility decision without the exact order's exchange_window tool result.\n"
         "PASS otherwise. Never fail for tone, warmth, length or emoji.\n\n"
         + (f"The post is about: {post_product or (post_caption or '')[:200] or 'unknown'}\n"
            if mode == "comment" else "")
