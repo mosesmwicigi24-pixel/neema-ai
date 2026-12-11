@@ -335,43 +335,199 @@
     .shortcut {padding-inline:2px}
 }
 
-/* On phones the one fixed workspace bar owns the artwork, title and live count. */
-header.sunBar {
-    isolation:isolate;gap:9px;padding-inline:15px 8px;border-color:var(--line);
-    background:linear-gradient(102deg,var(--paper) 28%,var(--wash-sky,#f7eadc));
-}
-.sunBar::before {
-    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-    background:url("/neema-inbox-plant.png") right 92px center / 48px 42px no-repeat;
-    opacity:.3;
-}
-:global(.dark) .sunBar {--wash-sky:#243149}
-:global(.dark) .sunBar::before {opacity:.2}
-.sunBar .heading {gap:9px;white-space:nowrap}
-.sunBar h1 {font-size:18px;line-height:1.25;font-weight:680;letter-spacing:-.3px}
-.sunBar .heading > span {font-size:11px;gap:4px;padding:2px 6px;font-variant-numeric:tabular-nums}
-.sunBar > div:last-child {gap:0;flex:none}
-.sunBar > div:last-child button {width:40px;height:42px;color:var(--ink)}
-.sunBar > button {color:var(--teal)}
-.sunBar > div:last-child > button:first-child {color:var(--amber)}
-.sunBar > div:last-child > button:last-child {color:#4c4aaf}
-:global(.dark) .sunBar > div:last-child > button:last-child {color:#c3baff}
-.sunBar > div:last-child svg {width:20px;height:20px}
 @media (max-width:767px) {
-    .mast,.compact {padding:0 7px;border-bottom:1px solid var(--line)}
-    .mast,:global(.dark) .mast {background:var(--paper)}
+    .inbox,.sunBar,.inboxDock {
+        --ink:#202c24;
+        --muted-ink:#526357;
+        --paper:#fffefa;
+        --line:#e8e7dc;
+        --surface-controls:#f7f6f0;
+        --subtle:#f0efe7;
+        --outline:#e8e7dc;
+        --scope:#eaf0ea;
+        --positive-ink:#365c1d;
+        --positive-surface:#e8f7d9;
+        --positive-indicator:#59952d;
+        --info-surface:#e9eff1;
+        --info-ink:#405e6c;
+        --accent-surface:#fff0d6;
+        --accent-outline:#e9cca0;
+        --amber:#7b4609;
+        --inbox-spacing:16px;
+    }
+    :global(.dark) :is(.inbox,.sunBar,.inboxDock) {
+        --ink:#f6f8fc;
+        --muted-ink:#b3bfce;
+        --paper:#151a22;
+        --line:#414d5d;
+        --surface-controls:#212731;
+        --subtle:#2a333f;
+        --outline:#465669;
+        --scope:#2a3544;
+        --positive-ink:#cdfaaa;
+        --positive-surface:#273a2b;
+        --positive-indicator:#aaf16e;
+        --info-surface:#253b4f;
+        --info-ink:#b7ddfa;
+        --accent-surface:#362c20;
+        --accent-outline:#8a6439;
+        --amber:#ffbf70;
+    }
+    header.sunBar {
+        position:relative;isolation:isolate;flex:none;height:64px;gap:8px;
+        padding-inline:var(--inbox-spacing);container-type:normal;
+        background:linear-gradient(90deg,#fffef9,#fbf7eb 52%,#f5e5c9);
+    }
+    :global(.dark) header.sunBar {background:linear-gradient(90deg,#1b232f,#212a37 52%,#302a27)}
+    .sunBar .heading {gap:8px;white-space:nowrap}
+    .brandName {font-size:20px;line-height:1.25;font-weight:700;letter-spacing:-.45px}
+    .sunBar .heading > span {
+        font-size:11px;line-height:15px;gap:5px;padding:5px 8px;border:0;
+        color:var(--positive-ink);background:var(--positive-surface);font-variant-numeric:tabular-nums;
+    }
+    .sunBar .heading > span::before {background:var(--positive-indicator)}
+    .sunBar > div:last-child {gap:5px;flex:none}
+    .sunBar > div:last-child::before {
+        content:"";width:30px;height:33px;
+        background:url("/inbox/botanical-accent.png") center / contain no-repeat;
+    }
+    .sunBar > button,.sunBar > div:last-child > button {
+        flex:none;margin:0;width:33px;height:33px;border:1px solid transparent;
+        border-radius:11px;color:var(--ink);background:var(--paper);
+    }
+    .sunBar > button {width:34px;height:34px;border-color:var(--outline)}
+    :global(.dark) .sunBar > button,:global(.dark) .sunBar > div:last-child > button {
+        border-color:var(--outline);background:var(--subtle);
+    }
+    .sunBar > button svg,.sunBar > div:last-child svg {width:18px;height:18px}
+
+    .inbox .mast {padding:6px var(--inbox-spacing) 4px;background:var(--surface-controls)}
     .mast::before,.mast .heading {display:none}
-    .tabs {border:0;border-radius:0;padding:3px 0}
-    .filters {padding-top:2px}
+    .compact {padding:0 7px;border-bottom:1px solid var(--line)}
+    .compact .tabs {border:0;border-radius:0;padding:3px 0}
+    .inbox .filters {padding:0 var(--inbox-spacing) 5px;background:var(--surface-controls)}
+    .inbox .tabs {padding:4px;gap:4px;border-radius:15px;border-color:var(--outline)}
+    .inbox .tabs button {min-height:48px;gap:3px;border-radius:11px;font-size:11px}
+    .inbox .queueCount {gap:4px;font-weight:800}
+    .inbox .queueIcon {
+        width:15px;height:15px;color:var(--queue-color);background:none;box-shadow:none;
+    }
+    .inbox .queueIcon svg {width:15px;height:15px;stroke-width:1.7}
+    .inbox .tabs [aria-pressed=true]::before {inset:0;border-radius:inherit}
+    .inbox .tabs [data-view=all][aria-pressed=true] {color:#2b1c08}
+    .inbox .tabs [data-view=all][aria-pressed=true]::before {background:#e9a23b}
+    .inbox .tabs [data-view=all][aria-pressed=true] .queueIcon {color:inherit;background:none;box-shadow:none}
+    .inbox :is(.tabs,.channels) [aria-pressed=true]::after {display:none}
+
+    .inbox .channels {gap:6px;margin:0 0 4px}
+    .inbox .channels button[data-source] {
+        padding:0 2px;min-height:52px;gap:4px;border:1px solid transparent;
+        border-radius:12px;background:var(--subtle);color:var(--channel-ink,var(--label));
+    }
+    .inbox .channels button[aria-pressed=true] {
+        border-color:var(--accent-outline);background:var(--accent-surface);
+    }
+    .inbox .channels [data-source=all] {--channel-ink:var(--amber)}
+    .inbox .channels [data-source=whatsapp] {--channel-mark:url("/inbox/whatsapp.png")}
+    .inbox .channels [data-source=facebook] {--channel-mark:url("/inbox/facebook.png")}
+    .inbox .channels [data-source=messenger] {--channel-mark:url("/inbox/messenger.png")}
+    .inbox .channels [data-source=instagram] {--channel-mark:url("/inbox/instagram.png")}
+    :global(.dark) .inbox .channels button[data-source]:not([data-source=all]) {
+        --channel-ink:color-mix(in srgb,var(--brand) 36%,white);
+    }
+    .inbox .channels [data-source=whatsapp]:has(small):not([aria-pressed=true]) {background:var(--positive-surface)}
+    .inbox .channels [data-source] .icon {width:21px;height:21px;box-shadow:none}
+    .inbox .channels [data-source]:not([data-source=all]) .icon {
+        background:var(--channel-mark) center / contain no-repeat;
+    }
+    .inbox .channels [data-source]:not([data-source=all]) .icon svg {display:none}
+    .inbox .channels small {top:5px;background:#baf274;color:#263e12}
+
+    .inbox .toolbar {gap:0 7px;padding:0}
+    .inbox .owner {
+        margin:0;padding:4px 3px;min-height:39px;gap:1px;border:1px solid transparent;
+    }
+    :global(.dark) .inbox .owner {background:var(--paper);border-color:var(--outline)}
+    .inbox .owner button {min-height:29px}
+    .inbox .owner [data-handler=ai][aria-pressed=true] {color:#293d1b}
+    .inbox .owner [data-handler=ai][aria-pressed=true]::after {inset:0;background:#baf274}
+    :global(.dark) .inbox .owner [data-handler=ai][aria-pressed=true] {color:var(--positive-ink)}
+    :global(.dark) .inbox .owner [data-handler=ai][aria-pressed=true]::after {
+        border:1px solid var(--positive-indicator);background:var(--positive-surface);
+    }
+    .inbox .owner [data-handler=ai][aria-pressed=true]:focus-visible {outline-color:var(--ink)}
+    .inbox .toolbar > button {
+        width:34px;height:34px;border:1px solid var(--outline);border-radius:11px;
+        color:var(--ink);background:var(--paper);
+    }
+    :global(.dark) .inbox .toolbar > button {background:var(--subtle)}
+    .inbox .toolbar > button[aria-expanded=true] {border-color:var(--accent-outline);background:var(--accent-surface)}
+    .inbox .toolbar > button svg {width:18px;height:18px}
     /* Keep the focused value at iOS native size without restricting page zoom. */
     .search input[type=search] {font-size:16px}
     .search input[type=search]::placeholder {font-size:13px}
     .threadActions > button {font-size:12px;min-height:36px}
+
+    .inboxTitle {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:15px 20px 10px}
+    .inboxTitle h1 {font-size:22px;font-weight:800;line-height:30px;letter-spacing:-.55px}
+    .inboxTitle span {
+        display:flex;align-items:center;gap:5px;padding:5px 8px;border-radius:20px;
+        color:var(--ink);background:var(--scope);font-size:11px;line-height:15px;
+    }
+    .inboxTitle span::before {content:"";width:5px;height:5px;flex:none;border-radius:50%;background:currentColor}
+    .inbox .payments {padding-bottom:18px}
+    .inbox .row {padding:9px 20px 9px 17px}
+    .chatList .row + .row::before {
+        inset:0 20px auto 69px;height:1px;transform:none;background:var(--line);opacity:.72;
+    }
+    .rowSummary {display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:5px}
+    .rowSummary .listIdentity {display:contents}
+    .rowSummary .name {grid-area:1 / 1;font-size:16px;line-height:22px;letter-spacing:-.18px}
+    .rowSummary .rowMetrics {grid-area:1 / 2}
+    .rowSummary .facts {grid-area:2 / 1 / 3 / 3;display:flex;align-items:center;gap:3px 6px}
+    .rowSummary .country {
+        gap:4px;padding:0 5px;border-radius:6px;background:var(--accent-surface);
+        color:var(--amber);font-size:11px;line-height:15px;
+    }
+    .rowSummary .country span {font-size:11px}
+    .rowSummary .stage {padding:2px 5px;border-radius:8px;font-size:9px;font-weight:700;line-height:13px;background:var(--subtle)}
+    .rowSummary .stage::before {width:4px;height:4px}
+    .rowSummary .stage[data-stage=contacted] {color:var(--info-ink);background:var(--info-surface)}
+    .rowSummary .stage:is([data-stage=qualified],[data-stage=won]) {color:var(--positive-ink);background:var(--positive-surface)}
+    .rowSummary .handler {font-size:11px;line-height:15px}
+    .rowSummary .neemaIcon {
+        width:12px;height:12px;border-radius:3px;background-image:url("/inbox/brand.png");
+    }
+    .inbox .preview {font-size:13px;line-height:19px;margin-top:3px}
+
+    .inboxDock {
+        flex:none;padding:0 12px max(11px, env(safe-area-inset-bottom, 0px));gap:3px;
+        background:var(--paper);border-color:var(--line);
+        font-family:"Neema Manrope","Manrope",system-ui,sans-serif;
+    }
+    :global(.dark) .inboxDock {background:var(--surface-controls)}
+    .inboxDock > button {
+        min-width:0;min-height:58px;gap:1px;padding:7px 0 8px;color:var(--muted-ink);font-family:inherit;
+    }
+    .inboxDock > button > span {color:inherit;font-family:inherit}
+    .inboxDock > button > span:nth-child(2) {font-size:clamp(9px,2.65vw,11px);line-height:15px}
+    .inboxDock > button[aria-current=page] {color:var(--amber)}
+    .dockIcon {display:grid;place-items:center;width:45px;height:27px;border-radius:20px;border:1px solid transparent}
+    .dockIcon svg {width:18px;height:18px}
+    .inboxDock [aria-current=page] .dockIcon {background:var(--accent-surface)}
+    :global(.dark) .inboxDock [aria-current=page] .dockIcon {border-color:var(--accent-outline)}
+    .inboxDock > button > .dockBadge {
+        background:var(--subtle);color:var(--ink);height:13px;padding-inline:4px;font-size:8px;
+    }
 }
-@media (max-width:355px) {
-    header.sunBar {padding-inline:10px 4px;gap:6px}
+@media (max-width:360px) {
+    .inbox,.sunBar {--inbox-spacing:10px}
     .sunBar .heading {gap:6px}
-    .sunBar > div:last-child button {width:36px}
+    .sunBar > div:last-child::before {display:none}
+    .inbox .toolbar {gap:0 4px}
+    .inbox .tabs button {font-size:10px}
+    .inbox .queueCount {gap:2px}
+    .inbox .channels {gap:4px}
 }
 
 /* Focus adapts to the thread width, including when the CRM is pinned. */

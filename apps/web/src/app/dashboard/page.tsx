@@ -751,7 +751,7 @@ export default function NeemaDashboard(): React.ReactElement {
                 )}
                 <main
                     className="relative flex flex-col flex-1 overflow-hidden"
-                    style={{ marginTop: isMobile && !hideMobileHeader ? 56 : 0 }}
+                    style={{ marginTop: isMobile && view !== "conversations" ? 56 : 0 }}
                 >
                     {/* A minimised call (and "{First} allowed calls") sits in the
                         flow above the view, so it never covers the view's header. */}
@@ -770,6 +770,7 @@ export default function NeemaDashboard(): React.ReactElement {
                         navItems={baseNavItems}
                         view={view}
                         setView={setView}
+                        inboxLayout={view === "conversations" && !hideMobileHeader}
                     />
                 )}
             </div>
