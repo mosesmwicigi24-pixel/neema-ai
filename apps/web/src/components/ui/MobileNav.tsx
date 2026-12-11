@@ -31,9 +31,10 @@ export function MobileHeader({
     const menu = React.useRef<HTMLDialogElement>(null);
     const alerts = React.useRef<HTMLDialogElement>(null);
     const current = navItems.find((n) => n.id === view);
-    const inbox = view === "conversations";
+    const calls = view === "calls";
+    const workspace = view === "conversations" || calls;
     return (
-        <header className={cn("z-50 flex items-center", inbox ? sunrise.sunBar
+        <header className={cn("z-50 flex items-center", calls && sunrise.callsBar, workspace ? sunrise.sunBar
             : "fixed top-0 left-0 right-0 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-4 gap-3")}>
             <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
                 aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}><Menu size={19}/></button>
@@ -71,12 +72,12 @@ export function MobileHeader({
                 </div>)}
                 {!!notifications.length && <button className="text-sm py-3 underline" onClick={()=>tray.update("clear")}>Clear all</button>}
             </dialog>
-            <Image src={inbox ? "/inbox/brand.png" : "/neema-agentic-icon.png"} alt=""
-                width={inbox ? 32 : 28} height={inbox ? 32 : 28} className="rounded-lg flex-shrink-0" />
-            {inbox ? (
+            <Image src={workspace ? "/inbox/brand.png" : "/neema-agentic-icon.png"} alt=""
+                width={workspace ? 32 : 28} height={workspace ? 32 : 28} className="rounded-lg flex-shrink-0" />
+            {workspace ? (
                 <div className={sunrise.heading}>
                     <strong className={sunrise.brandName}>Neema</strong>
-                    {liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
+                    {!calls && liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
                 </div>
             ) : (
                 <>
@@ -155,19 +156,19 @@ interface MobileBottomNavProps {
     navItems: NavItem[];
     view: ViewId;
     setView: (id: ViewId) => void;
-    inboxLayout: boolean;
+    workspaceLayout: boolean;
 }
 
 export function MobileBottomNav({
     navItems,
     view,
     setView,
-    inboxLayout,
+    workspaceLayout,
 }: MobileBottomNavProps): React.ReactElement {
     return (
         <nav aria-label="Main navigation" className={cn(
             "z-50 flex border-t", sunrise.mobileDock,
-            inboxLayout ? sunrise.inboxDock
+            workspaceLayout ? sunrise.inboxDock
                 : "fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 pb-safe",
         )}>
             {navItems.slice(0, 5).map((item) => {
@@ -182,10 +183,10 @@ export function MobileBottomNav({
                             isActive ? "text-amber-500" : "text-gray-400",
                         )}
                     >
-                        {isActive && !inboxLayout && (
+                        {isActive && !workspaceLayout && (
                             <div className="absolute top-0 left-1/4 right-1/4 h-0.5 bg-amber-500 rounded-b-full" />
                         )}
-                        <span className={cn("text-xl leading-none", inboxLayout && sunrise.dockIcon)} aria-hidden="true">
+                        <span className={cn("text-xl leading-none", workspaceLayout && sunrise.dockIcon)} aria-hidden="true">
                             {item.icon}
                         </span>
                         <span
@@ -198,7 +199,7 @@ export function MobileBottomNav({
                         </span>
                         {item.badge != null && (
                             <span className={cn("absolute top-2 left-1/2 ml-2 bg-amber-500 text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5",
-                                inboxLayout && sunrise.dockBadge)}>
+                                workspaceLayout && sunrise.dockBadge)}>
                                 {item.badge}
                             </span>
                         )}

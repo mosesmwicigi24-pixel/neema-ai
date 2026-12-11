@@ -1,61 +1,62 @@
 "use client";
 
-// Calls — the WhatsApp + Messenger call log (docs/CALLING_UX.md §7, §2.0). A dark call console:
-// All · Follow-ups filter, rows grouped Today / Yesterday / date, each with the
-// direction icon + the outcome in colour AND words, duration, agent, time and a
-// one-tap call-back. A row opens its details: the call's timeline (rang →
-// answered by → ended), recording / transcript / summary / insights, and Call
-// back · Open chat · Mark follow-up done — with the caller's full CRM panel
-// beside it. Live: call events merge rows in place (no reload per event).
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { callsApi, type ApiCall, type CallTranscriptResp } from "@/lib/api";
+// Call history and detail share the live call context and server records.
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { callsApi, type ApiCall, type CallTranscriptResp, type CustomerGlance } from "@/lib/api";
 import { useWs } from "@/lib/websocket";
 import { useCall, channelOf } from "@/lib/callContext";
-import { ChannelGlyph } from "@/components/CallStage";
+import Image from "next/image";
+import { Check } from "lucide-react";
 import { callStatus, fmtCallDuration, upsertCall, CALL_ICON_PATH, speakerTurns, dayDate } from "@/lib/callStatus";
 import type { SharedViewProps, OpenChatRequest } from "@/types";
-import { dayLabel, clockTime } from "@/lib/utils";
+import { dayLabel, formatPhone } from "@/lib/utils";
 import { CustomerSidebar } from "@/components/ui/CustomerSidebar";
+import { mediaSrc } from "@/lib/callCard";
+import { callBackHistory } from "@/lib/callHistory";
+import s from "./CallsView.module.css";
 
-const C = {
-    text: "#e9edef", sub: "#9fb3a8", faint: "#6b8577", line: "rgba(255,255,255,0.06)",
-    green: "#2ad17f", greenBtn: "#008069", red: "#ff6b70",
-};
-
-const AV = ["#3b6ea5", "#a5417d", "#b5892f", "#3c8c5a", "#8a4fc4", "#b24a4a"];
-const avatarColor = (s: string) => AV[[...(s || "?")].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length];
 const whoOf = (c: ApiCall) => c.name || (c.wa_id ? `+${c.wa_id}` : channelOf(c.channel) === "messenger" ? "Messenger caller" : "Unknown caller");
 /** The customer's handle on the call's channel (wa_id, or the PSID). */
 const handleOf = (c: ApiCall) => (channelOf(c.channel) === "messenger" ? c.external_id || "" : c.wa_id || "");
 
-// Which app a call was on — a badge on every row and detail, so a mixed
-// history is never ambiguous. On the dark console: 7:1+ text on its tint.
-const CH_BADGE = {
-    whatsapp: { label: "WhatsApp", fg: "#7EE2A8", bg: "rgba(37,211,102,0.14)" },
-    messenger: { label: "Messenger", fg: "#9CCBFF", bg: "rgba(0,132,255,0.18)" },
+const CH_BADGE = { whatsapp: { label: "WhatsApp" }, messenger: { label: "Messenger" } } as const;
+
+const glyphSize = {
+    missed: 23, incoming: 23, callback: 18, phone: 18, notification: 16, back: 16,
+    chat: 15, play: 15, wave: 19, chevron: 14, reply: 15, "detail-phone": 15,
 } as const;
-function ChannelBadge({ c, size = 11 }: { c: ApiCall; size?: number }) {
-    const ch = channelOf(c.channel);
-    const b = CH_BADGE[ch];
-    return (
-        <span data-call-channel={ch} className="rounded-full pl-1 pr-1.5 flex items-center gap-1 flex-shrink-0"
-            style={{ fontSize: size, fontWeight: 600, color: b.fg, background: b.bg }}>
-            <ChannelGlyph channel={ch} size={size + 1} color={ch === "whatsapp" ? b.fg : undefined} /> {b.label}
-        </span>
-    );
+
+function CallGlyph({ name }: { name: keyof typeof glyphSize }) {
+    const size = glyphSize[name];
+    return <span className={s.glyph} aria-hidden="true">
+        <Image src={`/calls/light/${name}.svg`} width={size} height={size} alt="" unoptimized/>
+        <Image src={`/calls/dark/${name}.svg`} width={size} height={size} alt="" unoptimized/>
+    </span>;
 }
+
+function ChannelBadge({ channel }: { channel: keyof typeof CH_BADGE }) {
+    return <span className={s.channelBadge} data-call-channel={channel}>
+        <Image src={`/inbox/${channel}.png`} width={14} height={14} alt="" unoptimized/>
+        {CH_BADGE[channel].label}
+    </span>;
+}
+
 const initialsOf = (who: string): React.ReactNode => {
     const i = who.replace("+", "").split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
     // A bare number has no initials — show a handset, as the call card does.
     return !i || /^\d/.test(i) ? <PhoneGlyph size={16} /> : i;
 };
 
-const clock = clockTime;
+const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const clock = (value?: string | null) => {
+    const time = Date.parse(value ?? "");
+    return Number.isFinite(time) ? timeFormat.format(time) : "";
+};
 
 function CallIcon({ c, size = 13 }: { c: ApiCall; size?: number }) {
     const st = callStatus(c);
     return (
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={st.dark} strokeWidth={2.2}
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}
             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="flex-shrink-0">
             <path d={CALL_ICON_PATH[st.icon]} />
         </svg>
@@ -69,8 +70,6 @@ const VoicemailGlyph = ({ size = 13 }: { size?: number }) => (
         <circle cx="6" cy="12" r="3.5" /><circle cx="18" cy="12" r="3.5" /><path d="M6 15.5h12" />
     </svg>
 );
-const VM = { fg: "#f5c451", bg: "rgba(245,196,81,0.16)" };
-
 /** Meta's restriction reasons, in words an agent can act on. */
 const RESTRICTION_WORDS: Record<string, string> = {
     LOW_BUSINESS_INITIATED_CALLING_QUALITY: "too many of our calls were rated poorly",
@@ -107,147 +106,98 @@ function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (tex
     const [data, setData] = useState<CallTranscriptResp | null>(null);
     const [failed, setFailed] = useState(false);
     const [showFull, setShowFull] = useState(false);
+    const [playing, setPlaying] = useState(false);
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState<string | null>(null);
+    const request = useRef<symbol | null>(null);
 
-    const load = useCallback(() => {
-        callsApi.transcript(callId)
-            .then((d) => { setData(d); setFailed(false); })
-            .catch(() => setFailed(true));
+    const load = useCallback(async () => {
+        const current = Symbol();
+        request.current = current;
+        try {
+            const next = await callsApi.transcript(callId);
+            if (current === request.current) { setData(next); setFailed(false); }
+        } catch {
+            if (current === request.current) setFailed(true);
+        }
     }, [callId]);
-    // Reload when the live row says the transcript moved (call_update).
-    useEffect(() => { load(); }, [load, call.transcript_status, call.summary]);
     useEffect(() => {
-        const k = data?.state ?? data?.status;
-        if (!data || (k !== "pending" && k !== "queued" && k !== "processing")) return;
-        // A transcription job takes ~1-2 min — 5s resolution is plenty, and a
-        // hidden tab shouldn't keep polling for it.
-        const t = setInterval(() => {
-            if (typeof document === "undefined" || document.visibilityState === "visible") load();
+        void load();
+        return () => { request.current = null; };
+    }, [load, call.transcript_status, call.summary]);
+    const state = data?.state ?? (data?.status === "pending" ? "queued"
+        : data?.status?.startsWith("failed") ? "failed" : data?.status);
+    useEffect(() => {
+        if (state !== "queued" && state !== "processing") return;
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible") void load();
         }, 5000);
-        return () => clearInterval(t);
-    }, [data, load]);
+        return () => window.clearInterval(timer);
+    }, [state, load]);
 
-    const runTranscribe = useCallback(async () => {
-        setBusy(true); setErr(null);
+    const runTranscribe = async () => {
+        setBusy(true);
+        setErr(null);
         try { await callsApi.transcribe(callId); await load(); }
-        catch (e) {
-            setErr(String((e as Error)?.message || "").includes("409")
-                ? "Turn on transcription on the server first (WHISPER_ENABLED, WHISPER_PROVIDER=openai)."
-                : "Couldn't start transcription.");
-        } finally { setBusy(false); }
-    }, [callId, load]);
+        catch { setErr("Couldn’t start transcription. Try again."); }
+        finally { setBusy(false); }
+    };
 
-    const label: React.CSSProperties = { fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, color: C.green, marginBottom: 4 };
-    if (failed && !data) {
-        return (
-            <div style={{ fontSize: 13, color: C.sub }}>
-                Couldn&apos;t load the recording details.{" "}
-                <button type="button" onClick={load} style={{ color: C.green, textDecoration: "underline", minHeight: 44 }}>Retry</button>
-            </div>
-        );
-    }
-    if (!data) return <div style={{ color: C.faint, fontSize: 13 }}>Loading recording…</div>;
-    // The stored status folded to its kind (API `state`); older servers send
-    // only `status`, where "pending" = queued and "failed:<reason>" = failed.
-    const st = data.state ?? (data.status === "pending" ? "queued"
-        : (data.status ?? "").startsWith("failed") ? "failed" : data.status);
-    const ins = data.insights ?? call.insights ?? null;
-    const list = (title: string, items?: string[]) => items && items.length > 0 && (
-        <div style={{ marginTop: 8 }}>
-            <div style={{ fontSize: 12, color: C.sub, fontWeight: 600 }}>{title}</div>
-            <ul style={{ margin: "2px 0 0 16px", listStyle: "disc", fontSize: 13, color: C.text, lineHeight: 1.5 }}>
-                {items.map((x, i) => <li key={i}>{x}</li>)}
-            </ul>
-        </div>
-    );
-
-    return (
-        <div className="space-y-2">
-            {(data.summary || ins) && (
-                <div style={{ background: "rgba(37,211,102,0.06)", border: "1px solid rgba(37,211,102,0.15)", borderRadius: 12, padding: "10px 12px" }}>
-                    <div style={label}>Call summary</div>
-                    {data.summary && <div style={{ fontSize: 13, color: "#cfe9d9", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>{data.summary}</div>}
-                    {ins?.next_action && (
-                        <div style={{ fontSize: 13, color: C.text, marginTop: 8 }}>
-                            <span style={{ fontWeight: 600 }}>Next: </span>{ins.next_action}
-                        </div>
-                    )}
-                    {list("Products", ins?.products)}
-                    {list("Prices mentioned", ins?.prices)}
-                    {list("Objections", ins?.objections)}
-                    {list("Commitments", ins?.commitments)}
-                    {ins?.follow_up_message && (
-                        <div style={{ marginTop: 10, background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: "8px 10px" }}>
-                            <div style={{ fontSize: 12, color: C.sub, fontWeight: 600 }}>Suggested follow-up</div>
-                            <div style={{ fontSize: 13, color: C.text, whiteSpace: "pre-wrap", lineHeight: 1.5, marginTop: 2 }}>{ins.follow_up_message}</div>
-                            {onUseReply && (
-                                <div className="mt-2 flex items-center gap-2 flex-wrap">
-                                    <button type="button" onClick={() => onUseReply(ins.follow_up_message!.trim())}
-                                        className="rounded-full px-4 font-semibold"
-                                        style={{ minHeight: 44, fontSize: 13, color: "#0b1410", background: C.green }}>
-                                        Use as reply
-                                    </button>
-                                    <span style={{ fontSize: 12, color: C.sub }}>Opens the chat with it in the reply box — nothing is sent</span>
-                                </div>
-                            )}
-                        </div>
-                    )}
-                </div>
-            )}
-            {st === "done" && data.transcript && (
-                <>
-                    <button type="button" onClick={() => setShowFull((v) => !v)}
-                        style={{ fontSize: 12, color: C.sub, minHeight: 44 }}>
-                        {showFull ? "Hide" : "Show"} full transcript{data.language ? ` · ${data.language}` : ""}
-                    </button>
-                    {showFull && (() => {
-                        const turns = speakerTurns(data.transcript);
-                        if (!turns) return <div style={{ fontSize: 12, color: C.sub, whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{data.transcript}</div>;
-                        // Two speakers (WhatsApp's own transcript): who said what, at a glance.
-                        return (
-                            <ol aria-label="Transcript" className="space-y-1.5">
-                                {turns.map((t, i) => (
-                                    <li key={i} className={`flex ${t.who === "Agent" ? "justify-end" : "justify-start"}`}>
-                                        <div className="rounded-xl px-3 py-1.5" style={{ maxWidth: "88%",
-                                            background: t.who === "Agent" ? "rgba(37,211,102,0.12)" : "rgba(255,255,255,0.06)" }}>
-                                            <div style={{ fontSize: 11, fontWeight: 600, color: t.who === "Agent" ? C.green : "#9fc3ff" }}>
-                                                {t.who === "Agent" ? "Agent" : "Customer"}
-                                            </div>
-                                            <div style={{ fontSize: 13, color: C.text, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{t.text}</div>
-                                        </div>
-                                    </li>
-                                ))}
-                            </ol>
-                        );
-                    })()}
-                </>
-            )}
-            {(st === "queued" || st === "processing") && (
-                <div style={{ fontSize: 13, color: "#f5c451" }}>Transcribing… usually under a minute.</div>
-            )}
-            {st === "recorded" && (
-                <div className="flex items-center gap-3 flex-wrap">
-                    <span style={{ fontSize: 13, color: C.sub }}>Recording saved.</span>
-                    <button type="button" onClick={runTranscribe} disabled={busy}
-                        style={{ fontSize: 13, fontWeight: 600, color: "#0b1410", background: C.green, borderRadius: 999, padding: "0 16px", minHeight: 44, opacity: busy ? 0.6 : 1 }}>
-                        {busy ? "Starting…" : "Transcribe & summarise"}
-                    </button>
-                </div>
-            )}
-            {st === "failed" && (
-                <div style={{ fontSize: 13, color: C.red }}>
-                    Transcription failed{data.failure ? ` — ${data.failure}` : ""}.{" "}
-                    <button type="button" onClick={runTranscribe} disabled={busy}
-                        style={{ color: C.green, textDecoration: "underline", minHeight: 44 }}>Retry</button>
-                </div>
-            )}
-            {(st === "none" || !st) && !data.has_recording && (
-                <div style={{ fontSize: 13, color: C.faint }}>No recording was captured for this call.</div>
-            )}
-            {err && <div style={{ fontSize: 13, color: C.red }}>{err}</div>}
-        </div>
-    );
+    const insights = data?.insights ?? call.insights;
+    const summary = data?.summary ?? call.summary;
+    const followUp = insights?.follow_up_message?.trim();
+    const src = mediaSrc(data?.recording_url, process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api");
+    const turns = showFull ? speakerTurns(data?.transcript) : null;
+    const facts = [["Products", insights?.products], ["Prices mentioned", insights?.prices],
+        ["Objections", insights?.objections], ["Commitments", insights?.commitments]] as const;
+    return <div className={s.notes}>
+        {failed && <div role="status" className={s.message} data-kind="error">
+            <span>Couldn’t load recording details.</span><button type="button" onClick={load}>Retry</button>
+        </div>}
+        {!data && !failed && <p role="status">Loading recording…</p>}
+        {src && (playing ? <audio src={src} controls autoPlay preload="none" aria-label="Call recording"
+            onError={() => setErr("Couldn’t play the recording. Reload the recording details to try again.")}/>
+            : <button type="button" className={s.play} onClick={() => { setErr(null); setPlaying(true); }}>
+                <span><CallGlyph name="play"/></span>
+                <span><strong>Play recording</strong>{!!call.duration && <small>{fmtCallDuration(call.duration)}</small>}</span>
+                <CallGlyph name="wave"/>
+            </button>)}
+        {data?.transcript && <div className={s.transcript}>
+            <button type="button" aria-expanded={showFull} onClick={() => setShowFull(value => !value)}>
+                {showFull ? "Hide" : "Show"} full transcript{data.language ? ` · ${data.language}` : ""}
+                <CallGlyph name="chevron"/>
+            </button>
+            {showFull && (turns ? <ol className={s.speakerTurns} aria-label="Transcript">
+                {turns.map((turn, i) => <li key={i}><b>{turn.who}</b><p>{turn.text}</p></li>)}
+            </ol> : <p className={s.copy}>{data.transcript}</p>)}
+        </div>}
+        {(summary || insights) && <div className={s.summary}>
+            {summary && <div><h3>Call summary</h3><p className={s.copy}>{summary}</p></div>}
+            {insights?.next_action && <div><h3 className={s.accent}>Next step</h3><p>{insights.next_action}</p></div>}
+            {facts.map(([title, items]) => items?.length ? <div key={title}>
+                <h3>{title}</h3><ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>
+            </div> : null)}
+            {followUp && <div className={s.suggestion}>
+                <h3>Suggested follow-up</h3><p className={s.copy}>{followUp}</p>
+                {onUseReply && <><button type="button" onClick={() => onUseReply(followUp)}>
+                    <CallGlyph name="reply"/>Use as reply
+                </button><small>Opens the chat with it in the reply box. Nothing is sent.</small></>}
+            </div>}
+        </div>}
+        {(state === "queued" || state === "processing") && <p role="status">Transcribing recording…</p>}
+        {(state === "recorded" || state === "failed") && <div className={s.message} data-kind={state === "failed" ? "error" : undefined}>
+            <span>{state === "failed" ? `Transcription failed${data?.failure ? ` · ${data.failure}` : ""}.` : "Recording saved."}</span>
+            <button type="button" disabled={busy} onClick={runTranscribe}>
+                {busy ? "Starting…" : state === "failed" ? "Retry" : "Transcribe & summarise"}
+            </button>
+        </div>}
+        {data && (state === "none" || !state) && !data.has_recording && <p>No recording was captured for this call.</p>}
+        {data?.has_recording && !src && <p>The recording couldn’t be loaded.</p>}
+        {err && <div role="status" className={s.message} data-kind="error">
+            <span>{err}</span>
+            {playing && <button type="button" onClick={() => { setPlaying(false); setErr(null); void load(); }}>Reload</button>}
+        </div>}
+    </div>;
 }
 
 // rang → answered by → ended, with the waits and the talk time.
@@ -258,34 +208,31 @@ function Timeline({ c }: { c: ApiCall }) {
         a && b ? Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 1000)) : null;
     const rang = secs(c.started_at, c.answered_at ?? c.ended_at);
     const steps: { label: string; at?: string | null; color: string }[] = [
-        { label: out ? `Called${c.agent_name ? ` by ${c.agent_name}` : ""}` : "Rang the team", at: c.started_at, color: C.sub },
+        { label: out ? `Called${c.agent_name ? ` by ${c.agent_name}` : ""}` : "Rang the team", at: c.started_at, color: "var(--calls-information)" },
     ];
     if (c.answered_at) {
         steps.push({
             label: `${out ? "Customer answered" : `Answered${c.agent_name ? ` by ${c.agent_name}` : ""}`}${rang !== null ? ` · after ${rang}s` : ""}`,
-            at: c.answered_at, color: C.green,
+            at: c.answered_at, color: "var(--calls-positive)",
         });
     }
     if (st.live) {
-        steps.push({ label: st.word, color: C.green });
+        steps.push({ label: st.word, color: "var(--calls-positive)" });
     } else {
         const talk = c.duration ?? secs(c.answered_at, c.ended_at);
         const words = c.answered_at
             ? `Ended${talk ? ` · ${fmtCallDuration(talk)} talk time` : ""}`
             : `${st.word}${rang !== null && !c.answered_at ? ` · rang ${rang}s` : ""}`
               + (c.agent_name && ["declined", "callback", "cancelled"].includes(c.status) ? ` · ${c.agent_name}` : "");
-        steps.push({ label: words, at: c.ended_at, color: st.dark });
+        steps.push({ label: words, at: c.ended_at, color: st.icon === "missed" ? "var(--calls-danger)" : "var(--calls-positive)" });
     }
     return (
-        <ol className="relative" style={{ marginLeft: 6 }}>
-            {steps.map((s, i) => (
-                <li key={i} className="relative flex items-start gap-3" style={{ paddingBottom: i < steps.length - 1 ? 12 : 0 }}>
-                    {i < steps.length - 1 && <span className="absolute" style={{ left: 3, top: 12, bottom: 0, width: 2, background: C.line }} />}
-                    <span className="rounded-full flex-shrink-0" style={{ width: 8, height: 8, marginTop: 5, background: s.color }} />
-                    <span className="flex-1 min-w-0" style={{ fontSize: 13, color: C.text }}>{s.label}</span>
-                    {s.at && <span className="flex-shrink-0 tabular-nums" style={{ fontSize: 12, color: C.faint }}>{clock(s.at)}</span>}
-                </li>
-            ))}
+        <ol className={s.timelineSteps}>
+            {steps.map((step, i) => <li key={i}>
+                <span className={s.timelineDot} style={{ background: step.color }} aria-hidden="true"/>
+                <span>{step.label}</span>
+                {step.at && <time dateTime={step.at}>{clock(step.at)}</time>}
+            </li>)}
         </ol>
     );
 }
@@ -296,115 +243,70 @@ function CallDetail({ c, onBack, onCallBack, onOpenChat, onUseReply, onFollowUpD
     onFollowUpDone: () => void; busyDone: boolean; callBusy: boolean; isMobile: boolean;
 }) {
     const who = whoOf(c);
-    const st = callStatus(c);
-    return (
-        <div className="rounded-2xl overflow-hidden"
-            style={{ background: "#0b1410", border: "1px solid rgba(37,211,102,0.14)", color: C.text }}>
-            <div className="px-4 pt-3 pb-4" style={{ borderBottom: `1px solid ${C.line}` }}>
-                <div className="flex items-center justify-between" style={{ minHeight: 44 }}>
-                    <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-full px-2 -ml-2"
-                        style={{ minHeight: 44, fontSize: 13, color: C.sub }} aria-label={isMobile ? "Back to all calls" : "Close call details"}>
-                        {isMobile ? "← All calls" : "Close"}
-                    </button>
-                    <span className="flex items-center gap-1.5">
-                        {c.has_voicemail && (
-                            <span className="rounded-full px-2.5 py-1 flex items-center gap-1" style={{ fontSize: 12, fontWeight: 600, color: VM.fg, background: VM.bg }}>
-                                <VoicemailGlyph /> Voicemail
-                            </span>
-                        )}
-                        {c.follow_up_open && (
-                            <span className="rounded-full px-2.5 py-1" style={{ fontSize: 12, fontWeight: 600, color: "#ffb3b5", background: "rgba(242,85,90,0.16)" }}>
-                                Follow-up open
-                            </span>
-                        )}
-                    </span>
-                </div>
-                <div className="flex items-center gap-3 mt-1">
-                    <div className="flex items-center justify-center rounded-full flex-shrink-0"
-                        style={{ width: 48, height: 48, backgroundColor: avatarColor(who), color: "#fff", fontSize: 16, fontWeight: 600 }}>
-                        {initialsOf(who)}
-                    </div>
-                    <div className="min-w-0">
-                        <div className="truncate" style={{ fontSize: 18, fontWeight: 600 }}>{who}</div>
-                        <div className="flex items-center gap-1.5 flex-wrap" style={{ fontSize: 13, color: st.dark }}>
-                            <CallIcon c={c} />
-                            {/* "Incoming" / "Outgoing" already say the direction — never "Incoming · incoming". */}
-                            <span>{st.word}{["completed", "ended", "ringing", "answered"].includes(c.status) ? ""
-                                : c.direction === "outbound" ? " · outgoing" : " · incoming"}</span>
-                            {c.duration ? <span style={{ color: C.sub }}>· {fmtCallDuration(c.duration)}</span> : null}
-                            {c.name && c.wa_id && <span style={{ color: C.faint }}>· +{c.wa_id}</span>}
-                            <ChannelBadge c={c} size={12} />
-                        </div>
-                    </div>
-                </div>
-                <div className="flex flex-wrap gap-2 mt-4">
-                    {onCallBack && (
-                        <button type="button" onClick={onCallBack} disabled={callBusy}
-                            className="flex items-center gap-1.5 rounded-full px-4 font-semibold disabled:opacity-50"
-                            style={{ minHeight: 44, fontSize: 14, background: channelOf(c.channel) === "messenger" ? "#0066D6" : C.greenBtn, color: "#fff" }}>
-                            <PhoneGlyph /> {callBusy ? "On a call" : channelOf(c.channel) === "messenger" ? "Call back on Messenger" : "Call back"}
-                        </button>
-                    )}
-                    {onOpenChat && (
-                        <button type="button" onClick={onOpenChat}
-                            className="rounded-full px-4 font-semibold"
-                            style={{ minHeight: 44, fontSize: 14, background: "rgba(255,255,255,0.08)", color: C.text }}>
-                            Open chat
-                        </button>
-                    )}
-                    {c.follow_up_open && (
-                        <button type="button" onClick={onFollowUpDone} disabled={busyDone}
-                            className="rounded-full px-4 font-semibold disabled:opacity-60"
-                            style={{ minHeight: 44, fontSize: 14, background: "rgba(255,255,255,0.08)", color: C.text }}>
-                            {busyDone ? "Saving…" : "Mark follow-up done"}
-                        </button>
-                    )}
-                </div>
-            </div>
-            {c.has_voicemail && (
-                <div className="px-4 py-3 flex items-center gap-3 flex-wrap" style={{ borderBottom: `1px solid ${C.line}` }}>
-                    <span className="flex-1 min-w-0 flex items-center gap-1.5" style={{ fontSize: 13, color: VM.fg }}>
-                        <VoicemailGlyph size={15} /> {who.startsWith("+") ? "They" : who.split(/\s+/)[0]} left a voicemail — it&apos;s in the chat.
-                    </span>
-                    {onOpenChat && (
-                        <button type="button" onClick={onOpenChat} className="rounded-full px-4 font-semibold"
-                            style={{ minHeight: 44, fontSize: 13, background: VM.bg, color: VM.fg }}
-                            aria-label={`Open chat to listen to ${who}'s voicemail`}>
-                            Open chat to listen
-                        </button>
-                    )}
-                </div>
-            )}
-            <div className="px-4 py-4" style={{ borderBottom: `1px solid ${C.line}` }}>
-                <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, color: C.faint, marginBottom: 8 }}>Timeline</div>
-                <Timeline c={c} />
-            </div>
-            <div className="px-4 py-4">
-                <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, color: C.faint, marginBottom: 8 }}>Recording &amp; notes</div>
-                {c.has_recording || c.summary || (c.transcript_status && c.transcript_status !== "none")
-                    ? <CallTranscript call={c} onUseReply={onUseReply} />
-                    : <div style={{ fontSize: 13, color: C.faint }}>
-                          {st.live ? "The call is still going." : c.answered_at ? "No recording was captured for this call." : "Not connected — nothing was recorded."}
-                      </div>}
-            </div>
+    const status = callStatus(c);
+    const hasNotes = c.has_recording || c.summary || c.insights || (c.transcript_status && c.transcript_status !== "none");
+    return <article className={s.detail}>
+        <div className={s.detailTop}>
+            <button type="button" onClick={onBack} className={s.back}
+                aria-label={isMobile ? "Back to all calls" : "Close call details"}>
+                <CallGlyph name="back"/>{isMobile ? "All calls" : "Close"}
+            </button>
+            {c.follow_up_open && <span className={s.followTag}>Follow-up open</span>}
         </div>
-    );
+        <div className={s.identity}>
+            <span className={s.initials} aria-hidden="true">{initialsOf(who)}</span>
+            <div><h1>{who}</h1>{c.name && c.wa_id && <p>{formatPhone(c.wa_id)}</p>}</div>
+        </div>
+        <div className={s.callMeta}>
+            <ChannelBadge channel={channelOf(c.channel)}/>
+            <span className={s.statusBadge} data-positive={status.live || status.icon === "in" && Boolean(c.answered_at)}>
+                <CallIcon c={c}/>{c.status === "missed" ? "Missed call" : status.word}
+            </span>
+            {!!c.duration && <span>· {fmtCallDuration(c.duration)}</span>}
+            {c.has_voicemail && <span><VoicemailGlyph/> Voicemail</span>}
+        </div>
+        <div className={s.detailActions}>
+            {onCallBack && <button type="button" className={s.primary} onClick={onCallBack} disabled={callBusy}>
+                <CallGlyph name="detail-phone"/>{callBusy ? "On a call" : "Call back"}
+            </button>}
+            {onOpenChat && <button type="button" className={s.secondary} onClick={onOpenChat}>
+                <CallGlyph name="chat"/>{c.has_voicemail ? "Open chat to listen" : "Open chat"}
+            </button>}
+        </div>
+        {c.follow_up_open && <button type="button" className={s.markDone} onClick={onFollowUpDone} disabled={busyDone}>
+            {busyDone ? "Saving…" : "Mark follow-up done"}
+        </button>}
+        <section className={s.recording}>
+            <h2>Recording &amp; notes</h2>
+            {hasNotes ? <CallTranscript call={c} onUseReply={onUseReply}/>
+                : <p>{status.live ? "The call is still going." : c.answered_at ? "No recording was captured for this call."
+                    : "The call didn’t connect. There’s no recording."}</p>}
+        </section>
+        <section className={s.timeline}>
+            <div className={s.sectionHeading}><h2>Timeline</h2><span>{dayLabel(c.started_at)}</span></div>
+            <Timeline c={c}/>
+        </section>
+    </article>;
+}
+
+function CustomerPanel({ mobile, name, ...props }: Pick<React.ComponentProps<typeof CustomerSidebar>,
+    "conversation" | "onToast" | "onClose" | "onOpenIdentity"> & { mobile: boolean; name: string }) {
+    const [score, setScore] = useState<number | null>(null);
+    const onSummary = useCallback((_id: string, facts: CustomerGlance) => setScore(facts.lead_score ?? null), []);
+    const profile = <CustomerSidebar {...props} onSummary={onSummary} className={s.profile}/>;
+    return mobile ? <details className={s.customer}>
+        <summary><span><strong>Customer</strong><small>{name}</small></span>
+            {score !== null && <span className={s.score}><strong>{score}/100</strong><small>Lead score</small></span>}
+            <CallGlyph name="chevron"/>
+        </summary>
+        {profile}
+    </details> : <div className={s.customer}>{profile}</div>;
 }
 
 function Skeleton() {
-    return (
-        <div aria-busy="true" aria-label="Loading calls">
-            {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-3 px-5 py-3.5" style={{ borderTop: `1px solid ${C.line}` }}>
-                    <div className="rounded-full animate-pulse" style={{ width: 40, height: 40, background: "rgba(255,255,255,0.07)" }} />
-                    <div className="flex-1 space-y-2">
-                        <div className="rounded animate-pulse" style={{ height: 11, width: "45%", background: "rgba(255,255,255,0.08)" }} />
-                        <div className="rounded animate-pulse" style={{ height: 9, width: "30%", background: "rgba(255,255,255,0.05)" }} />
-                    </div>
-                </div>
-            ))}
-        </div>
-    );
+    return <div aria-busy="true" aria-label="Loading calls" className={s.skeleton}>
+        {Array.from({ length: 4 }, (_, i) => <div key={i}/>)}
+    </div>;
 }
 
 export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, onConsumeFocus }: CallsViewProps): React.ReactElement {
@@ -422,12 +324,25 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     const [busyDone, setBusyDone] = useState<string | null>(null);
     const [online, setOnline] = useState(true);
     const [notifyHidden, setNotifyHidden] = useState(true);
+    const [confirm, setConfirm] = useState<ApiCall | null>(null);
+    const [lastCallback, setLastCallback] = useState<{ originalId: string; previousAttempt?: string } | null>(null);
+    const callbackDialog = useRef<HTMLDialogElement>(null);
+    const screen = useRef<HTMLDivElement>(null);
+    const historyTop = useRef(0);
+    const openedRow = useRef<string | null>(null);
+    const listRequest = useRef<symbol | null>(null);
 
     const load = useCallback(() => {
-        setLoadError(false);
+        const current = Symbol();
+        listRequest.current = current;
         Promise.all([callsApi.list({ limit: 100 }), callsApi.list({ view: "follow_up", limit: 100 })])
-            .then(([all, fu]) => { setCalls(all); setFollowUps(fu); })
-            .catch(() => setLoadError(true));
+            .then(([all, pending]) => {
+                if (current !== listRequest.current) return;
+                setCalls(all);
+                setFollowUps(pending);
+                setLoadError(false);
+            })
+            .catch(() => { if (current === listRequest.current) setLoadError(true); });
     }, []);
     useEffect(() => {
         load();
@@ -436,7 +351,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         const t = setInterval(() => {
             if (typeof document === "undefined" || document.visibilityState === "visible") load();
         }, 60000);
-        return () => clearInterval(t);
+        return () => { listRequest.current = null; clearInterval(t); };
     }, [load]);
 
     useEffect(() => {
@@ -481,11 +396,9 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                     ...(e.agent_name ? { agent_name: e.agent_name } : {}),
                     ended_at: new Date().toISOString(),
                 });
-                // Follow-up flags are decided server-side — re-read them once, quietly.
-                if (e.outcome === "missed" || e.outcome === "callback") {
-                    if (reloadSoon.current) clearTimeout(reloadSoon.current);
-                    reloadSoon.current = setTimeout(load, 1500);
-                }
+                // A connected call can resolve an earlier follow-up on the server.
+                if (reloadSoon.current) clearTimeout(reloadSoon.current);
+                reloadSoon.current = setTimeout(load, 1000);
             } else if (e?.type === "call_answered" && e.call_id) {
                 patchRow(e.call_id, { status: "answered", answered_at: new Date().toISOString(),
                     ...(e.agent_name ? { agent_name: e.agent_name } : {}) });
@@ -509,13 +422,22 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         onConsumeFocus?.();
     }, [focusWaId, calls, onConsumeFocus, onToast]);
 
-    const listed = filter === "follow_up" ? followUps : calls;
+    const allCalls = useMemo(() => {
+        if (!calls) return null;
+        const byId = new Map(calls.map(row => [row.call_id, row]));
+        for (const pending of followUps ?? []) {
+            if (!byId.has(pending.call_id)) byId.set(pending.call_id, pending);
+        }
+        return [...byId.values()].sort((a, b) => (b.started_at ?? "").localeCompare(a.started_at ?? ""));
+    }, [calls, followUps]);
+    const callbacks = useMemo(() => callBackHistory(allCalls ?? []), [allCalls]);
+    const listed = filter === "follow_up" ? followUps : allCalls;
     const shown = useMemo(() => (listed && chFilter !== "all" ? listed.filter((c) => channelOf(c.channel) === chFilter) : listed),
         [listed, chFilter]);
     const messengerOut = !!callCtx?.channels?.messenger?.outbound;
     const anyMessenger = messengerOut || !!callCtx?.channels?.messenger?.inbound
         || (calls ?? []).some((c) => channelOf(c.channel) === "messenger");
-    const followCount = followUps?.length ?? 0;
+    const followCount = followUps?.length;
     const selected = useMemo(
         () => (selectedId ? (calls ?? []).find((c) => c.call_id === selectedId)
             ?? (followUps ?? []).find((c) => c.call_id === selectedId) ?? null : null),
@@ -539,9 +461,39 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         if (!canCallBack(c)) return;
         if (!callCtx) return onToast("Calling unavailable", "error");
         const ch = channelOf(c.channel);
-        const r = await callCtx.initiateCall(handleOf(c), c.name, c.conversation_id ?? null, { channel: ch });
-        if (!r.ok) onToast(r.error || "Couldn't place the call", "error");
+        try {
+            const result = await callCtx.initiateCall(handleOf(c), c.name, c.conversation_id ?? null, { channel: ch });
+            if (!result.ok) onToast(result.error || "Couldn’t place the call", "error");
+        } catch {
+            onToast("Couldn’t place the call. Try again.", "error");
+        }
     }, [callCtx, onToast, canCallBack]);
+
+    function askCallback(call: ApiCall) {
+        if (!canCallBack(call) || callBusy) return;
+        setConfirm(call);
+        callbackDialog.current?.showModal();
+    }
+
+    const phase = callCtx?.phase;
+    const callId = callCtx?.call?.callId;
+    useEffect(() => {
+        if (phase === "ended" && callId && callId !== "pending") load();
+    }, [phase, callId, load]);
+
+    useLayoutEffect(() => {
+        if (!isMobile || !screen.current) return;
+        if (selectedId) {
+            screen.current.scrollTop = 0;
+            screen.current.querySelector<HTMLButtonElement>('[aria-label="Back to all calls"]')?.focus({ preventScroll:true });
+        } else if (openedRow.current) {
+            screen.current.scrollTop = historyTop.current;
+            const row = Array.from(screen.current.querySelectorAll<HTMLButtonElement>("[data-call-detail]"))
+                .find(button => button.dataset.callDetail === openedRow.current);
+            row?.focus({ preventScroll:true });
+            openedRow.current = null;
+        }
+    }, [isMobile, selectedId]);
 
     // No second call while one rings, is placed, live or ending.
     const callBusy = !!callCtx && callCtx.phase !== "idle" && callCtx.phase !== "ended";
@@ -584,234 +536,184 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
 
     const showList = !isMobile || !selected;
     const notifyOffer = !notifyHidden && callCtx?.notifyPermission === "default";
+    const callbackResult = lastCallback && callbacks.get(lastCallback.originalId);
+    const changed = callbackResult && callbackResult.attempt.call_id !== lastCallback?.previousAttempt
+        ? callbackResult : null;
+    const caughtUp = Boolean(followUps && followUps.length === 0 && online && !loadError);
+    const caughtUpMessage = changed?.answered
+        ? "The last callback was answered. No pending follow-ups in recent calls."
+        : "No pending follow-ups in recent calls.";
+
+    function renderRow(c: ApiCall) {
+        const who = whoOf(c);
+        const st = callStatus(c);
+        const callback = callbacks.get(c.call_id);
+        const returned = callback?.answered && callback.attempt.call_id === c.call_id;
+        const retry = callback && !callback.answered;
+        const label = returned ? "Callback answered" : retry ? "No answer" : c.status === "missed" ? "Missed call" : st.word;
+        const tone = c.follow_up_open || ["missed", "no_answer", "failed", "rejected"].includes(c.status)
+            ? "missed" : st.live || returned || c.answered_at || ["completed", "ended"].includes(c.status) ? "answered" : "other";
+        const icon = tone === "missed" ? "missed" : returned || c.direction === "outbound" ? "phone" : "incoming";
+        const when = clock(c.started_at);
+        return <div className={s.row} key={c.call_id} data-tone={tone} data-selected={selectedId === c.call_id}>
+            <button type="button" className={s.rowOpen} data-call-detail={c.call_id} onClick={() => {
+                if (isMobile) {
+                    historyTop.current = screen.current?.scrollTop ?? 0;
+                    openedRow.current = c.call_id;
+                }
+                setSelectedId(c.call_id);
+            }}
+                aria-label={`${who}, ${label}, details, ${CH_BADGE[channelOf(c.channel)].label}`}>
+                <span className={s.statusIcon}><CallGlyph name={icon}/></span>
+                <span className={s.rowCopy}>
+                    <strong>{who}</strong>
+                    <span className={s.rowResult}>
+                        <b>{label}{retry && ` · ${clock(callback.attempt.started_at)}`}</b>
+                        {!!c.duration && <span>· {fmtCallDuration(c.duration)}</span>}
+                        {c.agent_name && <span>· {c.agent_name.split(" ")[0]}</span>}
+                    </span>
+                    <span className={s.rowMeta}>
+                        <ChannelBadge channel={channelOf(c.channel)}/>
+                        {returned && <span>· Originally missed at {clock(callback.original.started_at)}</span>}
+                        {c.has_voicemail && <span><VoicemailGlyph size={11}/> Voicemail</span>}
+                        {(c.summary || c.has_recording) && <span>· {c.summary ? "Summary" : "Recorded"}</span>}
+                    </span>
+                </span>
+            </button>
+            <div className={s.rowActions}>
+                {when && <time dateTime={c.started_at ?? undefined}>{retry ? `Missed at ${when}` : when}</time>}
+                {canCallBack(c) && <button type="button" data-priority={Boolean(c.follow_up_open)}
+                    onClick={() => askCallback(c)} disabled={callBusy} className={s.rowCallback}
+                    aria-label={`${retry ? "Retry call to" : "Call back"} ${who} on ${CH_BADGE[channelOf(c.channel)].label}`}>
+                    <CallGlyph name={c.follow_up_open ? "callback" : "phone"}/>
+                    {c.follow_up_open && (retry ? "Retry call" : "Call back")}
+                </button>}
+            </div>
+        </div>;
+    }
 
     return (
-        <div className="h-full overflow-y-auto w-full" style={{ backgroundColor: "#f6f7f2" }}>
-            <div className={`mx-auto px-3 sm:px-6 py-4 sm:py-6 flex gap-6 ${selected ? "justify-center" : ""}`}
-                 style={{ maxWidth: selected && !isMobile ? 1100 : 600 }}>
-            {showList && (
-            <div className="flex-1 min-w-0" style={{ maxWidth: 600 }}>
-                <div className="rounded-2xl overflow-hidden"
-                    style={{ background: "radial-gradient(120% 60% at 50% 0%, #123626 0%, #0b1410 60%)", border: "1px solid rgba(37,211,102,0.14)", boxShadow: "0 20px 50px rgba(0,0,0,0.25)" }}>
-
-                    <div className="px-5 pt-5 pb-3">
-                        <div className="text-white" style={{ fontSize: 22, fontWeight: 500 }}>Calls</div>
-                        <div style={{ fontSize: 13, color: "#7f9b8b", marginTop: 2 }}>{anyMessenger ? "WhatsApp and Messenger voice calls" : "WhatsApp voice calls"}</div>
-                        <div role="tablist" aria-label="Filter calls" className="flex gap-2 mt-4">
-                            {([["all", "All"], ["follow_up", "Follow-ups"]] as const).map(([id, label]) => {
-                                const on = filter === id;
-                                return (
-                                    <button key={id} type="button" role="tab" aria-selected={on} onClick={() => setFilter(id)}
-                                        className="rounded-full px-4 flex items-center gap-1.5"
-                                        style={{ minHeight: 44, fontSize: 13, fontWeight: 600,
-                                                 background: on ? "rgba(37,211,102,0.2)" : "rgba(255,255,255,0.05)",
-                                                 color: on ? C.green : C.sub,
-                                                 border: on ? "1px solid rgba(37,211,102,0.4)" : "1px solid transparent" }}>
-                                        {label}
-                                        {id === "follow_up" && followCount > 0 && (
-                                            <span className="rounded-full px-1.5" style={{ fontSize: 11, background: "rgba(242,85,90,0.25)", color: "#ffb3b5" }}>
-                                                {followCount}
-                                            </span>
-                                        )}
-                                    </button>
-                                );
-                            })}
+        <div className={s.screen} ref={screen} data-mobile={Boolean(isMobile)}>
+            <div className={s.layout} data-split={Boolean(selected && !isMobile)}>
+                {showList && <div className={s.history}>
+                    <header className={s.overview}>
+                        <h1>Calls</h1>
+                        <p>{anyMessenger ? "WhatsApp and Messenger voice calls" : "WhatsApp voice calls"}</p>
+                        <div className={s.tabs} role="group" aria-label="Filter calls">
+                            {([["all", "All calls"], ["follow_up", "Follow-ups"]] as const).map(([id, label]) =>
+                                <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+                                    {label}
+                                    {id === "follow_up" && followCount != null &&
+                                        <span className={s.count} data-clear={caughtUp}>{followCount}</span>}
+                                </button>)}
                         </div>
-                        {anyMessenger && (
-                            <div role="group" aria-label="Filter by app" className="flex gap-1.5 mt-2">
-                                {([["all", "All apps"], ["whatsapp", "WhatsApp"], ["messenger", "Messenger"]] as const).map(([id, label]) => {
-                                    const on = chFilter === id;
-                                    return (
-                                        <button key={id} type="button" aria-pressed={on} onClick={() => setChFilter(id)}
-                                            className="rounded-full px-3 flex items-center gap-1"
-                                            style={{ minHeight: 44, fontSize: 12, fontWeight: 600,
-                                                     background: on ? "rgba(255,255,255,0.12)" : "transparent",
-                                                     color: on ? C.text : C.sub,
-                                                     border: `1px solid ${on ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.08)"}` }}>
-                                            {id !== "all" && <ChannelGlyph channel={id} size={13} color={id === "whatsapp" ? CH_BADGE.whatsapp.fg : undefined} />}
-                                            {label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
+                        {anyMessenger && <div className={s.channels} role="group" aria-label="Filter by app">
+                            {([["all", "All apps"], ["whatsapp", "WhatsApp"], ["messenger", "Messenger"]] as const).map(([id, label]) =>
+                                <button key={id} type="button" aria-pressed={chFilter === id} onClick={() => setChFilter(id)}>
+                                    {id === "all" ? label : <ChannelBadge channel={id}/>}
+                                </button>)}
+                        </div>}
+                    </header>
+
+                    {callCtx?.restriction && <div role="alert" className={s.message} data-kind="error">
+                        <span>WhatsApp paused business-initiated calling{callCtx.restriction.until ? ` until ${dayDate(callCtx.restriction.until)}` : ""}: {restrictionReason(callCtx.restriction.reasons)}</span>
+                        <button type="button" onClick={callCtx.dismissRestriction} aria-label="Dismiss">Dismiss</button>
+                    </div>}
+                    {!online && <p role="status" className={s.message}>You’re offline. Showing the last loaded calls.</p>}
+                    {loadError && <div role="status" className={s.message} data-kind="error">
+                        <span>{shown === null ? "Couldn’t load calls." : "Couldn’t refresh the list."}</span>
+                        <button type="button" onClick={load}>Retry</button>
+                    </div>}
+
+                    <div className={s.sectionHeading}>
+                        <h2>{filter === "follow_up" ? "Follow-ups" : "Call history"}</h2>
+                        {groups[0] && <span>{groups[0].label}</span>}
                     </div>
+                    {changed && !(caughtUp && changed.answered) && <div role="status" className={s.result} data-success={changed.answered}>
+                        <strong>{changed.answered ? "Callback answered" : "No answer on callback"}</strong>
+                        <p>{whoOf(changed.original)} {changed.answered ? "no longer needs follow-up." : "stays in Needs follow-up."}</p>
+                    </div>}
+                    {caughtUp && <div className={s.caughtUp}>
+                        {filter === "all" && <h3>Needs follow-up</h3>}
+                        <div className={s.result} data-success="true">
+                            <Check aria-hidden="true" size={18}/>
+                            <div><strong>All caught up</strong><p>{caughtUpMessage}</p></div>
+                        </div>
+                    </div>}
+                    {shown === null ? (!loadError && <Skeleton/>) : shown.length === 0 && !caughtUp ? (
+                        <p className={s.empty}>{filter === "follow_up" ? "No follow-ups in this view." : "No calls in this view."}</p>
+                    ) : null}
+                    {groups.map((group, index) => {
+                        const pending = group.rows.filter(row => row.follow_up_open);
+                        const answered = group.rows.filter(row => !row.follow_up_open &&
+                            (row.answered_at || ["answered", "completed", "ended"].includes(row.status)));
+                        const featured = new Set([...pending, ...answered].map(row => row.call_id));
+                        const other = group.rows.filter(row => !featured.has(row.call_id));
+                        return <section key={group.label} aria-label={group.label} className={s.dayGroup}>
+                            {index > 0 && <h3 className={s.dateLabel}>{group.label}</h3>}
+                            {pending.length > 0 && <div className={s.pendingRows}>
+                                <h3>Needs follow-up</h3>{pending.map(renderRow)}
+                            </div>}
+                            {answered.length > 0 && <div>
+                                <h3 className={s.groupLabel}>Answered calls</h3>
+                                <div className={s.rowGroup}>{answered.map(renderRow)}</div>
+                            </div>}
+                            {other.length > 0 && (featured.size > 0
+                                ? <details className={s.other}><summary>Other calls ({other.length})</summary>
+                                    <div className={s.rowGroup}>{other.map(renderRow)}</div>
+                                </details>
+                                : <div className={s.rowGroup}>{other.map(renderRow)}</div>)}
+                        </section>;
+                    })}
 
-                    {callCtx?.restriction && (
-                        <div role="alert" className="mx-5 mb-3 rounded-xl px-3 py-2 flex items-start gap-2"
-                            style={{ fontSize: 13, background: "rgba(234,0,56,0.16)", color: "#ffc2cc", border: "1px solid rgba(234,0,56,0.35)" }}>
-                            <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}
-                                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="flex-shrink-0" style={{ marginTop: 2 }}>
-                                <path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" />
-                            </svg>
-                            <span className="flex-1 min-w-0">
-                                WhatsApp paused business-initiated calling{callCtx.restriction.until ? ` until ${dayDate(callCtx.restriction.until)}` : ""}: {restrictionReason(callCtx.restriction.reasons)}
-                            </span>
-                            <button type="button" onClick={callCtx.dismissRestriction} aria-label="Dismiss"
-                                className="flex-shrink-0 rounded-full flex items-center justify-center" style={{ width: 44, height: 44, marginTop: -12, marginBottom: -12, marginRight: -8 }}>
-                                <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
-                            </button>
-                        </div>
-                    )}
-                    {!online && (
-                        <div role="status" className="mx-5 mb-3 rounded-xl px-3 py-2" style={{ fontSize: 13, background: "rgba(245,182,66,0.12)", color: "#f5c451" }}>
-                            You&apos;re offline — showing the last loaded calls. Calls can&apos;t ring here until you&apos;re back.
-                        </div>
-                    )}
-                    {notifyOffer && (
-                        <div className="mx-5 mb-3 rounded-xl px-3 py-2 flex items-center gap-2 flex-wrap" style={{ background: "rgba(255,255,255,0.05)" }}>
-                            <span className="flex-1 min-w-0" style={{ fontSize: 13, color: C.text }}>
-                                Get told about calls while Neema is in another tab.
-                            </span>
-                            <button type="button" onClick={() => callCtx?.requestNotifications()}
-                                className="rounded-full px-4 font-semibold" style={{ minHeight: 44, fontSize: 13, background: C.greenBtn, color: "#fff" }}>
-                                Turn on
-                            </button>
+                    {notifyOffer && <section className={s.notifications} aria-label="Call notifications">
+                        <CallGlyph name="notification"/>
+                        <div><h3>Call notifications</h3><p>Get alerts while Neema is in another tab.</p></div>
+                        <div>
                             <button type="button" onClick={() => {
                                 setNotifyHidden(true);
                                 try { localStorage.setItem("neema:call-notify-dismissed", "1"); } catch { /* private mode */ }
-                            }} className="rounded-full px-3" style={{ minHeight: 44, fontSize: 13, color: C.sub }}>
-                                Not now
-                            </button>
+                            }}>Not now</button>
+                            <button type="button" onClick={() => callCtx?.requestNotifications()}>Turn on</button>
                         </div>
-                    )}
+                    </section>}
+                </div>}
 
-                    <div>
-                        {shown === null && loadError ? (
-                            <div className="px-6 py-12 text-center">
-                                <div style={{ color: "#cfe9d9", fontSize: 15, fontWeight: 500 }}>Couldn&apos;t load calls</div>
-                                <button type="button" onClick={load} className="mt-3 rounded-full px-5 font-semibold"
-                                    style={{ minHeight: 44, fontSize: 14, background: C.greenBtn, color: "#fff" }}>Retry</button>
-                            </div>
-                        ) : shown === null ? (
-                            <Skeleton />
-                        ) : shown.length === 0 ? (
-                            <div className="px-6 py-14 text-center">
-                                <div style={{ color: "#cfe9d9", fontSize: 15, fontWeight: 500 }}>
-                                    {chFilter !== "all" && listed && listed.length > 0 ? `No ${CH_BADGE[chFilter].label} calls here`
-                                        : filter === "follow_up" ? "No follow-ups — every caller has been called back"
-                                        : `No calls yet — incoming ${anyMessenger ? "WhatsApp and Messenger" : "WhatsApp"} calls ring here`}
-                                </div>
-                                {filter === "all" && (
-                                    <div style={{ color: "#7f9b8b", fontSize: 13, marginTop: 6 }}>
-                                        Keep Neema open — a call takes over the screen when it rings.
-                                    </div>
-                                )}
-                            </div>
-                        ) : (
-                            <>
-                            {loadError && (
-                                <div className="mx-5 mb-2 flex items-center gap-2" style={{ fontSize: 12, color: "#f5c451" }}>
-                                    Couldn&apos;t refresh the list.
-                                    <button type="button" onClick={load} style={{ color: C.green, textDecoration: "underline", minHeight: 44 }}>Retry</button>
-                                </div>
-                            )}
-                            {groups.map((g) => (
-                                <section key={g.label} aria-label={g.label}>
-                                    <div className="px-5 pt-3 pb-1.5" style={{ fontSize: 12, fontWeight: 600, color: C.faint, textTransform: "uppercase", letterSpacing: 0.6 }}>
-                                        {g.label}
-                                    </div>
-                                    {g.rows.map((c) => {
-                                        const st = callStatus(c);
-                                        const who = whoOf(c);
-                                        const sel = selected?.call_id === c.call_id;
-                                        const hasNote = !!c.summary;
-                                        return (
-                                            <div key={c.call_id} className="flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-white/[0.03]"
-                                                style={{ borderTop: `1px solid ${C.line}`, backgroundColor: sel ? "rgba(37,211,102,0.08)" : undefined }}>
-                                                <button type="button" onClick={() => setSelectedId(c.call_id)}
-                                                    className="flex-1 min-w-0 flex items-center gap-3 text-left"
-                                                    style={{ minHeight: 48 }} aria-label={`${who}, ${st.word}${c.has_voicemail ? ", voicemail" : ""}, details, ${CH_BADGE[channelOf(c.channel)].label}`}>
-                                                    <span className="flex items-center justify-center rounded-full flex-shrink-0"
-                                                        style={{ width: 40, height: 40, backgroundColor: avatarColor(who), color: "#fff", fontSize: 13, fontWeight: 500 }}>
-                                                        {initialsOf(who)}
-                                                    </span>
-                                                    <span className="flex-1 min-w-0">
-                                                        <span className="flex items-center gap-1.5">
-                                                            <span className="truncate" style={{ fontSize: 14, fontWeight: 500, color: st.icon === "missed" ? st.dark : C.text }}>{who}</span>
-                                                            <ChannelBadge c={c} />
-                                                        </span>
-                                                        <span className="flex items-center gap-1.5 flex-wrap" style={{ fontSize: 12, color: st.dark, marginTop: 1 }}>
-                                                            <CallIcon c={c} />
-                                                            <span>{st.word}</span>
-                                                            {/* On the outcome line, so the name keeps its room. */}
-                                                            {c.follow_up_open && (
-                                                                <span className="rounded-full px-1.5" style={{ fontSize: 11, fontWeight: 600, background: "rgba(242,85,90,0.2)", color: "#ffb3b5" }}>
-                                                                    Follow up
-                                                                </span>
-                                                            )}
-                                                            {c.has_voicemail && (
-                                                                <span className="rounded-full px-1.5 flex items-center gap-1" style={{ fontSize: 11, fontWeight: 600, background: VM.bg, color: VM.fg }}>
-                                                                    <VoicemailGlyph size={11} /> Voicemail
-                                                                </span>
-                                                            )}
-                                                            {c.duration ? <span style={{ color: "#7f9b8b" }}>· {fmtCallDuration(c.duration)}</span> : null}
-                                                            {c.agent_name ? <span style={{ color: "#7f9b8b" }}>· {c.agent_name.split(" ")[0]}</span> : null}
-                                                            {(c.has_recording || hasNote) && (
-                                                                <span title={hasNote ? "Has a call summary" : "Recorded"} style={{ color: hasNote ? C.green : "#7f9b8b" }}>
-                                                                    · {hasNote ? "Summary" : "Recorded"}
-                                                                </span>
-                                                            )}
-                                                        </span>
-                                                    </span>
-                                                    <span className="flex-shrink-0 tabular-nums" style={{ fontSize: 12, color: C.faint }}>{clock(c.started_at)}</span>
-                                                </button>
-                                                {canCallBack(c) && (
-                                                    <button type="button" onClick={() => callBack(c)}
-                                                        aria-label={`Call ${who} back on ${CH_BADGE[channelOf(c.channel)].label}`}
-                                                        title={`Call back on ${CH_BADGE[channelOf(c.channel)].label}`}
-                                                        disabled={callBusy}
-                                                        className="flex-shrink-0 flex items-center justify-center rounded-full transition-transform hover:scale-105 disabled:opacity-40"
-                                                        style={channelOf(c.channel) === "messenger"
-                                                            ? { width: 44, height: 44, backgroundColor: "rgba(0,132,255,0.18)", color: "#9CCBFF", border: "1px solid rgba(0,132,255,0.4)" }
-                                                            : { width: 44, height: 44, backgroundColor: "rgba(37,211,102,0.16)", color: C.green, border: "1px solid rgba(37,211,102,0.3)" }}>
-                                                        <PhoneGlyph size={17} />
-                                                    </button>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                </section>
-                            ))}
-                            <div style={{ height: 8 }} />
-                            </>
-                        )}
-                    </div>
-                </div>
-            </div>
-            )}
-
-            {/* ── The call's details + the caller's full CRM panel ─────────────── */}
-            {selected && (
-                <div className={isMobile ? "flex-1 min-w-0 space-y-3" : "sticky top-6 self-start flex-shrink-0 space-y-3"}
-                     style={isMobile ? undefined : { width: 420 }}>
-                    <CallDetail
+                {selected && <div className={s.detailColumn}>
+                    <CallDetail key={selected.call_id}
                         c={selected}
-                        isMobile={!!isMobile}
+                        isMobile={Boolean(isMobile)}
                         onBack={() => setSelectedId(null)}
-                        onCallBack={canCallBack(selected) ? () => callBack(selected) : undefined}
+                        onCallBack={canCallBack(selected) ? () => askCallback(selected) : undefined}
                         callBusy={callBusy}
                         onOpenChat={openChatFor(selected)}
                         onUseReply={openChatFor(selected) ? (text) => openChat(selected, text) : undefined}
                         onFollowUpDone={() => markDone(selected)}
                         busyDone={busyDone === selected.call_id}
                     />
-                    {selConv && (
-                        <div className="rounded-2xl overflow-hidden shadow-xl"
-                             style={{ border: "1px solid #e7e5e4",
-                                      maxHeight: isMobile ? undefined : "calc(100vh - 160px)", display: "flex" }}>
-                            <CustomerSidebar
-                                conversation={selConv}
-                                onToast={onToast}
-                                onClose={() => setSelectedId(null)}
-                                onOpenIdentity={(channel, externalId) => onOpenConversation?.({ key: externalId })}
-                                className="w-full flex flex-col overflow-hidden bg-white"
-                            />
-                        </div>
-                    )}
-                </div>
-            )}
+                    {selConv && <CustomerPanel key={selected.call_id} mobile={Boolean(isMobile)} name={whoOf(selected)}
+                        conversation={selConv} onToast={onToast} onClose={() => setSelectedId(null)}
+                        onOpenIdentity={(_channel, externalId) => onOpenConversation?.({ key: externalId })}/>}
+                </div>}
             </div>
+            <dialog ref={callbackDialog} className={s.callbackDialog} aria-labelledby="call-confirm-title"
+                onClose={event => { if (!event.currentTarget.open) setConfirm(null); }}>
+                {confirm && <div className={s.dialogBody}>
+                    <span className={s.dialogIcon}><CallGlyph name="callback"/></span>
+                    <p className={s.dialogChannel}>{CH_BADGE[channelOf(confirm.channel)].label}</p>
+                    <h2 id="call-confirm-title">Call {whoOf(confirm)}?</h2>
+                    <p>Start a voice call on {CH_BADGE[channelOf(confirm.channel)].label}.</p>
+                    <div className={s.detailActions}>
+                        <button type="button" className={s.secondary} autoFocus onClick={() => callbackDialog.current?.close()}>Cancel</button>
+                        <button type="button" className={s.primary} disabled={callBusy} onClick={() => {
+                            const previousAttempt = callbacks.get(confirm.call_id)?.attempt.call_id;
+                            setLastCallback({ originalId: confirm.call_id, previousAttempt });
+                            callbackDialog.current?.close();
+                            void callBack(confirm);
+                        }}>Call back</button>
+                    </div>
+                </div>}
+            </dialog>
         </div>
     );
 }

@@ -400,6 +400,13 @@
         border-color:var(--outline);background:var(--subtle);
     }
     .sunBar > button svg,.sunBar > div:last-child svg {width:18px;height:18px}
+    header.sunBar.callsBar,:global(.dark) header.sunBar.callsBar {
+        height:54px;background:var(--paper);padding-inline:20px;
+    }
+    .sunBar.callsBar > div:last-child::before {display:none}
+    header.sunBar.callsBar > button,header.sunBar.callsBar > div:last-child > button {
+        background:transparent;border-color:transparent;color:var(--ink);
+    }
 
     .inbox .mast {padding:6px var(--inbox-spacing) 4px;background:var(--surface-controls)}
     .mast::before,.mast .heading {display:none}
