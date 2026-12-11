@@ -6,7 +6,7 @@
 // - Open by default; can be minimised with the chevron toggle
 
 import React, { useState, useEffect, useCallback } from "react";
-import { ArrowRight, CalendarClock, Check, Gauge, GitBranch, Package, ReceiptText, Target, X } from "lucide-react";
+import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Btn } from "@/components/ui/Btn";
 import {
@@ -382,16 +382,6 @@ const SOURCE_META: Record<string, { label: string; icon: string }> = {
     google:    { label: "Google",    icon: "🔍" },
     other:     { label: "Other",     icon: "•" },
 };
-
-const STAGE_ORDER: LeadStage[] = [
-    "new",
-    "contacted",
-    "qualified",
-    "proposal",
-    "negotiation",
-    "won",
-    "lost",
-];
 
 // ── Lead-pipeline stepper ────────────────────────────────────────────────────
 // Horizontal gold stepper matched to the reference design. Displays the linear
@@ -2196,9 +2186,11 @@ export function CustomerSidebar({
                                     els.push(
                                         <button
                                             key={`n-${stage}`}
+                                            type="button"
                                             onClick={() =>
                                                 patch({ lead_stage: stage })
                                             }
+                                            aria-current={state === "active" ? "step" : undefined}
                                             title={stageLabel(stage)}
                                             className="relative flex-shrink-0"
                                         >
@@ -2311,26 +2303,6 @@ export function CustomerSidebar({
                                     + Add stage
                                 </button>
                             )}
-                            <div className="mt-3 border-t border-[#e4ebe6] pt-3 dark:border-[#314359]">
-                                <h4 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#536b63] dark:text-[#b2c7c2]">Quick Actions</h4>
-                                <div className="grid grid-cols-2 gap-1.5">
-                                    <button type="button" onClick={() => patch({ lead_stage: "won" })}
-                                        className="flex min-h-9 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
-                                        <Check size={13} aria-hidden/> Mark Won
-                                    </button>
-                                    <button type="button" onClick={() => patch({ lead_stage: "lost" })}
-                                        className="flex min-h-9 items-center justify-center gap-1 rounded-lg border border-red-200 bg-red-50 px-1.5 text-[11px] font-semibold text-red-800 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-                                        <X size={13} aria-hidden/> Mark Lost
-                                    </button>
-                                    <button type="button" onClick={() => {
-                                        const idx = STAGE_ORDER.indexOf(profile.lead_stage);
-                                        const next = STAGE_ORDER[Math.min(idx + 1, STAGE_ORDER.indexOf("won"))];
-                                        if (next !== profile.lead_stage) patch({ lead_stage: next });
-                                    }} className="col-span-2 flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[#e4ebe6] bg-[#f3f6f4] text-[11px] font-semibold text-[#18332b] hover:bg-[#eaf4ef] dark:border-[#314359] dark:bg-[#1d2c41] dark:text-[#f3faf6]">
-                                        <ArrowRight size={13} aria-hidden/> Advance Stage
-                                    </button>
-                                </div>
-                            </div>
                         </Section>
 
                         <Section title="Tags">
