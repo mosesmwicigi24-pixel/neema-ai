@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.whatsapp_recipient import account_id, contact_names
 
 _log = logging.getLogger("neema.wa_native")
 
@@ -65,10 +66,9 @@ def parse_events(payload: dict) -> list[dict]:
             if change.get("field") != "messages":
                 continue
             value = change.get("value") or {}
-            names = {c.get("wa_id"): ((c.get("profile") or {}).get("name") or None)
-                     for c in value.get("contacts", []) or []}
+            names = contact_names(value.get("contacts") or [])
             for msg in value.get("messages", []) or []:
-                wa_id = (msg.get("from") or "").strip()
+                wa_id = (msg.get("from") or account_id(msg.get("from_user_id")) or "").strip()
                 wamid = msg.get("id")
                 if not wa_id or not wamid:
                     continue
@@ -561,6 +561,44 @@ async def _ingest_one(event: dict, redis) -> None:
             pass
 
 
+async def _store_account_message(db, redis, event: dict, text: str, media_url: str | None, meta: dict | None):
+    """Put phone-free replies in the human inbox without inventing a phone-number user."""
+    from sqlalchemy.dialects.postgresql import insert
+    from app.models.message import Message, MsgDirection, MsgSender
+    from app.services.channel import get_or_create_conversation
+    from app.services.identity import resolve_or_create_person
+    from app.services.messaging import _broadcast
+
+    recipient, wamid = event["wa_id"], event["wamid"]
+    name = event.get("name")
+    identity = await resolve_or_create_person(db, "whatsapp", recipient, display_name=name,
+                                               source="whatsapp_inbound", confidence="deterministic")
+    conv = await get_or_create_conversation(db, "whatsapp", recipient, person_id=identity.person_id)
+    medium = event.get("media") or {}
+    message_id = uuid.uuid5(uuid.NAMESPACE_URL, "neema:whatsapp-account-message:" + wamid)
+    now = datetime.now(timezone.utc)
+    result = await db.execute(insert(Message).values(
+        id=message_id, channel="whatsapp", external_id=recipient, conversation_id=conv.id,
+        person_id=identity.person_id, name=name[:100] if name else None,
+        direction=MsgDirection.inbound, sender=MsgSender.user, text=text,
+        waba_msg_id=wamid, ts_ms=event.get("ts_ms"), media_url=media_url,
+        media_type=medium.get("kind"), media_caption=medium.get("caption"), raw_meta=meta,
+    ).on_conflict_do_nothing(index_elements=["id"]).returning(Message.id))
+    if result.scalar_one_or_none() is None:
+        await db.rollback()
+        return
+    conv.last_message_at = now
+    conv.last_message_preview = text[:100]
+    await db.commit()
+    try:
+        await _broadcast(redis, str(conv.id), {"type": "message", "conversationId": str(conv.id),
+                         "channel": "whatsapp", "direction": "inbound", "sender": "user",
+                         "id": str(message_id), "text": text, "created_at": now.isoformat(),
+                         "media_type": medium.get("kind"), "media_url": media_url})
+    except Exception:
+        _log.warning("WhatsApp account reply saved but live delivery failed", exc_info=True)
+
+
 async def _ingest_guarded(event: dict, redis) -> None:
     """The actual ingest work — runs under _ingest_one's wamid guard."""
     from app.database import AsyncSessionLocal
@@ -601,6 +639,10 @@ async def _ingest_guarded(event: dict, redis) -> None:
             pass
     if media and media.get("media_id"):
         media_url, media_path = await download_media(media["media_id"])
+    if account_id(wa_id):
+        async with AsyncSessionLocal() as db:
+            await _store_account_message(db, redis, event, text, media_url, meta)
+        return
     # A VOICE NOTE IS THE MESSAGE. Saved now as `queued` (the thread shows
     # "Transcribing…"), transcribed in the background — Meta's webhook never
     # waits on a provider — and the turn carries a token the reply resolves

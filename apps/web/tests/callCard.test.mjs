@@ -30,6 +30,13 @@ test("2 inbound missed: owed, no one took it, call back offered on WhatsApp", ()
     assert.equal(canCallBack(c, false), true);
 });
 
+test("a WhatsApp account ID is a callable handle without a phone number", () => {
+    const account = "KE." + "Ab".repeat(64);
+    const c = call({ status: "missed", follow_up_open: true, wa_id: null, external_id: account });
+    assert.equal(callBackHandle(c), account);
+    assert.equal(canCallBack(c, false), true);
+});
+
 test("3 missed but already returned: no button, says returned", () => {
     const c = call({ status: "missed", follow_up_open: false, follow_up_done_at: "2026-10-05T10:00:00Z" });
     assert.equal(callCardView(c).returned, true);

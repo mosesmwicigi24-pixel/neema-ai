@@ -37,7 +37,7 @@ class Conversation(Base):
     channel             : Mapped[str]            = mapped_column(String(20), nullable=False, server_default="whatsapp")
     # The channel-native handle: wa_id | Messenger PSID | Instagram IGSID. The
     # real key now (with channel). == wa_id for WhatsApp.
-    external_id         : Mapped[str]            = mapped_column(String(128), nullable=False, default=_external_id_from_wa_id)
+    external_id         : Mapped[str]            = mapped_column(String(131), nullable=False, default=_external_id_from_wa_id)
     person_id           : Mapped[uuid.UUID | None] = mapped_column(ForeignKey("persons.id", ondelete="SET NULL"), nullable=True, index=True)
     intercept_mode      : Mapped[InterceptMode]  = mapped_column(PgEnum(InterceptMode), default=InterceptMode.ai)
     assigned_agent_id   : Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)

@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 import httpx
 
 from app.core.config import settings
+from app.core.whatsapp_recipient import recipient_field
 
 _log = logging.getLogger("neema.wa")
 
@@ -190,7 +191,7 @@ async def connect(to: str, sdp_offer: str, *, biz_opaque: str | None = None) -> 
     Returns {calls:[{id}]}. Requires the customer's call permission — else Meta
     returns 138006. The customer's SDP answer arrives later on a `connect`
     webhook with sdp_type=answer. NEVER retried (138003 duplicate call)."""
-    body: dict = {"to": to.lstrip("+"), "action": "connect",
+    body: dict = {**recipient_field(to), "action": "connect",
                   "session": {"sdp_type": "offer", "sdp": sdp_offer}}
     if biz_opaque:
         body["biz_opaque_callback_data"] = biz_opaque
@@ -211,7 +212,7 @@ async def request_call_permission(to: str, text: str | None = None) -> dict:
     _require("request call permission")
     payload = {
         "messaging_product": "whatsapp", "recipient_type": "individual",
-        "to": to.lstrip("+"), "type": "interactive",
+        **recipient_field(to), "type": "interactive",
         "interactive": {
             "type": "call_permission_request",
             "action": {"name": "call_permission_request"},
@@ -247,7 +248,7 @@ async def request_call_permission_template(to: str, name: str, lang: str,
         template["components"] = [{"type": "body", "parameters": [
             {"type": "text", "text": p} for p in params]}]
     payload = {"messaging_product": "whatsapp", "recipient_type": "individual",
-               "to": to.lstrip("+"), "type": "template", "template": template}
+               **recipient_field(to), "type": "template", "template": template}
     return await _send("POST", _graph(f"{settings.waba_phone_number_id}/messages"),
                        "call-permission template", json_body=payload)
 
@@ -331,7 +332,7 @@ async def get_call_permission(wa_id: str) -> dict:
     Retried once on 429 / 5xx; raises MetaError when Meta can't say."""
     _require("read call permission")
     raw = await _send("GET", _graph(f"{settings.waba_phone_number_id}/call_permissions"),
-                      "call-permission read", params={"user_wa_id": wa_id.lstrip("+")}, retry=True)
+                      "call-permission read", params=recipient_field(wa_id, phone_field="user_wa_id"), retry=True)
     return normalize_permission(raw)
 
 
