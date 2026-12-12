@@ -53,3 +53,22 @@ export function mergeThread<T extends ThreadRow>(existing: T[], incoming: T[]): 
     return [...byId.values()].sort((a, b) =>
         (a.created_at || "").localeCompare(b.created_at || ""));
 }
+
+
+/**
+ * A thread opened again while its earlier messages are still held.
+ *
+ * The held messages show at once; this folds the server's first page in.
+ * A page shorter than `pageSize` is the WHOLE thread as the server holds it
+ * now, so it replaces what was held (a history cleared meanwhile stays
+ * cleared) and only a send still on its way is kept. A full page is the
+ * newest window of a longer thread: older pages already loaded stay.
+ */
+export function reopenThread<T extends ThreadRow & { type?: string }>(
+    held: T[], firstPage: T[], pageSize: number,
+): T[] {
+    if (!held.length) return firstPage;
+    const real = firstPage.filter((m) => m.type !== "system_event").length;
+    if (real >= pageSize) return mergeThread(held, firstPage);
+    return mergeThread(held.filter(isOptimistic), firstPage);
+}
