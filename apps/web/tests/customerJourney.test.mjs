@@ -70,3 +70,15 @@ test("only the linked reporter can see the order in another thread of the same p
     assert.deepEqual(threadEvidence(lists,"other","a"), []);
     assert.deepEqual(threadEvidence(lists,"reporter","b"), []);
 });
+
+test("an enquiry stays visible to restricted staff without revealing its Hub customer link", () => {
+    const enquiry = {
+        id: "enquiry", kind: "website_handoff", detail: "ENQ-0123456789ABCDEF",
+        label: "Website enquiry linked", at, hub_customer_id: 177,
+    };
+    const [restricted] = journeyEntries([enquiry], [], false);
+    const [allowed] = journeyEntries([enquiry], [], true);
+    assert.equal(restricted.event.detail, enquiry.detail);
+    assert.equal(restricted.event.hub_customer_id, undefined);
+    assert.equal(allowed.event.hub_customer_id, 177);
+});

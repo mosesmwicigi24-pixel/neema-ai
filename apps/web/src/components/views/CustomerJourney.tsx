@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { ArrowUpRight, BadgeCheck, ChevronDown, ExternalLink, Clock3, History, Landmark, MessageCircle } from "lucide-react";
 import type { ApiActivityEvent, PaymentEvidence } from "@/lib/api";
-import { hubStatus, hubOrderHref, hubReceiptHref } from "@/lib/inboxEvidence";
+import { hubStatus, hubOrderHref, hubReceiptHref, hubRecordHref } from "@/lib/inboxEvidence";
 import { journeyEntries } from "@/lib/customerJourney";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import s from "./SunriseInbox.module.css";
@@ -97,6 +97,11 @@ export function CustomerJourney({ conversationId, ordersAllowed, events, evidenc
                 const event = entry.kind === "activity" ? entry.event : null;
                 const pay = entry.kind === "payment" ? entry.evidence : null;
                 const fromNeema = event?.actor === "neema";
+                const customerHref = ordersAllowed && event?.kind === "website_handoff"
+                    ? hubRecordHref("customer", event.hub_customer_id) : null;
+                const orderHref = ordersAllowed && event?.kind === "order"
+                    ? hubRecordHref("order", event.hub_order_id) : null;
+                const paidAmount = pay?.order ? [pay.currency, pay.amount].filter(Boolean).join(" ") : "";
                 const source = event?.source_conversation_id ?? (pay?.claim_id ? pay.conversation_id : null);
                 const Icon = pay ? pay.order ? BadgeCheck : Clock3 : History;
                 const valid = entry.at && Number.isFinite(Date.parse(entry.at)) ? entry.at : null;
@@ -112,9 +117,19 @@ export function CustomerJourney({ conversationId, ordersAllowed, events, evidenc
                         </span>
                         <article>
                             {event && <><strong>{fromNeema && <span className="sr-only">Neema · </span>}{event.kind === "order" && "Order history · "}{event.label}{(event.count ?? 1) > 1 && " ×" + event.count}</strong>
-                                {event.detail && <p>{event.detail}</p>}</>}
+                                {event.detail && <p>{event.detail}</p>}
+                                {customerHref && <a className={s.activityChatLink} href={customerHref}
+                                    target="_blank" rel="noopener noreferrer">
+                                    Hub customer #{event.hub_customer_id} <ArrowUpRight size={13} aria-hidden/>
+                                </a>}
+                                {orderHref && <a className={s.activityChatLink} href={orderHref}
+                                    target="_blank" rel="noopener noreferrer">
+                                    Hub order {event.hub_order_number || `#${event.hub_order_id}`} <ArrowUpRight size={13} aria-hidden/>
+                                </a>}</>}
                             {pay && <><strong>{pay.order ? "Staff confirmed in Hub" : "Customer reported payment"}</strong>
-                                <p>{description(pay)}</p>
+                                {hubOrderHref(pay) ? <p><HubOrderLink row={pay}/>
+                                    {paidAmount && " · " + paidAmount}
+                                </p> : <p>{description(pay)}</p>}
                                 {pay.order && <details><summary>Review details</summary><EvidenceDetail row={pay}/></details>}</>}
                             {source && <a className={s.activityChatLink} href={"/dashboard?conversation=" + encodeURIComponent(source)}
                                 onClick={e => {

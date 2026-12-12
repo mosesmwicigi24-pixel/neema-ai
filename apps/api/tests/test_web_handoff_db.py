@@ -86,10 +86,18 @@ def test_proof_and_cart_are_sender_bound_and_replays_are_idempotent(env, monkeyp
             wa = (await db.execute(select(Conversation).where(
                 Conversation.wa_id == wa_id,
             ))).scalar_one()
+            row.hub_customer_id = 177
+            await db.commit()
             log = await admin.get_conversation_activity(str(wa.id), db, types.SimpleNamespace())
             event = next(e for e in log["events"] if e["kind"] == "website_handoff")
             assert event["source_conversation_id"] == str(source.id)
-            assert event["detail"] == row.reference
+            assert event["detail"] == row.reference and "hub_customer_id" not in event
+            monkeypatch.setattr(admin, "permissions_of",
+                                AsyncMock(return_value={"view_conversations", "view_orders"}))
+            allowed = await admin.get_conversation_activity(str(wa.id), db, types.SimpleNamespace())
+            linked = next(e for e in allowed["events"] if e["kind"] == "website_handoff")
+            assert linked["detail"] == row.reference and linked["hub_customer_id"] == 177
+            assert "hub_order_id" not in linked
             assert "cassock" not in str(log) and two["proof"] not in str(log)
 
         assert not any("BHWEB-" in str(c) or "EQ-" in str(c) or "BH-WXYZ1234" in str(c)

@@ -294,6 +294,9 @@ export interface ApiActivityEvent {
     detail?: string | null;
     at: string | null;
     source_conversation_id?: string | null;
+    hub_customer_id?: number | null;
+    hub_order_id?: number | null;
+    hub_order_number?: string | null;
     actor?: "neema";
     /** "customer" (what happened to them) or "technical" (how Neema got there). */
     level?: "customer" | "technical";

@@ -60,7 +60,8 @@ def _world():
         created_at=_ts(8), updated_at=_ts(11))
     order = types.SimpleNamespace(
         id="254700000001_1", items=[{"name": "Tray"}], subtotal=Decimal("2500"),
-        currency="KES", status="open", payment_status="unpaid", created_at=_ts(12))
+        currency="KES", status="open", payment_status="unpaid", created_at=_ts(12),
+        hub_order_id=731, hub_order_number="POS-731")
     call = types.SimpleNamespace(
         id=uuid.uuid4(), status="missed", answered_at=None, ended_at=None,
         started_at=_ts(13), agent_id=None)
@@ -95,6 +96,8 @@ def test_activity_is_newest_first_and_labels_read_like_english():
     assert ats == sorted(ats, reverse=True)
     by_kind = {e["kind"]: e for e in events}
     assert "KES 2,500" in by_kind["order"]["detail"]
+    assert by_kind["order"]["hub_order_id"] == 731
+    assert by_kind["order"]["hub_order_number"] == "POS-731"
     assert by_kind["promise"]["label"] == "Customer promised"
     assert by_kind["checkin_planned"]["label"].startswith("Check-in planned")
     assert "Escalated" in by_kind["escalated"]["label"]

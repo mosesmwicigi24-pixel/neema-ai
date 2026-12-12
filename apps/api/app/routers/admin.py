@@ -1616,8 +1616,9 @@ async def get_conversation_activity(
             website_events.append({
                 "id": f"web-handoff-{enquiry.id}", "kind": "website_handoff",
                 "label": "Website enquiry linked",
-                "detail": (f"{enquiry.reference} · Hub customer #{enquiry.hub_customer_id}"
-                           if show_orders and enquiry.hub_customer_id else enquiry.reference),
+                "detail": enquiry.reference,
+                **({"hub_customer_id": enquiry.hub_customer_id}
+                   if show_orders and enquiry.hub_customer_id else {}),
                 "at": enquiry.verified_at.isoformat(),
                 "source_conversation_id": str(enquiry.source_id),
             })
@@ -1719,6 +1720,8 @@ async def get_conversation_activity(
                 "detail": f"{n_items} item{'s' if n_items != 1 else ''} — "
                           f"{o.currency} {money.num(o.subtotal or 0)}",
                 "at": o.created_at.isoformat() if o.created_at else None,
+                **({"hub_order_id": o.hub_order_id, "hub_order_number": o.hub_order_number}
+                   if o.hub_order_id else {}),
             })
 
     # ── The agent's own steps — every tool call of every turn ─────────────────
