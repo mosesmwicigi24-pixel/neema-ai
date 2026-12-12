@@ -4,7 +4,6 @@ import Image from "next/image";
 import { signOut } from "next-auth/react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Notifications } from "@/components/ui/Notifications";
-import { cn } from "@/lib/utils";
 import type { NavItem, Session, ThemeMode, ViewId } from "@/types";
 
 interface SidebarProps {
@@ -358,6 +357,11 @@ function AccountPopup({
     );
 }
 
+const callsNavigationIcons = new Set([
+    "conversations", "calls", "orders", "reports", "performance", "deals",
+    "leads", "overview", "catalog", "agents", "settings", "profile",
+]);
+
 // ── Main Sidebar ───────────────────────────────────────────────────────────────
 export function Sidebar({
     navItems,
@@ -399,10 +403,11 @@ export function Sidebar({
 
     // ── Shared inline styles ──────────────────────────────────────────────────
     // ── Figma dark-navy palette ───────────────────────────────────────────────
-    const NAVY = "#0e1729";        // sidebar background
+    const calls = view === "calls";
+    const NAVY = calls ? "#111827" : "#0e1729";
     const NAVY_BORDER = "#1e2a44"; // dividers / borders
     const NAVY_HOVER = "#1b2740";  // hover fill
-    const GOLD = "#f59e0b";        // active / accent
+    const GOLD = calls ? "#e9a23b" : "#f59e0b";
     const TEXT_MUTED = "#94a3b8";  // inactive labels + icons
     const TEXT_LIGHT = "#f8fafc";  // primary text on navy
 
@@ -410,7 +415,7 @@ export function Sidebar({
         display: "flex",
         flexDirection: "column",
         height: "100%",
-        width: collapsed ? 60 : 208,
+        width: collapsed ? 60 : calls ? 176 : 208,
         flexShrink: 0,
         backgroundColor: NAVY,
         borderRight: `1px solid ${NAVY_BORDER}`,
@@ -423,10 +428,10 @@ export function Sidebar({
         display: "flex",
         alignItems: "center",
         flexDirection: collapsed ? "column" : "row",
-        height: collapsed ? "auto" : 56,
+        height: collapsed ? "auto" : calls ? 78 : 56,
         padding: collapsed ? "12px 0 8px" : "0 10px",
         gap: collapsed ? 6 : 4,
-        borderBottom: `1px solid ${NAVY_BORDER}`,
+        borderBottom: calls ? undefined : `1px solid ${NAVY_BORDER}`,
         flexShrink: 0,
     };
 
@@ -441,13 +446,14 @@ export function Sidebar({
             {/* ── Header: logo + bell [+ brand + collapse btn] ─────────────── */}
             <div style={headerStyle}>
                 {/* Logo */}
-                <Image src="/neema-agentic-icon.png" alt="" width={32} height={32} style={{ borderRadius: 10, flexShrink: 0 }} />
+                <Image src={calls ? "/inbox/brand.png" : "/neema-agentic-icon.png"} alt=""
+                    width={calls ? 30 : 32} height={calls ? 30 : 32} style={{ borderRadius: 8, flexShrink: 0 }} />
 
                 {/* Brand — expanded only */}
                 {!collapsed && (
                     <div style={{ flex: 1, minWidth: 0, marginLeft: 6 }}>
-                        <div style={{ fontWeight: 600, fontSize: 13, color: TEXT_LIGHT, lineHeight: 1 }}>Neema Agentic</div>
-                        <div style={{ fontSize: 10, fontWeight: 500, color: TEXT_MUTED, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 2 }}>Admin Portal</div>
+                        <div style={{ fontWeight: 600, fontSize: calls ? 15 : 13, color: TEXT_LIGHT, lineHeight: 1 }}>{calls ? "Neema" : "Neema Agentic"}</div>
+                        <div style={{ fontSize: 10, fontWeight: 500, color: TEXT_MUTED, letterSpacing: calls ? 0 : "0.08em", textTransform: "uppercase", marginTop: 2 }}>{calls ? "Agentic · Admin Portal" : "Admin Portal"}</div>
                     </div>
                 )}
 
@@ -509,6 +515,7 @@ export function Sidebar({
                         const btn = (
                             <button
                                 key={item.id}
+                                aria-current={isActive ? "page" : undefined}
                                 onClick={() => setView(item.id as ViewId)}
                                 style={{
                                     width: "100%",
@@ -517,11 +524,11 @@ export function Sidebar({
                                     justifyContent: collapsed ? "center" : "flex-start",
                                     gap: 10,
                                     padding: collapsed ? 0 : "0 12px",
-                                    height: 40,
-                                    borderRadius: 12,
+                                    height: calls ? 36 : 40,
+                                    borderRadius: calls ? 9 : 12,
                                     border: "none",
                                     backgroundColor: isActive ? GOLD : "transparent",
-                                    color: isActive ? "#ffffff" : TEXT_MUTED,
+                                    color: isActive ? (calls ? "#281b08" : "#ffffff") : TEXT_MUTED,
                                     cursor: "pointer",
                                     position: "relative",
                                     transition: "background-color 0.15s",
@@ -533,7 +540,9 @@ export function Sidebar({
                                 onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
                             >
                                 <span style={{ color: isActive ? "#ffffff" : TEXT_MUTED, flexShrink: 0, lineHeight: 0 }}>
-                                    {item.icon}
+                                    {calls && callsNavigationIcons.has(item.id)
+                                        ? <Image src={`/calls/desktop/${item.id}.svg`} alt="" width={20} height={20} unoptimized/>
+                                        : item.icon}
                                 </span>
                                 {!collapsed && (
                                     <>
@@ -657,7 +666,7 @@ export function Sidebar({
                         onMouseLeave={(e) => { if (!menuOpen) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
                     >
                         {/* Avatar + online dot */}
-                        <div style={{ position: "relative", flexShrink: 0 }}>
+                        {!calls && <div style={{ position: "relative", flexShrink: 0 }}>
                             <Avatar name={session.user.name || "User"} size="sm" />
                             <span style={{
                                 position: "absolute", bottom: 0, right: 0,
@@ -666,7 +675,7 @@ export function Sidebar({
                                 borderRadius: "50%",
                                 border: `2px solid ${NAVY}`,
                             }} />
-                        </div>
+                        </div>}
 
                         {/* Name + role */}
                         <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>

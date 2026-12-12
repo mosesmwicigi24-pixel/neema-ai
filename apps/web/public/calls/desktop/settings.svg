@@ -1,0 +1,12 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Settings icon" clip-path="url(#clip0_0_45)">
+<path id="Vector" d="M12.5 10C12.5 11.3807 11.3807 12.5 10 12.5C8.61929 12.5 7.5 11.3807 7.5 10C7.5 8.61929 8.61929 7.5 10 7.5C11.3807 7.5 12.5 8.61929 12.5 10Z" stroke-width="1.41667" stroke-linecap="round" stroke-linejoin="round" stroke="#AEBBCC"/>
+<path id="Vector_2" d="M10 1.66667V3.33333M10 16.6667V18.3333M1.66667 10H3.33333M16.6667 10H18.3333M4.16667 4.16667L5.41667 5.41667M14.5833 14.5833L15.8333 15.8333M15.8333 4.16667L14.5833 5.41667M5.41667 14.5833L4.16667 15.8333" stroke-width="1.41667" stroke-linecap="round" stroke-linejoin="round" stroke="#AEBBCC"/>
+<path id="Vector_3" d="M15.8333 10C15.8333 13.2217 13.2217 15.8333 10 15.8333C6.77834 15.8333 4.16667 13.2217 4.16667 10C4.16667 6.77834 6.77834 4.16667 10 4.16667C13.2217 4.16667 15.8333 6.77834 15.8333 10Z" stroke-width="1.41667" stroke-linecap="round" stroke-linejoin="round" stroke="#AEBBCC"/>
+</g>
+<defs>
+<clipPath id="clip0_0_45">
+<rect width="20" height="20" fill="white"/>
+</clipPath>
+</defs>
+</svg>

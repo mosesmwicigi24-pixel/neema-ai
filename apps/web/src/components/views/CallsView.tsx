@@ -9,8 +9,9 @@ import Image from "next/image";
 import { Check } from "lucide-react";
 import { callStatus, fmtCallDuration, upsertCall, CALL_ICON_PATH, speakerTurns, dayDate } from "@/lib/callStatus";
 import type { SharedViewProps, OpenChatRequest } from "@/types";
-import { dayLabel, formatPhone } from "@/lib/utils";
-import { CustomerSidebar } from "@/components/ui/CustomerSidebar";
+import { countryName, dayLabel, formatPhone } from "@/lib/utils";
+import { CustomerSidebar, type CustomerProfileOverview } from "@/components/ui/CustomerSidebar";
+import { Avatar } from "@/components/ui/Avatar";
 import { mediaSrc } from "@/lib/callCard";
 import { callBackHistory } from "@/lib/callHistory";
 import s from "./CallsView.module.css";
@@ -204,8 +205,10 @@ function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (tex
 function Timeline({ c }: { c: ApiCall }) {
     const out = c.direction === "outbound";
     const st = callStatus(c);
-    const secs = (a?: string | null, b?: string | null) =>
-        a && b ? Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 1000)) : null;
+    const secs = (a?: string | null, b?: string | null) => {
+        const delta = Date.parse(b ?? "") - Date.parse(a ?? "");
+        return Number.isFinite(delta) ? Math.max(0, Math.round(delta / 1000)) : null;
+    };
     const rang = secs(c.started_at, c.answered_at ?? c.ended_at);
     const steps: { label: string; at?: string | null; color: string }[] = [
         { label: out ? `Called${c.agent_name ? ` by ${c.agent_name}` : ""}` : "Rang the team", at: c.started_at, color: "var(--calls-information)" },
@@ -220,7 +223,7 @@ function Timeline({ c }: { c: ApiCall }) {
         steps.push({ label: st.word, color: "var(--calls-positive)" });
     } else {
         const talk = c.duration ?? secs(c.answered_at, c.ended_at);
-        const words = c.answered_at
+        const words = c.answered_at || ["completed", "ended"].includes(c.status)
             ? `Ended${talk ? ` · ${fmtCallDuration(talk)} talk time` : ""}`
             : `${st.word}${rang !== null && !c.answered_at ? ` · rang ${rang}s` : ""}`
               + (c.agent_name && ["declined", "callback", "cancelled"].includes(c.status) ? ` · ${c.agent_name}` : "");
@@ -237,25 +240,29 @@ function Timeline({ c }: { c: ApiCall }) {
     );
 }
 
-function CallDetail({ c, onBack, onCallBack, onOpenChat, onUseReply, onFollowUpDone, busyDone, callBusy, isMobile }: {
+function CallDetail({ c, recent, onBack, onCallBack, onOpenChat, onUseReply, onFollowUpDone, busyDone, callBusy, isMobile }: {
     c: ApiCall; onBack: () => void; onCallBack?: () => void; onOpenChat?: () => void;
     onUseReply?: (text: string) => void;
-    onFollowUpDone: () => void; busyDone: boolean; callBusy: boolean; isMobile: boolean;
+    onFollowUpDone: () => void; busyDone: boolean; callBusy: boolean; isMobile: boolean; recent?: boolean;
 }) {
     const who = whoOf(c);
     const status = callStatus(c);
     const hasNotes = c.has_recording || c.summary || c.insights || (c.transcript_status && c.transcript_status !== "none");
-    return <article className={s.detail}>
+    const connected = c.answered_at || ["completed", "ended"].includes(c.status);
+    return <article className={s.detail} data-call-panel={recent ? "recent" : "selected"} data-call-id={c.call_id}
+        aria-label={recent ? `Recent callback, ${who}` : `Call details, ${who}`}>
         <div className={s.detailTop}>
             <button type="button" onClick={onBack} className={s.back}
-                aria-label={isMobile ? "Back to all calls" : "Close call details"}>
+                aria-label={isMobile ? "Back to all calls" : recent ? "Close recent callback" : "Close call details"}>
                 <CallGlyph name="back"/>{isMobile ? "All calls" : "Close"}
             </button>
             {c.follow_up_open && <span className={s.followTag}>Follow-up open</span>}
         </div>
         <div className={s.identity}>
             <span className={s.initials} aria-hidden="true">{initialsOf(who)}</span>
-            <div><h1>{who}</h1>{c.name && c.wa_id && <p>{formatPhone(c.wa_id)}</p>}</div>
+            <div><h1>{who}</h1>{c.name && c.wa_id
+                ? <p>{formatPhone(c.wa_id)}</p>
+                : !isMobile && <p>{CH_BADGE[channelOf(c.channel)].label} contact</p>}</div>
         </div>
         <div className={s.callMeta}>
             <ChannelBadge channel={channelOf(c.channel)}/>
@@ -279,7 +286,7 @@ function CallDetail({ c, onBack, onCallBack, onOpenChat, onUseReply, onFollowUpD
         <section className={s.recording}>
             <h2>Recording &amp; notes</h2>
             {hasNotes ? <CallTranscript call={c} onUseReply={onUseReply}/>
-                : <p>{status.live ? "The call is still going." : c.answered_at ? "No recording was captured for this call."
+                : <p>{status.live ? "The call is still going." : connected ? "No recording was captured for this call."
                     : "The call didn’t connect. There’s no recording."}</p>}
         </section>
         <section className={s.timeline}>
@@ -292,15 +299,42 @@ function CallDetail({ c, onBack, onCallBack, onOpenChat, onUseReply, onFollowUpD
 function CustomerPanel({ mobile, name, ...props }: Pick<React.ComponentProps<typeof CustomerSidebar>,
     "conversation" | "onToast" | "onClose" | "onOpenIdentity"> & { mobile: boolean; name: string }) {
     const [score, setScore] = useState<number | null>(null);
+    const [overview, setOverview] = useState<CustomerProfileOverview | null>(null);
     const onSummary = useCallback((_id: string, facts: CustomerGlance) => setScore(facts.lead_score ?? null), []);
-    const profile = <CustomerSidebar {...props} onSummary={onSummary} className={s.profile}/>;
+    const profile = <CustomerSidebar {...props} onSummary={onSummary} onOverview={mobile ? undefined : setOverview} className={s.profile}/>;
+    const channel = channelOf(props.conversation.channel);
+    const label = CH_BADGE[channel].label;
+    const country = overview?.country || (overview?.country_iso && countryName(overview.country_iso));
+    const stage = overview?.lead_stage?.replaceAll("_", " ");
+    const phone = formatPhone(overview?.phone || props.conversation.wa_id);
+    const validScore = typeof score === "number" && Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : null;
     return mobile ? <details className={s.customer}>
         <summary><span><strong>Customer</strong><small>{name}</small></span>
             {score !== null && <span className={s.score}><strong>{score}/100</strong><small>Lead score</small></span>}
             <CallGlyph name="chevron"/>
         </summary>
         {profile}
-    </details> : <div className={s.customer}>{profile}</div>;
+    </details> : <section className={s.desktopCustomer}>
+        <details className={s.customer}>
+            <summary><span>Customer</span><CallGlyph name="chevron"/></summary>
+            {profile}
+        </details>
+        <div className={s.customerOverview}>
+            <div className={s.customerIdentity}>
+                <Avatar name={overview?.name || name} customerKey={props.conversation.external_id || name} size={40}/>
+                <div><strong>{overview?.name || name}</strong><small>{label} profile</small>
+                    {phone && <small>{phone}</small>}</div>
+            </div>
+            {(stage || country) && <div className={s.customerTags}>
+                {stage && <span>{stage}</span>}{country && <span>{country}</span>}
+            </div>}
+            {validScore !== null && <div className={s.customerScore}>
+                <div><span>Lead score</span><strong>{validScore}/100</strong></div>
+                <meter min={0} max={100} value={validScore} aria-label="Lead score"/>
+            </div>}
+            <ChannelBadge channel={channel}/>
+        </div>
+    </section>;
 }
 
 function Skeleton() {
@@ -320,7 +354,8 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     const [followUps, setFollowUps] = useState<ApiCall[] | null>(null);
     // Clicking a call opens its details + the caller's FULL CRM panel right
     // here (profile, lead score, orders) — no bouncing to the inbox.
-    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [selectedId, setSelectedId] = useState<string | null>();
+    const [dismissedCallback, setDismissedCallback] = useState<string | null>(null);
     const [busyDone, setBusyDone] = useState<string | null>(null);
     const [online, setOnline] = useState(true);
     const [notifyHidden, setNotifyHidden] = useState(true);
@@ -438,10 +473,22 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     const anyMessenger = messengerOut || !!callCtx?.channels?.messenger?.inbound
         || (calls ?? []).some((c) => channelOf(c.channel) === "messenger");
     const followCount = followUps?.length;
+    const latestCallback = !isMobile ? allCalls?.find(row => {
+        const callback = callbacks.get(row.call_id);
+        return callback?.answered && callback.attempt.call_id === row.call_id;
+    }) : undefined;
+    const initialSelection = !isMobile && selectedId === undefined
+        ? shown?.find(row => row.follow_up_open) ?? shown?.find(row => row.call_id !== latestCallback?.call_id)
+        : undefined;
+    const visibleSelectionId = selectedId ?? initialSelection?.call_id;
     const selected = useMemo(
-        () => (selectedId ? (calls ?? []).find((c) => c.call_id === selectedId)
-            ?? (followUps ?? []).find((c) => c.call_id === selectedId) ?? null : null),
-        [selectedId, calls, followUps]);
+        () => allCalls?.find(row => row.call_id === visibleSelectionId) ?? null,
+        [visibleSelectionId, allCalls]);
+    const recent = latestCallback && latestCallback.call_id !== dismissedCallback &&
+        latestCallback.call_id !== selected?.call_id ? latestCallback : undefined;
+    useEffect(() => {
+        if (initialSelection) setSelectedId(current => current === undefined ? initialSelection.call_id : current);
+    }, [initialSelection]);
 
     const groups = useMemo(() => {
         const out: { label: string; rows: ApiCall[] }[] = [];
@@ -473,6 +520,14 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         if (!canCallBack(call) || callBusy) return;
         setConfirm(call);
         callbackDialog.current?.showModal();
+    }
+
+    function confirmCallback() {
+        if (!confirm || callBusy) return;
+        const previousAttempt = callbacks.get(confirm.call_id)?.attempt.call_id;
+        setLastCallback({ originalId: confirm.call_id, previousAttempt });
+        callbackDialog.current?.close();
+        void callBack(confirm);
     }
 
     const phase = callCtx?.phase;
@@ -555,8 +610,13 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
             ? "missed" : st.live || returned || c.answered_at || ["completed", "ended"].includes(c.status) ? "answered" : "other";
         const icon = tone === "missed" ? "missed" : returned || c.direction === "outbound" ? "phone" : "incoming";
         const when = clock(c.started_at);
-        return <div className={s.row} key={c.call_id} data-tone={tone} data-selected={selectedId === c.call_id}>
-            <button type="button" className={s.rowOpen} data-call-detail={c.call_id} onClick={() => {
+        const isSelected = selected?.call_id === c.call_id || recent?.call_id === c.call_id;
+        return <div className={s.row} key={c.call_id} data-tone={tone} data-selected={isSelected}>
+            <button type="button" className={s.rowOpen} data-call-detail={c.call_id} aria-pressed={isSelected} onClick={() => {
+                if (!isMobile && c.call_id === latestCallback?.call_id) {
+                    setDismissedCallback(null);
+                    return;
+                }
                 if (isMobile) {
                     historyTop.current = screen.current?.scrollTop ?? 0;
                     openedRow.current = c.call_id;
@@ -564,7 +624,9 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                 setSelectedId(c.call_id);
             }}
                 aria-label={`${who}, ${label}, details, ${CH_BADGE[channelOf(c.channel)].label}`}>
-                <span className={s.statusIcon}><CallGlyph name={icon}/></span>
+                <span className={s.statusIcon}>{returned && !isMobile
+                    ? <Image src="/calls/desktop/returned.svg" alt="" width={22} height={22} unoptimized className={s.returnedGlyph}/>
+                    : <CallGlyph name={icon}/>}</span>
                 <span className={s.rowCopy}>
                     <strong>{who}</strong>
                     <span className={s.rowResult}>
@@ -592,9 +654,18 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         </div>;
     }
 
+    function renderDetail(call: ApiCall, isRecent = false) {
+        const chat = openChatFor(call);
+        return <CallDetail key={call.call_id} c={call} isMobile={Boolean(isMobile)} recent={isRecent}
+            onBack={() => isRecent ? setDismissedCallback(call.call_id) : setSelectedId(null)}
+            onCallBack={canCallBack(call) ? () => askCallback(call) : undefined}
+            callBusy={callBusy} onOpenChat={chat} onUseReply={chat ? (reply) => openChat(call, reply) : undefined}
+            onFollowUpDone={() => markDone(call)} busyDone={busyDone === call.call_id}/>;
+    }
+
     return (
         <div className={s.screen} ref={screen} data-mobile={Boolean(isMobile)}>
-            <div className={s.layout} data-split={Boolean(selected && !isMobile)}>
+            <div className={s.layout} data-split={!isMobile}>
                 {showList && <div className={s.history}>
                     <header className={s.overview}>
                         <h1>Calls</h1>
@@ -679,19 +750,10 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                     </section>}
                 </div>}
 
-                {selected && <div className={s.detailColumn}>
-                    <CallDetail key={selected.call_id}
-                        c={selected}
-                        isMobile={Boolean(isMobile)}
-                        onBack={() => setSelectedId(null)}
-                        onCallBack={canCallBack(selected) ? () => askCallback(selected) : undefined}
-                        callBusy={callBusy}
-                        onOpenChat={openChatFor(selected)}
-                        onUseReply={openChatFor(selected) ? (text) => openChat(selected, text) : undefined}
-                        onFollowUpDone={() => markDone(selected)}
-                        busyDone={busyDone === selected.call_id}
-                    />
-                    {selConv && <CustomerPanel key={selected.call_id} mobile={Boolean(isMobile)} name={whoOf(selected)}
+                {(recent || selected) && <div className={s.detailColumn} aria-label="Open call details">
+                    {recent && renderDetail(recent, true)}
+                    {selected && renderDetail(selected)}
+                    {selected && selConv && <CustomerPanel key={`customer-${selected.call_id}`} mobile={Boolean(isMobile)} name={whoOf(selected)}
                         conversation={selConv} onToast={onToast} onClose={() => setSelectedId(null)}
                         onOpenIdentity={(_channel, externalId) => onOpenConversation?.({ key: externalId })}/>}
                 </div>}
@@ -699,18 +761,13 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
             <dialog ref={callbackDialog} className={s.callbackDialog} aria-labelledby="call-confirm-title"
                 onClose={event => { if (!event.currentTarget.open) setConfirm(null); }}>
                 {confirm && <div className={s.dialogBody}>
-                    <span className={s.dialogIcon}><CallGlyph name="callback"/></span>
-                    <p className={s.dialogChannel}>{CH_BADGE[channelOf(confirm.channel)].label}</p>
+                    {isMobile && <span className={s.dialogIcon}><CallGlyph name="callback"/></span>}
+                    <p className={s.dialogChannel}>{isMobile ? CH_BADGE[channelOf(confirm.channel)].label : "Callback"}</p>
                     <h2 id="call-confirm-title">Call {whoOf(confirm)}?</h2>
                     <p>Start a voice call on {CH_BADGE[channelOf(confirm.channel)].label}.</p>
                     <div className={s.detailActions}>
                         <button type="button" className={s.secondary} autoFocus onClick={() => callbackDialog.current?.close()}>Cancel</button>
-                        <button type="button" className={s.primary} disabled={callBusy} onClick={() => {
-                            const previousAttempt = callbacks.get(confirm.call_id)?.attempt.call_id;
-                            setLastCallback({ originalId: confirm.call_id, previousAttempt });
-                            callbackDialog.current?.close();
-                            void callBack(confirm);
-                        }}>Call back</button>
+                        <button type="button" className={s.primary} disabled={callBusy} onClick={confirmCallback}>Call back</button>
                     </div>
                 </div>}
             </dialog>

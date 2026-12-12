@@ -23,6 +23,7 @@ import {
 import type { CallChannel } from "@/lib/api";
 import type { OpenChatRequest } from "@/types";
 import { permissionLines, relTime, type PermTone } from "@/lib/callStatus";
+import resultStyles from "./CallResult.module.css";
 
 const WA = {
     bg: "#0B141A", bg2: "#111B21", panel: "#202C33", text: "#E9EDEF", muted: "#8696A0",
@@ -443,8 +444,9 @@ function announcement(c: NonNullable<ReturnType<typeof useCall>>): string {
     }
 }
 
-export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
+export function CallStage({ onOpenConversation, onOpenCallingSettings, desktopCalls }: {
     onOpenConversation?: (req: OpenChatRequest) => void;
+    desktopCalls?: boolean;
     /** Only for agents who may change settings (manage_settings): Settings → WhatsApp calling. */
     onOpenCallingSettings?: () => void;
 }): React.ReactElement | null {
@@ -620,6 +622,32 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
     // WhatsApp's revoke-after-4 rule — Messenger has none to warn about.
     const caution = (phase === "placing" || phase === "ringing_out") && streak >= 2
         && (c.call?.channel ?? "whatsapp") === "whatsapp";
+
+    // Keep provider errors, permission screens, and incoming calls on the full
+    // call surface. Only ordinary outbound results get the compact desktop layout.
+    if (desktopCalls && ended && c.call?.direction === "outbound" && !c.waiting && !c.deviceNotice &&
+        (c.outcome === "completed" || c.outcome === "no_answer")) {
+        const done = actions.find(action => action.label === "Done");
+        return <>
+            {announcer}
+            <div className={resultStyles.shade}>
+                <div ref={cardRef} data-callui="" role="dialog" aria-label="Call result" className={resultStyles.panel}
+                    onFocusCapture={() => setHold(true)}
+                    onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHold(false); }}>
+                    <p className={resultStyles.eyebrow}>Call result</p>
+                    <h2>{c.outcome === "completed" ? "Callback answered" : "No answer"}</h2>
+                    <p>{app} voice call with {who}</p>
+                    {c.recordingNote && <p>{c.recordingNote}</p>}
+                    <button type="button" className={resultStyles.done} ref={primaryRef} onClick={done?.onClick ?? c.dismiss}>Done</button>
+                    <div className={resultStyles.actions}>
+                        {actions.filter(action => action !== done).map(action =>
+                            <button key={action.label} type="button" onClick={action.onClick}
+                                disabled={action.disabled || action.busy}>{action.label}</button>)}
+                    </div>
+                </div>
+            </div>
+        </>;
+    }
 
     return (
         <>
