@@ -171,6 +171,7 @@ export default function NeemaDashboard(): React.ReactElement {
     const [toast, setToast] = useState<ToastState | null>(null);
     // Start with the icon rail and let staff expand it for navigation labels.
     const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(true);
+    const [callsSidebarCollapsed, setCallsSidebarCollapsed] = useState(false);
     const [sessionExpired, setSessionExpired] = useState(false);
     const isMobile = useIsMobile();
     // A chat open on a phone takes the row the "Neema · Inbox" bar used.
@@ -726,8 +727,8 @@ export default function NeemaDashboard(): React.ReactElement {
                     navItems={desktopNavItems}
                     view={view}
                     setView={setView}
-                    collapsed={sidebarCollapsed}
-                    setCollapsed={setSidebarCollapsed}
+                    collapsed={view === "calls" ? callsSidebarCollapsed : sidebarCollapsed}
+                    setCollapsed={view === "calls" ? setCallsSidebarCollapsed : setSidebarCollapsed}
                     session={session}
                     theme={theme}
                     setTheme={setTheme}
@@ -762,7 +763,7 @@ export default function NeemaDashboard(): React.ReactElement {
                     {/* Incoming/active call takes over the content area — sidebar
                         stays visible, matching the Figma. "Chat" / "Open chat"
                         on the card opens the customer's thread here. */}
-                    <CallStage onOpenConversation={openConversationFor}
+                    <CallStage onOpenConversation={openConversationFor} desktopCalls={!isMobile && view === "calls"}
                         onOpenCallingSettings={can(PERMS.MANAGE_SETTINGS) ? openCallingSettings : undefined} />
                 </main>
                 {isMobile && (

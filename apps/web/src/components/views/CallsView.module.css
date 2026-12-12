@@ -55,7 +55,10 @@
 .channelBadge {display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .channelBadge img {flex:none}
 .layout {width:min(100%,600px);margin-inline:auto;padding:14px 24px 20px}
-.layout[data-split=true] {width:min(100%,1100px);display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,440px);gap:28px}
+.layout[data-split=true] {
+    width:min(calc(100% - 48px),946px);display:grid;
+    grid-template-columns:minmax(0,520px) minmax(0,402px);gap:24px;padding:24px 0 30px;
+}
 .history,.detailColumn {min-width:0}
 .detailColumn {scroll-margin-top:12px}
 .overview {margin-bottom:20px}
@@ -223,6 +226,52 @@
 .dialogIcon {display:grid;place-items:center;justify-self:center;width:46px;height:46px;border-radius:16px;background:var(--calls-accent-fill);margin-bottom:5px}
 .dialogBody .detailActions {margin-top:15px}
 .dialogBody :is(.primary,.secondary) {font-size:14px}
+
+.screen[data-mobile=false] .overview {margin-bottom:12px}
+.screen[data-mobile=false] .overview h1 {font-size:32px;line-height:40px;letter-spacing:-.55px}
+.screen[data-mobile=false] .tabs {margin-top:12px;padding:4px;gap:4px;border-radius:11px}
+.screen[data-mobile=false] .channels {margin-top:12px;gap:8px}
+.screen[data-mobile=false] .channels button {min-height:31px}
+.screen[data-mobile=false] .row {min-height:72px;border-radius:13px}
+.screen[data-mobile=false] .rowGroup {border-radius:13px}
+.screen[data-mobile=false] .rowCallback:not([data-priority=true]) {width:34px;height:30px;border-radius:10px}
+.screen[data-mobile=false] .rowCallback[data-priority=true] {height:32px;border-radius:11px}
+.screen[data-mobile=false] .statusBadge > svg {display:none}
+.screen[data-mobile=false] .back {min-height:24px}
+.screen[data-mobile=false] .detail .initials {width:52px;height:52px}
+.screen[data-mobile=false] .detail[data-call-panel=recent] {
+    gap:10px;padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--calls-line);
+}
+.screen[data-mobile=false] .detail[data-call-panel=recent] h1 {font-size:24px}
+.screen[data-mobile=false] .detail[data-call-panel=recent] :is(.recording,.timeline) {margin-top:0}
+.screen[data-mobile=false] .detail .primary,.screen[data-mobile=false] .detail .secondary {min-height:40px}
+.screen[data-mobile=false] .callbackDialog {width:min(368px,calc(100vw - 32px))}
+.screen[data-mobile=false] .dialogBody {gap:12px}
+.screen[data-mobile=false] .dialogBody .detailActions {flex-direction:column;margin-top:0}
+.screen[data-mobile=false] .dialogBody .primary {order:-1;min-height:38px}
+.screen[data-mobile=false] .dialogBody .secondary {min-height:34px;background:transparent;color:var(--calls-sub)}
+
+.desktopCustomer .customer > summary {min-height:40px;padding:8px 0;font-size:11px;text-transform:uppercase;color:var(--calls-sub)}
+.desktopCustomer .customer[open] + .customerOverview {display:none}
+.customerOverview {display:grid;gap:12px;font-size:12px}
+.customerIdentity {display:flex;gap:10px;align-items:center}
+.customerIdentity strong,.customerIdentity small {display:block;overflow-wrap:anywhere}
+.customerIdentity small {color:var(--calls-sub);font-size:11px}
+.customerTags {display:flex;flex-wrap:wrap;gap:6px}
+.customerTags span {padding:3px 8px;border-radius:8px;background:var(--calls-active);color:var(--calls-sub);text-transform:capitalize}
+.customerScore > div {display:flex;justify-content:space-between;align-items:center;gap:8px}
+.customerScore span {color:var(--calls-sub)}
+.customerScore meter {display:block;width:100%;height:8px;margin-top:5px;appearance:none}
+.customerScore meter::-webkit-meter-bar {border:0;background:var(--calls-tab)}
+.customerScore meter::-webkit-meter-optimum-value {background:var(--calls-positive);border-radius:6px}
+.customerScore meter::-moz-meter-bar {background:var(--calls-positive);border-radius:6px}
+:global(.dark) .returnedGlyph {filter:brightness(1.8) saturate(.8)}
+
+@media (min-width:768px) and (max-width:1080px) {
+    .layout[data-split=true] {width:calc(100% - 32px);gap:16px}
+    .screen[data-mobile=false] .row {gap:4px;padding-inline:7px}
+    .screen[data-mobile=false] .rowOpen {gap:6px}
+}
 @media (max-width:767px) {
     .screen {scrollbar-width:none}
     .layout {padding-top:8px}
