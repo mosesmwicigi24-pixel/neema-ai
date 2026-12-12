@@ -1529,7 +1529,7 @@ export function ConversationsView({
         if (!openConvKey) return;
         // A deep link (hub → Neema) can land before the inbox has loaded —
         // don't consume the key against an empty list.
-        if (conversations.length === 0) return;
+        if (conversations.length === 0 && !openConvKey.conversationId && !freshLoaded) return;
         const req = openConvKey;
         // "digits|REF" — the hub sends the phone plus the order number, because
         // a Meta customer's thread is keyed by PSID and their phone may exist

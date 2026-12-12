@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.whatsapp_recipient import account_id
 from app.models.conversation import Conversation
 
 WHATSAPP = "whatsapp"
@@ -36,13 +37,14 @@ async def get_or_create_conversation(
     conv = (await db.execute(lookup)).scalar_one_or_none()
 
     if conv is None:
+        account_only = channel == WHATSAPP and account_id(external_id)
         conv = Conversation(
             channel=channel,
             external_id=external_id,
-            wa_id=(external_id if channel == WHATSAPP else wa_id),
+            wa_id=external_id if channel == WHATSAPP and not account_only else wa_id,
             person_id=person_id,
         )
-        if channel == "messenger":
+        if channel == "messenger" or account_only:
             try:
                 async with db.begin_nested():
                     db.add(conv)

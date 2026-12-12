@@ -13,7 +13,7 @@ export function callBackHistory(rows: ApiCall[]): Map<string, Callback> {
 
     for (const { row, timestamp } of ordered) {
         const channel = row.channel || "whatsapp";
-        const handle = channel === "messenger" ? row.external_id : row.wa_id;
+        const handle = channel === "messenger" ? row.external_id : row.wa_id || row.external_id;
         if (!handle) continue;
         const key = `${channel}:${handle}`;
         if (row.status === "missed" || row.status === "callback") {

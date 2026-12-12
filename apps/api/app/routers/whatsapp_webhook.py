@@ -18,6 +18,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import PlainTextResponse
 
 from app.core.config import settings
+from app.core.whatsapp_recipient import account_id, contact_names
 
 router = APIRouter()
 _log = logging.getLogger("neema.wa")
@@ -125,7 +126,8 @@ async def _tap_call_permission(payload: dict, redis) -> None:
                 if m.get("type") != "interactive" or inter.get("type") != "call_permission_reply":
                     continue
                 await call_log.note_permission_reply(
-                    redis, str(m.get("from") or ""), inter.get("call_permission_reply") or {})
+                    redis, str(m.get("from") or account_id(m.get("from_user_id")) or ""),
+                    inter.get("call_permission_reply") or {})
 
 
 async def _tap_voicemail(payload: dict, redis) -> None:
@@ -238,8 +240,7 @@ async def _handle_calls(request: Request, payload: dict) -> None:
             value = change.get("value") or {}
             phone_number_id = (value.get("metadata") or {}).get("phone_number_id")
             # Caller name from the WABA contacts block (e.g. "Pastor Mwicigi").
-            _contacts = {str(c.get("wa_id")): (c.get("profile") or {}).get("name")
-                         for c in (value.get("contacts") or [])}
+            names = contact_names(value.get("contacts") or [])
             for st in value.get("statuses", []) or []:
                 if isinstance(st, dict) and st.get("type") == "call":
                     await _handle_call_status(redis, st)
@@ -271,8 +272,10 @@ async def _handle_calls(request: Request, payload: dict) -> None:
                 # beat /calls/connect's row, write it from our opaque data.
                 if call.get("biz_opaque_callback_data") and \
                         str(call.get("direction") or "").upper() != "USER_INITIATED":
-                    await call_log.row_from_opaque(cid, str(call.get("to") or "") or None,
-                                                   call.get("biz_opaque_callback_data"))
+                    await call_log.row_from_opaque(
+                        cid, str(call.get("to") or "") or None, call.get("biz_opaque_callback_data"),
+                        external_id=account_id(call.get("to_user_id")) if not call.get("to") else None,
+                    )
                 if event == "connect" and sdp_type == "answer":
                     # Our OUTBOUND call was accepted: the customer's SDP ANSWER.
                     # Relay it to the device that placed the call so it can
@@ -294,13 +297,16 @@ async def _handle_calls(request: Request, payload: dict) -> None:
 
                 if event == "connect":
                     _log.info("WA incoming call %s from %s", cid, call.get("from"))
-                    frm = call.get("from")
+                    phone = call.get("from")
+                    caller_account = account_id(call.get("from_user_id")) if not phone else None
+                    frm = phone or caller_account
+                    name = names.get(str(frm))
                     # Never ring a call that is already over: its terminate
                     # beat this connect, or this is a late redelivery of a call
                     # we logged long ago (the dedup key only lives an hour).
                     early_end = await call_log.ended_before_ring(redis, cid)
                     if early_end is not None:
-                        if not await call_log.record_ringing(cid, frm, _contacts.get(str(frm))):
+                        if not await call_log.record_ringing(cid, phone, name, **({"external_id": caller_account} if caller_account else {})):
                             await _release(redis, dedup_key)   # parked end kept for a redelivery
                             continue
                         await call_log.apply_early(redis, cid)
@@ -315,6 +321,7 @@ async def _handle_calls(request: Request, payload: dict) -> None:
                                 f"wa:call:offer:{cid}",
                                 json.dumps({
                                     "from": frm,
+                                    "external_id": caller_account,
                                     "to": call.get("to"),
                                     "phone_number_id": phone_number_id,
                                     "sdp": (call.get("session") or {}).get("sdp"),
@@ -330,12 +337,12 @@ async def _handle_calls(request: Request, payload: dict) -> None:
                     await call_log.publish(redis, {
                         "type": "incoming_call", "call_id": cid,
                         "from": frm,
-                        "name": _contacts.get(str(frm)),
+                        "name": name,
                         "at": call.get("timestamp"),
                         "channel": "whatsapp",
                     })
                     _log.warning("WA published incoming_call ring for %s", cid)
-                    if not await call_log.record_ringing(cid, frm, _contacts.get(str(frm))):
+                    if not await call_log.record_ringing(cid, phone, name, **({"external_id": caller_account} if caller_account else {})):
                         # The row didn't land (database blip): let a redelivery
                         # write it; the terminate writes it too (on_terminate).
                         await _release(redis, dedup_key)
@@ -428,10 +435,10 @@ async def on_terminate(redis, cid: str, duration, status, extra: dict | None = N
             stash = await _ring_stash(redis, cid)
             if stash and db_ok:
                 messenger = stash.get("channel") == "messenger"
+                external_id = stash.get("from") if messenger else stash.get("external_id")
                 if await call_log.record_ringing(
-                        cid, None if messenger else stash.get("from"), None,
-                        channel="messenger" if messenger else "whatsapp",
-                        external_id=stash.get("from") if messenger else None):
+                        cid, None if external_id else stash.get("from"), None,
+                        channel="messenger" if messenger else "whatsapp", external_id=external_id):
                     info = await call_log.mark_ended(cid, duration=duration)
                     moved = info is not None
             if info is None:
@@ -482,8 +489,10 @@ async def _handle_call_status(redis, st: dict) -> None:
     if not await _first_delivery(redis, f"wa:call:{cid}:status:{status}"):
         return
     if st.get("biz_opaque_callback_data"):
-        await call_log.row_from_opaque(cid, str(st.get("recipient_id") or "") or None,
-                                       st.get("biz_opaque_callback_data"))
+        await call_log.row_from_opaque(
+            cid, str(st.get("recipient_id") or "") or None, st.get("biz_opaque_callback_data"),
+            external_id=account_id(st.get("recipient_user_id")) if not st.get("recipient_id") else None,
+        )
     if status == "RINGING":
         # A RINGING that limps in after the call ended (REJECTED / terminate
         # first) must not flip a finished screen back to "Ringing…".

@@ -297,6 +297,45 @@ def test_an_outbound_call_keeps_the_agent_who_placed_it(env, world):
     assert row["status"] == "answered" and row["agent_name"] == "Ann Wanjiru"   # not wiped by the webhook
 
 
+def test_call_follow_up_uses_the_full_whatsapp_account_id(env, world):
+    from app.services import wa_native
+
+    account = "KE." + "Ab9C" * 32
+    owner = _as(world["ann"])
+    cid = "wacid.phone-free"
+    contact = {"user_id": account, "profile": {"name": "Synthetic caller"}}
+    _webhook(env, {"id": cid, "event": "connect", "from_user_id": account,
+                   "session": {"sdp_type": "offer", "sdp": "v=0 offer"}}, contacts=[contact])
+    _end(env, cid, duration=22)
+
+    row = _get(env, cid, world["ann"])
+    assert row["wa_id"] is None and row["external_id"] == account
+    assert row["name"] == "Synthetic caller" and row["conversation_id"] is None
+    assert env.redis.events("incoming_call")[-1]["from"] == account
+
+    route = f"/api/admin/calls/{cid}/conversation"
+    opened = env.client.post(route, json={}, headers=owner)
+    assert opened.status_code == 200, opened.text
+    conv_id = opened.json()["conversation_id"]
+    assert env.client.post(route, json={}, headers=owner).json()["conversation_id"] == conv_id
+    assert _get(env, cid, world["ann"])["conversation_id"] == conv_id
+
+    payload = {"entry": [{"changes": [{"field": "messages", "value": {"contacts": [contact],
+        "messages": [{"id": "wamid.account.reply", "from_user_id": account, "type": "text",
+                      "text": {"body": "Synthetic reply"}}]}}]}]}
+    assert asyncio.run(wa_native.handle_webhook(payload, env.redis)) == (1, 0)
+    assert asyncio.run(wa_native.handle_webhook(payload, env.redis)) == (1, 0)
+    thread = env.client.get(f"/api/admin/conversations/{conv_id}/messages", headers=owner).json()
+    assert sum(item.get("text") == "Synthetic reply" for item in thread) == 1
+    assert any(item.get("call", {}).get("call_id") == cid for item in thread if item.get("call"))
+
+    callback = env.client.post("/api/admin/calls/connect", json={"to": account, "sdp": "v=0"}, headers=owner)
+    assert callback.status_code == 200, callback.text
+    outgoing = _get(env, callback.json()["call_id"], world["ann"])
+    assert outgoing["wa_id"] is None and outgoing["external_id"] == account
+    assert ("connect", account) in env.meta.sent
+
+
 def test_an_outbound_call_nobody_answers_is_no_answer_not_missed(env, world):
     cid = env.client.post("/api/admin/calls/connect", json={"to": "254722000003", "sdp": "v=0"},
                           headers=_as(world["ann"])).json()["call_id"]

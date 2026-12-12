@@ -21,6 +21,7 @@ import {
     type CallOutcome, type CallPhase,
 } from "@/lib/callContext";
 import type { CallChannel } from "@/lib/api";
+import { isWhatsAppAccountId } from "@/lib/callCard";
 import type { OpenChatRequest } from "@/types";
 import { permissionLines, relTime, type PermTone } from "@/lib/callStatus";
 import resultStyles from "./CallResult.module.css";
@@ -698,7 +699,7 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings, desktopCa
                 <h2 title={who} className="mt-4 font-semibold leading-tight max-w-full break-words line-clamp-2"
                     style={{ fontSize: "clamp(22px, 5vw, 28px)" }}>{who}</h2>
                 {/* A Messenger PSID is no number: never shown. */}
-                {c.call?.name && c.call.from && !messenger && (
+                {c.call?.name && c.call.from && !messenger && !isWhatsAppAccountId(c.call.from) && (
                     <div className="mt-1 tabular-nums" style={{ fontSize: 14, color: WA.muted }}>+{c.call.from}</div>
                 )}
                 <div className="mt-2 flex items-center gap-1.5" style={{ fontSize: 14, color: WA.muted }}>

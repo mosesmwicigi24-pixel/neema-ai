@@ -20,6 +20,7 @@ from app.models.user import User
 from app.models.order_event import OrderEvent
 from app.models.customer_history import CustomerHistory
 from app.core.config import settings
+from app.core.whatsapp_recipient import recipient_field
 
 
 # ── Shared timestamp helpers ──────────────────────────────
@@ -275,7 +276,7 @@ async def _send_waba(wa_id: str, text: str, context_wamid: str | None = None) ->
            f"/{settings.waba_phone_number_id}/messages")
     body: dict = {
         "messaging_product": "whatsapp",
-        "to": wa_id,
+        **recipient_field(wa_id),
         "type": "text",
         "text": {"body": text},
     }
@@ -363,7 +364,7 @@ async def send_wa_template(wa_id: str, template: str, lang: str,
            f"/{settings.waba_phone_number_id}/messages")
     resp = await _post_graph(url, {
         "messaging_product": "whatsapp",
-        "to": wa_id,
+        **recipient_field(wa_id),
         "type": "template",
         "template": {
             "name": template,
