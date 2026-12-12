@@ -572,6 +572,12 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # Typed text never carries a voice token (defence in depth — resolution
     # checks ownership too).
     text = voice_notes.strip_tokens(event.get("text") or "")
+    from app.services import web_handoff
+    original = text
+    text, proof = web_handoff.strip_proofs(text)
+    handoff_message = text != original and not event.get("media")
+    if handoff_message and not text:
+        text = "I'd like help continuing my website enquiry."
     media = event.get("media")
     meta = dict(event["meta"]) if isinstance(event.get("meta"), dict) else None
     media_url, media_path = None, None
@@ -604,6 +610,8 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # exact rows it answers (a second message that lands while a turn composes
     # must not be answered twice — audit, 2026-11-05).
     row_id = voice_id or uuid.uuid4()
+    if handoff_message:
+        row_id = uuid.uuid5(uuid.NAMESPACE_URL, "neema:web-handoff:" + wamid)
 
     dto = MessageDto(
         wa_id=wa_id, name=event.get("name"), direction="inbound",
@@ -634,6 +642,18 @@ async def _ingest_guarded(event: dict, redis) -> None:
         text = f'[replying to your message: "{q}"] {text}'.strip()
 
     async with AsyncSessionLocal() as db:
+        if handoff_message:
+            from app.models.message import Message
+            # The proof and the provider message must commit together. This
+            # also deduplicates deliveries when Redis is unreachable.
+            await web_handoff.lock_browser(db, "wa-handoff:" + wamid)
+            if await db.get(Message, row_id) is not None:
+                return
+            if settings.web_handoff_enabled and proof and event.get("type") == "text" and not media:
+                linked = await web_handoff.redeem(db, proof, svc._normalize_wa_id(wa_id), wamid)
+                if linked and linked.cart_code:
+                    dto.text = f"{dto.text}\nCart {linked.cart_code}."
+                    text = f"{text}\nCart {linked.cart_code}."
         # Genuinely first contact? (Checked against the Conversation table, so
         # the new-customer notification fires once, not on every text.)
         from app.models.conversation import Conversation
@@ -641,8 +661,11 @@ async def _ingest_guarded(event: dict, redis) -> None:
             Conversation.wa_id == svc._normalize_wa_id(wa_id)))).scalar_one_or_none() is None
         # The one persistence path: conversation upsert, provision_user
         # (name + country), previews, broadcast, video/document escalation.
-        await svc.upsert_message(db, redis, dto, message_id=row_id,
-                                 transcript_status="queued" if voice_id else None)
+        if handoff_message:
+            await svc.upsert_message(db, redis, dto, message_id=row_id, provider_message_id=wamid)
+        else:
+            await svc.upsert_message(db, redis, dto, message_id=row_id,
+                                     transcript_status="queued" if voice_id else None)
         if quoted is not None:
             try:
                 from app.models.message import Message as _Msg
@@ -694,7 +717,7 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # message) hands the agent its own instruction-free description instead.
     # (Never for a voice note — its words arrive through the token below.)
     agent_text = voice_notes.strip_tokens(event.get("agent_text") or "")
-    if agent_text and agent_text != event.get("text") and voice_id is None:
+    if not handoff_message and agent_text and agent_text != event.get("text") and voice_id is None:
         turn_text = text.replace(event.get("text") or "", agent_text, 1) if event.get("text") else agent_text
     if voice_id is not None:
         turn_text = "\n".join(p for p in (text, voice_notes.token(voice_id)) if p)

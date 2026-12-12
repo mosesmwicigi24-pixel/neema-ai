@@ -33,7 +33,13 @@ export function journeyEntries(events: ApiActivityEvent[], evidence: PaymentEvid
             checkin_failed: "Check-in failed", checkin_needs_approval: "Check-in awaiting approval",
         }));
         events = events.filter(e => safe.has(e.kind))
-            .map(({id, at, kind}) => ({id, at, kind, label: safe.get(kind)!}));
+            .map(({id, at, kind}) => ({id, at, kind, label: safe.get(kind)!}))
+            .concat(events.filter(e => e.kind === "website_handoff").map(e => ({
+                id: e.id, at: e.at, kind: e.kind, label: "Website enquiry linked",
+                ...(/^ENQ-[0-9A-F]{16}$/.test(e.detail ?? "") ? { detail: e.detail } : {}),
+                ...(/^[0-9a-f-]{36}$/i.test(e.source_conversation_id ?? "")
+                    ? { source_conversation_id: e.source_conversation_id } : {}),
+            })));
     }
     const rows: JourneyEntry[] = events.map(event => ({
         key: "a:" + event.id, at: event.at, kind: "activity", event,

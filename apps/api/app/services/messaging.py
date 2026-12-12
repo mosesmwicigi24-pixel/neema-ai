@@ -652,7 +652,8 @@ async def catalog_items(db: AsyncSession, redis) -> list[dict]:
 # dashboard previews were built on).
 
 async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
-                         transcript_status: str | None = None) -> list:
+                         transcript_status: str | None = None,
+                         provider_message_id: str | None = None) -> list:
     """`message_id` / `transcript_status` are set only by in-process callers
     (wa_native, for a voice note it will transcribe in the background) — never
     from a request body."""
@@ -721,6 +722,7 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     msg = Message(
         **({"id": message_id} if message_id is not None else {}),
         transcript_status=transcript_status,
+        waba_msg_id=provider_message_id,
         conversation_id=conv.id,
         wa_id=body.wa_id,
         person_id=conv.person_id,
@@ -740,7 +742,7 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     # Recover the customer's WhatsApp message id (wamid), captured by the API front
     # door keyed on (wa_id, text-hash), so a human reply can quote it natively
     # (the DTO itself doesn't carry the wamid). Best-effort.
-    if direction == MsgDirection.inbound and (body.text or "").strip() and redis is not None:
+    if provider_message_id is None and direction == MsgDirection.inbound and (body.text or "").strip() and redis is not None:
         try:
             import hashlib as _hl
             _h = _hl.sha1((body.text or "").strip().encode("utf-8")).hexdigest()[:16]
@@ -790,26 +792,32 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     await db.refresh(msg)
 
     # ── Broadcast WebSocket events ────────────────────────────────────────────
-    await _broadcast(redis, str(conv.id), {
-        "type":           "new_message",
-        "conversationId": str(conv.id),
-        "waId":           body.wa_id,
-        # id + direction + time: without them the dashboard appended the live
-        # bubble under a random id, on the OUTBOUND side, until the next reload.
-        "id":             str(msg.id),
-        "direction":      direction.value,
-        "transcriptStatus": msg.transcript_status,
-        "created_at":     msg.created_at.isoformat() if msg.created_at else None,
-        "sender":         sender.value,
-        "text":           msg.text,
-        "mediaType":      media_type,
-        "mediaId":        media_id,
-        "mediaUrl":       media_url,
-        "mediaCaption":   media_caption,
-        "mimeType":       mime_type,
-        "filename":       filename,
-        "meta":           _public_meta(msg.raw_meta),
-    })
+    try:
+        await _broadcast(redis, str(conv.id), {
+            "type":           "new_message",
+            "conversationId": str(conv.id),
+            "waId":           body.wa_id,
+            # id + direction + time: without them the dashboard appended the live
+            # bubble under a random id, on the OUTBOUND side, until the next reload.
+            "id":             str(msg.id),
+            "direction":      direction.value,
+            "transcriptStatus": msg.transcript_status,
+            "created_at":     msg.created_at.isoformat() if msg.created_at else None,
+            "sender":         sender.value,
+            "text":           msg.text,
+            "mediaType":      media_type,
+            "mediaId":        media_id,
+            "mediaUrl":       media_url,
+            "mediaCaption":   media_caption,
+            "mimeType":       mime_type,
+            "filename":       filename,
+            "meta":           _public_meta(msg.raw_meta),
+        })
+    except Exception:
+        if provider_message_id is None:
+            raise
+        logging.getLogger("neema.messaging").warning("Persisted website handoff message; live inbox publish failed")
+
 
     if intercept_log is not None:
         # The team is still notified about an attachment Neema can't open — they

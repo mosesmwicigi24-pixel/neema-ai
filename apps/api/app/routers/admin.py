@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, func, delete, or_, null
 from app.core import money
+from app.core.config import settings
 from app.core.media_urls import sign_media_url
 from app.core.permissions import permissions_of, requires
 from app.database import get_db
@@ -1608,6 +1609,18 @@ async def get_conversation_activity(
         conv_ids = list({*conv_ids, *[r[0] for r in sib.all()]})
 
     events: list[dict] = []
+    website_events: list[dict] = []
+    if settings.web_handoff_enabled and conv.channel == "whatsapp" and wa_id and wa_id.isascii() and wa_id.isdigit():
+        from app.services.web_handoff import linked_enquiries
+        for enquiry in await linked_enquiries(db, wa_id):
+            website_events.append({
+                "id": f"web-handoff-{enquiry.id}", "kind": "website_handoff",
+                "label": "Website enquiry linked",
+                "detail": (f"{enquiry.reference} · Hub customer #{enquiry.hub_customer_id}"
+                           if show_orders and enquiry.hub_customer_id else enquiry.reference),
+                "at": enquiry.verified_at.isoformat(),
+                "source_conversation_id": str(enquiry.source_id),
+            })
 
     # ── Pickups / escalations / releases ──────────────────────────────────────
     ACTION_LABEL = {
@@ -1754,7 +1767,6 @@ async def get_conversation_activity(
                 "at": c.started_at.isoformat() if c.started_at else None,
             })
 
-    events.sort(key=lambda x: x["at"] or "", reverse=True)
     # Two levels (customer / technical), the repeated technical steps folded,
     # an optional filter — services/timeline (directive of 2026-11-09, §5).
     from app.services import timeline as _tl
@@ -1762,6 +1774,9 @@ async def get_conversation_activity(
     # details[], and simply hiding order rows leaves totals in free-text notes.
     if not show_orders:
         events = _tl.restricted_events(events)
+    # This event is assembled from the enquiry UUID and reference only.
+    events.extend(website_events)
+    events.sort(key=lambda x: x["at"] or "", reverse=True)
     return _tl.annotate(events[:120], level=level, fold=fold) | {"events_cut": 120, "orders_visible": show_orders}
 
 
