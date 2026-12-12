@@ -40,7 +40,8 @@ import { useSession } from "next-auth/react";
 import { CALL_ICON_PATH } from "@/lib/callStatus";
 import { TemplateBubble } from "./TemplateBubble";
 import { templateSummary, templatePreview, viewForRow, outreachBadge, CUSTOMER_STATE_WORD } from "@/lib/messageKinds";
-import { mergeThread, reopenThread, retireOptimistic } from "@/lib/thread";
+import { mergeThread, retireOptimistic } from "@/lib/thread";
+import { reopenThread } from "@/lib/thread";
 import { LatestRead, ThreadEpochs } from "@/lib/inboxLists";
 import { CallCard } from "@/components/views/CallCard";
 import { VoiceNoteText } from "@/components/ui/VoiceNoteText";
@@ -1387,22 +1388,19 @@ export function ConversationsView({
                 if (!mine()) return;
                 // Any read that lands for the open chat ends its error notice.
                 if (convId === openConvRef.current) setThreadError(false);
-                if (silent) {
-                    // A quiet refresh merges so already-loaded older pages survive.
-                    setMessages((m) => ({ ...m, [convId]: mergeThread(m[convId] ?? [], msgs) }));
-                    return;
-                }
+                // A quiet refresh merges so already-loaded older pages survive.
                 // An open keeps a send in flight and whatever arrived since the
                 // read began; older pages only where they join the new page.
                 const fold = (held: Message[]) => reopenThread(held, msgs, THREAD_PAGE,
                     { startIds, hadMore: threadHasMoreRef.current[convId] });
                 const now = messagesRef.current[convId] ?? [];
-                const folded = fold(now);
+                const folded = silent ? null : fold(now);
                 setMessages((m) => ({
                     ...m,
-                    [convId]: (m[convId] ?? []) === now ? folded.rows : fold(m[convId] ?? []).rows,
+                    [convId]: silent ? mergeThread(m[convId] ?? [], msgs)
+                        : (m[convId] ?? []) === now ? folded!.rows : fold(m[convId] ?? []).rows,
                 }));
-                setThreadHasMore((sMap) => ({ ...sMap, [convId]: folded.hasMore }));
+                if (folded) setThreadHasMore((sMap) => ({ ...sMap, [convId]: folded.hasMore }));
             } catch {
                 // Cancelled (another chat was opened) or superseded: silent.
                 if (read && mine() && !read.signal.aborted && convId === openConvRef.current) {
