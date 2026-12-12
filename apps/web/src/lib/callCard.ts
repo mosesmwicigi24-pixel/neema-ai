@@ -44,13 +44,15 @@ export function fmtDuration(s: number | null | undefined): string | null {
 const first = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || null;
 
 export function callCardView(c: Pick<ApiCall, "status" | "direction" | "agent_name" | "duration" | "channel"
-    | "follow_up_open" | "follow_up_done_at">): CallCardView {
+    | "follow_up_open" | "follow_up_done_at" | "audio_failed">): CallCardView {
     const out = c.direction === "outbound";
     const agent = first(c.agent_name);
     const app = String(c.channel || "").toLowerCase() === "messenger" ? "Messenger" : "WhatsApp";
     const status = c.status === "ended" ? "completed" : c.status;
     const base = { app, live: false, owed: false, returned: false, duration: null as string | null } as const;
     const dir = out ? "Outgoing call" : "Incoming call";
+    if (c.audio_failed) return { ...base, title: dir, outcome: "Audio failed", tone: "bad",
+        who: agent ? (out ? `Called by ${agent}` : `Answered by ${agent}`) : null };
     switch (status) {
         case "ringing":
             return { ...base, title: out ? "Calling…" : "Incoming call", outcome: out ? "Ringing" : "Ringing now",

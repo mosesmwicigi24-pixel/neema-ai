@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base
@@ -12,6 +12,7 @@ from app.models import Base
 class WebHandoff(Base):
     __tablename__ = "web_handoffs"
     __table_args__ = (
+        UniqueConstraint("short_proof_digest", name="uq_web_handoffs_short_proof_digest"),
         Index("ix_web_handoffs_sender", "verified_wa_id", "verified_at"),
         Index("ix_web_handoffs_hub_due", "hub_due_at"),
         Index("ix_web_handoffs_source", "source_id", "created_at"),
@@ -28,6 +29,7 @@ class WebHandoff(Base):
     enquiry: Mapped[str] = mapped_column(Text)
     cart_code: Mapped[str | None] = mapped_column(String(11))
     nonce: Mapped[uuid.UUID | None]
+    short_proof_digest: Mapped[str | None] = mapped_column(String(64))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

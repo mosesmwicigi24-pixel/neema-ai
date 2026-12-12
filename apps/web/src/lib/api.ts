@@ -1111,6 +1111,7 @@ export interface ApiCall {
     // ringing | answered | completed | missed | declined | callback | no_answer
     // | cancelled | failed  (legacy "ended" is mapped to completed server-side)
     status: string;
+    audio_failed?: boolean;
     duration: number | null;
     agent_id?: string | null;
     agent_name: string | null;
@@ -1153,7 +1154,8 @@ export interface CallTranscriptResp {
 
 /** A device's report of a call whose audio did not connect (no number, no audio). */
 export interface CallAudioFailure {
-    stage: "connect_guard" | "ice_failed" | "ice_lost" | "no_answer_sdp" | "mic" | "signalling" | "other";
+    stage: "connect_guard" | "ended_before_audio" | "ice_failed" | "ice_lost" | "no_answer_sdp" | "mic" | "signalling" | "other";
+    audio_setup_failed?: boolean;
     direction?: "inbound" | "outbound";
     connection?: string;
     ice?: string;

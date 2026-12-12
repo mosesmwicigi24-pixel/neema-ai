@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
 from app.core.hub_client import _api_headers
@@ -20,8 +21,12 @@ from app.models.web_handoff import WebHandoff
 _log = logging.getLogger("neema.web_handoff")
 _SESSION = re.compile(r"^bhw1-[0-9a-f]{64}$")
 # Reserve this marker. Redact even malformed or expired tokens before persistence.
-_MARKER = re.compile(r"(?<!\w)BHWEB-[A-Za-z0-9._-]+", re.IGNORECASE)
+_MARKER = re.compile(r"(?<!\w)(?:BHWEB-[A-Za-z0-9._-]+|EQ-[A-Za-z0-9-]+)", re.IGNORECASE)
 _PROOF = re.compile(r"BHWEB-([a-f0-9]{32})\.([a-f0-9]{64})", re.ASCII)
+_SHORT_PROOF = re.compile(r"EQ-[0-9A-HJKMNP-TV-Z]{4}(?:-[0-9A-HJKMNP-TV-Z]{4}){2}", re.ASCII | re.I)
+_SHORT_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+_SHORT_ATTEMPTS = 4
+_SHORT_DIGEST_CONSTRAINT = "uq_web_handoffs_short_proof_digest"
 _VALID_PHONE = re.compile(r"^\+?[0-9 ()-]{7,30}$", re.ASCII)
 _CART = re.compile(r"^BH-[0-9A-HJKMNP-TV-Z]{8}$", re.ASCII)
 _TTL = timedelta(minutes=30)
@@ -50,8 +55,10 @@ def strip_proofs(text: str) -> tuple[str, str | None]:
     matches = _MARKER.findall(text)
     if not matches:
         return text, None
-    unique = set(matches)
-    proof = matches[0] if len(unique) == 1 and _PROOF.fullmatch(matches[0]) else None
+    unique = {m.upper() if _SHORT_PROOF.fullmatch(m) else m for m in matches}
+    proof = next(iter(unique)) if len(unique) == 1 else None
+    if proof and not (_PROOF.fullmatch(proof) or _SHORT_PROOF.fullmatch(proof)):
+        proof = None
     clean = _MARKER.sub("", text)
     # Don't let the normal cart lookup act on a reference carried inside a
     # failed handoff. Redemption can restore only the cart saved on the row.
@@ -65,7 +72,45 @@ def _proof(row: WebHandoff) -> str:
     return f"BHWEB-{row.id.hex}.{mac}"
 
 
-async def prepare(db, source_id, phone: str, enquiry: str, cart_code: str | None, *, renew: bool):
+def _short_proof(row: WebHandoff, attempt: int) -> str:
+    payload = f"web-handoff:v2:{row.id.hex}:{row.nonce.hex}:{row.expected_phone}:{attempt}"
+    mac = hmac.digest(settings.storefront_key.encode(), payload.encode(), "sha256")
+    value = int.from_bytes(mac[:8], "big") >> 4
+    code = "".join(_SHORT_ALPHABET[(value >> shift) & 31] for shift in range(55, -1, -5))
+    return f"EQ-{code[:4]}-{code[4:8]}-{code[8:]}"
+
+
+def _short_digest(proof: str) -> str:
+    payload = f"web-handoff:lookup:{proof}"
+    return hmac.new(settings.storefront_key.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+async def _issue_short_proof(db, row: WebHandoff) -> str:
+    candidates = [_short_proof(row, attempt) for attempt in range(_SHORT_ATTEMPTS)]
+    choices = [(code, _short_digest(code)) for code in candidates]
+    for code, digest in choices:
+        if row.short_proof_digest == digest:
+            return code
+
+    # Preserve any already-issued long proof if a short code collides.
+    # PostgreSQL arbitrates concurrent allocations, and a savepoint limits
+    # a collision rollback to the digest, leaving the enquiry in place.
+    for code, digest in choices:
+        try:
+            async with db.begin_nested():
+                row.short_proof_digest = digest
+                await db.flush()
+            return code
+        except IntegrityError as exc:
+            cause = getattr(exc.orig, "__cause__", None)
+            if getattr(cause, "constraint_name", None) != _SHORT_DIGEST_CONSTRAINT:
+                raise
+            await db.refresh(row)
+    raise RuntimeError("Could not allocate a unique WhatsApp enquiry code")
+
+
+async def prepare(db, source_id, phone: str, enquiry: str, cart_code: str | None, *,
+                  renew: bool, short_code: bool = False):
     """Caller holds the browser lock. Only an unverified handoff may be edited."""
     row = (await db.execute(select(WebHandoff).where(WebHandoff.source_id == source_id)
                             .order_by(WebHandoff.created_at.desc()).limit(1)
@@ -81,26 +126,46 @@ async def prepare(db, source_id, phone: str, enquiry: str, cart_code: str | None
         db.add(row)
     if renew or row.expected_phone != phone or row.expires_at is None or row.expires_at <= now:
         row.nonce = uuid.uuid4()
+        row.short_proof_digest = None
         row.expires_at = now + _TTL
     row.expected_phone = phone
     row.enquiry = enquiry
     row.cart_code = cart_code if cart_code and _CART.fullmatch(cart_code) else None
     await db.flush()
-    return {"reference": row.reference, "status": "pending", "proof": _proof(row),
+    proof = await _issue_short_proof(db, row) if short_code else _proof(row)
+    return {"reference": row.reference, "status": "pending", "proof": proof,
             "expires_at": row.expires_at.isoformat()}
 
 
 async def redeem(db, proof: str, wa_id: str, message_id: str) -> WebHandoff | None:
     """Only called by native, signed WhatsApp text ingestion. Caller commits."""
-    match = _PROOF.fullmatch(proof)
-    if not match or not settings.storefront_key:
-        return None
-    row = (await db.execute(select(WebHandoff).where(WebHandoff.id == uuid.UUID(hex=match[1]))
-                            .with_for_update())).scalar_one_or_none()
-    if row is None or row.nonce is None or not hmac.compare_digest(_proof(row), proof):
+    if not settings.storefront_key:
         return None
     canonical = to_e164(wa_id, proven=True)
-    if not canonical or not hmac.compare_digest(canonical, row.expected_phone):
+    if not canonical:
+        return None
+    short = _SHORT_PROOF.fullmatch(proof)
+    legacy = _PROOF.fullmatch(proof)
+    if short:
+        proof = proof.upper()
+        lookup = WebHandoff.short_proof_digest == _short_digest(proof)
+    elif legacy:
+        lookup = WebHandoff.id == uuid.UUID(hex=legacy[1])
+    else:
+        return None
+    row = (await db.execute(select(WebHandoff).where(
+        lookup, WebHandoff.expected_phone == canonical,
+    ).with_for_update())).scalar_one_or_none()
+    if row is None or row.nonce is None:
+        return None
+    # Match the current nonce as well. A renewal by an older application
+    # version changes the nonce even if it leaves the short digest behind.
+    if short:
+        valid = any(hmac.compare_digest(_short_proof(row, attempt), proof)
+                    for attempt in range(_SHORT_ATTEMPTS))
+    else:
+        valid = hmac.compare_digest(_proof(row), proof)
+    if not valid:
         return None
     if row.verified_at is not None:
         return row if row.verified_wa_id == wa_id and row.verified_message_id == message_id else None

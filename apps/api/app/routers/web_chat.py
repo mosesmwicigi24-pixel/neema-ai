@@ -146,6 +146,7 @@ class HandoffIn(BaseModel):
     enquiry: str = Field(min_length=1, max_length=2000)
     cart_code: str | None = Field(default=None, max_length=11)
     renew: bool = False
+    short_code: bool = False
 
 
 @router.post("/handoff", dependencies=[Depends(verify_storefront_key)])
@@ -171,7 +172,9 @@ async def prepare_handoff(body: HandoffIn, response: Response, db: AsyncSession 
                             last_message_preview=enquiry[:100])
         db.add(conv)
         await db.flush()
-    result = await web_handoff.prepare(db, conv.id, phone, enquiry, body.cart_code, renew=body.renew)
+    result = await web_handoff.prepare(
+        db, conv.id, phone, enquiry, body.cart_code, renew=body.renew, short_code=body.short_code,
+    )
     if result["status"] == "pending":
         recent = (await db.execute(select(Message.text).where(
             Message.conversation_id == conv.id, Message.direction == MsgDirection.inbound,

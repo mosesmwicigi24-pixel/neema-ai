@@ -21,9 +21,10 @@ const RED = { dark: "#ff6b70", light: "#C62828" };
 const AMBER = { dark: "#f5b642", light: "#A15C00" };
 const GREY = { dark: "#9fb3a8", light: "#57534e" };
 
-export function callStatus(c: Pick<ApiCall, "status" | "direction">): CallStatusMeta {
+export function callStatus(c: Pick<ApiCall, "status" | "direction" | "audio_failed">): CallStatusMeta {
     const out = c.direction === "outbound";
     const dir: CallIconKind = out ? "out" : "in";
+    if (c.audio_failed) return { word: "Audio failed", ...RED, icon: dir, live: false };
     switch (c.status) {
         case "ringing": return { word: out ? "Calling…" : "Ringing…", ...GREEN, icon: "live", live: true };
         case "answered": return { word: "On a call", ...GREEN, icon: "live", live: true };
