@@ -1,0 +1,25 @@
+.shade {
+    position:absolute;inset:0;z-index:50;display:grid;place-items:center;padding:16px;
+    background:#10182055;overflow:auto;
+}
+.panel {
+    --background:#fffefa;
+    --line:#dddcd0;
+    --text:#202c24;
+    --muted:#526357;
+    --accent:#7b4609;
+    width:min(368px,100%);display:grid;gap:10px;text-align:center;
+    border:1px solid var(--line);border-radius:20px;padding:24px;color:var(--text);
+    background:var(--background);box-shadow:0 12px 26px #0004;
+    font-family:"Neema Manrope","Manrope",system-ui,sans-serif;
+}
+:global(.dark) .panel {
+    --background:#151a22;--line:#414d5d;--text:#f6f8fc;--muted:#b3bfce;--accent:#ffbf70;
+}
+.panel :is(p,h2,button) {font-family:inherit}
+.panel p {font-size:13px;color:var(--muted)}
+.panel .eyebrow {font-weight:750;font-size:11px;text-transform:uppercase;color:var(--accent)}
+.panel h2 {font-size:20px;font-weight:800;letter-spacing:-.35px}
+.done {min-height:38px;margin-top:4px;border-radius:10px;background:#e9a23b;color:#281b08;font-size:12px;font-weight:750}
+.actions {display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px}
+.actions button {min-height:34px;color:var(--muted);font-size:11px;font-weight:700}

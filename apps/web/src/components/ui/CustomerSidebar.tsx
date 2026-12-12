@@ -253,6 +253,9 @@ interface ProductionEnquiry {
     pushable: boolean;
 }
 
+export type CustomerProfileOverview = Pick<CustomerProfile,
+    "name" | "phone" | "country" | "country_iso" | "lead_stage" | "lead_score">;
+
 interface Props {
     conversation: Conversation;
     orders?: Order[];
@@ -279,6 +282,7 @@ interface Props {
     canSeeOrders?: boolean;
     initialTab?: "profile" | "activity";
     onSummary?: (id: string, facts: CustomerGlance) => void;
+    onOverview?: (profile: CustomerProfileOverview | null) => void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1182,6 +1186,7 @@ export function CustomerSidebar({
     canSeeOrders = false,
     initialTab = "profile",
     onSummary,
+    onOverview,
 }: Props) {
     // Presence only (who we're on a call with) — not the whole call state, so a
     // mute toggle or a device notice doesn't re-render this whole panel.
@@ -1249,10 +1254,15 @@ export function CustomerSidebar({
             const trusted = history?.source === "hub" && history.status === "ok" &&
                 history.complete_lookup && history.unverified_numbers === 0 && !history.partial && !history.truncated;
             onSummary?.(conversation.id, {lead_score: data.lead_score, collected: trusted ? history.collected ?? [] : []});
+            onOverview?.({
+                name: data.name, phone: data.phone, country: data.country, country_iso: data.country_iso,
+                lead_stage: data.lead_stage, lead_score: data.lead_score,
+            });
             setProfile(data);
             setNoteDraft(data.notes || "");
         } catch {
             onSummary?.(conversation.id, {lead_score: null, collected: []});
+            onOverview?.(null);
             // Fallback: minimal profile from conversation data
             setProfile({
                 id: custId,
@@ -1296,6 +1306,7 @@ export function CustomerSidebar({
         chParam,
         conversation.id,
         onSummary,
+        onOverview,
         conversation.wa_id,
         conversation.name,
         conversation.channel,
