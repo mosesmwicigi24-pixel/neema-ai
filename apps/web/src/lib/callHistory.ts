@@ -25,7 +25,7 @@ export function callBackHistory(rows: ApiCall[]): Map<string, Callback> {
         const previous = missed.get(key);
         if (!previous || timestamp <= previous.timestamp) continue;
         const original = previous.row;
-        const connected = row.status === "answered" || row.status === "completed" || row.status === "ended";
+        const connected = !row.audio_failed && (row.status === "answered" || row.status === "completed" || row.status === "ended");
         const answered = row.status !== "answered" && connected && Boolean(row.answered_at || (row.duration ?? 0) > 0);
         if (row.direction === "outbound" && answered && original.follow_up_open === false) {
             const callback = { original, attempt: row, answered: true };

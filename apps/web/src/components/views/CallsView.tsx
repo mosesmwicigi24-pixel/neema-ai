@@ -223,11 +223,11 @@ function Timeline({ c }: { c: ApiCall }) {
         steps.push({ label: st.word, color: "var(--calls-positive)" });
     } else {
         const talk = c.duration ?? secs(c.answered_at, c.ended_at);
-        const words = c.answered_at || ["completed", "ended"].includes(c.status)
+        const words = c.audio_failed ? st.word : c.answered_at || ["completed", "ended"].includes(c.status)
             ? `Ended${talk ? ` · ${fmtCallDuration(talk)} talk time` : ""}`
             : `${st.word}${rang !== null && !c.answered_at ? ` · rang ${rang}s` : ""}`
               + (c.agent_name && ["declined", "callback", "cancelled"].includes(c.status) ? ` · ${c.agent_name}` : "");
-        steps.push({ label: words, at: c.ended_at, color: st.icon === "missed" ? "var(--calls-danger)" : "var(--calls-positive)" });
+        steps.push({ label: words, at: c.ended_at, color: c.audio_failed || st.icon === "missed" ? "var(--calls-danger)" : "var(--calls-positive)" });
     }
     return (
         <ol className={s.timelineSteps}>
@@ -248,7 +248,7 @@ function CallDetail({ c, recent, onBack, onCallBack, onOpenChat, onUseReply, onF
     const who = whoOf(c);
     const status = callStatus(c);
     const hasNotes = c.has_recording || c.summary || c.insights || (c.transcript_status && c.transcript_status !== "none");
-    const connected = c.answered_at || ["completed", "ended"].includes(c.status);
+    const connected = !c.audio_failed && (c.answered_at || ["completed", "ended"].includes(c.status));
     return <article className={s.detail} data-call-panel={recent ? "recent" : "selected"} data-call-id={c.call_id}
         aria-label={recent ? `Recent callback, ${who}` : `Call details, ${who}`}>
         <div className={s.detailTop}>
@@ -266,7 +266,7 @@ function CallDetail({ c, recent, onBack, onCallBack, onOpenChat, onUseReply, onF
         </div>
         <div className={s.callMeta}>
             <ChannelBadge channel={channelOf(c.channel)}/>
-            <span className={s.statusBadge} data-positive={status.live || status.icon === "in" && Boolean(c.answered_at)}>
+            <span className={s.statusBadge} data-positive={!c.audio_failed && (status.live || status.icon === "in" && Boolean(c.answered_at))}>
                 <CallIcon c={c}/>{c.status === "missed" ? "Missed call" : status.word}
             </span>
             {!!c.duration && <span>· {fmtCallDuration(c.duration)}</span>}
@@ -415,7 +415,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     useEffect(() => {
         if (!ws) return;
         const on = (e: { type?: string; call?: ApiCall; call_id?: string; outcome?: string; duration?: number | null;
-                         agent_name?: string | null; agent_id?: string | null; direction?: string }) => {
+                         agent_name?: string | null; agent_id?: string | null; direction?: string; audio_failed?: boolean }) => {
             if (e?.type === "call_update" && e.call) {
                 const row = e.call;
                 setCalls((prev) => (prev ? upsertCall(prev, row) : prev));
@@ -427,7 +427,8 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
             } else if (e?.type === "call_ended" && e.call_id) {
                 patchRow(e.call_id, {
                     status: e.outcome || "completed",
-                    ...(e.duration != null ? { duration: e.duration } : {}),
+                    ...(e.audio_failed ? { audio_failed: true, duration: null } :
+                        e.duration != null ? { duration: e.duration } : {}),
                     ...(e.agent_name ? { agent_name: e.agent_name } : {}),
                     ended_at: new Date().toISOString(),
                 });
@@ -606,7 +607,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         const returned = callback?.answered && callback.attempt.call_id === c.call_id;
         const retry = callback && !callback.answered;
         const label = returned ? "Callback answered" : retry ? "No answer" : c.status === "missed" ? "Missed call" : st.word;
-        const tone = c.follow_up_open || ["missed", "no_answer", "failed", "rejected"].includes(c.status)
+        const tone = c.audio_failed || c.follow_up_open || ["missed", "no_answer", "failed", "rejected"].includes(c.status)
             ? "missed" : st.live || returned || c.answered_at || ["completed", "ended"].includes(c.status) ? "answered" : "other";
         const icon = tone === "missed" ? "missed" : returned || c.direction === "outbound" ? "phone" : "incoming";
         const when = clock(c.started_at);
@@ -716,9 +717,10 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                     ) : null}
                     {groups.map((group, index) => {
                         const pending = group.rows.filter(row => row.follow_up_open);
-                        const answered = group.rows.filter(row => !row.follow_up_open &&
+                        const answered = group.rows.filter(row => !row.follow_up_open && !row.audio_failed &&
                             (row.answered_at || ["answered", "completed", "ended"].includes(row.status)));
-                        const featured = new Set([...pending, ...answered].map(row => row.call_id));
+                        const audioFailed = group.rows.filter(row => row.audio_failed && !row.follow_up_open);
+                        const featured = new Set([...pending, ...answered, ...audioFailed].map(row => row.call_id));
                         const other = group.rows.filter(row => !featured.has(row.call_id));
                         return <section key={group.label} aria-label={group.label} className={s.dayGroup}>
                             {index > 0 && <h3 className={s.dateLabel}>{group.label}</h3>}
@@ -729,6 +731,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                                 <h3 className={s.groupLabel}>Answered calls</h3>
                                 <div className={s.rowGroup}>{answered.map(renderRow)}</div>
                             </div>}
+                            {audioFailed.length > 0 && <div className={s.rowGroup}>{audioFailed.map(renderRow)}</div>}
                             {other.length > 0 && (featured.size > 0
                                 ? <details className={s.other}><summary>Other calls ({other.length})</summary>
                                     <div className={s.rowGroup}>{other.map(renderRow)}</div>

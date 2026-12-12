@@ -640,7 +640,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     // logged these as completed). The read is capped so the screen never waits.
     const relayErrorsRef = useRef(0);
     const pcBuiltAtRef = useRef(0);
-    const failAudio = useCallback((id: string, stage: CallAudioFailure["stage"], still: () => boolean) => {
+    const failAudio = useCallback((id: string, stage: CallAudioFailure["stage"], still: () => boolean,
+                                   providerDuration?: number | null) => {
         const pc = pcRef.current;
         const snap = snapRef.current;
         const body: CallAudioFailure = {
@@ -674,10 +675,22 @@ export function CallProvider({ children }: { children: ReactNode }) {
             body.pair = pairLocal ? (kindOf[pairLocal] ?? "unknown") : "none";
         })().catch(() => { /* the report goes without the path detail */ });
         Promise.race([read, new Promise((r) => setTimeout(r, 700))]).finally(() => {
-            callsApi.diagnostics(id, body).catch(() => { /* never in the caller's way */ });
-            if (snapRef.current.call?.callId !== id || !still()) return;
-            endWith("failed", { reason: "The call audio couldn't connect" });
-            terminateInBackground(id, () => callsApi.terminate(id, "failed"));
+            const current = snapRef.current;
+            const sameCall = current.call?.callId === id;
+            const audioSetupFailed = sameCall && !current.answeredAt
+                && pc?.connectionState !== "connected"
+                && pc?.iceConnectionState !== "connected" && pc?.iceConnectionState !== "completed";
+            callsApi.diagnostics(id, { ...body, audio_setup_failed: audioSetupFailed })
+                .catch(() => { /* never in the caller's way */ });
+            if (!sameCall || !still()) return;
+            if (audioSetupFailed) {
+                endWith("failed", { reason: "The call audio couldn't connect" });
+                if (providerDuration === undefined) {
+                    terminateInBackground(id, () => callsApi.terminate(id, "failed"));
+                }
+            } else if (providerDuration !== undefined) {
+                endWith("completed", { duration: providerDuration });
+            }
         });
     }, [endWith, terminateInBackground]);
 
@@ -734,6 +747,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
                 if (s.phase === "connecting" && c.direction === "inbound" && !answeringHere && other) {
                     return endWith("answered_elsewhere", { byAgent: info.agent_name ?? null });
                 }
+                if (s.phase === "connecting" && !s.answeredAt && pcRef.current &&
+                    (c.direction === "outbound" || answeringHere)) {
+                    put({ phase: "ending" });
+                    failAudio(c.callId, "ended_before_audio", () => snapRef.current.phase === "ending", info.duration ?? null);
+                    return;
+                }
                 return endWith("completed", s.answeredAt ? {} : { duration: info.duration ?? null });
             case "missed": return endWith("missed");
             case "declined": return endWith("declined", { byAgent: other ? info.agent_name ?? "a colleague" : null });
@@ -744,7 +763,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
             case "failed": return endWith("failed", { reason: "The call couldn't be connected" });
             default: return;   // ringing / answered — still live
         }
-    }, [endWith]);
+    }, [endWith, failAudio, put]);
 
     // Fill in who the caller is from a row (name, chat, person) without
     // touching the phase.

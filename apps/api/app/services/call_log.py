@@ -50,8 +50,10 @@ _log = logging.getLogger("neema.wa")
 CHANNEL = "ws:channel:calls"
 
 LIVE = ("ringing", "answered")
+AUDIO_FAILED = "audio_failed"
+AUDIO_FAILURE_REPORT_WINDOW = timedelta(minutes=1)
 TERMINAL = ("completed", "ended", "missed", "declined", "callback", "no_answer", "rejected",
-            "cancelled", "failed")
+            "cancelled", "failed", AUDIO_FAILED)
 # Outbound outcomes WhatsApp counts toward auto-revoking a permission (4 in a row).
 UNANSWERED = ("no_answer", "rejected")
 CONNECTED = ("answered", "completed", "ended")
@@ -69,6 +71,8 @@ PERMISSION_META_FAIL_TTL = 15
 
 
 def normalize_status(status: str | None) -> str:
+    if status == AUDIO_FAILED:
+        return "failed"
     return "completed" if status == "ended" else (status or "ringing")
 
 
@@ -337,7 +341,19 @@ async def _close(call_id: str, status: str | None, *, agent_id=None, duration: i
                 select(Call).where(Call.call_id == call_id).with_for_update())).scalar_one_or_none()
             if c is None or c.status not in only_if:
                 return None
-            c.ended_at = datetime.now(timezone.utc)
+            now = datetime.now(timezone.utc)
+            if status == AUDIO_FAILED:
+                # Only the agent who owned this media session can report it.
+                if not agent_id or c.agent_id != agent_id or c.recording_url or c.transcript or c.summary:
+                    return None
+                if c.status in ("completed", "ended") and (
+                    c.ended_at is None or now - c.ended_at > AUDIO_FAILURE_REPORT_WINDOW
+                ):
+                    return None
+                c.duration = None
+                c.ended_at = c.ended_at or now
+            else:
+                c.ended_at = now
             if status is None:
                 if c.answered_at or c.status == "answered" or _connected_by_meta(duration):
                     status = "completed"
@@ -360,7 +376,8 @@ async def _close(call_id: str, status: str | None, *, agent_id=None, duration: i
             if agent_id is not None and status in ("declined", "callback", "cancelled"):
                 c.agent_id = agent_id
             await db.commit()
-            return {"call_id": call_id, "outcome": status,
+            return {"call_id": call_id, "outcome": normalize_status(status),
+                    **({"audio_failed": True} if status == AUDIO_FAILED else {}),
                     "duration": c.duration, "direction": c.direction,
                     "agent_id": str(c.agent_id) if c.agent_id else None,
                     "agent_name": await _agent_name(db, c.agent_id),
@@ -390,10 +407,10 @@ async def mark_failed(call_id: str) -> dict | None:
     return await _close(call_id, "failed", only_if=("ringing",))
 
 
-async def mark_audio_failed(call_id: str) -> dict | None:
-    """An ANSWERED call whose audio never connected on our side (2026-11-15:
-    these were logged `completed`, with a duration, as if someone had spoken)."""
-    return await _close(call_id, "failed", only_if=("answered",))
+async def mark_audio_failed(call_id: str, agent_id, *, after_provider_end: bool = False) -> dict | None:
+    """Record a failed media setup even if the provider just recorded a pickup and hangup."""
+    allowed = ("answered", "completed", "ended") if after_provider_end else ("answered",)
+    return await _close(call_id, AUDIO_FAILED, agent_id=agent_id, only_if=allowed)
 
 
 async def mark_rejected(call_id: str) -> dict | None:
@@ -612,6 +629,7 @@ def serialize(c: Call, *, person=None, agent_name: str | None = None,
         "channel": getattr(c, "channel", None) or "whatsapp",
         "direction": c.direction or "inbound",
         "status": normalize_status(c.status),
+        "audio_failed": c.status == AUDIO_FAILED,
         "duration": c.duration,
         "agent_id": str(c.agent_id) if c.agent_id else None,
         "agent_name": agent_name,
