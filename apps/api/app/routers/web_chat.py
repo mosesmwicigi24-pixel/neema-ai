@@ -16,8 +16,8 @@ import hmac
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from app.database import get_db
 from app.models.conversation import Conversation, InterceptMode
 from app.models.message import Message, MsgDirection, MsgSender
 from app.models.user import User
+from app.services import web_handoff
 
 router = APIRouter()
 _log = logging.getLogger("neema.web")
@@ -139,6 +140,52 @@ def _web_wa_id(session_id: str) -> str:
     return "web_" + hashlib.sha1(session_id.encode("utf-8")).hexdigest()[:20]
 
 
+class HandoffIn(BaseModel):
+    session_id: str = Field(max_length=80)
+    phone: str = Field(max_length=40)
+    enquiry: str = Field(min_length=1, max_length=2000)
+    cart_code: str | None = Field(default=None, max_length=11)
+    renew: bool = False
+
+
+@router.post("/handoff", dependencies=[Depends(verify_storefront_key)])
+async def prepare_handoff(body: HandoffIn, response: Response, db: AsyncSession = Depends(get_db)):
+    if not settings.web_handoff_enabled:
+        raise HTTPException(status_code=404, detail="Website handoff is unavailable.")
+    if not web_handoff.scoped_session(body.session_id):
+        raise HTTPException(status_code=422, detail="A website session is required.")
+    phone = web_handoff.expected_phone(body.phone)
+    enquiry, _ = web_handoff.strip_proofs(body.enquiry)
+    if not phone or not enquiry:
+        raise HTTPException(status_code=422, detail="Enter your WhatsApp number with the country code.")
+    wa_id = _web_wa_id(body.session_id)
+    await web_handoff.lock_browser(db, wa_id)
+    conv = (await db.execute(select(Conversation).where(Conversation.wa_id == wa_id))).scalar_one_or_none()
+    if conv is None:
+        # A fallback storefront reply may have bypassed the chat API. Save
+        # the enquiry here, so a handoff can never point at an empty chat.
+        user = (await db.execute(select(User).where(User.wa_id == wa_id))).scalar_one_or_none()
+        if user is None:
+            db.add(User(wa_id=wa_id))
+        conv = Conversation(wa_id=wa_id, last_message_at=web_handoff.utc_now(),
+                            last_message_preview=enquiry[:100])
+        db.add(conv)
+        await db.flush()
+    result = await web_handoff.prepare(db, conv.id, phone, enquiry, body.cart_code, renew=body.renew)
+    if result["status"] == "pending":
+        recent = (await db.execute(select(Message.text).where(
+            Message.conversation_id == conv.id, Message.direction == MsgDirection.inbound,
+        ).order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
+        if enquiry != recent:
+            db.add(Message(wa_id=wa_id, conversation_id=conv.id, direction=MsgDirection.inbound,
+                           sender=MsgSender.user, text=enquiry))
+            conv.last_message_at = web_handoff.utc_now()
+            conv.last_message_preview = enquiry[:100]
+    await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.post("/chat", dependencies=[Depends(verify_storefront_key)])
 async def web_chat(body: WebChatIn, request: Request, db: AsyncSession = Depends(get_db)):
     text = (body.message or "").strip()
@@ -152,6 +199,9 @@ async def web_chat(body: WebChatIn, request: Request, db: AsyncSession = Depends
 
     wa_id = _web_wa_id(sid)
     redis = getattr(request.app.state, "redis", None)
+    scoped = web_handoff.scoped_session(sid)
+    if scoped:
+        await web_handoff.lock_browser(db, wa_id)
 
     # Ensure a profile (for name + cross-conversation memory).
     u = (await db.execute(select(User).where(User.wa_id == wa_id))).scalar_one_or_none()
@@ -168,7 +218,7 @@ async def web_chat(body: WebChatIn, request: Request, db: AsyncSession = Depends
     # Came in from a Neema link (Facebook comment / DM / WhatsApp)? Join them to
     # that same person, so the website isn't a new stranger — one customer, one
     # cart, one history across every platform.
-    if body.ref:
+    if body.ref and not scoped:
         await _adopt_person_from_ref(db, redis, u, body.ref)
 
     # Where they are, from the IP the storefront forwarded — so the first quote

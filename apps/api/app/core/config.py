@@ -452,6 +452,8 @@ class Settings(BaseSettings):
     # /api/web/chat with header X-Storefront-Key: <this>. Keep it server-side only
     # (never ship it to the browser). Empty = the web-chat endpoint is disabled.
     storefront_key: str = ""
+    web_handoff_enabled: bool = False
+    hub_storefront_key: str = ""  # Hub lead bridge key, independent of Neema storefront auth
     # Public storefront where customers view/buy a product. Product-share links
     # Neema sends point here: <storefront_url>/product/<slug>. Separate from
     # media_public_url (which only serves images/media on the Neema host).

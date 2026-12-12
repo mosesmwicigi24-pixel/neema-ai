@@ -501,11 +501,14 @@ async def lifespan(app: FastAPI):
     # Keep slow historical lookups off the polling and customer delivery paths.
     from app.services import inbox_payments
     discovery = _asyncio.create_task(inbox_payments.discovery_loop(app.state.redis))
+    from app.services.web_handoff import hub_sync_loop
+    web_handoff_sync = _asyncio.create_task(hub_sync_loop())
     try:
         yield
     finally:
         discovery.cancel()
-        await _asyncio.gather(discovery, return_exceptions=True)
+        web_handoff_sync.cancel()
+        await _asyncio.gather(discovery, web_handoff_sync, return_exceptions=True)
         await app.state.redis.aclose()
 
 

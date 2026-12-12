@@ -16,6 +16,7 @@ from app.models.agent import Agent            # noqa: F401
 from app.models.conversation import Conversation  # noqa: F401
 from app.models.message import Message        # noqa: F401
 from app.models.intercept import Intercept    # noqa: F401
+from app.models.web_handoff import WebHandoff  # noqa: F401
 from app.models.user import User              # noqa: F401
 from app.models.order_event import OrderEvent # noqa: F401
 from app.models.catalog import Catalog        # noqa: F401
