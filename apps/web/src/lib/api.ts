@@ -1169,6 +1169,33 @@ export interface CallAudioFailure {
     network?: string;
 }
 
+export interface CallAudioReport {
+    at?: string;
+    call?: string;
+    agent?: string;
+    stage?: string;
+    direction?: string;
+    connection?: string;
+    ice?: string;
+    gathering?: string;
+    local?: Record<string, number>;
+    remote?: Record<string, number>;
+    pair?: string;
+    relay_offered?: boolean;
+    relay_errors?: number;
+    seconds?: number;
+    client?: string;
+    platform?: string;
+    network?: string;
+    reading?: string;
+}
+export interface CallAudioReports {
+    count: number;
+    by_reading: Record<string, number>;
+    items: CallAudioReport[];
+    relay: boolean;
+}
+
 export interface CallIceConfig {
     ice_servers: RTCIceServer[];
     /** Is OUR relay among the servers (not only the public fallback)? */
@@ -1387,6 +1414,7 @@ export const callsApi = {
     /** What this device saw when a call's audio failed to connect. */
     diagnostics: (callId: string, body: CallAudioFailure) =>
         post<{ ok: boolean; reading?: string }>(`${callPath(callId)}/diagnostics`, body),
+    audioReports: () => get<CallAudioReports>("/admin/calls-diagnostics?limit=30"),
     callback: (callId: string) =>
         post<{ ok: boolean }>(`${callPath(callId)}/callback`, {}),
     followUpDone: (callId: string) =>
