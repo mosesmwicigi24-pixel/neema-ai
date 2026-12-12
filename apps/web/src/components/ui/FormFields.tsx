@@ -32,7 +32,7 @@ export function InputField({
                 placeholder={placeholder}
                 required={required}
                 className="w-full h-10 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all"
-                style={{ fontSize: 16 }}
+                style={{ fontSize: 14 }}
             />
             {hint && (
                 <p className="mt-1.5 text-xs text-gray-400 dark:text-gray-500">
@@ -69,7 +69,7 @@ export function SelectField({
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 className="w-full h-10 px-3 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all cursor-pointer"
-                style={{ fontSize: 16 }}
+                style={{ fontSize: 14 }}
             >
                 {options
                     ? options.map((o) => (
@@ -124,7 +124,7 @@ export function TextareaField({
                 disabled={disabled}
                 onKeyDown={onKeyDown}
                 className={`w-full px-3 py-2.5 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent resize-none transition-all disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
-                style={{ fontSize: 16 }}
+                style={{ fontSize: 14 }}
             />
         </div>
     );

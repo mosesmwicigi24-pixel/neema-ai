@@ -45,7 +45,7 @@ function ChannelPill({ channel }: { channel?: string }) {
     const icon = CH_ICON[ch];
     return (
         <span
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium text-white flex-shrink-0"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8px] font-medium text-white flex-shrink-0"
             style={{ backgroundColor: bg }}
         >
             {icon ? (
@@ -343,7 +343,7 @@ export function OrdersView({
                             backgroundColor: "white",
                             border: "1px solid #b5da8b",
                             color: "#16270c",
-                            fontSize: 16,
+                            fontSize: 14,
                         }}
                     />
                 </div>
@@ -432,7 +432,7 @@ export function OrdersView({
                                                 />
                                             )}
                                             <span
-                                                className={`flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded font-semibold border ${meta.bg} ${meta.text} ${meta.border}`}
+                                                className={`flex-shrink-0 text-[8px] px-1.5 py-0.5 rounded font-semibold border ${meta.bg} ${meta.text} ${meta.border}`}
                                             >
                                                 {meta.label}
                                             </span>
@@ -441,7 +441,7 @@ export function OrdersView({
                                         {/* Row 2: order ID + phone + item summary */}
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                             <span
-                                                className="text-[10px] font-mono font-bold px-1 py-0.5 rounded"
+                                                className="text-[8px] font-mono font-bold px-1 py-0.5 rounded"
                                                 style={{
                                                     backgroundColor: "#e6f3d8",
                                                     color: "#427425",
@@ -465,7 +465,7 @@ export function OrdersView({
                                                     target="_blank"
                                                     rel="noreferrer"
                                                     onClick={(e) => e.stopPropagation()}
-                                                    className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded font-semibold border border-[#cfe3bd] text-[#427425] hover:bg-[#e6f3d8]"
+                                                    className="flex-shrink-0 text-[8px] px-1.5 py-0.5 rounded font-semibold border border-[#cfe3bd] text-[#427425] hover:bg-[#e6f3d8]"
                                                     title="Open this order in the hub"
                                                 >
                                                     Open in hub ↗
@@ -473,7 +473,7 @@ export function OrdersView({
                                             )}
                                             {order.hub_push_status === "failed" && (
                                                 <span
-                                                    className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded font-semibold border border-red-200 bg-red-50 text-red-700"
+                                                    className="flex-shrink-0 text-[8px] px-1.5 py-0.5 rounded font-semibold border border-red-200 bg-red-50 text-red-700"
                                                     title={order.hub_last_error ?? "The push to the hub failed"}
                                                 >
                                                     push failed
@@ -502,7 +502,7 @@ export function OrdersView({
                                         </div>
                                         {/* Row 3: time */}
                                         <div
-                                            className="text-[10px] mt-0.5"
+                                            className="text-[8px] mt-0.5"
                                             style={{ color: "#699a32" }}
                                         >
                                             {timeAgo(order.created_at)}
@@ -518,7 +518,7 @@ export function OrdersView({
                                             )}
                                         </div>
                                         <div
-                                            className="text-[10px] mt-0.5"
+                                            className="text-[8px] mt-0.5"
                                             style={{ color: "#699a32" }}
                                         >
                                             {order.currency ?? "KES"}
@@ -701,7 +701,7 @@ export function OrdersView({
                                             }}
                                         >
                                             <div
-                                                className="text-[10px] uppercase tracking-wide font-semibold"
+                                                className="text-[8px] uppercase tracking-wide font-semibold"
                                                 style={{ color: "#699a32" }}
                                             >
                                                 {r.label}
@@ -719,7 +719,7 @@ export function OrdersView({
                                 {/* Items */}
                                 <div className="mb-4">
                                     <div
-                                        className="text-[10px] font-bold uppercase tracking-widest mb-2"
+                                        className="text-[8px] font-bold uppercase tracking-widest mb-2"
                                         style={{ color: "#699a32" }}
                                     >
                                         Items
@@ -753,7 +753,7 @@ export function OrdersView({
                                                             </span>
                                                             {item.sku && (
                                                                 <span
-                                                                    className="ml-1.5 text-[10px] font-mono"
+                                                                    className="ml-1.5 text-[8px] font-mono"
                                                                     style={{
                                                                         color: "#699a32",
                                                                     }}
@@ -777,7 +777,7 @@ export function OrdersView({
                                                                 )}
                                                             </div>
                                                             <div
-                                                                className="text-[10px]"
+                                                                className="text-[8px]"
                                                                 style={{
                                                                     color: "#699a32",
                                                                 }}
@@ -823,7 +823,7 @@ export function OrdersView({
                                 {/* Notes */}
                                 {selected.notes && (
                                     <div className="mb-4 p-2.5 bg-amber-50 border border-amber-200 rounded-lg">
-                                        <div className="text-[10px] font-bold text-amber-600 uppercase tracking-wide mb-1">
+                                        <div className="text-[8px] font-bold text-amber-600 uppercase tracking-wide mb-1">
                                             📝 Note
                                         </div>
                                         <p className="text-xs text-amber-800">

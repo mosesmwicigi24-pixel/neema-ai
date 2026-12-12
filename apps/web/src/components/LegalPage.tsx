@@ -17,6 +17,7 @@ export function LegalPage({
     children: React.ReactNode;
 }): React.ReactElement {
     return (
+        <div className="type-default">
         <main style={{ background: "#fafcf7", minHeight: "100vh" }}>
             <div className="max-w-3xl mx-auto px-5 py-10">
                 <Link href="/catalog" className="text-sm font-semibold" style={{ color: MOSS }}>
@@ -41,6 +42,7 @@ export function LegalPage({
                 </div>
             </div>
         </main>
+        </div>
     );
 }
 
