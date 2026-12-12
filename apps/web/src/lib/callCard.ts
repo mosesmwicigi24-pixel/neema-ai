@@ -111,6 +111,10 @@ export function whenText(iso: string | null | undefined, now = Date.now(), relat
 }
 
 /** The handle a call back dials: the number on WhatsApp, the PSID on Messenger. */
+export function isWhatsAppAccountId(value: string | null | undefined): boolean {
+    return /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/.test(value ?? "");
+}
+
 export function callBackHandle(c: Pick<ApiCall, "channel" | "wa_id" | "external_id">): string {
     return String(c.channel || "").toLowerCase() === "messenger"
         ? String(c.external_id || "") : String(c.wa_id || c.external_id || "");
@@ -123,9 +127,9 @@ export function canCallBack(c: Pick<ApiCall, "status" | "channel" | "wa_id" | "e
     | "follow_up_open" | "follow_up_done_at" | "direction" | "agent_name" | "duration">,
     messengerOutbound: boolean): boolean {
     if (!callCardView(c).owed) return false;
-    const handle = callBackHandle(c).replace(/\D/g, "");
-    if (String(c.channel || "").toLowerCase() === "messenger") return !!handle && messengerOutbound;
-    return handle.length >= 7;
+    const handle = callBackHandle(c);
+    if (String(c.channel || "").toLowerCase() === "messenger") return /\d/.test(handle) && messengerOutbound;
+    return isWhatsAppAccountId(handle) || handle.replace(/\D/g, "").length >= 7;
 }
 
 /** What the brief says to do next: Meta's / our summariser's action items when

@@ -26,6 +26,7 @@ import React, {
 } from "react";
 import { useSession } from "next-auth/react";
 import { useWs } from "@/lib/websocket";
+import { isWhatsAppAccountId } from "@/lib/callCard";
 import {
     callsApi, apiErrorStatus, apiErrorDetail, apiErrorInfo, isNetworkError,
     type ApiCall, type CallIceConfig, type CallPermission, type CallErrorAction,
@@ -190,7 +191,7 @@ export const useCallPresence = () => useContext(PresenceCtx);
 /** The name the card shows: their name, else their number (a Messenger PSID
  *  is never shown — it means nothing to anyone). */
 export const callerLabel = (c: { name?: string | null; from?: string; channel?: CallChannel } | null | undefined): string =>
-    (c?.name || "").trim() || (c?.channel === "messenger" ? "Messenger caller" : c?.from ? `+${c.from}` : "Unknown caller");
+    (c?.name || "").trim() || (c?.channel === "messenger" ? "Messenger caller" : isWhatsAppAccountId(c?.from) ? "WhatsApp caller" : c?.from ? `+${c.from}` : "Unknown caller");
 
 /** Where the call is, in words: "WhatsApp" / "Messenger". */
 export const channelLabel = (ch: CallChannel | string | null | undefined): string =>
@@ -1336,21 +1337,22 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
         const channel: CallChannel = opts?.channel ?? "whatsapp";
         const messenger = channel === "messenger";
-        const digits = (to || "").replace(/\D/g, "");
-        if (messenger ? !digits : digits.length < 7) {
+        const accountOnly = !messenger && isWhatsAppAccountId(to);
+        const recipient = accountOnly ? to : (to || "").replace(/\D/g, "");
+        if (!accountOnly && (messenger ? !recipient : recipient.length < 7)) {
             return { ok: false, error: messenger ? "No Messenger id for this customer." : "No valid WhatsApp number for this customer." };
         }
         teardown();
         resetExtras();
         const token = ++attemptRef.current;
         cancelRef.current = false;
-        const base: CallState = { callId: "pending", from: digits, name: name ?? null, direction: "outbound", channel,
+        const base: CallState = { callId: "pending", from: recipient, name: name ?? null, direction: "outbound", channel,
                                   conversationId: conversationId ?? null, personId: null };
-        const readPermission = () => (messenger ? callsApi.messengerPermission(digits) : callsApi.permission(digits));
+        const readPermission = () => (messenger ? callsApi.messengerPermission(recipient) : callsApi.permission(recipient));
         put({ ...IDLE, phase: "placing", call: base });
         const placing = () => attemptRef.current === token && snapRef.current.phase === "placing";
         // Still this attempt, placing or ringing (for a permission answer that lands late).
-        const thisCall = () => attemptRef.current === token && snapRef.current.call?.from === digits
+        const thisCall = () => attemptRef.current === token && snapRef.current.call?.from === recipient
             && (snapRef.current.phase === "placing" || snapRef.current.phase === "ringing_out");
 
         // Permission truth first (Meta's answer, cached server-side): never
@@ -1372,7 +1374,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         else permReq.then((p) => { if (p && p !== "off" && thisCall()) put({ permission: p }); });
         if (perm && perm.meta_status === "no_permission" && perm.can_call !== true) {
             if (perm.status === "requested") {
-                requestedRef.current.set(reqKey(channel, digits), name ?? null);
+                requestedRef.current.set(reqKey(channel, recipient), name ?? null);
                 endWith("permission_requested");
             } else {
                 endWith("permission_needed", {
@@ -1417,7 +1419,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         try {
             if (messenger) {
                 // Meta answers our offer at once (no outbound_answer event).
-                const r = await callsApi.connectMessenger(digits, pc.localDescription!.sdp, name || undefined);
+                const r = await callsApi.connectMessenger(recipient, pc.localDescription!.sdp, name || undefined);
                 const call_id = r.call_id;
                 if (!placing() || cancelRef.current) { terminateInBackground(call_id); return { ok: true }; }
                 put({ call: { ...base, callId: call_id } });
@@ -1432,7 +1434,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
                 if (earlyRingingRef.current.has(call_id)) { earlyRingingRef.current.delete(call_id); nowRinging(call_id); }
                 return { ok: true };
             }
-            const { call_id } = await callsApi.connect(digits, pc.localDescription!.sdp, name || undefined);
+            const { call_id } = await callsApi.connect(recipient, pc.localDescription!.sdp, name || undefined);
             // Hung up (or started another call) while Meta was placing this one.
             if (!placing() || cancelRef.current) { terminateInBackground(call_id); return { ok: true }; }
             // Still "Calling…": Meta has the call, but the customer's phone
@@ -1455,7 +1457,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
                 const bodyPerm = info.data.permission && typeof info.data.permission === "object" ? info.data.permission as CallPermission : null;
                 const p = fresh ?? bodyPerm ?? perm ?? null;
                 if (p) put({ permission: p });
-                if (p?.status === "requested") { requestedRef.current.set(reqKey(channel, digits), name ?? null); endWith("permission_requested"); }
+                if (p?.status === "requested") { requestedRef.current.set(reqKey(channel, recipient), name ?? null); endWith("permission_requested"); }
                 else endWith("permission_needed", {
                     availableAt: p?.can_request === false ? p.request_available_at ?? null : null,
                     action: p?.can_request === false ? "wait" : null,
@@ -1535,7 +1537,16 @@ export function CallProvider({ children }: { children: ReactNode }) {
         if (!c) return;
         if (isLivePhase(s.phase)) put({ minimised: true });
         else if (s.phase === "ended") dismiss();
-        chatOpenerRef.current?.({ waId: c.from, conversationId: c.conversationId ?? null, name: c.name ?? null });
+        const open = (conversationId: string | null) => chatOpenerRef.current?.({
+            waId: c.from, conversationId, name: c.name ?? null,
+        });
+        if (!c.conversationId && c.callId !== "pending" && isWhatsAppAccountId(c.from)) {
+            void callsApi.openConversation(c.callId).then(
+                ({ conversation_id }) => open(conversation_id), () => open(null),
+            );
+        } else {
+            open(c.conversationId ?? null);
+        }
     }, [put, dismiss]);
 
     // The second call's banner.

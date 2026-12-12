@@ -1395,6 +1395,8 @@ export const callsApi = {
     },
     /** One call's current row — how a screen that lost its connection learns the truth. */
     get: (callId: string) => get<ApiCall>(callPath(callId)),
+    openConversation: (callId: string) =>
+        post<{ conversation_id: string }>(`${callPath(callId)}/conversation`, {}),
     iceConfig: () => get<CallIceConfig>("/admin/calls/ice-config"),
     /** Which channels can call right now (Messenger has a server switch). */
     channels: () => get<CallChannels>("/admin/calls/channels"),

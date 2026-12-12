@@ -12,13 +12,13 @@ import type { SharedViewProps, OpenChatRequest } from "@/types";
 import { countryName, dayLabel, formatPhone } from "@/lib/utils";
 import { CustomerSidebar, type CustomerProfileOverview } from "@/components/ui/CustomerSidebar";
 import { Avatar } from "@/components/ui/Avatar";
-import { mediaSrc } from "@/lib/callCard";
+import { callBackHandle, isWhatsAppAccountId, mediaSrc } from "@/lib/callCard";
 import { callBackHistory } from "@/lib/callHistory";
 import s from "./CallsView.module.css";
 
 const whoOf = (c: ApiCall) => c.name || (c.wa_id ? `+${c.wa_id}` : channelOf(c.channel) === "messenger" ? "Messenger caller" : "Unknown caller");
 /** The customer's handle on the call's channel (wa_id, or the PSID). */
-const handleOf = (c: ApiCall) => (channelOf(c.channel) === "messenger" ? c.external_id || "" : c.wa_id || "");
+const handleOf = callBackHandle;
 
 const CH_BADGE = { whatsapp: { label: "WhatsApp" }, messenger: { label: "Messenger" } } as const;
 
@@ -503,7 +503,8 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
 
     // A call back goes out on the call's own app — Messenger only while it can call.
     const canCallBack = useCallback((c: ApiCall) =>
-        channelOf(c.channel) === "messenger" ? !!c.external_id && messengerOut : !!c.wa_id, [messengerOut]);
+        channelOf(c.channel) === "messenger" ? !!c.external_id && messengerOut : !!c.wa_id || isWhatsAppAccountId(c.external_id),
+        [messengerOut]);
     const callBack = useCallback(async (c: ApiCall) => {
         if (!canCallBack(c)) return;
         if (!callCtx) return onToast("Calling unavailable", "error");
@@ -556,10 +557,19 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     // Back to the customer's chat — the row's thread when it has one, else the
     // number (a caller who never messaged gets a clear "no chat yet" pane
     // there). A live call keeps running, minimised.
-    const openChat = useCallback((c: ApiCall, prefill?: string) => {
-        if (!onOpenConversation || (!handleOf(c) && !c.conversation_id)) return;
-        onOpenConversation({ key: handleOf(c), conversationId: c.conversation_id ?? null, name: c.name, prefill: prefill ?? null });
-    }, [onOpenConversation]);
+    const openChat = useCallback(async (c: ApiCall, prefill?: string) => {
+        const handle = handleOf(c);
+        if (!onOpenConversation || (!handle && !c.conversation_id)) return;
+        try {
+            let conversationId = c.conversation_id ?? null;
+            if (!conversationId && isWhatsAppAccountId(handle)) {
+                conversationId = (await callsApi.openConversation(c.call_id)).conversation_id;
+            }
+            onOpenConversation({ key: handle, conversationId, name: c.name, prefill: prefill ?? null });
+        } catch {
+            onToast("Couldn’t open the customer’s chat", "error");
+        }
+    }, [onOpenConversation, onToast]);
     const openChatFor = (c: ApiCall) =>
         onOpenConversation && (handleOf(c) || c.conversation_id) ? () => openChat(c) : undefined;
 

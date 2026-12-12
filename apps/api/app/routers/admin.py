@@ -1525,7 +1525,7 @@ async def _call_thread_items(db: AsyncSession, conv_id: str) -> list[dict]:
     wa = conv.external_id if conv.channel == "whatsapp" else None
     conds = []
     if wa:
-        conds.append(Call.wa_id == wa)
+        conds.append(call_log.whatsapp_call_matches(wa))
     if conv.channel == "messenger" and conv.external_id:
         conds.append((Call.channel == "messenger") & (Call.external_id == conv.external_id))
     if getattr(conv, "person_id", None):
@@ -3728,7 +3728,8 @@ async def calls_permission(
     if not wa_id:
         raise HTTPException(status_code=422, detail="wa_id is required")
     # Digits only: the number keys a redis entry.
-    wa = _digits(wa_id)
+    from app.core.whatsapp_recipient import account_id
+    wa = account_id(wa_id) or _digits(wa_id)
     out = await call_log.permission(_redis(request), wa)
     try:
         async with AsyncSessionLocal() as db:
@@ -4201,19 +4202,21 @@ async def calls_request_permission(
     from app.services import wa_calling, call_log
     from app.models.message import Message, MsgDirection
     to = str((body or {}).get("to") or "").lstrip("+").strip()
-    if not is_plausible_phone(to):
-        raise HTTPException(status_code=400, detail="A valid phone number is required.")
+    from app.core.whatsapp_recipient import account_id
+    if not account_id(to) and not is_plausible_phone(to):
+        raise HTTPException(status_code=400, detail="A valid WhatsApp recipient is required.")
     redis = _redis(request)
 
     full = str((body or {}).get("name") or "").strip() or None
     if not full:
         try:
             full = (await db.execute(
-                select(Message.name).where(Message.wa_id == to, Message.direction == MsgDirection.inbound,
-                                           Message.name.isnot(None))
+                select(Message.name).where(Message.channel == "whatsapp",
+                                           or_(Message.wa_id == to, Message.external_id == to),
+                                           Message.direction == MsgDirection.inbound, Message.name.isnot(None))
                 .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
             full = full or (await db.execute(
-                select(Call.caller_name).where(Call.wa_id == to, Call.caller_name.isnot(None))
+                select(Call.caller_name).where(call_log.whatsapp_call_matches(to), Call.caller_name.isnot(None))
                 .order_by(Call.started_at.desc()).limit(1))).scalar_one_or_none()
         except Exception:
             await db.rollback()
@@ -4410,8 +4413,9 @@ async def calls_connect(
     to = str((body or {}).get("to") or "").lstrip("+").strip()
     sdp = (body or {}).get("sdp")
     name = str((body or {}).get("name") or "").strip() or None
-    if not is_plausible_phone(to):
-        raise HTTPException(status_code=400, detail="A valid phone number is required.")
+    from app.core.whatsapp_recipient import account_id
+    if not account_id(to) and not is_plausible_phone(to):
+        raise HTTPException(status_code=400, detail="A valid WhatsApp recipient is required.")
     if not sdp:
         raise HTTPException(status_code=400, detail="sdp offer is required")
     from app.services import wa_calling
@@ -4441,13 +4445,22 @@ async def calls_connect(
     await _redis_set(redis, f"wa:call:answered:{call_id}", f"{agent.id}|{agent.name or ''}", 3600)
     pid = None
     try:
-        from app.services.identity import resolve_person_id_for_wa_id
-        pid = await resolve_person_id_for_wa_id(db, to, source="whatsapp_call")
+        if account_id(to):
+            from app.services.identity import resolve_or_create_person
+            identity = await resolve_or_create_person(db, "whatsapp", to, display_name=name,
+                                                       source="whatsapp_call", confidence="deterministic")
+            pid = identity.person_id
+        else:
+            from app.services.identity import resolve_person_id_for_wa_id
+            pid = await resolve_person_id_for_wa_id(db, to, source="whatsapp_call")
         await db.commit()
     except Exception:
         await db.rollback()
     # A webhook carrying our opaque data may already have written the row.
-    await call_log.upsert_outbound(call_id, to, agent_id=agent.id, name=name, person_id=pid)
+    if account_id(to):
+        await call_log.upsert_outbound(call_id, None, agent_id=agent.id, name=name, person_id=pid, external_id=to)
+    else:
+        await call_log.upsert_outbound(call_id, to, agent_id=agent.id, name=name, person_id=pid)
     # The customer's answer (or Meta's terminate) may have beaten this row.
     await call_log.apply_early(redis, call_id)
     await call_log.publish_update(redis, call_id)
@@ -4473,7 +4486,8 @@ async def list_calls(
     await call_log.sweep_stale(db, _redis(request))
     q = select(Call)
     if wa_id:
-        q = q.where(Call.wa_id == "".join(ch for ch in wa_id if ch.isdigit()))
+        from app.core.whatsapp_recipient import account_id
+        q = q.where(call_log.whatsapp_call_matches(account_id(wa_id) or _digits(wa_id)))
     if psid:
         q = q.where(Call.channel == MESSENGER, Call.external_id == _psid(psid))
     if channel:
@@ -4506,6 +4520,30 @@ async def get_call(
     if r is None:
         raise HTTPException(status_code=404, detail="Call not found")
     return r
+
+
+@router.post("/calls/{call_id}/conversation")
+async def open_whatsapp_call_conversation(
+    call_id: str,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    """Open a WhatsApp account's inbox thread from the verified call recipient."""
+    from app.core.permissions import require_permission
+    from app.core.whatsapp_recipient import account_id
+    from app.services.channel import get_or_create_conversation
+    from app.services.identity import resolve_or_create_person
+
+    await require_permission(db, agent, "view_conversations", "Inbox access required")
+    call = (await db.execute(select(Call).where(Call.call_id == call_id))).scalar_one_or_none()
+    recipient = account_id(call.external_id) if call and call.channel == "whatsapp" and not call.wa_id else None
+    if recipient is None:
+        raise HTTPException(status_code=404, detail="No verified WhatsApp account on this call.")
+    identity = await resolve_or_create_person(db, "whatsapp", recipient, display_name=call.caller_name,
+                                               source="whatsapp_call", confidence="deterministic")
+    conv = await get_or_create_conversation(db, "whatsapp", recipient, person_id=identity.person_id)
+    await db.commit()
+    return {"conversation_id": str(conv.id)}
 
 
 async def _refuse_if_colleagues_call(request: Request, call_id: str, agent: Agent,

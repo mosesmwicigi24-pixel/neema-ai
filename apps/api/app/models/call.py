@@ -34,7 +34,7 @@ class Call(Base):
     # page-scoped PSID in external_id (conversations match on channel + external_id).
     channel      : Mapped[str]              = mapped_column(String(20), default="whatsapp",
                                                             server_default="whatsapp", nullable=False)
-    external_id  : Mapped[str | None]       = mapped_column(String(64), nullable=True, index=True)
+    external_id  : Mapped[str | None]       = mapped_column(String(131), nullable=True, index=True)
     caller_name  : Mapped[str | None]       = mapped_column(String(200), nullable=True)
     direction    : Mapped[str]              = mapped_column(String(10), default="inbound")
     status       : Mapped[str]              = mapped_column(String(20), default="ringing", index=True)
