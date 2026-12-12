@@ -609,8 +609,9 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # Every inbound row's id is chosen here so the reply turn can name the
     # exact rows it answers (a second message that lands while a turn composes
     # must not be answered twice — audit, 2026-11-05).
-    row_id = (uuid.uuid5(uuid.NAMESPACE_URL, "neema:web-handoff:" + wamid)
-              if handoff_message else (voice_id or uuid.uuid4()))
+    row_id = voice_id or uuid.uuid4()
+    if handoff_message:
+        row_id = uuid.uuid5(uuid.NAMESPACE_URL, "neema:web-handoff:" + wamid)
 
     dto = MessageDto(
         wa_id=wa_id, name=event.get("name"), direction="inbound",
