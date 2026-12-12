@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { journeyEntries, threadEvidence } from "../src/lib/customerJourney.ts";
-import { splitEvidence } from "../src/lib/inboxEvidence.ts";
+import { hubRecordHref, splitEvidence } from "../src/lib/inboxEvidence.ts";
 
 const at = "2026-12-08T10:00:00+03:00";
 const claim = { person:"customer", conversation_id:"chat", reference:"BH-21", at };
@@ -81,4 +81,21 @@ test("an enquiry stays visible to restricted staff without revealing its Hub cus
     assert.equal(restricted.event.detail, enquiry.detail);
     assert.equal(restricted.event.hub_customer_id, undefined);
     assert.equal(allowed.event.hub_customer_id, 177);
+});
+
+test("a Hub order of the verified customer is its own entry beside the enquiry", () => {
+    const enquiry = { id:"web-handoff-1", kind:"website_handoff", label:"Website enquiry linked",
+        detail:"ENQ-76EE9851E37E438D", hub_customer_id:177, at:"2026-12-10T08:00:00+00:00" };
+    const order = { id:"hub-ord-692", kind:"order", label:"Order completed · paid", detail:"1 item — KES 4,500",
+        hub_order_id:692, hub_order_number:"BH-1VXJ7IID", at:"2026-12-11T09:30:00+00:00" };
+    const rows = journeyEntries([order, enquiry], []);
+    assert.deepEqual(rows.map(r => r.key), ["a:web-handoff-1", "a:hub-ord-692"]);
+    assert.equal(rows[1].event.hub_order_id, 692);
+    assert.equal(hubRecordHref("order", rows[1].event.hub_order_id),
+        "https://hub.bethanyhouse.co.ke/handoff/orders/692");
+    assert.equal(rows[0].event.hub_order_id, undefined);
+    // without order access the order entry, its number and its amount are gone
+    const hidden = journeyEntries([order, enquiry], [], false);
+    assert.deepEqual(hidden.map(r => r.key), ["a:web-handoff-1"]);
+    assert.ok(!/692|BH-1VXJ7IID|4,500|177/.test(JSON.stringify(hidden)));
 });
