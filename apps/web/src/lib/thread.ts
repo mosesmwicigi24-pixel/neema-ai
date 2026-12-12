@@ -58,17 +58,45 @@ export function mergeThread<T extends ThreadRow>(existing: T[], incoming: T[]): 
 /**
  * A thread opened again while its earlier messages are still held.
  *
- * The held messages show at once; this folds the server's first page in.
- * A page shorter than `pageSize` is the WHOLE thread as the server holds it
- * now, so it replaces what was held (a history cleared meanwhile stays
- * cleared) and only a send still on its way is kept. A full page is the
- * newest window of a longer thread: older pages already loaded stay.
+ * The held messages show at once; this folds the server's first page in and
+ * says whether older pages may exist beneath what is then on screen.
+ *
+ * `startIds` are the rows held when the read STARTED. Anything held now that
+ * was not there then arrived meanwhile (a live message, a send) and is always
+ * kept: the server's snapshot was taken before it.
+ *
+ * A page shorter than `pageSize` is the WHOLE thread as the server held it,
+ * so it replaces what was held at the start (a history cleared meanwhile
+ * stays cleared). A full page is the newest window of a longer thread. Older
+ * rows held from before are kept beneath it only when they are known to join
+ * it: every page row no newer than the newest held row is itself held. Rows
+ * the page does not reach (the chat grew by more than a page while closed,
+ * or messages were missed) are dropped, never used as the place to page from.
  */
 export function reopenThread<T extends ThreadRow & { type?: string }>(
     held: T[], firstPage: T[], pageSize: number,
-): T[] {
-    if (!held.length) return firstPage;
-    const real = firstPage.filter((m) => m.type !== "system_event").length;
-    if (real >= pageSize) return mergeThread(held, firstPage);
-    return mergeThread(held.filter(isOptimistic), firstPage);
+    opts: { startIds?: Iterable<string>; hadMore?: boolean } = {},
+): { rows: T[]; hasMore: boolean } {
+    const real = (m: T) => m.type !== "system_event" && !isOptimistic(m);
+    const full = firstPage.filter((m) => m.type !== "system_event").length >= pageSize;
+    if (!held.length) return { rows: firstPage, hasMore: full };
+    const start = opts.startIds ? new Set([...opts.startIds].map(String)) : null;
+    const atStart = (m: T) => !start || start.has(String(m.id));
+    // A send still on its way, and whatever arrived after the read began.
+    const since = held.filter((m) => isOptimistic(m) || !atStart(m));
+    if (!full) return { rows: mergeThread(since, firstPage), hasMore: false };
+
+    const known = held.filter((m) => real(m) && atStart(m));
+    const knownIds = new Set(known.map((m) => String(m.id)));
+    const at = (m: T) => m.created_at || "";
+    const newestKnown = known.reduce((x, m) => (at(m) > x ? at(m) : x), "");
+    const page = firstPage.filter(real);
+    const span = page.filter((m) => at(m) <= newestKnown);
+    const joins = span.length > 0 && span.every((m) => knownIds.has(String(m.id)));
+    if (!joins) return { rows: mergeThread(since, firstPage), hasMore: true };
+    const oldestPage = page.reduce((x, m) => (at(m) < x ? at(m) : x), at(page[0]));
+    const below = known.some((m) => at(m) < oldestPage);
+    // Beneath the page's own oldest row lies at least what a full page implies;
+    // beneath older rows already loaded, what their own read last said.
+    return { rows: mergeThread(held, firstPage), hasMore: below ? opts.hadMore ?? true : true };
 }

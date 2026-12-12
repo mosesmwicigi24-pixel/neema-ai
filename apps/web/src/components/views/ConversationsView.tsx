@@ -41,7 +41,7 @@ import { CALL_ICON_PATH } from "@/lib/callStatus";
 import { TemplateBubble } from "./TemplateBubble";
 import { templateSummary, templatePreview, viewForRow, outreachBadge, CUSTOMER_STATE_WORD } from "@/lib/messageKinds";
 import { mergeThread, reopenThread, retireOptimistic } from "@/lib/thread";
-import { LatestRead } from "@/lib/inboxLists";
+import { LatestRead, ThreadEpochs } from "@/lib/inboxLists";
 import { CallCard } from "@/components/views/CallCard";
 import { VoiceNoteText } from "@/components/ui/VoiceNoteText";
 import { nearestCallId, mediaKey } from "@/lib/callCard";
@@ -1323,6 +1323,8 @@ export function ConversationsView({
 
     // ── Load messages for a conversation (always fetches fresh) ───────────────
     const [threadHasMore, setThreadHasMore] = useState<Record<string, boolean>>({});
+    const threadHasMoreRef = useRef(threadHasMore);
+    threadHasMoreRef.current = threadHasMore;
     const [loadingOlder, setLoadingOlder] = useState(false);
     const threadScrollRef = useRef<HTMLDivElement>(null);
     // While an older page is being prepended, the new-message autoscroll must
@@ -1343,6 +1345,25 @@ export function ConversationsView({
     const openConvRef = useRef(activeConvId);
     openConvRef.current = activeConvId;
     useEffect(() => () => firstPage.current?.cancel(), []);
+    // A cleared history ends every read that began before it: the open's, a
+    // quiet refresh, an older page, the read after a send. Each compares the
+    // thread's epoch from before its request with the one it finds on return;
+    // a snapshot taken before the clear can no longer refill the thread.
+    const threadEpochs = useRef<ThreadEpochs | null>(null);
+    threadEpochs.current ??= new ThreadEpochs();
+    const epochOf = useCallback((id: string) => threadEpochs.current!.of(id), []);
+    const historyCleared = useCallback((id: string) => {
+        threadEpochs.current!.bump(id);
+        if (openConvRef.current === id) {
+            firstPage.current!.cancel();
+            setThreadLoading(false);
+            setThreadError(false);
+            setLoadingOlder(false);
+            holdAutoScroll.current = false;
+        }
+        setThreadHasMore((sMap) => ({ ...sMap, [id]: false }));
+        setMessages((m) => ({ ...m, [id]: [] }));
+    }, [setMessages]);
 
     const loadMessages = useCallback(
         async (convId: string, silent = false) => {
@@ -1350,7 +1371,11 @@ export function ConversationsView({
             // A quiet refresh (poll, after-send, live event) is not the open:
             // it neither cancels the open's read nor shows anything itself.
             const read = silent ? null : firstPage.current!.start();
-            const mine = () => !read || firstPage.current!.isLatest(read.seq);
+            const epoch = epochOf(convId);
+            const mine = () => epoch === epochOf(convId) && (!read || firstPage.current!.isLatest(read.seq));
+            // What is held as the read begins: anything added after this
+            // (a live message, a send) is newer than the server's answer.
+            const startIds = (messagesRef.current[convId] ?? []).map((x) => String(x.id));
             if (read) {
                 // Messages already held for this chat show at once; the read
                 // below refreshes them. Only a chat never loaded waits.
@@ -1362,23 +1387,22 @@ export function ConversationsView({
                 if (!mine()) return;
                 // Any read that lands for the open chat ends its error notice.
                 if (convId === openConvRef.current) setThreadError(false);
-                const full = msgs.filter((x) => x.type !== "system_event").length >= THREAD_PAGE;
-                const hadOlder = (messagesRef.current[convId] ?? []).length > 0 && full;
+                if (silent) {
+                    // A quiet refresh merges so already-loaded older pages survive.
+                    setMessages((m) => ({ ...m, [convId]: mergeThread(m[convId] ?? [], msgs) }));
+                    return;
+                }
+                // An open keeps a send in flight and whatever arrived since the
+                // read began; older pages only where they join the new page.
+                const fold = (held: Message[]) => reopenThread(held, msgs, THREAD_PAGE,
+                    { startIds, hadMore: threadHasMoreRef.current[convId] });
+                const now = messagesRef.current[convId] ?? [];
+                const folded = fold(now);
                 setMessages((m) => ({
                     ...m,
-                    // A quiet refresh merges so already-loaded older pages
-                    // survive. An open keeps them too when the thread is
-                    // longer than a page, and always keeps a send in flight;
-                    // a short page is the whole thread as the server holds it.
-                    [convId]: silent ? mergeThread(m[convId] ?? [], msgs)
-                        : reopenThread(m[convId] ?? [], msgs, THREAD_PAGE),
+                    [convId]: (m[convId] ?? []) === now ? folded.rows : fold(m[convId] ?? []).rows,
                 }));
-                if (read)
-                    setThreadHasMore((sMap) => ({
-                        ...sMap,
-                        // Older pages kept from before keep their own answer.
-                        [convId]: hadOlder && sMap[convId] !== undefined ? sMap[convId] : full,
-                    }));
+                setThreadHasMore((sMap) => ({ ...sMap, [convId]: folded.hasMore }));
             } catch {
                 // Cancelled (another chat was opened) or superseded: silent.
                 if (read && mine() && !read.signal.aborted && convId === openConvRef.current) {
@@ -1393,7 +1417,7 @@ export function ConversationsView({
                 if (read && mine()) setThreadLoading(false);
             }
         },
-        [setMessages, onToast],
+        [setMessages, onToast, epochOf],
     );
 
     // The connection came back while the open chat still says it could not
@@ -1422,10 +1446,13 @@ export function ConversationsView({
         const el = threadScrollRef.current;
         const prevH = el?.scrollHeight ?? 0;
         const prevTop = el?.scrollTop ?? 0;
+        const epoch = epochOf(convId);
         try {
             const older = await conversationsApi.messages(convId, {
                 before: oldest.created_at, limit: THREAD_PAGE,
             });
+            // The history was cleared while this page was on its way.
+            if (epoch !== epochOf(convId)) { holdAutoScroll.current = false; return; }
             setThreadHasMore((sMap) => ({
                 ...sMap,
                 [convId]: older.filter((x) => x.type !== "system_event").length >= THREAD_PAGE,
@@ -1445,7 +1472,7 @@ export function ConversationsView({
         } finally {
             setLoadingOlder(false);
         }
-    }, [activeConvId, loadingOlder, threadHasMore, messages, setMessages]);
+    }, [activeConvId, loadingOlder, threadHasMore, messages, setMessages, epochOf]);
 
     // ── Auto-select & load the first conversation on initial data load ────────
     useEffect(() => {
@@ -2037,11 +2064,13 @@ export function ConversationsView({
             }
         }
         if (
-            event.type === "history_cleared" &&
-            event.conversationId === activeConvId
+            event.type === "history_cleared" && event.conversationId
         ) {
-            setMessages((m) => ({ ...m, [activeConvId]: [] }));
-            onToast(`History cleared by ${event.clearedBy}`);
+            // Whichever chat it is: what is held for it, and any read still
+            // on its way for it, is from before the clear.
+            historyCleared(event.conversationId);
+            if (event.conversationId === activeConvId)
+                onToast(`History cleared by ${event.clearedBy}`);
         }
     });
 
@@ -2283,8 +2312,10 @@ export function ConversationsView({
             if (res && res.ok === false) {
                 throw new Error(res.error || "Couldn't send the reply");
             }
+            const epoch = epochOf(activeConvId);
             const msgs = await conversationsApi.messages(activeConvId, { limit: THREAD_PAGE });
-            setMessages((m) => ({ ...m, [activeConvId]: mergeThread(m[activeConvId] ?? [], msgs) }));
+            if (epoch === epochOf(activeConvId))
+                setMessages((m) => ({ ...m, [activeConvId]: mergeThread(m[activeConvId] ?? [], msgs) }));
             refetchConversations?.();
         } catch (err: any) {
             setMessages((m) => ({
@@ -2399,8 +2430,10 @@ export function ConversationsView({
                 activeConvId,
                 textToSend || undefined,
             );
+            const epoch = epochOf(activeConvId);
             const msgs = await conversationsApi.messages(activeConvId);
-            setMessages((m) => ({ ...m, [activeConvId]: msgs }));
+            if (epoch === epochOf(activeConvId))
+                setMessages((m) => ({ ...m, [activeConvId]: msgs }));
             refetchConversations?.();
             onToast("Neema's draft approved & sent");
         } catch {
@@ -5048,9 +5081,10 @@ export function ConversationsView({
                             onToast("Note saved");
 
                             await conversationsApi.addNote(activeConvId, text);
+                            const epoch = epochOf(activeConvId);
                             const msgs =
                                 await conversationsApi.messages(activeConvId);
-                            setMessages((m) => ({
+                            if (epoch === epochOf(activeConvId)) setMessages((m) => ({
                                 ...m,
                                 [activeConvId]: msgs,
                             }));
@@ -5083,7 +5117,7 @@ export function ConversationsView({
         setClearing(true);
         try {
             await conversationsApi.clearHistory(activeConvId);
-            setMessages((m) => ({ ...m, [activeConvId]: [] }));
+            historyCleared(activeConvId);
             setClearConfirm(false);
             refetchConversations?.();
             onToast("Chat history cleared");

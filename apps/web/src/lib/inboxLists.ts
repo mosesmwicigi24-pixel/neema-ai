@@ -111,3 +111,12 @@ export class LatestRead {
         this.seq++;
     }
 }
+
+/** A count per thread that a cleared history raises. A read notes it before
+ *  its request and checks it on return: a different count means the answer
+ *  is a snapshot from before the clear and must not be put on screen. */
+export class ThreadEpochs {
+    private n = new Map<string, number>();
+    of(id: string): number { return this.n.get(id) ?? 0; }
+    bump(id: string) { this.n.set(id, this.of(id) + 1); }
+}

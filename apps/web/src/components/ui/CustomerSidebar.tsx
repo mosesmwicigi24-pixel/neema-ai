@@ -7,6 +7,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { LatestRead } from "@/lib/inboxLists";
+import { canEditProfile, editBlockedReason, tagsWith } from "@/lib/profileGuard";
 import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Btn } from "@/components/ui/Btn";
@@ -1377,6 +1378,11 @@ export function CustomerSidebar({
 
     const doMerge = useCallback(async (target: string) => {
         if (!target.trim()) return;
+        // Merging is keyed by the profile's own id, which the row does not carry.
+        if (!canEditProfile(detail) || detailFor.current !== who) {
+            onToast(editBlockedReason(detail), "error");
+            return;
+        }
         try {
             await crmReq(
                 "POST",
@@ -1391,11 +1397,18 @@ export function CustomerSidebar({
             onToast("Failed to merge profiles", "error");
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [profile?.wa_id, custId, chParam, loadProfile, onToast]);
+    }, [profile?.wa_id, custId, chParam, loadProfile, onToast, detail, who]);
 
     const patch = useCallback(
         async (updates: Partial<CustomerProfile & { notes: string }>) => {
             if (!profile) return;
+            // What is on screen is the inbox row, not this customer's profile:
+            // its tags and notes are blanks, and its key may not be the
+            // profile's. Nothing is written from it.
+            if (!canEditProfile(detail) || detailFor.current !== who) {
+                onToast(editBlockedReason(detail), "error");
+                return;
+            }
             setSaving(true);
             const prev = profile;
             setProfile({ ...profile, ...updates });
@@ -1421,7 +1434,7 @@ export function CustomerSidebar({
                 setSaving(false);
             }
         },
-        [profile, onToast, onNameChange, onFactsChange, custId, chParam],
+        [profile, onToast, onNameChange, onFactsChange, custId, chParam, detail, who],
     );
 
     // Pending made-to-order enquiry for this conversation (measurement form).
@@ -1472,13 +1485,15 @@ export function CustomerSidebar({
         }
     };
 
+    /** The customer's full profile is on screen (not just the inbox row). */
+    const ready = canEditProfile(detail);
     const addTag = () => {
-        if (!tagInput.trim() || !profile) return;
-        patch({ tags: [...(profile.tags || []), tagInput.trim()] });
+        if (!tagInput.trim() || !profile || !ready) return;
+        patch({ tags: tagsWith(profile.tags, tagInput) });
         setTagInput("");
     };
     const removeTag = (tag: string) => {
-        if (!profile) return;
+        if (!profile || !ready) return;
         patch({ tags: profile.tags.filter((t) => t !== tag) });
     };
 
@@ -1486,8 +1501,9 @@ export function CustomerSidebar({
     // web AND WhatsApp) served on the profile; fall back to the local WhatsApp
     // orders list only when the profile hasn't provided one.
     // Until the server has said what this agent may see of the customer's
-    // orders, the row alone does not open them.
-    const showOrders = canSeeOrders && detail !== "loading" && profile?.orders_visible !== false;
+    // orders, the row alone does not open them: not while the profile is on
+    // its way, and not when it failed.
+    const showOrders = canSeeOrders && detail === "ready" && profile?.orders_visible !== false;
     const customerOrders: PanelOrder[] = !showOrders ? [] : (profile?.orders ??
         (orders.filter(
             (o) =>
@@ -1683,10 +1699,10 @@ export function CustomerSidebar({
                             Lead score
                         </span>
                         <span className="text-xs font-semibold tabular-nums text-stone-700 dark:text-stone-200">
-                            {computedScore}/100
+                            {detail === "ready" ? `${computedScore}/100` : "—"}
                         </span>
                     </div>
-                    <ScoreBar score={computedScore} />
+                    {detail === "ready" && <ScoreBar score={computedScore} />}
                 </div>
 
                 {/* Segment badge + buying rhythm — quick read while chatting */}
@@ -2343,6 +2359,11 @@ export function CustomerSidebar({
                         </Section>
 
                         <Section title="Tags">
+                            {!ready ? (
+                                <p className="text-[9px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
+                                    {detail === "failed" ? "Not loaded. Retry above to see and edit." : "Loading…"}
+                                </p>
+                            ) : (<>
                             <div className="flex flex-wrap gap-1 mb-2">
                                 {(profile.tags || []).map((tag) => (
                                     <span
@@ -2392,9 +2413,15 @@ export function CustomerSidebar({
                                     +
                                 </button>
                             </div>
+                            </>)}
                         </Section>
 
                         <Section title="Notes">
+                            {!ready ? (
+                                <p className="text-[9px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
+                                    {detail === "failed" ? "Not loaded. Retry above to see and edit." : "Loading…"}
+                                </p>
+                            ) : (<>
                             {editNotes ? (
                                 <div>
                                     <textarea
@@ -2458,6 +2485,7 @@ export function CustomerSidebar({
                                     )}
                                 </button>
                             )}
+                            </>)}
                         </Section>
 
                         <Section

@@ -3,7 +3,7 @@
 // for one chat could change another's pane. All rows here are made up.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ListMemory, ReadGate, LatestRead, listStateOf, rowsOfChannel } from "../src/lib/inboxLists.ts";
+import { ListMemory, ReadGate, LatestRead, ThreadEpochs, listStateOf, rowsOfChannel } from "../src/lib/inboxLists.ts";
 import { reopenThread } from "../src/lib/thread.ts";
 
 const list = (ids, cursor = null, pages = 1, revealed = []) => ({ ids, cursor, pages, revealed });
@@ -109,32 +109,112 @@ test("a thread's first-page read: opening another chat cancels it and its late a
 
 // ── reopening a thread whose messages are still held ────────────────────────
 const msg = (id, at, extra = {}) => ({ id, created_at: at, text: "t" + id, direction: "inbound", ...extra });
+const run = (n, from = 1) => Array.from({ length: n }, (_, k) => msg(String(from + k), String(from + k).padStart(3, "0")));
+const ids = (r) => r.rows.map(m => m.id);
 const PAGE = 3;
 
-test("reopen: a full first page keeps the older pages already loaded", () => {
-    const held = [msg("1", "01"), msg("2", "02"), msg("3", "03"), msg("4", "04"), msg("5", "05")];
-    const page = [msg("4", "04"), msg("5", "05"), msg("6", "06")];
-    assert.deepEqual(reopenThread(held, page, PAGE).map(m => m.id), ["1", "2", "3", "4", "5", "6"]);
+test("reopen: a full first page keeps the older pages it joins, and their own paging answer", () => {
+    const held = run(5);                                   // 1..5, loaded down to the start
+    const page = [msg("4", "004"), msg("5", "005"), msg("6", "006")];
+    const r = reopenThread(held, page, PAGE, { startIds: held.map(m => m.id), hadMore: false });
+    assert.deepEqual(ids(r), ["1", "2", "3", "4", "5", "6"]);
+    assert.equal(r.hasMore, false);
+    // the same rows with older pages still to come keep saying so
+    assert.equal(reopenThread(held, page, PAGE, { startIds: held.map(m => m.id), hadMore: true }).hasMore, true);
 });
 
-test("reopen: a send still on its way survives, and is retired once its real row arrives", () => {
-    const sending = { id: "optimistic-1", created_at: "07", text: "on its way", direction: "outbound" };
-    const held = [msg("5", "05"), msg("6", "06"), sending];
-    const before = reopenThread(held, [msg("5", "05"), msg("6", "06")], PAGE);
-    assert.deepEqual(before.map(m => m.id), ["5", "6", "optimistic-1"]);
-    const landed = { id: "7", created_at: "07", text: "on its way", direction: "outbound" };
-    const after = reopenThread(held, [msg("5", "05"), msg("6", "06"), landed], PAGE + 1);
-    assert.deepEqual(after.map(m => m.id), ["5", "6", "7"]);
+test("reopen: a live message received after a short first-page read began is kept (Codex, 2026-12-12)", () => {
+    const old = msg("1", "001"), live = msg("2", "002");
+    // the GET started with only `old` held; `live` came by WebSocket meanwhile;
+    // the server's snapshot predates it
+    const r = reopenThread([old, live], [old], 50, { startIds: ["1"] });
+    assert.deepEqual(ids(r), ["1", "2"]);
+    assert.equal(r.hasMore, false);
 });
 
-test("reopen: a history cleared meanwhile stays cleared", () => {
-    const held = [msg("1", "01"), msg("2", "02")];
-    assert.deepEqual(reopenThread(held, [], PAGE), []);
-    const note = { id: "ev1", created_at: "09", type: "system_event" };
-    assert.deepEqual(reopenThread(held, [note], PAGE).map(m => m.id), ["ev1"]);
+test("reopen: a reply sent after the read began is kept, saved or still on its way", () => {
+    const old = msg("1", "001");
+    const sent = { id: "9", created_at: "009", text: "sent", direction: "outbound" };
+    const sending = { id: "optimistic-1", created_at: "010", text: "on its way", direction: "outbound" };
+    const r = reopenThread([old, sent, sending], [old], 50, { startIds: ["1"] });
+    assert.deepEqual(ids(r), ["1", "9", "optimistic-1"]);
+    // and once the server's page has the saved row, the optimistic one retires
+    const landed = { id: "10", created_at: "010", text: "on its way", direction: "outbound" };
+    assert.deepEqual(ids(reopenThread([old, sending], [old, landed], 50, { startIds: ["1", "optimistic-1"] })), ["1", "10"]);
+});
+
+test("reopen: a row held at the start that a short page no longer has is gone (cleared or deleted)", () => {
+    const held = run(2);
+    assert.deepEqual(ids(reopenThread(held, [], PAGE, { startIds: ["1", "2"] })), []);
+    const note = { id: "ev1", created_at: "009", type: "system_event" };
+    assert.deepEqual(ids(reopenThread(held, [note], PAGE, { startIds: ["1", "2"] })), ["ev1"]);
+    // but a message that arrived after the clear survives its own late snapshot
+    const after = msg("7", "007");
+    assert.deepEqual(ids(reopenThread([...held, after], [], PAGE, { startIds: ["1", "2"] })), ["7"]);
+});
+
+test("paging: a chat that fitted on one page and has grown to a full page pages again", () => {
+    const held = run(2);                                   // the whole chat then: hadMore false
+    const page = run(3);                                   // now exactly a page
+    const r = reopenThread(held, page, PAGE, { startIds: ["1", "2"], hadMore: false });
+    assert.deepEqual(ids(r), ["1", "2", "3"]);
+    assert.equal(r.hasMore, true);                         // not false merely because rows were cached
+});
+
+test("paging: rows the new page does not reach are dropped, never used as the paging boundary", () => {
+    const held = run(2);                                   // 1, 2 — then the chat grew by far more than a page
+    const page = run(3, 10);                               // 10, 11, 12
+    const r = reopenThread(held, page, PAGE, { startIds: ["1", "2"], hadMore: false });
+    assert.deepEqual(ids(r), ["10", "11", "12"]);          // older paging now starts beneath 10, not beneath 1
+    assert.equal(r.hasMore, true);
+});
+
+test("paging: a gap inside the held rows (messages missed while offline) is not papered over", () => {
+    const held = [msg("1", "001"), msg("2", "002"), msg("6", "006")];   // 3..5 never received
+    const page = [msg("4", "004"), msg("5", "005"), msg("6", "006")];
+    const r = reopenThread(held, page, PAGE, { startIds: ["1", "2", "6"], hadMore: false });
+    assert.deepEqual(ids(r), ["4", "5", "6"]);
+    assert.equal(r.hasMore, true);
+});
+
+test("paging: a live row that arrived during the read does not make disjoint rows join", () => {
+    const held = [msg("1", "001"), msg("2", "002"), msg("12", "012")];  // 12 came by WebSocket after the read began
+    const page = run(3, 10);
+    const r = reopenThread(held, page, PAGE, { startIds: ["1", "2"], hadMore: false });
+    assert.deepEqual(ids(r), ["10", "11", "12"]);
+    assert.equal(r.hasMore, true);
 });
 
 test("reopen: a chat never loaded takes the server's page as it is", () => {
-    const page = [msg("1", "01")];
-    assert.equal(reopenThread([], page, PAGE), page);
+    const short = [msg("1", "001")];
+    assert.deepEqual(reopenThread([], short, PAGE), { rows: short, hasMore: false });
+    assert.equal(reopenThread([], run(3), PAGE).hasMore, true);
+});
+
+// ── a cleared history ends the reads that began before it ───────────────────
+test("clear-history: the open's read, a quiet refresh and an older page begun before it are all stale", () => {
+    const e = new ThreadEpochs();
+    const foreground = e.of("chat"), silent = e.of("chat"), older = e.of("chat"), other = e.of("other");
+    e.bump("chat");                                        // the clear succeeded, or its live event arrived
+    assert.notEqual(foreground, e.of("chat"));
+    assert.notEqual(silent, e.of("chat"));
+    assert.notEqual(older, e.of("chat"));
+    assert.equal(other, e.of("other"));                    // another chat's reads are untouched
+    const after = e.of("chat");                            // a read begun after the clear counts
+    assert.equal(after, e.of("chat"));
+    e.bump("chat");                                        // a second clear ends that one too
+    assert.notEqual(after, e.of("chat"));
+});
+
+test("clear-history: a pre-clear snapshot that still lands cannot refill the thread", () => {
+    // what the component does: clear empties the thread; the stale read is
+    // dropped by its epoch; had it reached the fold anyway, a short page of
+    // old rows would be the only way back in, and the epoch is what stops it
+    const e = new ThreadEpochs();
+    const before = e.of("chat");
+    let thread = run(2);
+    e.bump("chat"); thread = [];
+    const snapshot = run(2);
+    if (before === e.of("chat")) thread = reopenThread(thread, snapshot, PAGE).rows;
+    assert.deepEqual(thread, []);
 });
