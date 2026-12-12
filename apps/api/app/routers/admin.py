@@ -4587,8 +4587,16 @@ async def calls_diagnostics_report(call_id: str, request: Request, body: dict | 
     """A device reports what it saw when a call's audio failed to connect
     (services/call_diagnostics). Stored as a short fixed record; never a
     reason to fail the caller's flow."""
-    from app.services import call_diagnostics
-    row = await call_diagnostics.record(_redis(request), call_id, agent, body)
+    from app.services import call_diagnostics, call_log
+    redis = _redis(request)
+    row = await call_diagnostics.record(redis, call_id, agent, body)
+    if (body or {}).get("audio_setup_failed") is True and row["stage"] in (
+        "connect_guard", "ice_failed", "ended_before_audio",
+    ):
+        info = await call_log.mark_audio_failed(call_id, agent.id, after_provider_end=True)
+        if info is not None:
+            info.pop("wa_id", None)
+            await call_log.publish(redis, {"type": "call_ended", **info})
     return {"ok": True, "reading": row["reading"]}
 
 
@@ -4659,7 +4667,7 @@ async def calls_terminate(
     elif status == "answered" and reason == "failed":
         # Answered, but the audio never formed (the device's 20 s guard): that
         # is a failed call, not a completed one — it stays a follow-up.
-        info = await call_log.mark_audio_failed(call_id)
+        info = await call_log.mark_audio_failed(call_id, agent.id)
     elif status == "answered":
         info = await call_log.mark_ended(call_id)
     if info is not None:

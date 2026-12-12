@@ -17,6 +17,12 @@ test("1 inbound answered: who took it and for how long", () => {
     assert.deepEqual([v.title, v.outcome, v.who, v.duration, v.tone], ["Incoming call", "Answered", "Answered by Everlyne", "1:16", "good"]);
 });
 
+test("a call whose audio never connected shows Audio failed with no talk time", () => {
+    const v = callCardView(call({ status: "failed", audio_failed: true, direction: "outbound",
+        agent_name: "Everlyne Achieng", duration: 20 }));
+    assert.deepEqual([v.title, v.outcome, v.duration, v.tone], ["Outgoing call", "Audio failed", null, "bad"]);
+});
+
 test("2 inbound missed: owed, no one took it, call back offered on WhatsApp", () => {
     const c = call({ status: "missed", follow_up_open: true });
     const v = callCardView(c);

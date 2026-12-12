@@ -419,6 +419,35 @@ def test_an_outbound_call_our_side_could_not_connect_is_failed(env, world):
     assert _get(env, cid, world["ann"])["status"] == "failed"
 
 
+@pytest.mark.parametrize("provider_first", [True, False])
+def test_audio_setup_failure_survives_whatsapp_end_order(env, world, provider_first):
+    owner = _as(world["ann"])
+    cid = env.client.post("/api/admin/calls/connect", json={"to": "254722000019", "sdp": "v=0"},
+                          headers=owner).json()["call_id"]
+    _webhook(env, {"id": cid, "event": "connect", "session": {"sdp_type": "answer", "sdp": "v=0 ans"}})
+    if provider_first:
+        _end(env, cid, duration=20)
+        before = _get(env, cid, world["ann"])
+        assert before["status"] == "completed" and before["duration"] == 20
+    stage = "ended_before_audio" if provider_first else "connect_guard"
+    report = {"stage": stage, "audio_setup_failed": True}
+    url = f"/api/admin/calls/{cid}/diagnostics"
+    assert env.client.post(url, json=report, headers=_as(world["ben"])).status_code == 200
+    assert _get(env, cid, world["ann"])["audio_failed"] is False
+    assert env.client.post(url, json=report, headers=owner).status_code == 200
+    if not provider_first:
+        _end(env, cid, duration=20)
+    after = _get(env, cid, world["ann"])
+    assert after["status"] == "failed" and after["audio_failed"] and after["duration"] is None
+    assert after["answered_at"]
+    if provider_first:
+        assert after["ended_at"] == before["ended_at"]
+    count = len(env.redis.events("call_ended"))
+    env.client.post(url, json=report, headers=owner)
+    assert len(env.redis.events("call_ended")) == count
+    assert env.redis.events("call_ended")[-1]["audio_failed"] is True
+
+
 def test_a_decline_a_moment_after_a_colleague_answered_never_cuts_them_off(env, world):
     _ring(env, "wacid.9")
     assert env.client.post("/api/admin/calls/wacid.9/answer", json={"sdp": "v=0"},

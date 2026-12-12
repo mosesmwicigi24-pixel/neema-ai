@@ -11,6 +11,7 @@ import { callsApi, type CallAudioReport, type CallAudioReports } from "@/lib/api
 
 const STAGE: Record<string, string> = {
     connect_guard: "Answered, no audio after 20 seconds",
+    ended_before_audio: "Call ended before audio connected",
     ice_failed: "No network path could be opened",
     ice_lost: "Connected, then the path was lost",
     no_answer_sdp: "WhatsApp's answer never arrived",

@@ -454,7 +454,8 @@ async def on_terminate(redis, cid: str, duration, status, extra: dict | None = N
                 return False
         else:
             info = {"call_id": cid, "outcome": r.get("status"),
-                    "duration": r.get("duration") or duration,
+                    "duration": None if r.get("audio_failed") else r.get("duration") or duration,
+                    **({"audio_failed": True} if r.get("audio_failed") else {}),
                     "direction": r.get("direction"),
                     "agent_id": r.get("agent_id"),
                     "agent_name": r.get("agent_name")}
