@@ -323,32 +323,32 @@ def test_messenger_attachment_and_carousel_links_are_signed_for_meta(monkeypatch
 
 # ── 4. the live socket: every frame's media links signed at delivery ─────────
 
-def test_a_websocket_frame_reaches_the_dashboard_with_signed_links(monkeypatch):
-    from fastapi import FastAPI
+def test_websocket_frames_reach_the_dashboard_after_idle_and_close_on_redis_failure(monkeypatch):
+    from fastapi import FastAPI, WebSocketDisconnect
     from fastapi.testclient import TestClient
+    from redis.exceptions import ConnectionError
     from app.core import media_urls as mu
     from app.routers import websocket as ws
 
-    published = [
-        json.dumps({"type": "new_message", "conversationId": "c1",
-                    "mediaUrl": f"https://n.x/api/admin/media/{NAME}"}),
-        json.dumps({"type": "typing", "conversationId": "c1"}),
-    ]
+    message = json.dumps({"type": "new_message", "conversationId": "c1",
+                          "mediaUrl": f"https://n.x/api/admin/media/{NAME}"})
+    answer = json.dumps({"type": "outbound_answer", "call_id": "test", "sdp": "v=0"})
+    published = iter([None, message, None, answer])
 
     class PubSub:
         async def psubscribe(self, *_):
             return None
 
-        async def punsubscribe(self, *_):
-            return None
-
         async def aclose(self):
             return None
 
-        async def listen(self):
-            for p in published:
-                yield {"type": "pmessage", "data": p}
-            await asyncio.sleep(3600)
+        async def get_message(self, *, ignore_subscribe_messages, timeout):
+            assert ignore_subscribe_messages and timeout > 0
+            try:
+                payload = next(published)
+            except StopIteration:
+                raise ConnectionError("Redis unavailable") from None
+            return {"type": "pmessage", "data": payload} if payload else None
 
     class Redis:
         def pubsub(self):
@@ -363,9 +363,11 @@ def test_a_websocket_frame_reaches_the_dashboard_with_signed_links(monkeypatch):
     app.state.redis = Redis()
     with TestClient(app) as cl, cl.websocket_connect("/ws/a1?token=t") as sock:
         first = json.loads(sock.receive_text())
-        second = sock.receive_text()
+        assert sock.receive_text() == answer
+        with pytest.raises(WebSocketDisconnect) as closed:
+            sock.receive_text()
     assert mu.verify(NAME, *_qs(first["mediaUrl"]))
-    assert second == published[1]                     # a frame without media: byte-identical
+    assert closed.value.code == 1011
 
 
 def test_a_non_json_frame_is_relayed_as_is():

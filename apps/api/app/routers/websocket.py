@@ -1,5 +1,6 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 import redis.asyncio as aioredis
+from redis.exceptions import RedisError
 import asyncio
 import json
 import logging
@@ -56,40 +57,47 @@ async def websocket_endpoint(websocket: WebSocket, agent_id: str):
     await websocket.accept()
     redis: aioredis.Redis = websocket.app.state.redis
     pubsub = redis.pubsub()
-    await pubsub.psubscribe("ws:channel:*")
 
     async def listen_redis():
-        async for msg in pubsub.listen():
-            if msg["type"] == "pmessage":
-                frame = msg["data"]
-                # Media links are signed HERE, at delivery — the one relay every
-                # publisher goes through (core/media_urls). A signing failure
-                # must not end the feed: relay the frame as published, loudly.
-                try:
-                    frame = sign_ws_text(frame)
-                except Exception as exc:
-                    _log.warning("ws media signing failed — frame relayed unsigned: %s", exc)
-                # A ring skips the sockets of whoever is already on a call
-                # (services/call_log.ring_skip, owner 2026-11-15).
-                if not frame_is_for(frame if isinstance(frame, str) else frame.decode("utf-8", "replace"),
-                                    agent_id):
-                    continue
-                try:
-                    await websocket.send_text(frame)
-                except Exception:
-                    break
+        while True:
+            # PubSub.listen() uses the Redis client's command timeout. A timed
+            # read returns None when idle, leaving the subscription open.
+            msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=30.0)
+            if msg is None or msg["type"] != "pmessage":
+                continue
+            frame = msg["data"]
+            # A signing failure must not stop live delivery.
+            try:
+                frame = sign_ws_text(frame)
+            except Exception as exc:
+                _log.warning("ws media signing failed — frame relayed unsigned: %s", exc)
+            # A ring skips the sockets of whoever is already on a call.
+            if frame_is_for(frame if isinstance(frame, str) else frame.decode("utf-8", "replace"),
+                            agent_id):
+                await websocket.send_text(frame)
 
-    redis_task = asyncio.create_task(listen_redis())
-
-    try:
+    async def listen_client():
         while True:
             data = await websocket.receive_text()
             event = json.loads(data)
             if event.get("type") == "ping":
                 await websocket.send_text(json.dumps({"type": "pong"}))
+
+    tasks = []
+    try:
+        await pubsub.psubscribe("ws:channel:*")
+        tasks = [asyncio.create_task(listen_redis()), asyncio.create_task(listen_client())]
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
     except WebSocketDisconnect:
         pass
+    except RedisError as exc:
+        # Both the browser and the phones reconnect after a socket closes.
+        _log.warning("ws Redis feed failed: %s", exc)
+        await websocket.close(code=1011)
     finally:
-        redis_task.cancel()
-        await pubsub.punsubscribe("ws:channel:*")
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await pubsub.aclose()
