@@ -92,12 +92,26 @@ def test_proof_and_cart_are_sender_bound_and_replays_are_idempotent(env, monkeyp
             event = next(e for e in log["events"] if e["kind"] == "website_handoff")
             assert event["source_conversation_id"] == str(source.id)
             assert event["detail"] == row.reference and "hub_customer_id" not in event
+            # The hub's history for customer 177 (never the real hub in a test).
+            from app.core import hub_client
+            hub_orders = AsyncMock(return_value=[
+                {"hub_order_id": 692, "customer_id": 177, "order_number": "BH-1VXJ7IID",
+                 "status": "completed", "payment_status": "paid", "total": 4500.0,
+                 "currency_code": "KES", "created_at": "2026-12-11T09:30:00+00:00", "items": [{}]},
+                {"hub_order_id": 693, "customer_id": 178, "order_number": "BH-OTHER"}])
+            monkeypatch.setattr(hub_client, "fetch_customer_orders", hub_orders)
+            assert not [e for e in log["events"] if e["kind"] == "order"]
             monkeypatch.setattr(admin, "permissions_of",
                                 AsyncMock(return_value={"view_conversations", "view_orders"}))
             allowed = await admin.get_conversation_activity(str(wa.id), db, types.SimpleNamespace())
             linked = next(e for e in allowed["events"] if e["kind"] == "website_handoff")
             assert linked["detail"] == row.reference and linked["hub_customer_id"] == 177
             assert "hub_order_id" not in linked
+            hub_orders.assert_awaited_once_with(177)
+            placed = [e for e in allowed["events"] if e["kind"] == "order"]
+            assert [(e["id"], e["hub_order_id"], e["hub_order_number"]) for e in placed] == [
+                ("hub-ord-692", 692, "BH-1VXJ7IID")]
+            assert "BH-OTHER" not in str(allowed)
             assert "cassock" not in str(log) and two["proof"] not in str(log)
 
         assert not any("BHWEB-" in str(c) or "EQ-" in str(c) or "BH-WXYZ1234" in str(c)

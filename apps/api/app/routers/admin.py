@@ -1570,6 +1570,47 @@ def _call_label(r: dict) -> str:
     }.get(r.get("status") or "", "Call")
 
 
+async def _hub_customer_order_events(customer_ids: list[int], shown: set) -> list[dict]:
+    """Activity entries for the hub's orders of these verified customers, less
+    the hub order ids already `shown`. The hub being down, slow or odd leaves
+    the list short, never the ledger broken."""
+    from datetime import datetime
+    from app.core import hub_client
+    seen = {str(x) for x in shown}
+    out: list[dict] = []
+    for cid in customer_ids:
+        try:
+            rows = await hub_client.fetch_customer_orders(cid)
+        except Exception:
+            rows = None
+        for o in rows or []:
+            try:
+                oid = int(o.get("hub_order_id"))
+                if int(o.get("customer_id")) != int(cid) or str(oid) in seen:
+                    continue
+                seen.add(str(oid))
+                try:
+                    at = datetime.fromisoformat(str(o.get("created_at"))).isoformat()
+                except ValueError:
+                    at = None
+                n_items = len(o.get("items") or [])
+                total = o.get("total") if o.get("total") is not None else o.get("subtotal")
+                amount = (f" — {o.get('currency_code') or ''} {money.num(total)}".rstrip()
+                          if total is not None else "")
+                out.append({
+                    "id": f"hub-ord-{oid}", "kind": "order",
+                    "label": f"Order {o.get('status') or 'recorded'}"
+                             + (f" · {o['payment_status']}" if o.get("payment_status") else ""),
+                    "detail": f"{n_items} item{'s' if n_items != 1 else ''}{amount}",
+                    "at": at,
+                    "hub_order_id": oid,
+                    "hub_order_number": o.get("order_number"),
+                })
+            except Exception:
+                continue           # one odd row never costs the others
+    return out[:20]
+
+
 @router.get("/conversations/{conv_id}/activity")
 async def get_conversation_activity(
     conv_id: str,
@@ -1610,6 +1651,7 @@ async def get_conversation_activity(
 
     events: list[dict] = []
     website_events: list[dict] = []
+    hub_customers: list[int] = []      # verified against the hub, newest enquiry first
     if settings.web_handoff_enabled and conv.channel == "whatsapp" and wa_id and wa_id.isascii() and wa_id.isdigit():
         from app.services.web_handoff import linked_enquiries
         for enquiry in await linked_enquiries(db, wa_id):
@@ -1622,6 +1664,9 @@ async def get_conversation_activity(
                 "at": enquiry.verified_at.isoformat(),
                 "source_conversation_id": str(enquiry.source_id),
             })
+            if show_orders and enquiry.hub_customer_id \
+                    and enquiry.hub_customer_id not in hub_customers:
+                hub_customers.append(enquiry.hub_customer_id)
 
     # ── Pickups / escalations / releases ──────────────────────────────────────
     ACTION_LABEL = {
@@ -1723,6 +1768,16 @@ async def get_conversation_activity(
                 **({"hub_order_id": o.hub_order_id, "hub_order_number": o.hub_order_number}
                    if o.hub_order_id else {}),
             })
+
+    # ── Orders the hub holds for the customer an enquiry was verified as ──────
+    # An order placed in the hub (the shop, the website) has no local event, so
+    # the journey showed the enquiry and not the order that followed it. Each
+    # is its own entry beside the enquiry, once per hub order id; the hub
+    # decides what the colleague may open when they follow the link.
+    if show_orders and hub_customers:
+        events.extend(await _hub_customer_order_events(
+            hub_customers[:3],
+            {e["hub_order_id"] for e in events if e.get("hub_order_id")}))
 
     # ── The agent's own steps — every tool call of every turn ─────────────────
     # (owner's rule, 2026-08-19: the log must capture every activity of the
