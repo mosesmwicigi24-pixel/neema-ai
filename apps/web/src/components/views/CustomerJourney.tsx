@@ -46,7 +46,7 @@ export function ThreadPayments({ rows, partial }: { rows: PaymentEvidence[]; par
     return <div className={s.paymentStrip} data-paid={paid}>
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             <Icon size={16}/><span>{paid ? "Hub confirmed · " + rows[0].order : "Payment reported · " + hubStatus(rows[0])}
-                {partial && <small className="block text-[11px] font-normal">Partial list</small>}</span>
+                {partial && <small className="block text-[9px] font-normal">Partial list</small>}</span>
             <b>{expanded ? "Close" : "Review"}{rows.length > 1 && " (" + rows.length + ")"}</b><ChevronDown size={14}/>
         </button>
         {expanded && <div className={s.reviewList}>{rows.map((row, i) =>

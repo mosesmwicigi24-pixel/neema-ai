@@ -21,11 +21,11 @@ export function PrivateCommentReply({ reply, onOpenThread }: {
                     <span>Private Messenger reply</span>
                     <span aria-hidden="true" className="text-slate-500 group-open:rotate-180">⌄</span>
                 </summary>
-                <p className="text-[11px] font-medium text-slate-600">{statusLabel[reply.status]}</p>
+                <p className="text-[9px] font-medium text-slate-600">{statusLabel[reply.status]}</p>
                 <p className="my-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{reply.text}</p>
                 {reply.translation && (
                     <div className="my-2 border-t border-slate-200 pt-2 text-slate-700">
-                        <p className="text-[11px] font-medium">English translation</p>
+                        <p className="text-[9px] font-medium">English translation</p>
                         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{reply.translation}</p>
                     </div>
                 )}

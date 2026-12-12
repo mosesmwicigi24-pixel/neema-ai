@@ -16,17 +16,17 @@ export function TemplateBubble({ summary, badge, ai }: {
             <span>Template summary{summary.recipient && " · " + summary.recipient}</span>
         </div>
         {summary.order && <div className="pl-[23px] font-medium">{summary.order}</div>}
-        {lines ? <div className="grid grid-cols-[15px_minmax(0,1fr)] items-start gap-x-2 gap-y-1 text-[13px] leading-5">
+        {lines ? <div className="grid grid-cols-[15px_minmax(0,1fr)] items-start gap-x-2 gap-y-1 text-[11px] leading-5">
             <Wallet size={15} aria-hidden className="mt-0.5 opacity-80"/>
             <span>{lines[0]}</span>
             <Package size={15} aria-hidden className="mt-0.5 opacity-80"/>
             <span>{lines[1]}.</span>
-        </div> : summary.status && <p className="text-[13px] leading-relaxed">{summary.status}</p>}
+        </div> : summary.status && <p className="text-[11px] leading-relaxed">{summary.status}</p>}
         {summary.receipt && <a className="inline-flex items-center gap-2 rounded-lg bg-white/10 border border-current/30 px-2.5 min-h-10 font-semibold hover:underline"
             href={summary.receipt} target="_blank" rel="noopener noreferrer">
             <ReceiptText size={15} aria-hidden/>View receipt<ArrowUpRight size={14} aria-hidden className="ml-auto"/>
         </a>}
-        <div className="flex flex-wrap justify-between items-baseline gap-x-4 gap-y-1 border-t border-current/20 pt-1.5 text-[11px]">
+        <div className="flex flex-wrap justify-between items-baseline gap-x-4 gap-y-1 border-t border-current/20 pt-1.5 text-[9px]">
             <details className="min-w-0 open:w-full">
                 <summary className="cursor-pointer py-1">Saved details</summary>
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 py-1 leading-relaxed">

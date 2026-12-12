@@ -105,7 +105,7 @@ export function MobileHeader({
                             />
                         </svg>
                         {notificationCount > 0 && (
-                            <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center">
+                            <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[8px] font-semibold flex items-center justify-center">
                                 {notificationCount > 9 ? "9+" : notificationCount}
                             </span>
                         )}
@@ -191,14 +191,14 @@ export function MobileBottomNav({
                         </span>
                         <span
                             className={cn(
-                                "text-[10px] font-medium",
+                                "text-[8px] font-medium",
                                 isActive ? "text-amber-500" : "text-gray-400",
                             )}
                         >
                             {item.label}
                         </span>
                         {item.badge != null && (
-                            <span className={cn("absolute top-2 left-1/2 ml-2 bg-amber-500 text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5",
+                            <span className={cn("absolute top-2 left-1/2 ml-2 bg-amber-500 text-white text-[8px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5",
                                 workspaceLayout && sunrise.dockBadge)}>
                                 {item.badge}
                             </span>

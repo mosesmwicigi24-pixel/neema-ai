@@ -65,7 +65,7 @@ function MenuItem({
                 backgroundColor: "transparent",
                 color: danger ? "#ef4444" : "#4a5568",
                 cursor: "pointer",
-                fontSize: 12,
+                fontSize: 10,
                 fontWeight: 500,
                 fontFamily: "inherit",
                 textAlign: "left",
@@ -107,7 +107,7 @@ function NavTooltip({ label, children }: { label: string; children: React.ReactN
                         zIndex: 9999,
                         backgroundColor: "#1c2917",
                         color: "#f0f9ec",
-                        fontSize: 11,
+                        fontSize: 9,
                         fontWeight: 500,
                         padding: "5px 10px",
                         borderRadius: 8,
@@ -224,7 +224,7 @@ function AccountPopup({
                     </div>
                     <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{
-                            fontSize: 13,
+                            fontSize: 11,
                             fontWeight: 600,
                             color: "#1c2917",
                             overflow: "hidden",
@@ -235,7 +235,7 @@ function AccountPopup({
                             {session.user.name || "—"}
                         </div>
                         <div style={{
-                            fontSize: 11,
+                            fontSize: 9,
                             color: "#8a9e80",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
@@ -248,7 +248,7 @@ function AccountPopup({
                         <span style={{
                             display: "inline-block",
                             marginTop: 6,
-                            fontSize: 9,
+                            fontSize: 8,
                             fontWeight: 700,
                             textTransform: "uppercase",
                             letterSpacing: "0.08em",
@@ -305,7 +305,7 @@ function AccountPopup({
                                 </svg>
                             )}
                         </span>
-                        <span style={{ fontSize: 12, fontWeight: 500, color: "#4a5568" }}>
+                        <span style={{ fontSize: 10, fontWeight: 500, color: "#4a5568" }}>
                             {theme === "light" ? "Dark mode" : "Light mode"}
                         </span>
                     </div>
@@ -453,7 +453,7 @@ export function Sidebar({
                 {!collapsed && (
                     <div style={{ flex: 1, minWidth: 0, marginLeft: 6 }}>
                         <div style={{ fontWeight: 600, fontSize: calls ? 15 : 13, color: TEXT_LIGHT, lineHeight: 1 }}>{calls ? "Neema" : "Neema Agentic"}</div>
-                        <div style={{ fontSize: 10, fontWeight: 500, color: TEXT_MUTED, letterSpacing: calls ? 0 : "0.08em", textTransform: "uppercase", marginTop: 2 }}>{calls ? "Agentic · Admin Portal" : "Admin Portal"}</div>
+                        <div style={{ fontSize: 8, fontWeight: 500, color: TEXT_MUTED, letterSpacing: calls ? 0 : "0.08em", textTransform: "uppercase", marginTop: 2 }}>{calls ? "Agentic · Admin Portal" : "Admin Portal"}</div>
                     </div>
                 )}
 
@@ -533,7 +533,7 @@ export function Sidebar({
                                     position: "relative",
                                     transition: "background-color 0.15s",
                                     fontFamily: "inherit",
-                                    fontSize: 13,
+                                    fontSize: 11,
                                     fontWeight: isActive ? 600 : 500,
                                 }}
                                 onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = NAVY_HOVER; }}
@@ -553,7 +553,7 @@ export function Sidebar({
                                             <span style={{
                                                 marginLeft: "auto", flexShrink: 0,
                                                 backgroundColor: isActive ? "rgba(255,255,255,0.3)" : GOLD,
-                                                color: "#fff", fontSize: 10, fontWeight: 700,
+                                                color: "#fff", fontSize: 8, fontWeight: 700,
                                                 borderRadius: 999, minWidth: 18, height: 18,
                                                 display: "flex", alignItems: "center", justifyContent: "center",
                                                 padding: "0 4px",
@@ -680,14 +680,14 @@ export function Sidebar({
                         {/* Name + role */}
                         <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
                             <div style={{
-                                fontSize: 12, fontWeight: 600, color: TEXT_LIGHT,
+                                fontSize: 10, fontWeight: 600, color: TEXT_LIGHT,
                                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                                 lineHeight: 1.3,
                             }}>
                                 {session.user.name || "—"}
                             </div>
                             <div style={{
-                                fontSize: 10, color: TEXT_MUTED,
+                                fontSize: 8, color: TEXT_MUTED,
                                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                                 lineHeight: 1.3, marginTop: 1, textTransform: "capitalize",
                             }}>

@@ -263,14 +263,14 @@ export function OverviewView({
                         <div className="text-xs font-semibold text-[#9ccd65] uppercase tracking-wider">
                             Where Sales Come From
                         </div>
-                        <div className="text-[11px] text-[#9ccd65]">
+                        <div className="text-[9px] text-[#9ccd65]">
                             {attrib.totals.leads} attributed lead{attrib.totals.leads === 1 ? "" : "s"}
                         </div>
                     </div>
                     <div className="overflow-x-auto">
                         <table className="w-full text-xs">
                             <thead>
-                                <tr className="text-left text-[10px] uppercase tracking-wider text-[#9ccd65] border-b border-[#edf0ea]">
+                                <tr className="text-left text-[8px] uppercase tracking-wider text-[#9ccd65] border-b border-[#edf0ea]">
                                     <th className="py-1.5 pr-3 font-semibold">Source</th>
                                     <th className="py-1.5 pr-3 font-semibold">Post</th>
                                     <th className="py-1.5 pr-3 font-semibold text-right">Leads</th>
@@ -282,7 +282,7 @@ export function OverviewView({
                                 {attrib.sources.slice(0, 8).map((r, i) => (
                                     <tr key={`${r.source}-${r.post ?? i}`} className="border-b border-[#f5f7f2] last:border-0">
                                         <td className="py-2 pr-3 capitalize font-medium text-[#1c2917]">{r.source}</td>
-                                        <td className={`py-2 pr-3 text-[10px] text-[#64748b] max-w-[180px] truncate ${r.post_title ? "" : "font-mono"}`}
+                                        <td className={`py-2 pr-3 text-[8px] text-[#64748b] max-w-[180px] truncate ${r.post_title ? "" : "font-mono"}`}
                                             title={r.post ?? undefined}>
                                             {r.post_title ?? r.post ?? "—"}
                                         </td>
@@ -331,7 +331,7 @@ export function OverviewView({
                                         title={fmtCurrency(d.value)}
                                     />
                                 </div>
-                                <span className={`text-[10px] font-medium ${d.isToday ? "text-[#2c4e18]" : "text-[#9ccd65]"}`}>
+                                <span className={`text-[8px] font-medium ${d.isToday ? "text-[#2c4e18]" : "text-[#9ccd65]"}`}>
                                     {d.label}
                                 </span>
                             </div>
@@ -421,7 +421,7 @@ export function OverviewView({
                                             )}
                                         </p>
                                     </div>
-                                    <span className="text-[10px] text-[#9ccd65] flex-shrink-0">{timeAgo(entry.at)}</span>
+                                    <span className="text-[8px] text-[#9ccd65] flex-shrink-0">{timeAgo(entry.at)}</span>
                                 </div>
                             ))}
                         </div>
@@ -449,7 +449,7 @@ export function OverviewView({
                                                 style={{ width: `${(p.revenue / maxRev) * 100}%` }} />
                                         </div>
                                     </div>
-                                    <span className="text-[10px] text-[#9ccd65] flex-shrink-0 w-10 text-right">×{p.qty}</span>
+                                    <span className="text-[8px] text-[#9ccd65] flex-shrink-0 w-10 text-right">×{p.qty}</span>
                                 </div>
                             );
                         })}

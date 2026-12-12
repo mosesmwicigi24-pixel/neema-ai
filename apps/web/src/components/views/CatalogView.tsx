@@ -238,7 +238,7 @@ export function CatalogView({
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Search name, SKU or alias…"
                         className="w-full h-10 pl-9 pr-3 text-sm bg-white border border-[#cee6b2] rounded-xl text-[#16270c] placeholder-stone-300 focus:outline-none focus:ring-2 focus:ring-[#589b31] focus:border-transparent transition-all"
-                        style={{ fontSize: 16 }}
+                        style={{ fontSize: 14 }}
                     />
                 </div>
 
@@ -302,13 +302,13 @@ export function CatalogView({
                                         {item.name}
                                     </span>
                                     {item.in_stock ? (
-                                        <span className="flex-shrink-0 text-[10px] bg-emerald-50 text-emerald-600 border border-emerald-200 px-1.5 py-0.5 rounded font-semibold">
+                                        <span className="flex-shrink-0 text-[8px] bg-emerald-50 text-emerald-600 border border-emerald-200 px-1.5 py-0.5 rounded font-semibold">
                                             {typeof qty === "number"
                                                 ? `${qty} left`
                                                 : "IN"}
                                         </span>
                                     ) : (
-                                        <span className="flex-shrink-0 text-[10px] bg-red-50 text-red-500 border border-red-200 px-1.5 py-0.5 rounded font-semibold">
+                                        <span className="flex-shrink-0 text-[8px] bg-red-50 text-red-500 border border-red-200 px-1.5 py-0.5 rounded font-semibold">
                                             OUT
                                         </span>
                                     )}
@@ -326,7 +326,7 @@ export function CatalogView({
                                         : fmtCurrency(item.price)}
                                 </div>
                                 {(item.variants?.length ?? 0) > 0 && (
-                                    <div className="text-[10px] text-[#699a32] mt-0.5">
+                                    <div className="text-[8px] text-[#699a32] mt-0.5">
                                         {item.variants!.length} variants
                                     </div>
                                 )}
@@ -337,7 +337,7 @@ export function CatalogView({
                                             .map((a) => (
                                                 <span
                                                     key={a}
-                                                    className="text-[10px] text-[#699a32] bg-[#f3f9ec] border border-[#e6f3d8] px-1.5 py-0.5 rounded"
+                                                    className="text-[8px] text-[#699a32] bg-[#f3f9ec] border border-[#e6f3d8] px-1.5 py-0.5 rounded"
                                                 >
                                                     {a}
                                                 </span>
@@ -345,11 +345,11 @@ export function CatalogView({
                                     </div>
                                 )}
                                 <div className="flex items-center justify-between mt-2">
-                                    <span className="text-[10px] text-[#b5da8b] font-mono">
+                                    <span className="text-[8px] text-[#b5da8b] font-mono">
                                         {item.sku}
                                     </span>
                                     {item.hub_product_id != null && (
-                                        <span className="text-[10px] text-[#b5da8b] font-mono">
+                                        <span className="text-[8px] text-[#b5da8b] font-mono">
                                             #{item.hub_product_id}
                                         </span>
                                     )}

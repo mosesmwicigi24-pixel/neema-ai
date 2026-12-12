@@ -20,7 +20,7 @@ export function MessageKindCard({ view, isInbound }: { view: KindView; isInbound
         <div className="flex flex-col gap-1 min-w-[180px] max-w-[320px]" data-message-kind={view.title}>
             <div className="flex items-start gap-2">
                 <span className="text-base leading-5 flex-shrink-0 select-none" aria-hidden="true">{view.icon}</span>
-                <p className="text-[13px] font-semibold leading-5" style={{ color: isInbound ? t.ink : "inherit" }}>
+                <p className="text-[11px] font-semibold leading-5" style={{ color: isInbound ? t.ink : "inherit" }}>
                     {view.title}
                 </p>
             </div>
@@ -43,7 +43,7 @@ export function MessageKindCard({ view, isInbound }: { view: KindView; isInbound
                 </a>
             )}
             {view.details && (
-                <p className="pl-7 text-[10px] leading-snug" style={{ color: "#78716c" }}
+                <p className="pl-7 text-[8px] leading-snug" style={{ color: "#78716c" }}
                     title="What WhatsApp told us — for the team">
                     {view.details}
                 </p>
@@ -62,11 +62,11 @@ export function MessageKindPill({ view, at }: { view: KindView; at?: string | nu
             <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 px-3 py-1 rounded-full border max-w-[88%]"
                 style={{ backgroundColor: t.soft, borderColor: t.border }}>
                 <span className="text-xs select-none" aria-hidden="true">{view.icon}</span>
-                <span className="text-[11px] font-semibold" style={{ color: t.ink }}>{view.title}</span>
+                <span className="text-[9px] font-semibold" style={{ color: t.ink }}>{view.title}</span>
                 {view.lines.map((l, i) => (
-                    <span key={i} className="text-[10px]" style={{ color: "#57534e" }}>· {l}</span>
+                    <span key={i} className="text-[8px]" style={{ color: "#57534e" }}>· {l}</span>
                 ))}
-                {at && <span className="text-[10px] tabular-nums" style={{ color: "#78716c" }}>
+                {at && <span className="text-[8px] tabular-nums" style={{ color: "#78716c" }}>
                     · {new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
             </div>
             <div className="flex-1 h-px bg-stone-200" />

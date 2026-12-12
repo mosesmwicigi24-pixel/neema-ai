@@ -36,7 +36,7 @@
 .value {
     padding-right: 32px;
     overflow-wrap: anywhere;
-    font-size: 19px;
+    font-size: 17px;
     font-weight: 700;
     line-height: 1.25;
     font-variant-numeric: tabular-nums;
@@ -45,11 +45,11 @@
 .label {
     margin-top: 6px;
     color: #565c54;
-    font-size: 12px;
+    font-size: 10px;
 }
 
 .sub {
     margin-top: 2px;
     color: #646b61;
-    font-size: 12px;
+    font-size: 10px;
 }

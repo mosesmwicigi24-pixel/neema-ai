@@ -86,7 +86,7 @@ export function DealsView({ isMobile, onToast, onOpenConversation }: DealsViewPr
 
                 {/* ── Initiative queue ─────────────────────────────────────── */}
                 <div className="rounded-2xl bg-white border border-stone-200 p-4 mb-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8a9e80] mb-2">
+                    <div className="text-[9px] font-semibold uppercase tracking-wide text-[#8a9e80] mb-2">
                         Planned actions — Neema&apos;s next moves
                     </div>
                     {actions === null ? (
@@ -108,23 +108,23 @@ export function DealsView({ isMobile, onToast, onOpenConversation }: DealsViewPr
                                             <span className="font-normal text-[#64748b]"> · {a.kind === "customer_promise" ? "their timeline" : a.kind === "quote_follow_up" ? "after her quote" : "her promise"}</span>
                                         </div>
                                         {a.status === "needs_approval" && a.approval_reason && (
-                                            <div className="text-[11px] font-medium text-[#92400e] mt-0.5">Why: {a.approval_reason}</div>
+                                            <div className="text-[9px] font-medium text-[#92400e] mt-0.5">Why: {a.approval_reason}</div>
                                         )}
                                         <div className="text-xs text-[#475569] mt-0.5 line-clamp-2">{a.reason}</div>
                                         {a.draft && (
-                                            <div className="text-[11px] text-[#1c2917] mt-1 px-2 py-1.5 rounded-lg bg-white border border-stone-100 line-clamp-3">
+                                            <div className="text-[9px] text-[#1c2917] mt-1 px-2 py-1.5 rounded-lg bg-white border border-stone-100 line-clamp-3">
                                                 “{a.draft}”
                                             </div>
                                         )}
                                     </div>
                                     <div className="flex gap-1.5 flex-shrink-0">
                                         <button onClick={() => act(a.id, "approve")}
-                                                className="text-[11px] font-semibold px-3 py-1.5 rounded-lg text-white"
+                                                className="text-[9px] font-semibold px-3 py-1.5 rounded-lg text-white"
                                                 style={{ backgroundColor: "#589b31" }}>
                                             Send
                                         </button>
                                         <button onClick={() => act(a.id, "veto")}
-                                                className="text-[11px] font-semibold px-3 py-1.5 rounded-lg text-[#64748b] bg-stone-100 hover:bg-stone-200">
+                                                className="text-[9px] font-semibold px-3 py-1.5 rounded-lg text-[#64748b] bg-stone-100 hover:bg-stone-200">
                                             Veto
                                         </button>
                                     </div>
@@ -144,7 +144,7 @@ export function DealsView({ isMobile, onToast, onOpenConversation }: DealsViewPr
                                 <div className="flex items-center gap-2 px-1 mb-2">
                                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: stage.color }} />
                                     <span className="text-xs font-semibold text-[#1c2917]">{stage.label}</span>
-                                    <span className="text-[10px] text-[#8a9e80]">{col.length}</span>
+                                    <span className="text-[8px] text-[#8a9e80]">{col.length}</span>
                                 </div>
                                 <div className="flex flex-col gap-2">
                                     {col.map((d) => (
@@ -154,14 +154,14 @@ export function DealsView({ isMobile, onToast, onOpenConversation }: DealsViewPr
                                                         onClick={() => d.wa_id && onOpenConversation?.(d.wa_id)}>
                                                     {d.customer}
                                                 </button>
-                                                <span className="text-[10px] text-[#b5c9a8] flex-shrink-0">{timeAgo(d.updated_at)}</span>
+                                                <span className="text-[8px] text-[#b5c9a8] flex-shrink-0">{timeAgo(d.updated_at)}</span>
                                             </div>
-                                            {d.title && <div className="text-[11px] text-[#475569] mt-1 line-clamp-2">{d.title}</div>}
+                                            {d.title && <div className="text-[9px] text-[#475569] mt-1 line-clamp-2">{d.title}</div>}
                                             {d.blocking && (
-                                                <div className="text-[10px] text-[#b45309] mt-1.5 line-clamp-2">⛔ {d.blocking}</div>
+                                                <div className="text-[8px] text-[#b45309] mt-1.5 line-clamp-2">⛔ {d.blocking}</div>
                                             )}
                                             {d.next_action?.due_at && (
-                                                <div className="text-[10px] text-[#589b31] mt-1">
+                                                <div className="text-[8px] text-[#589b31] mt-1">
                                                     → {d.next_action.owner === "ai" ? "Neema" : "You"} · {fmtDue(d.next_action.due_at)}
                                                 </div>
                                             )}
@@ -170,31 +170,31 @@ export function DealsView({ isMobile, onToast, onOpenConversation }: DealsViewPr
                                                     <textarea value={guidanceDraft} rows={2}
                                                               onChange={(e) => setGuidanceDraft(e.target.value.slice(0, 400))}
                                                               placeholder='e.g. "No discount on this one"'
-                                                              className="w-full text-[11px] rounded-lg px-2 py-1.5 border border-stone-200 focus:outline-none" />
+                                                              className="w-full text-[9px] rounded-lg px-2 py-1.5 border border-stone-200 focus:outline-none" />
                                                     <div className="flex gap-1.5 mt-1">
                                                         <button onClick={() => { patchDeal(d.id, { guidance: guidanceDraft }, "Guidance saved — Neema obeys it now"); setEditing(null); }}
-                                                                className="text-[10px] font-semibold px-2.5 py-1 rounded-lg text-white" style={{ backgroundColor: "#1e293b" }}>Save</button>
+                                                                className="text-[8px] font-semibold px-2.5 py-1 rounded-lg text-white" style={{ backgroundColor: "#1e293b" }}>Save</button>
                                                         <button onClick={() => setEditing(null)}
-                                                                className="text-[10px] px-2 py-1 text-[#64748b]">Cancel</button>
+                                                                className="text-[8px] px-2 py-1 text-[#64748b]">Cancel</button>
                                                     </div>
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center gap-2 mt-2">
                                                     <button onClick={() => { setEditing(d.id); setGuidanceDraft(d.guidance || ""); }}
                                                             title={d.guidance || "Set guidance Neema must obey for this deal"}
-                                                            className="text-[10px] px-2 py-1 rounded-lg bg-stone-50 hover:bg-stone-100 text-[#64748b]">
+                                                            className="text-[8px] px-2 py-1 rounded-lg bg-stone-50 hover:bg-stone-100 text-[#64748b]">
                                                         {d.guidance ? "📌 Guidance" : "＋ Guidance"}
                                                     </button>
                                                     <button onClick={() => patchDeal(d.id, { status: "won", stage: "won" }, "Marked won 🎉")}
-                                                            className="text-[10px] px-2 py-1 rounded-lg bg-[#e9f6df] hover:bg-[#def0d0] text-[#427425]">Won</button>
+                                                            className="text-[8px] px-2 py-1 rounded-lg bg-[#e9f6df] hover:bg-[#def0d0] text-[#427425]">Won</button>
                                                     <button onClick={() => patchDeal(d.id, { status: "lost", stage: "lost" }, "Marked lost")}
-                                                            className="text-[10px] px-2 py-1 rounded-lg bg-stone-50 hover:bg-stone-100 text-[#94a3b8]">Lost</button>
+                                                            className="text-[8px] px-2 py-1 rounded-lg bg-stone-50 hover:bg-stone-100 text-[#94a3b8]">Lost</button>
                                                 </div>
                                             )}
                                         </div>
                                     ))}
                                     {col.length === 0 && (
-                                        <div className="text-[11px] text-stone-300 text-center py-4">—</div>
+                                        <div className="text-[9px] text-stone-300 text-center py-4">—</div>
                                     )}
                                 </div>
                             </div>
