@@ -44,14 +44,19 @@ export function dispatchPriority(row: PaymentEvidence) {
     return row.fulfillment === "Ready" ? 0 : 1;
 }
 
+export function hubRecordHref(record: "order" | "customer", id: number | null | undefined) {
+    if (!id || !Number.isSafeInteger(id) || id < 1) return null;
+    const hub = process.env.NEXT_PUBLIC_HUB_URL ?? "https://hub.bethanyhouse.co.ke";
+    const path = record === "order" ? "/handoff/orders/" : "/admin/sales/customers/";
+    return hub.replace(/\/$/, "") + path + id;
+}
+
 // Hub's till and order receipt both print order_number. Route by the verified
 // numeric ID, never by customer text, an external payment ref or a public token.
 export function hubOrderHref(row: PaymentEvidence) {
     const verified = row.order ? !row.review_state && row.order.trim()
         : row.reference?.trim() && (row.review_state === "awaiting" || row.review_state === "partial" || closedReport(row));
-    if (!verified || !row.hub_id || !Number.isSafeInteger(row.hub_id) || row.hub_id < 1) return null;
-    const hub = process.env.NEXT_PUBLIC_HUB_URL ?? "https://hub.bethanyhouse.co.ke";
-    return hub.replace(/\/$/, "") + "/handoff/orders/" + row.hub_id;
+    return verified ? hubRecordHref("order", row.hub_id) : null;
 }
 
 export function hubReceiptHref(row: PaymentEvidence) {

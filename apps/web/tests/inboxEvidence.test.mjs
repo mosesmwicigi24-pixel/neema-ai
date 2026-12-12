@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEvidence, hubReceiptHref, hubOrderHref } from "../src/lib/inboxEvidence.ts";
+import { splitEvidence, hubReceiptHref, hubOrderHref, hubRecordHref } from "../src/lib/inboxEvidence.ts";
 
 const claim = {person:"one", reference:"BH-42", at:"2026-12-08T08:00:00Z"};
 const paid = {person:"one", order:"BH-42", at:"2026-12-08T09:00:00Z"};
@@ -76,4 +76,14 @@ test("verified pending orders open in Hub without implying a receipt", () => {
     for (const row of [{...claim,hub_id:42}, {...claim,hub_id:42,review_state:"unavailable"},
         {...claim,review_state:"partial"}, {hub_id:42,review_state:"awaiting"}])
         assert.equal(hubOrderHref(row),null);
+});
+
+test("activity links go only to the exact known Hub record", () => {
+    const base = (process.env.NEXT_PUBLIC_HUB_URL ?? "https://hub.bethanyhouse.co.ke").replace(/\/$/, "");
+    assert.equal(hubRecordHref("customer", 177), base + "/admin/sales/customers/177");
+    assert.equal(hubRecordHref("order", 731), base + "/handoff/orders/731");
+    for (const invalid of [null, undefined, -1, 1.2, "177", "177#v=token"]) {
+        assert.equal(hubRecordHref("customer", invalid), null);
+        assert.equal(hubRecordHref("order", invalid), null);
+    }
 });
