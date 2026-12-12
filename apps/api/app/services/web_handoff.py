@@ -166,7 +166,7 @@ async def sync_one(db, client) -> bool:
         if row.hub_lead_id is None:
             response = await client.post(
                 settings.hub_api_url.rstrip("/") + "/api/v1/storefront/leads",
-                headers={"X-Storefront-Key": settings.hub_storefront_key},
+                headers={"X-Storefront-Key": settings.hub_storefront_key} if settings.hub_storefront_key else {},
                 json={"client_request_id": row.reference, "intent": "other",
                       "customer": {"phone": row.expected_phone}, "message": refs},
             )
@@ -192,7 +192,7 @@ async def sync_one(db, client) -> bool:
 async def hub_sync_loop():
     async with httpx.AsyncClient(timeout=6.0) as client:
         while True:
-            if settings.hub_storefront_key and settings.hub_api_url:
+            if settings.web_handoff_enabled and settings.hub_api_url:
                 try:
                     for _ in range(8):
                         async with AsyncSessionLocal() as db:
