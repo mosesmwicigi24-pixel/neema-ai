@@ -29,14 +29,6 @@ struct OverviewBody: View {
     /// How much larger than the design size the user's text is.
     private var fontScale: CGFloat { UIFontMetrics.default.scaledValue(for: 100) / 100 }
 
-    // The web's STAT_COLORS, by accent. By day exactly the web's hexes
-    // (#589b31 #427425 #2a48a2 #bcc13e #4d66b3); by night the theme's lifted hues.
-    private var accentGreen: Color { c.gold }
-    private var accentEmerald: Color { c.gold2 }
-    private var accentBlue: Color { c.blue }
-    private var accentOrange: Color { c.amber }
-    private var accentViolet: Color { c.isDark ? c.indigo : Palette.indigo500 }
-
     var body: some View {
         // "4m ago" in the feed and today's bar follow the clock: re-read every minute on screen.
         TimelineView(.periodic(from: .now, by: 60)) { ctx in
@@ -95,12 +87,12 @@ struct OverviewBody: View {
     /// The web's grid-cols-2 sm:grid-cols-3 — one a row when a large font would leave two cards no room for their figures.
     private func statGrid(_ s: Headline, loading: Bool) -> some View {
         let cards: [StatCardData] = [
-            StatCardData(label: "Open Conversations", value: String(s.openConvs), sub: "\(s.humanConvs) with agents", icon: OverviewIcons.chat, accent: accentGreen),
-            StatCardData(label: "Active Agents", value: String(s.activeAgents), sub: "of \(s.totalAgents) total", icon: OverviewIcons.team, accent: accentEmerald),
-            StatCardData(label: "Total Revenue", value: Fmt.currency(s.revenue), sub: "\(s.totalOrders) orders", icon: OverviewIcons.money, accent: accentGreen),
-            StatCardData(label: "Pending Orders", value: String(s.pendingOrders), sub: "Awaiting confirmation", icon: OverviewIcons.box, accent: accentOrange),
-            StatCardData(label: "Neema's conversations", value: String(s.aiConvs), sub: "Fully automated", icon: OverviewIcons.robot, accent: accentBlue),
-            StatCardData(label: "Catalog Items", value: String(s.totalItems), sub: "\(s.inStockItems) in stock", icon: OverviewIcons.box, accent: accentViolet),
+            StatCardData(label: "Open Conversations", value: String(s.openConvs), sub: "\(s.humanConvs) with agents", icon: OverviewIcons.chat, tone: .blue),
+            StatCardData(label: "Active Agents", value: String(s.activeAgents), sub: "of \(s.totalAgents) total", icon: OverviewIcons.team, tone: .grey),
+            StatCardData(label: "Total Revenue", value: Fmt.currency(s.revenue), sub: "\(s.totalOrders) orders", icon: OverviewIcons.money, tone: .coral),
+            StatCardData(label: "Pending Orders", value: String(s.pendingOrders), sub: "Awaiting confirmation", icon: OverviewIcons.box, tone: .yellow),
+            StatCardData(label: "Neema's conversations", value: String(s.aiConvs), sub: "Fully automated", icon: OverviewIcons.robot, tone: .blue),
+            StatCardData(label: "Catalog Items", value: String(s.totalItems), sub: "\(s.inStockItems) in stock", icon: OverviewIcons.box, tone: .grey),
         ]
         let cols = gridColumns(width: inner, max: wide ? 3 : 2, fontScale: fontScale)
         let rows = stride(from: 0, to: cards.count, by: cols).map { Array(cards[$0..<min($0 + cols, cards.count)]) }
@@ -158,50 +150,62 @@ struct OverviewBody: View {
 /// The web's #2c4e18 (totals, today, top-product revenue); the bright moss by night.
 private func strong(_ c: NeemaColors) -> Color { c.isDark ? c.gold2 : Palette.moss800 }
 
+/// One soft card's pale fill and deep ink (the web's cardColor / iconColor).
+struct StatTone {
+    let fill: Color
+    let ink: Color
+    static let blue = StatTone(fill: Color(hex: 0xEFF6FF), ink: Color(hex: 0x1D4ED8))
+    static let grey = StatTone(fill: Color(hex: 0xF2F3F2), ink: Color(hex: 0x565C54))
+    static let coral = StatTone(fill: Color(hex: 0xFFF4EF), ink: Color(hex: 0xB23514))
+    static let yellow = StatTone(fill: Color(hex: 0xFEF9C3), ink: Color(hex: 0x713F12))
+}
+
 struct StatCardData: Identifiable {
     let label: String
     let value: String
     let sub: String
     let icon: String
-    let accent: Color
+    let tone: StatTone
     var id: String { label }
 }
 
-/// The web's StatCard: accent strip, tinted icon tile, value (or a pulsing placeholder).
+/// The web's StatCard (#453): a soft tinted tile, the icon in a white chip at the top right, the figure in the card's ink.
 struct StatCard: View {
     let data: StatCardData
     let loading: Bool
-    @Environment(\.neema) private var c
     @State private var pulse = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(data.accent).frame(height: 2)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        ZStack(alignment: .topTrailing) {
             VStack(alignment: .leading, spacing: 0) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(data.accent.opacity(0.10))
-                    SVGStrokeIcon(d: data.icon, size: 20, width: 1.8).foregroundColor(data.accent)
-                }
-                .frame(width: 36, height: 36)
-                .padding(.bottom, 10)
                 if loading {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(c.bg3)
-                        .frame(width: 56, height: 26).padding(.vertical, 2)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.black.opacity(0.10))
+                        .frame(width: 56, height: 24).padding(.vertical, 2)
                         .opacity(pulse ? 1 : 0.4)
                         .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true } }
                 } else {
                     // The whole figure, always: it shrinks to fit rather than "KES 98,7…".
-                    BigNumber(text: data.value, color: c.text, max: 24)
+                    BigNumber(text: data.value, color: data.tone.ink, max: 19).padding(.trailing, 32)
                 }
-                Text(data.label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(data.accent).lineLimit(2).padding(.top, 2)
-                Text(data.sub).font(NeemaFont.manrope(12)).foregroundColor(c.muted).lineLimit(2).padding(.top, 2)
+                Text(data.label).font(NeemaFont.manrope(12)).foregroundColor(Color(hex: 0x565C54)).lineLimit(2).padding(.top, 6)
+                Text(data.sub).font(NeemaFont.manrope(12)).foregroundColor(Color(hex: 0x646B61)).lineLimit(2).padding(.top, 2)
             }
-            .padding(14)
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.60)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.60))
+                SVGStrokeIcon(d: data.icon, size: 20, width: 1.8).foregroundColor(data.tone.ink)
+            }
+            .frame(width: 32, height: 32)
+            .padding(12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(c.bg2))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(c.hairline))
+        .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity, alignment: .topLeading)
+        .background(shape.fill(data.tone.fill))
+        .clipShape(shape)
+        .overlay(shape.stroke(Color.white.opacity(0.70)))
     }
 }
 
