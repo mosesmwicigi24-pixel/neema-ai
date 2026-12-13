@@ -122,7 +122,7 @@ final class NeemaUITests: XCTestCase {
         // The full-screen thread on a phone: the header's actions and the messages.
         XCTAssertTrue(app.buttons["Call on WhatsApp"].waitForExistence(timeout: 15))
         XCTAssertTrue(text("Can you deliver to Nyeri by Friday?").waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Back"].exists)
+        XCTAssertTrue(app.buttons["Back to inbox"].exists)
     }
 
     /// A deep link that arrived signed out (`neema://?open=254712345678`, a notification tap) is kept and
@@ -131,7 +131,7 @@ final class NeemaUITests: XCTestCase {
         signIn()
         XCTAssertTrue(app.buttons["Call on WhatsApp"].waitForExistence(timeout: 20), "the deep link did not open the thread")
         XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Back"].exists)
+        XCTAssertTrue(app.buttons["Back to inbox"].exists)
     }
 
     // MARK: Sign-out
