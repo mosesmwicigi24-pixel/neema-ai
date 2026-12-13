@@ -50,6 +50,8 @@ import ke.co.bethanyhouse.neema.core.ui.components.Avatar
 import ke.co.bethanyhouse.neema.core.ui.theme.Neema
 import ke.co.bethanyhouse.neema.core.util.Fmt
 import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerPanel
+import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerJourney
+import ke.co.bethanyhouse.neema.feature.conversations.customer.ThreadPayments
 import kotlinx.coroutines.launch
 import ke.co.bethanyhouse.neema.core.ui.theme.Palette
 
@@ -214,7 +216,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
             // The activity log's rail and the customer panel dock only while the
             // thread keeps its room; the log docks open only if it still does.
             if (roomy && active != null) {
-                if (panes.activityDocks) ActivityPane(thread.activity, thread.activityOpen, panes.activityWidth.dp) { vm.setActivityOpen(it) }
+                if (panes.activityDocks) ActivityPane(dash, active, thread.activity, thread.activityOpen, panes.activityWidth.dp, onOpenChat = { vm.select(it) }) { vm.setActivityOpen(it) }
                 else SideRail("Activity", count = thread.activity.size) { activitySheet = true; vm.setActivityOpen(true) }
                 if (customerOpen) {
                     VerticalDivider(color = hairline())
@@ -224,6 +226,9 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                         onOpenIdentity = vm::openIdentity,
                         onNameChange = vm::renameCustomer,
                         modifier = Modifier.width(panes.customerWidth.dp).fillMaxHeight(),
+                        // The profile's Activity button (#455): the Activity column beside the conversation.
+                        onActivity = { if (panes.activityDocks) vm.setActivityOpen(!thread.activityOpen) else { activitySheet = true; vm.setActivityOpen(true) } },
+                        activityOpen = thread.activityOpen,
                     )
                 } else SideRail("Customer", flipArrow = true) { customerOpen = true }
             }
@@ -248,8 +253,9 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                 )
             }
             SideSheet(activitySheet, panes.activityWidth.coerceAtLeast(300).dp, "Activity log", onDismiss = { activitySheet = false; vm.setActivityOpen(false) }) {
-                Text("ACTIVITY LOG", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Palette.Sage300, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                ActivityList(thread.activity, Modifier.fillMaxSize())
+                CustomerJourney(dash, active, onClose = { activitySheet = false; vm.setActivityOpen(false) },
+                    onOpenChat = { activitySheet = false; vm.setActivityOpen(false); vm.select(it) },
+                    modifier = Modifier.fillMaxSize(), closeLabel = "Back to chat")
             }
         }
     } }
@@ -275,8 +281,9 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
     }
     if (!wide && activitySheet && active != null) {
         ModalBottomSheet(onDismissRequest = { activitySheet = false; vm.setActivityOpen(false) }) {
-            Text("ACTIVITY LOG", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Palette.Sage300, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            ActivityList(thread.activity, Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 560.dp))
+            CustomerJourney(dash, active, onClose = { activitySheet = false; vm.setActivityOpen(false) },
+                onOpenChat = { activitySheet = false; vm.setActivityOpen(false); vm.select(it) },
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f), closeLabel = "Back to chat")
         }
     }
 
@@ -442,6 +449,8 @@ private fun ThreadPane(
             modifier = if (edgeToEdge) Modifier.statusBarsPadding() else Modifier,
         )
         HorizontalDivider(color = hairline())
+        // Read-only Hub payment evidence for this chat (#439/#446): a report or a confirmed order.
+        ThreadPayments(dash, conv)
         ThreadMessages(
             convId = conv.id, channel = conv.channel,
             messages = thread.messages[conv.id] ?: emptyList(),
@@ -571,69 +580,17 @@ private fun SideRail(label: String, count: Int = 0, flipArrow: Boolean = false, 
     }
 }
 
-/** Activity Log — collapsible side pane (wide). */
+/** Activity — the collapsible column beside the conversation (wide, #455): the customer journey. */
 @Composable
-private fun ActivityPane(events: List<ActivityEvent>, open: Boolean, width: androidx.compose.ui.unit.Dp, setOpen: (Boolean) -> Unit) {
+private fun ActivityPane(
+    dash: DashboardViewModel, conv: Conversation, events: List<ActivityEvent>, open: Boolean, width: androidx.compose.ui.unit.Dp,
+    onOpenChat: (String) -> Unit, setOpen: (Boolean) -> Unit,
+) {
     if (!open) { SideRail("Activity", events.size) { setOpen(true) }; return }
-    Column(Modifier.width(width).fillMaxHeight().background(Neema.colors.bg2)) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("ACTIVITY LOG", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Palette.Sage300, modifier = Modifier.weight(1f))
-            IconButton(onClick = { setOpen(false) }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Collapse activity log", tint = Palette.Sage300)
-            }
-        }
-        HorizontalDivider(color = hairline())
-        ActivityList(events, Modifier.weight(1f).fillMaxWidth())
-    }
-}
-
-private val DOT_COLOR = mapOf(
-    "escalated" to (Palette.Amber100 to Palette.Amber300),
-    "flag" to (Palette.Red100 to Palette.Red300),
-    "intercept" to (Palette.Purple100 to Palette.Purple300),
-    "release" to (Palette.Blue100 to Palette.Blue300),
-    "transfer" to (Palette.Indigo100 to Palette.Indigo300),
-    "approve_draft" to (Palette.Green100 to Palette.Green300),
-    "pause" to (Palette.Stone200 to Palette.Stone400),
-    "checkin_planned" to (Palette.Sky100 to Palette.Sky300),
-    "checkin_sent" to (Palette.Sky200 to Palette.Sky400),
-    "checkin_vetoed" to (Palette.Stone100 to Palette.Stone300),
-    "checkin_failed" to (Palette.Red100 to Palette.Red300),
-    "deal" to (Palette.Emerald100 to Palette.Emerald300),
-    "promise" to (Palette.Amber100 to Palette.Amber300),
-    "order" to (Palette.Green100 to Palette.Green400),
-    "call" to (Palette.Teal100 to Palette.Teal300),
-    "tool" to (Palette.Lime50 to Palette.Lime300),
-)
-
-/** The person-scoped journey: pickups, check-ins, deals, orders and calls. */
-@Composable
-private fun ActivityList(events: List<ActivityEvent>, modifier: Modifier) {
-    if (events.isEmpty()) {
-        Box(modifier.padding(16.dp), contentAlignment = Alignment.Center) {
-            Text(
-                "No activity yet — pickups, check-ins, deals, orders and calls will appear here as the journey unfolds.",
-                fontSize = 11.sp, color = Palette.Stone300, textAlign = TextAlign.Center, lineHeight = 16.sp,
-            )
-        }
-        return
-    }
-    LazyColumn(modifier, contentPadding = PaddingValues(12.dp)) {
-        itemsIndexed(events, key = { _, e -> e.id }) { i, e ->
-            val (fill, ring) = DOT_COLOR[e.kind] ?: (Palette.Stone100 to Palette.Stone300)
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                Box(Modifier.width(14.dp).fillMaxHeight()) {
-                    if (i < events.size - 1) Box(Modifier.padding(start = 6.5.dp, top = 16.dp).width(1.dp).fillMaxHeight().background(if (Neema.colors.isDark) Neema.colors.border else Palette.Stone100))
-                    Box(Modifier.padding(top = 2.dp).size(14.dp).clip(CircleShape).background(fill).border(1.dp, ring, CircleShape))
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.padding(bottom = 12.dp)) {
-                    Text(e.label, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp)
-                    e.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 10.sp, color = Palette.SageDetail, lineHeight = 14.sp, modifier = Modifier.padding(top = 2.dp)) }
-                    Text(Fmt.timeAgo(e.at), fontSize = 10.sp, color = Palette.Stone400, modifier = Modifier.padding(top = 2.dp))
-                }
-            }
-        }
+    Row(Modifier.width(width).fillMaxHeight()) {
+        CustomerJourney(dash, conv, onClose = { setOpen(false) }, onOpenChat = onOpenChat,
+            modifier = Modifier.weight(1f).fillMaxHeight(), closeLabel = "Close activity")
+        VerticalDivider(color = hairline())
     }
 }
 

@@ -13,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -54,8 +56,8 @@ import ke.co.bethanyhouse.neema.core.ui.theme.Palette
  *  - [hideHeader]: the phone layout shows its own sheet header
  * Orders come from dash.orders; toasts go through dash.toast().
  *
- * The panel scrolls on its own; the made-to-order card and Quick Actions stay
- * pinned under the scroll, as on the web. It fills whatever [modifier] gives
+ * The panel scrolls on its own; the made-to-order card stays pinned under the
+ * scroll, as on the web (Quick Actions left the panel in #459). It fills whatever [modifier] gives
  * it — a ~320dp side pane on tablets, a sheet or page on phones.
  */
 @Composable
@@ -67,6 +69,9 @@ fun CustomerPanel(
     onNameChange: (waId: String, newName: String) -> Unit,
     modifier: Modifier = Modifier,
     hideHeader: Boolean = false,
+    /** Beside the thread (tablet): the header's Activity button opens / closes the Activity column. */
+    onActivity: (() -> Unit)? = null,
+    activityOpen: Boolean = false,
 ) {
     val c = Neema.colors
     val me by dash.me.collectAsState()
@@ -77,9 +82,13 @@ fun CustomerPanel(
     // admin-only — shown exactly to whom PUT /settings/pipeline-stages admits
     // (superuser or the admin role), so nobody gets an editor that 403s.
     val isAdmin = remember(me, agents, session) { canEditPipelineStages(dash) }
+    // Orders, money and Hub history only for a viewer who may see conversations AND orders (#441).
+    val access by dash.access.collectAsState()
+    val canSeeOrders = access.can(ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_CONVERSATIONS) &&
+        access.can(ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_ORDERS)
 
     Column(modifier.fillMaxSize().background(c.bg2)) {
-        if (!hideHeader) PanelHeader(onClose)
+        if (!hideHeader) PanelHeader(onClose, onActivity, activityOpen)
         val vm: CustomerViewModel = viewModel(key = "customer:${conversation.id}") { CustomerViewModel(dash, conversation) }
         // The web reloads the profile when the thread's row changes (new message, rename).
         LaunchedEffect(vm, conversation) { vm.sync(conversation) }
@@ -94,6 +103,7 @@ fun CustomerPanel(
             canReply = true,
             canProduce = true,
             isAdmin = isAdmin,
+            canSeeOrders = canSeeOrders,
             onOpenIdentity = onOpenIdentity,
             onNameChange = onNameChange,
         )
@@ -115,11 +125,27 @@ internal fun canEditPipelineStages(dash: DashboardViewModel): Boolean {
     return a.isSuperuser || a.role == "admin"
 }
 
+/** The profile column's heading (#455): "Profile", the Activity toggle, and collapse. */
 @Composable
-private fun PanelHeader(onClose: () -> Unit) {
+private fun PanelHeader(onClose: () -> Unit, onActivity: (() -> Unit)?, activityOpen: Boolean) {
     val c = Neema.colors
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("CUSTOMER", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, color = c.text, modifier = Modifier.weight(1f))
+        Icon(Icons.Outlined.Person, null, tint = Sunrise.ink, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Profile", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink, modifier = Modifier.weight(1f))
+        if (onActivity != null) {
+            Row(
+                Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (activityOpen) Sunrise.subtle else Color.Transparent)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (activityOpen) "Close activity" else "Open activity", onClick = onActivity)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Timeline, null, tint = Sunrise.teal, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Activity", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
+            }
+        }
         IconButton(onClick = onClose) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Collapse sidebar", tint = c.muted)
         }
@@ -144,6 +170,7 @@ private fun ColumnScope.PanelBody(
     canReply: Boolean,
     canProduce: Boolean,
     isAdmin: Boolean,
+    canSeeOrders: Boolean,
     onOpenIdentity: (String, String) -> Unit,
     onNameChange: (String, String) -> Unit,
 ) {
@@ -161,15 +188,17 @@ private fun ColumnScope.PanelBody(
 
     // Prefer the hub history served on the profile (POS, web AND WhatsApp); fall
     // back to the local WhatsApp orders only when the profile has none.
-    val orders = remember(p.orders, allOrders, conversation.waId) {
-        p.orders ?: allOrders.filter { it.waId == conversation.waId || it.contactPhone == conversation.waId }.map { it.toPanel() }
+    val showOrders = showOrders(canSeeOrders, p)
+    val orders = remember(p.orders, allOrders, conversation.waId, showOrders) {
+        if (!showOrders) emptyList()
+        else p.orders ?: allOrders.filter { it.waId == conversation.waId || it.contactPhone == conversation.waId }.map { it.toPanel() }
     }
     // Lifetime spend is the hub's; the client sum is only a fallback.
     val totalSpent = p.totalSpent.takeIf { it != 0.0 } ?: orders.sumOf { it.amount }
     val lastOrder = orders.maxByOrNull { Fmt.millis(it.createdIso) ?: 0L }
-    val ctx = PanelCtx(p, orders, totalSpent, lastOrder, customStages, canEdit, canReply, isAdmin)
+    val ctx = PanelCtx(p, orders, totalSpent, lastOrder, customStages, canEdit, canReply, isAdmin, showOrders)
 
-    // The web pins the made-to-order card and Quick Actions under the scroll. On a
+    // The web pins the made-to-order card under the scroll. On a
     // short pane (a landscape tablet, a small sheet) that pair would leave almost no
     // room to scroll, so there the card rides at the top of the scroll instead.
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -193,13 +222,14 @@ private fun ColumnScope.PanelBody(
                         when (tab) {
                             CustomerTab.Profile -> ProfileTab(vm, ctx, onNameChange, onOpenIdentity)
                             CustomerTab.Insights -> InsightsTab(ctx)
-                            CustomerTab.Activity -> ActivityTab(ctx)
+                            // The journey lives in the Activity panel beside the thread (#455/#459):
+                            // the panel no longer repeats it as a tab.
+                            CustomerTab.Activity -> Unit
                         }
                     }
                 }
             }
             if (pinEnquiry) EnquiryCard(vm, canProduce, inline = false)
-            QuickActions(vm, ctx)
         }
     }
 }
@@ -449,13 +479,15 @@ private fun QuickStats(ctx: PanelCtx) {
     val c = Neema.colors
     val convs = ctx.profile.channels.sumOf { it.conversationCount }.takeIf { it > 0 } ?: 1
     Row(Modifier.fillMaxWidth().background(c.bg2).height(IntrinsicSize.Min)) {
-        listOf("Orders" to "${ctx.orderCount}", "Spent" to Fmt.currency(ctx.totalSpent), "Convs" to "$convs")
-            .forEachIndexed { i, (label, value) ->
+        // Without order access only the conversation count is shown (#441).
+        val stats = (if (ctx.showOrders) listOf("Orders" to "${ctx.orderCount}", "Spent" to Fmt.currency(ctx.totalSpent)) else emptyList()) +
+            ("Convs" to "$convs")
+        stats.forEachIndexed { i, (label, value) ->
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(label, fontSize = 10.sp, color = c.textMid)
                 }
-                if (i < 2) VerticalDivider(color = c.hairline)
+                if (i < stats.size - 1) VerticalDivider(color = c.hairline)
             }
     }
 }
@@ -464,7 +496,8 @@ private fun QuickStats(ctx: PanelCtx) {
 private fun Tabs(active: CustomerTab, onSelect: (CustomerTab) -> Unit) {
     val c = Neema.colors
     Row(Modifier.fillMaxWidth().background(c.bg2)) {
-        CustomerTab.entries.forEach { t ->
+        // Profile and Insights: Activity has its own panel beside the conversation.
+        CustomerTab.entries.filter { it != CustomerTab.Activity }.forEach { t ->
             val on = t == active
             Column(
                 Modifier.weight(1f).clickable(onClickLabel = t.label) { onSelect(t) },
@@ -526,29 +559,6 @@ private fun EnquiryCard(vm: CustomerViewModel, canProduce: Boolean, inline: Bool
         }
     }
     if (inline) HorizontalDivider(color = c.hairline)
-}
-
-@Composable
-private fun QuickActions(vm: CustomerViewModel, ctx: PanelCtx) {
-    if (!ctx.canEdit) return
-    val c = Neema.colors
-    // A stage move in flight: an impatient second tap on Advance must not skip a stage.
-    val busy by vm.stageBusy.collectAsState()
-    HorizontalDivider(color = c.hairline)
-    Column(Modifier.fillMaxWidth().background(c.bg2).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text("QUICK ACTIONS", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = c.textMid,
-            modifier = Modifier.padding(bottom = 8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TintButton("✓ Mark Won", Palette.Emerald700.themed(), { vm.setStage("won") }, Modifier.weight(1f), enabled = !busy)
-            TintButton("✕ Mark Lost", Palette.Red600.themed(), { vm.setStage("lost") }, Modifier.weight(1f), enabled = !busy)
-        }
-        Spacer(Modifier.height(6.dp))
-        NeutralButton("→ Advance Stage", {
-            // Next along the forward path (custom stages included); Lost re-opens at Won, as on the web.
-            val next = nextStage(ctx.stage, ctx.customStages)
-            if (next != ctx.stage) vm.setStage(next)
-        }, Modifier.fillMaxWidth(), enabled = !busy)
-    }
 }
 
 /**
