@@ -14,8 +14,8 @@ import java.util.Locale
 // CustomerFacts, SalesSummary), as pure data so it is testable on its own
 // (ThreadFactsTest). Namespaced so the inbox list's own port never collides.
 
-/** Who is answering, in one word: You / a first name / Neema / Unassigned / Paused. */
-internal data class Handling(val label: String, val mine: Boolean, val assigned: Boolean)
+// `Handling` (who is answering: You / a first name / Neema / Unassigned /
+// Paused) is shared with the inbox list — see Sunrise.kt.
 
 /** A Facebook comment's private Messenger reply (admin.py `private_reply`), as the staff see it. */
 internal data class PrivateReply(

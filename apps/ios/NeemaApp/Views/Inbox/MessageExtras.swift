@@ -7,15 +7,15 @@ import NeemaCore
 // Facebook comment's private Messenger reply (views/PrivateCommentReply.tsx).
 // The words come from NeemaCore's MessageKinds / ThreadFacts; these only draw.
 
-private struct ToneLook { let ink: Color; let soft: Color; let border: Color }
+private struct ExtraTone { let ink: Color; let soft: Color; let border: Color }
 
-private func toneLook(_ t: KindTone) -> ToneLook {
+private func toneLook(_ t: KindTone) -> ExtraTone {
     switch t {
-    case .neutral: return ToneLook(ink: Color(hex: 0x1C2917), soft: Color(hex: 0xF5F7F2), border: Color(hex: 0xE2E8E0))
-    case .info: return ToneLook(ink: Color(hex: 0x1C2917), soft: Color(hex: 0xF2F7EE), border: Color(hex: 0xD7ECD9))
-    case .good: return ToneLook(ink: Color(hex: 0x128C4B), soft: Color(hex: 0xE7F6EC), border: Color(hex: 0xB7E4C7))
-    case .warn: return ToneLook(ink: Color(hex: 0xA15C00), soft: Color(hex: 0xFFF6E5), border: Color(hex: 0xF3D9A4))
-    case .muted: return ToneLook(ink: Color(hex: 0x57534E), soft: Color(hex: 0xF5F5F4), border: Color(hex: 0xE7E5E4))
+    case .neutral: return ExtraTone(ink: Color(hex: 0x1C2917), soft: Color(hex: 0xF5F7F2), border: Color(hex: 0xE2E8E0))
+    case .info: return ExtraTone(ink: Color(hex: 0x1C2917), soft: Color(hex: 0xF2F7EE), border: Color(hex: 0xD7ECD9))
+    case .good: return ExtraTone(ink: Color(hex: 0x128C4B), soft: Color(hex: 0xE7F6EC), border: Color(hex: 0xB7E4C7))
+    case .warn: return ExtraTone(ink: Color(hex: 0xA15C00), soft: Color(hex: 0xFFF6E5), border: Color(hex: 0xF3D9A4))
+    case .muted: return ExtraTone(ink: Color(hex: 0x57534E), soft: Color(hex: 0xF5F5F4), border: Color(hex: 0xE7E5E4))
     }
 }
 

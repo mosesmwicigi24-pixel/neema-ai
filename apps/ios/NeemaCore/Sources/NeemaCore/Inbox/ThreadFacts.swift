@@ -5,12 +5,8 @@ import Foundation
 // CustomerFacts, SalesSummary), as pure data (Android's ThreadFacts.kt),
 // tested in ThreadFactsTests. Namespaced so the inbox list's own port never collides.
 
-/// Who is answering, in one word: You / a first name / Neema / Unassigned / Paused.
-public struct Handling: Equatable, Sendable {
-    public let label: String
-    public let mine: Bool
-    public let assigned: Bool
-}
+// `Handling` (who is answering: You / a first name / Neema / Unassigned /
+// Paused) is shared with the inbox list — see Sunrise.swift.
 
 /// A Facebook comment's private Messenger reply (admin.py `private_reply`), as the staff see it.
 public struct PrivateReply: Equatable, Hashable, Sendable {
