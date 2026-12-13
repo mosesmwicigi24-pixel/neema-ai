@@ -58,6 +58,8 @@ internal sealed interface TRow { val key: String }
 /** A WhatsApp call where it happened: the pill, and its summary card when there is one. */
 @Immutable internal data class TCall(val msg: ThreadMsg, override val key: String = msg.id) : TRow
 @Immutable internal data class TNote(val msg: ThreadMsg, override val key: String = msg.id) : TRow
+/** Something that HAPPENED in the chat (a number change, a call-permission tap, a photo album notice): a centred line. */
+@Immutable internal data class TKind(val msg: ThreadMsg, val view: KindView, override val key: String = msg.id) : TRow
 @Immutable internal data class TBubble(val msg: ThreadMsg, val album: List<ThreadMsg>?, override val key: String = msg.id) : TRow
 
 /** Escalation-style events sort just after the inbound message that caused them. */
@@ -104,7 +106,8 @@ internal fun buildThreadRows(sorted: List<ThreadMsg>, unreadSnap: Int): List<TRo
         run = mutableListOf()
     }
     for (m in sorted) {
-        val isImg = !m.isSystem && !m.isNote && m.mediaType == "image" && m.mediaUrl != null
+        // A sticker is never part of a photo album.
+        val isImg = !m.isSystem && !m.isNote && m.mediaType == "image" && m.mediaUrl != null && m.meta?.kind != "sticker"
         val prev = run.lastOrNull()
         if (isImg && (prev == null || (prev.direction == m.direction && prev.sender == m.sender))) run += m
         else { flush(); if (isImg) run += m }
@@ -138,7 +141,8 @@ internal fun buildThreadRows(sorted: List<ThreadMsg>, unreadSnap: Int): List<TRo
                 }
             }
             msg.isNote -> TNote(msg)
-            else -> TBubble(msg, album?.second)
+            else -> msg.meta?.let { MessageKinds.viewForRow(msg.text, msg.mediaType, it, msg.direction) }
+                ?.takeIf { it.centred }?.let { TKind(msg, it) } ?: TBubble(msg, album?.second)
         }
         if (showDivider && unreadSnap > 0) rows += TNewDivider(unreadSnap)
         if (row is TBubble) postHeadFor[msg.id]?.let { rows += TPostHead(it, "post-${msg.id}") }
@@ -164,6 +168,10 @@ internal class ThreadCallbacks(
     val onEditFailed: (String) -> Unit = {},
     /** A call card's "Use as reply": the AI's follow-up into the composer (never sent by itself). */
     val onUseAsReply: (String) -> Unit = {},
+    /** A comment card whose stored picture expired (or never came): the post's picture now. */
+    val fetchPostMedia: suspend (String, String?) -> PostMedia? = { _, _ -> null },
+    /** A private reply's "Open Messenger thread". */
+    val onOpenMessenger: (String) -> Unit = {},
 )
 
 @Composable
@@ -187,6 +195,8 @@ internal fun ThreadMessages(
 ) {
     val sorted = remember(messages) { sortThread(messages) }
     val rows = remember(sorted, unreadSnap) { buildThreadRows(sorted, unreadSnap).asReversed() }
+    // A private reply shows once: under our public reply when loaded, else under the comment.
+    val replyAnchors = remember(sorted) { ThreadFacts.privateReplyAnchors(sorted.mapNotNull { m -> m.privateReply?.let { m to it } }) }
     // Newest at the bottom (reverseLayout): prepending older pages never moves the reader.
     // Saveable per thread: a reader scrolled back through history keeps their place across rotation.
     val state: LazyListState = androidx.compose.runtime.saveable.rememberSaveable(convId, saver = LazyListState.Saver) { LazyListState() }
@@ -224,7 +234,7 @@ internal fun ThreadMessages(
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top),
             ) {
                 items(rows, key = { it.key }, contentType = { it::class }) { row ->
-                    ThreadRowView(row, channel, recovered, brokenVideos, cb)
+                    ThreadRowView(row, channel, recovered, brokenVideos, cb, replyAnchors)
                 }
                 if (hasMore) item(key = "older") {
                     Box(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.Center) {
@@ -243,14 +253,14 @@ internal fun ThreadMessages(
 }
 
 @Composable
-private fun ThreadRowView(row: TRow, channel: String?, recovered: Map<String, String>, brokenVideos: Set<String>, cb: ThreadCallbacks) {
+private fun ThreadRowView(row: TRow, channel: String?, recovered: Map<String, String>, brokenVideos: Set<String>, cb: ThreadCallbacks, replyAnchors: Map<String, String> = emptyMap()) {
     when (row) {
         is TNewDivider -> DividerPill(
             "${row.n} new ${if (row.n == 1) "message" else "messages"}",
             line = Palette.Moss700.copy(alpha = 0.3f), bg = Palette.Willow100, fg = Palette.Moss700,
         )
         is TPostHead -> Box(Modifier.fillMaxWidth(0.8f).padding(top = 8.dp)) {
-            CommentContextCard(row.ctx, true, channel, "Your post — their comments below", cb.onView, cb.fetchVideo)
+            CommentContextCard(row.ctx, true, channel, "Your post — their comments below", cb.onView, cb.fetchVideo, cb.fetchPostMedia)
         }
         is TEscalated -> Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val t = tint(Palette.Amber50, Palette.Amber700, Palette.Amber200)
@@ -313,7 +323,8 @@ private fun ThreadRowView(row: TRow, channel: String?, recovered: Map<String, St
                 if (row.msg.sendState == "failed") FailedLine(row.msg, Palette.Red700, cb, Modifier.padding(top = 4.dp))
             }
         }
-        is TBubble -> MessageBubble(row.msg, row.album, channel, recovered, brokenVideos, cb)
+        is TBubble -> MessageBubble(row.msg, row.album, channel, recovered, brokenVideos, cb, replyAnchors)
+        is TKind -> MessageKindPill(row.view, row.msg.createdAt)
         is TCall -> ThreadCallEvent(row.msg, cb.onUseAsReply)
     }
 }
@@ -364,7 +375,7 @@ private fun DividerPill(text: String, line: Color, bg: Color, fg: Color, border:
 // ═══════════════════════════ Message bubble ═══════════════════════════
 
 @Composable
-private fun MessageBubble(msg: ThreadMsg, album: List<ThreadMsg>?, channel: String?, recovered: Map<String, String>, brokenVideos: Set<String>, cb: ThreadCallbacks) {
+private fun MessageBubble(msg: ThreadMsg, album: List<ThreadMsg>?, channel: String?, recovered: Map<String, String>, brokenVideos: Set<String>, cb: ThreadCallbacks, replyAnchors: Map<String, String> = emptyMap()) {
     val inbound = msg.inbound
     val c = Neema.colors
     val bg = when {
@@ -417,6 +428,7 @@ private fun MessageBubble(msg: ThreadMsg, album: List<ThreadMsg>?, channel: Stri
                 }
                 msg.replyTo?.let { QuoteStrip(it, inbound, fg) }
                 BubbleBody(msg, mediaUrl, album, channel, inbound, fg, brokenVideos, cb)
+                msg.privateReply?.takeIf { replyAnchors[it.commentId] == msg.id }?.let { PrivateCommentReplyCard(it, cb.onOpenMessenger) }
                 // Reading glass: the English under a foreign message (both directions).
                 if (!msg.translation.isNullOrBlank()) {
                     val tc = when { inbound -> Palette.Stone500; msg.sender == "ai" -> Color.White.copy(alpha = 0.7f); else -> Palette.BubbleInk.copy(alpha = 0.7f) }
@@ -491,7 +503,7 @@ private fun FailedLine(msg: ThreadMsg, color: Color, cb: ThreadCallbacks, modifi
 @Composable
 private fun QuoteStrip(q: QuotedRef, inbound: Boolean, fg: Color) {
     val img = if (q.mediaType == "image" && q.mediaUrl != null) q.mediaUrl else null
-    val raw = q.text?.trim().orEmpty()
+    val raw = MessageKinds.templatePreview(q.text, if (q.sender == "ai" || q.sender == "human_agent") "outbound" else "inbound")?.trim().orEmpty()
     val text = when {
         raw.isNotEmpty() && raw != "[image]" -> raw
         img != null -> "📷 Photo"
@@ -545,14 +557,17 @@ private fun BubbleBody(
         // A media message whose URL never landed: say what was sent, offer to fetch it back.
         val kind = when (mt) { "video" -> "video"; "image" -> "image"; else -> null }
         if (kind != null && mu == null) { MediaFallback(kind, msg.id, inbound, cb.onRecover) { }; return }
-        if (raw.isBlank()) {
-            Text(
-                "Message can't be displayed (unsupported type) — ask them to resend as text.",
-                fontSize = 12.sp, lineHeight = 19.5.sp, fontStyle = FontStyle.Italic, color = Palette.Stone400,
-            )
-            return
-        }
+        // A non-plain message drawn as what it IS (a location, a contact, a
+        // reaction, a cart …); a type WhatsApp won't show us — or an old empty /
+        // warning row — as a calm card that names it. Never a bare warning.
+        MessageKinds.viewForRow(raw, mt, msg.meta, msg.direction)?.let { MessageKindCard(it, inbound); return }
+        // An unprompted outbound (a follow-up, a template, a reminder) says so
+        // under its text, with Meta's delivery status when one was reported.
+        val summary = MessageKinds.templateSummary(raw, msg.direction)
+        val badge = if (!inbound) MessageKinds.outreachBadge(msg.meta, summary != null) else null
+        if (summary != null) { TemplateBubble(summary, badge, msg.sender == "ai"); return }
         Text(rememberWa(raw, link), fontSize = 12.sp, lineHeight = 19.5.sp)
+        badge?.let { OutreachLine(it, msg.sender == "ai") }
         return
     }
     when {
@@ -664,119 +679,6 @@ internal fun threadControls(conv: Conversation, perms: InboxPerms): ThreadContro
         locked = ownedByOther && !perms.isSuper,
         askHandover = ownedByOther && !perms.isSuper && perms.canHandle,
         answerHandover = mode == "human" && conv.handoverRequest != null && (isOwner || perms.isSuper),
-    )
-}
-
-internal data class HeaderAction(
-    val label: String,
-    val emoji: String,
-    val busyKey: String? = null,
-    /** The web Btn variant: primary (amber) vs secondary. */
-    val primary: Boolean = false,
-    /** Phone: the one state-changing action kept one tap away beside the badges. */
-    val pin: Boolean = primary,
-    val danger: Boolean = false,
-    val onClick: () -> Unit,
-)
-
-@Composable
-internal fun ThreadHeader(
-    conv: Conversation,
-    siblings: List<Conversation>,
-    perms: InboxPerms,
-    convBusy: String,
-    wide: Boolean,
-    actions: List<HeaderAction>,
-    menu: List<Pair<String, () -> Unit>>,
-    locked: String?,
-    /** Beside other panes with room to spare: every action inline (icon-only ones in the top row). */
-    roomy: Boolean = true,
-    showBack: Boolean,
-    onBack: () -> Unit,
-    canCall: Boolean,
-    onCall: () -> Unit,
-    onProfile: (() -> Unit)?,
-    onSwitch: (Conversation) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val c = Neema.colors
-    val name = inboxName(conv)
-    val inline = wide && roomy
-    Column(Modifier.fillMaxWidth().background(c.bg2).then(modifier).padding(horizontal = 8.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (showBack) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.muted) }
-            else Spacer(Modifier.width(8.dp))
-            Avatar(name, conv.avatarUrl, size = 32.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // A Meta thread has no wa_id (its key is a PSID): no empty second line under the name.
-                inboxHandle(conv).takeIf { it.isNotBlank() }?.let { h ->
-                    Text(h, fontSize = 12.sp, color = Palette.Sage300, fontFamily = if (isWebVisitor(conv.waId)) null else NeemaMono, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            // A roomy tablet thread: the icon-only actions (transfer, note, clear)
-            // sit up here with the call and profile buttons, so the badge row
-            // below never wraps into a second line of buttons.
-            if (inline) actions.filter { it.label.isEmpty() }.forEach { a ->
-                Box(Modifier.padding(horizontal = 2.dp)) { HeaderButton(a, convBusy, compact = true) }
-            }
-            if (canCall) IconButton(onClick = onCall) { Icon(Icons.Filled.Call, "Call on WhatsApp", tint = ChannelColors.WhatsApp) }
-            if (onProfile != null) IconButton(onClick = onProfile) { Icon(Icons.Filled.Person, "View customer profile", tint = Palette.Moss700) }
-            var open by remember { mutableStateOf(false) }
-            val items = (if (inline) emptyList() else actions.filterNot { it.pin }.map { a -> "${a.emoji} ${a.label}" to a.onClick }) + menu
-            if (items.isNotEmpty()) Box {
-                IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "More", tint = c.muted) }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    items.forEach { (label, act) ->
-                        DropdownMenuItem(text = { Text(label, fontSize = 14.sp) }, onClick = { open = false; act() })
-                    }
-                }
-            }
-        }
-        Row(Modifier.padding(start = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        FlowRowCompat(Modifier.weight(1f)) {
-            InterceptBadge(conv.interceptMode)
-            // The web shows "→ agent" only on large screens (hidden lg:block).
-            if (wide && conv.assignedAgentId != null && conv.assignedAgentName != null) {
-                Text("→ ${conv.assignedAgentName}", fontSize = 12.sp, color = Palette.Sage300)
-            }
-            if (locked != null) {
-                Text(
-                    "🔒 $locked", fontSize = 12.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.Stone400,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(if (Neema.colors.isDark) Neema.colors.bg3 else Palette.Stone100).padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
-            // The same person on other channels: one tap switches the thread.
-            if (siblings.size > 1) siblings.forEach { s ->
-                val st = channelStyle(s.channel)
-                val open = s.id == conv.id
-                Text(
-                    CH_SHORT[s.channel] ?: st.label, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                    color = if (open) Color.White else ink(st.color), maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (open) st.color else st.color.copy(alpha = if (c.isDark) 0.16f else 0.08f))
-                        .border(1.dp, if (open) st.color else st.color.copy(alpha = if (c.isDark) 0.45f else 0.2f), RoundedCornerShape(4.dp))
-                        .clickable(enabled = !open, onClickLabel = "Open the ${st.label} thread") { onSwitch(s) }.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-            if (inline) actions.filter { it.label.isNotEmpty() }.forEach { HeaderButton(it, convBusy, compact = false) }
-        }
-        // Phone / a narrow thread: the one state-changing action stays one tap away, beside the badges.
-        if (!inline) actions.firstOrNull { it.pin }?.let { a -> Spacer(Modifier.width(8.dp)); HeaderButton(a, convBusy, compact = true) }
-        }
-    }
-}
-
-@Composable
-private fun HeaderButton(a: HeaderAction, convBusy: String, @Suppress("UNUSED_PARAMETER") compact: Boolean) {
-    WebBtn(
-        label = a.label.ifEmpty { null }, lead = a.emoji,
-        variant = when { a.primary -> BtnVariant.Primary; a.danger -> BtnVariant.Danger; else -> BtnVariant.Secondary },
-        // Exactly-once: while one control is in flight every control that changes state waits.
-        enabled = a.busyKey == null || convBusy.isEmpty(),
-        busy = a.busyKey != null && convBusy == a.busyKey,
-        onClick = a.onClick,
     )
 }
 

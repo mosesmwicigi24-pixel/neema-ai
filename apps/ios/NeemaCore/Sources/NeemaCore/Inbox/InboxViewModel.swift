@@ -771,6 +771,41 @@ public final class InboxViewModel {
         useAsReply(p.text)
     }
 
+    /// A private reply's "Open Messenger thread": that conversation, revealed in the list and opened.
+    public func openMessenger(_ id: String) {
+        launch { [weak self] in
+            guard let self = self else { return }
+            do {
+                let row: Conversation
+                if let hit = self.inbox.value.cache[id] { row = hit } else { row = Inbox.normalized(try await self.inboxApi.get(id: id)) }
+                guard row.channel == "messenger" else { throw CancellationError() }
+                if self.inbox.value.cache[id] == nil { self.reveal([row]) }
+                self.select(id)
+            } catch {
+                self.toast("Could not open the Messenger conversation.", .error)
+            }
+        }
+    }
+
+    /// The thread on the platform itself (the comment, the Instagram post, the Page inbox).
+    public func openOnPlatform(_ id: String, open: @escaping (URL) -> Void) {
+        launch { [weak self] in
+            guard let self = self else { return }
+            let link: String?
+            do { link = try await self.inboxApi.directLink(id: id) } catch {
+                self.toast("Could not open it on the platform. Please try again.", .error); return
+            }
+            if let l = link, l.hasPrefix("https://"), let url = URL(string: l) { open(url) }
+            else { self.toast("There is no direct link for this conversation.", .warning) }
+        }
+    }
+
+    /// The header's lead score and verified money (crm.py conversation_glance).
+    public func glance(_ id: String) async throws -> CustomerGlance? { try await inboxApi.glance(id: id) }
+
+    /// A picture of a post that works now (the stored one is a Meta link that expires).
+    public func postMedia(_ postId: String, channel: String?) async -> PostMedia? { try? await inboxApi.postMedia(postId: postId, channel: channel) }
+
     /// Jump to the same person's conversation on another channel.
     public func openIdentity(channel: String, externalId: String) {
         func matches(_ c: Conversation) -> Bool { c.channel == channel && (c.externalId == externalId || c.waId == externalId) }
@@ -1056,6 +1091,19 @@ public final class InboxViewModel {
         case "new_message", "message":
             guard let msg = Inbox.wsMessage(of: e) else { return }
             setMsgs(active) { Inbox.appendWs($0, msg) }
+        // A verified edit of our Facebook reply (services/facebook_reply_edits): the
+        // bubble takes the new words; its old translation no longer applies.
+        case "message_edited":
+            guard let id = e["id"]?.content, case .string(let text)? = e["text"] else { return }
+            if !(thread.value.messages[active] ?? []).contains(where: { $0.id == id }) { return }
+            setMsgs(active) { existing in
+                existing.map { x in
+                    guard x.id == id else { return x }
+                    var m = x
+                    m.text = text; m.translation = nil; m.translatedFrom = nil
+                    return m
+                }
+            }
         case "translations":
             guard let items = e["items"]?.arrayValue?.compactMap({ $0.objectValue }) else { return }
             var byId: [String: [String: JSONValue]] = [:]

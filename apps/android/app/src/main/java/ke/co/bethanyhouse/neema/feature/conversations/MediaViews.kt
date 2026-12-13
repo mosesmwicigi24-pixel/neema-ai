@@ -5,6 +5,7 @@ import ke.co.bethanyhouse.neema.core.ui.components.WebModalDim
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -29,6 +30,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -295,37 +298,52 @@ internal fun DocumentTile(url: String, name: String, inbound: Boolean) {
     }
 }
 
-/** WhatsApp-style album: ≥2 consecutive photos from one side in one collage bubble. */
+/**
+ * WhatsApp-style album: ≥2 consecutive photos from one side in one collage
+ * bubble. The collage shapes are the owner's (AlbumLayout.kt): a pair, one
+ * tall with two stacked, a staggered mosaic. Every tile is its own photo.
+ */
 @Composable
 internal fun AlbumGrid(items: List<AlbumItem>, onOpen: (Int) -> Unit) {
-    val n = items.size
-    val shown = items.take(4)
-    val extra = n - 4
-    Column(Modifier.width(256.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        var i = 0
-        if (n == 3) {
-            // 3 photos: the big one on top.
-            AlbumCell(shown[0], 0, false, extra, Modifier.fillMaxWidth().height(160.dp), onOpen)
-            i = 1
-        }
-        while (i < shown.size) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (j in i until minOf(i + 2, shown.size)) {
-                    AlbumCell(shown[j], j, j == 3 && extra > 0, extra, Modifier.weight(1f).height(128.dp), onOpen)
+    val layout = albumLayout(items.size)
+    val gap = 4.dp
+    val row = ALBUM_ROW_DP.dp
+    BoxWithConstraints(Modifier.widthIn(max = 256.dp).fillMaxWidth().height(row * layout.rows + gap * (layout.rows - 1).coerceAtLeast(0))) {
+        val col = (maxWidth - gap) / 2
+        layout.cells.forEachIndexed { tile, c ->
+            val it = items[c.index]
+            val last = tile == layout.cells.lastIndex
+            val x = if (c.column == 2) col + gap else 0.dp
+            val w = if (c.column == 0) maxWidth else col
+            Box(
+                Modifier.offset(x = x, y = (row + gap) * (c.rowFrom - 1)).size(w, row * c.rowSpan + gap * (c.rowSpan - 1))
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClickLabel = "Open photo ${c.index + 1} of ${items.size}") { onOpen(c.index) },
+            ) {
+                AsyncImage(model = it.src, contentDescription = it.caption ?: "photo ${c.index + 1}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (last && layout.extra > 0) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                    Text("+${layout.extra}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            i += 2
         }
     }
 }
 
-@Composable
-private fun AlbumCell(it: AlbumItem, index: Int, more: Boolean, extra: Int, modifier: Modifier, onOpen: (Int) -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(8.dp)).clickable { onOpen(index) }) {
-        AsyncImage(model = it.src, contentDescription = it.caption ?: "photo ${index + 1}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        if (more) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-            Text("+$extra", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+/** One read per post however many of its comments are on screen; a failure is not remembered. */
+internal object PostMediaCache {
+    private val hits = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<PostMedia?>>()
+
+    suspend fun get(postId: String, channel: String?, fetch: suspend (String, String?) -> PostMedia?): PostMedia? {
+        val key = "${channel ?: "facebook"}:$postId"
+        val mine = kotlinx.coroutines.CompletableDeferred<PostMedia?>()
+        val existing = hits.putIfAbsent(key, mine)
+        if (existing != null) return existing.await()
+        val got = try { fetch(postId, channel) } catch (e: kotlinx.coroutines.CancellationException) {
+            hits.remove(key); mine.complete(null); throw e
+        } catch (_: Exception) { null }
+        if (got == null) hits.remove(key)
+        mine.complete(got)
+        return got
     }
 }
 
@@ -338,17 +356,36 @@ private fun AlbumCell(it: AlbumItem, index: Int, more: Boolean, extra: Int, modi
 internal fun CommentContextCard(
     ctx: PostContext, inbound: Boolean, channel: String?, heading: String?,
     onView: (Viewer) -> Unit, fetchVideo: suspend (postId: String, channel: String?) -> String?,
+    fetchPostMedia: suspend (postId: String, channel: String?) -> PostMedia? = { _, _ -> null },
 ) {
     val title = ctx.title?.trim().orEmpty().ifEmpty { "a post" }
-    val permalink = ctx.permalink.orEmpty()
-    val thumb = ctx.thumb.orEmpty()
     val postId = ctx.postId.orEmpty()
+    // The picture stored with the comment is a signed Meta link, and it
+    // expires (owner, 2026-12-04): when there is none, or the stored one no
+    // longer loads, the post is read again for one that works now.
+    var fresh by remember(postId) { mutableStateOf<PostMedia?>(null) }
+    /** idle → loading → done: one refetch per card. */
+    var refetch by remember(postId) { mutableStateOf("idle") }
+    val scope = rememberCoroutineScope()
+    val refreshPicture: () -> Unit = {
+        if (postId.isNotEmpty() && refetch == "idle") {
+            refetch = "loading"
+            scope.launch {
+                fresh = PostMediaCache.get(postId, channel, fetchPostMedia)
+                refetch = "done"
+            }
+        }
+    }
+    val permalink = ctx.permalink ?: fresh?.permalink.orEmpty()
+    val thumb = fresh?.thumb ?: ctx.thumb.orEmpty()
+    val mediaType = ctx.mediaType ?: fresh?.mediaType?.takeIf { it.isNotEmpty() }
     // Unknown media_type (old rows) → still try to play; the endpoint 404s for a photo.
-    val maybeVideo = ctx.hasVideo == true || ctx.mediaType == "video" || ctx.mediaType == null
+    val maybeVideo = ctx.hasVideo == true || fresh?.hasVideo == true || mediaType == "video" || mediaType == null
     var loading by remember { mutableStateOf(false) }
     var thumbOk by remember(thumb) { mutableStateOf(true) }
+    // No picture came with the comment at all: ask for one straight away.
+    LaunchedEffect(ctx.thumb, postId) { if (ctx.thumb.isNullOrEmpty()) refreshPicture() }
     val uri = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
     val open: () -> Unit = {
         if (!loading) scope.launch {
             if (postId.isNotEmpty() && maybeVideo) {
@@ -382,14 +419,32 @@ internal fun CommentContextCard(
                 Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).clickable(onClick = open),
                 contentAlignment = Alignment.Center,
             ) {
-                AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop, onError = { thumbOk = false }, modifier = Modifier.fillMaxSize())
+                AsyncImage(
+                    model = thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                    // The stored link has expired: fetch a fresh one once. A fresh one
+                    // that fails too is a post with no picture.
+                    onError = { thumbOk = false; if (fresh == null) refreshPicture() },
+                )
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
                 PlayBadge(loading, maybeVideo)
             }
+        } else if (refetch == "loading") {
+            Box(
+                Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.05f))
+                    .semantics { contentDescription = "Loading the post's picture" },
+                contentAlignment = Alignment.Center,
+            ) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.Moss700) }
         } else if (postId.isNotEmpty() && maybeVideo) {
-            TextButton(onClick = open, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                if (loading) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp)); Text("Play reel", fontSize = 11.sp)
+            // No picture to show, but a reel can still be played here.
+            Row(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(if (inbound) (if (dark) Color.Transparent else Color.White) else Color.White.copy(alpha = 0.2f))
+                    .then(if (inbound) Modifier.border(1.dp, if (dark) ke.co.bethanyhouse.neema.core.ui.theme.Neema.colors.border else Palette.SageRing, RoundedCornerShape(50)) else Modifier)
+                    .clickable(onClick = open).padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val c = if (inbound) InboundTint else Color.White
+                Text(if (loading) "Opening…" else "▶ Play the video here", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = c)
             }
         }
         if (permalink.isNotEmpty()) {
@@ -424,9 +479,26 @@ internal fun ViewerDialog(viewer: Viewer, onClose: () -> Unit, onVideoError: (St
                 is Viewer.Album -> {
                     val pager = rememberPagerState(initialPage = viewer.start.coerceIn(0, (viewer.items.size - 1).coerceAtLeast(0))) { viewer.items.size }
                     val scope = rememberCoroutineScope()
-                    HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                    val still = rememberReducedMotion()
+                    HorizontalPager(pager, Modifier.fillMaxSize().padding(bottom = if (viewer.items.size > 1) 72.dp else 0.dp)) { page ->
+                        // Each photo grows into the space as it opens, and as Next /
+                        // Previous brings the following one in (180 ms, ease-out,
+                        // 0.82 → 1 with a fade). Still for anyone who asked for less motion.
+                        val grow = remember(page) { androidx.compose.animation.core.Animatable(if (still) 1f else 0.82f) }
+                        LaunchedEffect(pager.currentPage == page, still) {
+                            if (pager.currentPage != page) return@LaunchedEffect
+                            if (still) { grow.snapTo(1f); return@LaunchedEffect }
+                            grow.snapTo(0.82f)
+                            grow.animateTo(1f, androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.CubicBezierEasing(0f, 0f, 0.58f, 1f)))
+                        }
                         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            ZoomableImage(viewer.items[page].src, onClose, Modifier.weight(1f, fill = false).fillMaxWidth())
+                            ZoomableImage(
+                                viewer.items[page].src, onClose,
+                                Modifier.weight(1f, fill = false).fillMaxWidth().graphicsLayer {
+                                    scaleX = grow.value; scaleY = grow.value
+                                    alpha = ((grow.value - 0.82f) / 0.18f).coerceIn(0f, 1f)
+                                },
+                            )
                             viewer.items[page].caption?.let {
                                 Text(it, color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
                             }
@@ -437,12 +509,29 @@ internal fun ViewerDialog(viewer: Viewer, onClose: () -> Unit, onVideoError: (St
                         modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 16.dp),
                     )
                     if (viewer.items.size > 1) {
+                        // The set, small, so any photo is one tap away without closing.
+                        Row(
+                            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
+                                .horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            viewer.items.forEachIndexed { n, it ->
+                                val current = n == pager.currentPage
+                                AsyncImage(
+                                    model = it.src, contentDescription = "Photo ${n + 1}", contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp))
+                                        .border(2.dp, if (current) Color.White else Color.Transparent, RoundedCornerShape(6.dp))
+                                        .alpha(if (current) 1f else 0.6f)
+                                        .clickable { scope.launch { pager.scrollToPage(n) } },
+                                )
+                            }
+                        }
                         IconButton(
-                            onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage + viewer.items.size - 1) % viewer.items.size) } },
+                            onClick = { scope.launch { pager.animateScrollToPage(albumStep(pager.currentPage, viewer.items.size, -1)) } },
                             modifier = Modifier.align(Alignment.CenterStart),
                         ) { Icon(Icons.Filled.ChevronLeft, "Previous", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(36.dp)) }
                         IconButton(
-                            onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % viewer.items.size) } },
+                            onClick = { scope.launch { pager.animateScrollToPage(albumStep(pager.currentPage, viewer.items.size, 1)) } },
                             modifier = Modifier.align(Alignment.CenterEnd),
                         ) { Icon(Icons.Filled.ChevronRight, "Next", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(36.dp)) }
                     }
@@ -495,4 +584,14 @@ internal fun VideoPlayer(url: String, modifier: Modifier = Modifier, onError: ()
         onDispose { player.removeListener(l); player.release() }
     }
     AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = true } }, modifier = modifier)
+}
+
+/** The system's "remove animations" (animator duration scale 0): motion becomes still. */
+@Composable
+internal fun rememberReducedMotion(): Boolean {
+    val ctx = LocalContext.current
+    return remember {
+        runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+            .getOrDefault(false)
+    }
 }

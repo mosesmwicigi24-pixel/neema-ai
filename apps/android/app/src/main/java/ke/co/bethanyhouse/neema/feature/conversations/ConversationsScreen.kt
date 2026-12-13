@@ -24,7 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -382,17 +383,13 @@ private fun ThreadPane(
 ) {
     val can = threadControls(conv, perms)
 
-    val actions = buildList {
-        if (can.intercept) add(HeaderAction("Intercept", "⚡", "intercept", primary = true) { vm.intercept(conv.id) })
-        if (can.pickUp) add(HeaderAction("Pick up", "🙋", "intercept", primary = true) { vm.intercept(conv.id) })
-        if (can.takeOver) add(HeaderAction("Take over", "🙋", "intercept", primary = true) { vm.takeOver(conv.id, conv.assignedAgentName) })
-        if (can.release) add(HeaderAction("Release", "↩", "release", pin = none { it.pin }) { vm.release(conv.id) })
-        if (can.pause) add(HeaderAction("Pause", "⏸", "pause") { vm.pause(conv.id) })
-        if (can.resume) add(HeaderAction("Resume", "▶", "release", primary = true, pin = none { it.pin }) { vm.release(conv.id) })
-        if (can.transfer) add(HeaderAction(if (wide && roomyHeader) "" else "Transfer", "⇄") { vm.showTransfer(true) })
-        if (can.note) add(HeaderAction(if (wide && roomyHeader) "" else "Add note", "📝") { vm.showNote(true) })
-        if (can.clearHistory) add(HeaderAction(if (wide && roomyHeader) "" else "Clear history", "🗑️", danger = true) { vm.showClear(true) })
+    // The header (web #458): Note, the one hand-off control, and More for the rest.
+    val controls = buildList {
+        if (can.note) add(HeaderControl("Note", HeaderTone.Note, null) { vm.showNote(true) })
+        if (can.intercept) add(HeaderControl("Intercept", HeaderTone.Intercept, "intercept") { vm.intercept(conv.id) })
+        if (can.release) add(HeaderControl("Release", HeaderTone.Release, "release") { vm.release(conv.id) })
     }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val siblings = remember(inbox.cache, conv.personId, conv.id) {
         if (conv.personId == null) listOf(conv)
         else inbox.cache.values.filter { it.personId == conv.personId }
@@ -406,14 +403,32 @@ private fun ThreadPane(
     // CustomerSidebar's rule: the invite exists only for a person with a real
     // 7–15-digit phone on their profile and no WhatsApp thread yet.
     val invitePhone = inviteTarget(thread.reach, conv.id)
-    val menu = buildList<Pair<String, () -> Unit>> {
-        // Shortcuts to the customer panel's Ask Neema / Answer-via-Neema boxes and
-        // Invite button (CustomerSidebar.tsx), which the web shows to everyone.
-        add("🔎 Ask Neema" to onAsk)
-        add("💬 Neema delivers a team answer" to onAnswer)
-        if (invitePhone != null) add("🟢 Invite to WhatsApp" to onInvite)
-        if (onActivity != null) add("🕘 Activity log" to onActivity)
+    val menu = buildList {
+        if (conv.channel != "whatsapp") add(HeaderMenuItem(
+            when (conv.channel) { "facebook" -> "Open the comment on Facebook"; "instagram" -> "Open on Instagram"; else -> "Open in the Page inbox" },
+            icon = Icons.AutoMirrored.Filled.OpenInNew,
+        ) { vm.openOnPlatform(conv.id) { url -> runCatching { uri.openUri(url) } } })
+        if (onProfile != null) add(HeaderMenuItem("Profile", icon = Icons.Filled.Person, onClick = onProfile))
+        if (can.pause) add(HeaderMenuItem("Pause", icon = Icons.Filled.Pause, changesState = true) { vm.pause(conv.id) })
+        if (can.resume) add(HeaderMenuItem("Resume", glyph = "▶", changesState = true) { vm.release(conv.id) })
+        if (can.pickUp) add(HeaderMenuItem("Pick up", icon = Icons.Filled.PanTool, changesState = true) { vm.intercept(conv.id) })
+        if (can.takeOver) add(HeaderMenuItem("Take over", icon = Icons.Filled.PanTool, changesState = true) { vm.takeOver(conv.id, conv.assignedAgentName) })
+        if (can.transfer) add(HeaderMenuItem("Hand to a colleague", icon = Icons.Filled.Group) { vm.showTransfer(true) })
+        if (can.note) add(HeaderMenuItem("Add internal note", icon = Icons.Filled.StickyNote2) { vm.showNote(true) })
+        // Shortcuts to the customer panel's Ask Neema / Answer-via-Neema boxes and Invite button.
+        add(HeaderMenuItem("Ask Neema", icon = Icons.Filled.AutoAwesome, onClick = onAsk))
+        if (perms.canHandle) add(HeaderMenuItem("Neema team answer", icon = Icons.Filled.ChatBubbleOutline, onClick = onAnswer))
+        if (invitePhone != null) add(HeaderMenuItem("Invite to WhatsApp", glyph = "🟢", onClick = onInvite))
+        if (onActivity != null) add(HeaderMenuItem("Activity log", icon = Icons.Filled.History, onClick = onActivity))
+        if (can.clearHistory) add(HeaderMenuItem("Clear history", danger = true) { vm.showClear(true) })
     }
+    // A linked channel may hold the only saved lead stage (never another customer's).
+    val identity = remember(conv, inbox.cache) { ThreadFacts.withLeadStage(conv, inbox.cache.values) }
+    // The lead score and verified purchases — for those who may see payments.
+    val seePayments = dash.currentAgent?.let {
+        ke.co.bethanyhouse.neema.core.perm.Perms.hasAll(it, listOf(ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_CONVERSATIONS, ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_ORDERS))
+    } == true
+    val (glance, retryGlance) = rememberGlance(conv.id, seePayments) { vm.glance(it) }
     // Phone (edge-to-edge, shell bars hidden): keep clear of the nav bar and the
     // keyboard without counting the nav bar twice when the keyboard is up.
     // Files dragged in from another app (Gallery / My Files beside Neema in split
@@ -428,10 +443,11 @@ private fun ThreadPane(
     val composerMax = maxHeight * 0.6f
     Column(Modifier.fillMaxSize()) {
         ThreadHeader(
-            conv = conv, siblings = siblings, perms = perms, convBusy = thread.busyFor(conv.id), wide = wide, roomy = roomyHeader,
-            actions = actions, menu = menu,
-            // Regular agents see who holds it; admins never see the lock.
-            locked = if (can.locked) conv.assignedAgentName?.split(" ")?.firstOrNull() ?: "Locked" else null,
+            conv = identity, siblings = siblings, me = perms.me, convBusy = thread.busyFor(conv.id), wide = wide,
+            controls = controls, menu = menu,
+            // Regular agents see who holds it; the super admin never sees the lock.
+            locked = can.locked,
+            glance = glance, onRetryGlance = retryGlance,
             showBack = !wide, onBack = vm::closeThread,
             // A shortcut to the customer panel's Call button, which the web shows to
             // every signed-in agent (CustomerSidebar.tsx) — so no role gate here either.
@@ -461,6 +477,8 @@ private fun ThreadPane(
                     onRetrySend = vm::retrySend,
                     onEditFailed = vm::editFailed,
                     onUseAsReply = vm::useAsReply,
+                    fetchPostMedia = { postId, ch -> runCatching { vm.postMedia(postId, ch) }.getOrNull() },
+                    onOpenMessenger = vm::openMessenger,
                 )
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),

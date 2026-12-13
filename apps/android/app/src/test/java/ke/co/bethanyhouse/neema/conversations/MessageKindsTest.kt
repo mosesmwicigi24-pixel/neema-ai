@@ -131,4 +131,16 @@ class MessageKindsTest {
         val plain = NeemaJson.decodeFromString(ThreadMsg.serializer(), """{"id":"m2","text":"hi","meta":null}""")
         assertNull(plain.meta)
     }
+
+    @Test fun anAlbumNoticeIsACentredRow_andAStickerNeverJoinsAnAlbum() {
+        val rows = listOf(
+            """{"id":"n","direction":"inbound","text":"","created_at":"2026-12-01T10:00:00Z","meta":{"kind":"unsupported","type":"unsupported","subtype":"album"}}""",
+            """{"id":"p1","direction":"inbound","media_type":"image","media_url":"https://x/1.jpg","created_at":"2026-12-01T10:00:01Z"}""",
+            """{"id":"s","direction":"inbound","media_type":"image","media_url":"https://x/s.webp","created_at":"2026-12-01T10:00:02Z","meta":{"kind":"sticker"}}""",
+        ).map { NeemaJson.decodeFromString(ThreadMsg.serializer(), it) }
+        val built = ke.co.bethanyhouse.neema.feature.conversations.buildThreadRows(ke.co.bethanyhouse.neema.feature.conversations.sortThread(rows), 0)
+        val first = built[0] as ke.co.bethanyhouse.neema.feature.conversations.TKind
+        assertTrue(first.view.title.contains("Photo album"))
+        assertTrue(built.drop(1).all { it is ke.co.bethanyhouse.neema.feature.conversations.TBubble && it.album == null })
+    }
 }
