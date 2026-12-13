@@ -84,10 +84,10 @@ private struct CustomerPanelBody: View {
                                 TabsBar(active: ui.tab) { vm.setTab($0) }
                                 Group {
                                     switch ui.tab {
-                                    case .profile: ProfileTab(model: model, ctx: ctx, onNameChange: onNameChange, onOpenIdentity: onOpenIdentity)
+                                    // The journey lives in the Activity panel beside the thread (#455/#459),
+                                    // so an old "activity" choice shows the profile rather than an empty panel.
+                                    case .profile, .activity: ProfileTab(model: model, ctx: ctx, onNameChange: onNameChange, onOpenIdentity: onOpenIdentity)
                                     case .insights: InsightsTab(ctx: ctx)
-                                    // The journey lives in the Activity panel beside the thread (#455/#459).
-                                    case .activity: EmptyView()
                                     }
                                 }
                                 .padding(16)

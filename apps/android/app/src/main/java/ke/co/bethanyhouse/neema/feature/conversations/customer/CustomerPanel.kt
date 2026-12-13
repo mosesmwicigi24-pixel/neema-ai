@@ -220,11 +220,11 @@ private fun ColumnScope.PanelBody(
                     Tabs(tab) { vm.tab.value = it }
                     Column(Modifier.fillMaxWidth().background(c.surface).padding(16.dp)) {
                         when (tab) {
-                            CustomerTab.Profile -> ProfileTab(vm, ctx, onNameChange, onOpenIdentity)
-                            CustomerTab.Insights -> InsightsTab(ctx)
                             // The journey lives in the Activity panel beside the thread (#455/#459):
-                            // the panel no longer repeats it as a tab.
-                            CustomerTab.Activity -> Unit
+                            // the panel no longer repeats it as a tab, so an old "activity" choice
+                            // shows the profile rather than an empty panel.
+                            CustomerTab.Profile, CustomerTab.Activity -> ProfileTab(vm, ctx, onNameChange, onOpenIdentity)
+                            CustomerTab.Insights -> InsightsTab(ctx)
                         }
                     }
                 }
@@ -498,7 +498,7 @@ private fun Tabs(active: CustomerTab, onSelect: (CustomerTab) -> Unit) {
     Row(Modifier.fillMaxWidth().background(c.bg2)) {
         // Profile and Insights: Activity has its own panel beside the conversation.
         CustomerTab.entries.filter { it != CustomerTab.Activity }.forEach { t ->
-            val on = t == active
+            val on = t == active || (t == CustomerTab.Profile && active == CustomerTab.Activity)
             Column(
                 Modifier.weight(1f).clickable(onClickLabel = t.label) { onSelect(t) },
                 horizontalAlignment = Alignment.CenterHorizontally,
