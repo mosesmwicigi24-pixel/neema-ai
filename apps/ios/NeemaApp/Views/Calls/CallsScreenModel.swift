@@ -23,6 +23,14 @@ final class CallsScreenModel: ObservableObject {
     /// Messenger shows up (header words, the app filter) once it can call or any call was on it.
     @Published private(set) var anyMessenger = false
     @Published private(set) var followUps = 0
+    /// Which missed calls were called back, and by which attempt (lib/callHistory.ts), per change of the log.
+    @Published private(set) var callbacks: [String: CallBack] = [:]
+    /// "Call {who}?": a call back asks first.
+    @Published private(set) var confirm: Call?
+    @Published private(set) var lastCallback: CallsViewModel.LastCallback?
+    @Published private(set) var dismissedCallback: String?
+    /// A call rings, is placed, live or ending: no second one.
+    @Published private(set) var callBusy = false
     private var subs: [Subscription] = []
 
     init(vm: CallsViewModel, calls: CallManager) {
@@ -38,6 +46,10 @@ final class CallsScreenModel: ObservableObject {
         selected = vm.selected.value
         transcript = vm.transcript.value
         restriction = calls.restriction.value
+        confirm = vm.confirm.value
+        lastCallback = vm.lastCallback.value
+        dismissedCallback = vm.dismissedCallback.value
+        callBusy = calls.state.value.live
         derive()
         subs.append(vm.calls.observe { [weak self] v in onMainActor { self?.list = v; self?.derive() } })
         subs.append(vm.refreshing.observe { [weak self] v in onMainActor { self?.refreshing = v } })
@@ -49,6 +61,10 @@ final class CallsScreenModel: ObservableObject {
         subs.append(vm.selected.observe { [weak self] v in onMainActor { self?.selected = v } })
         subs.append(vm.transcript.observe { [weak self] v in onMainActor { self?.transcript = v } })
         subs.append(calls.restriction.observe { [weak self] v in onMainActor { self?.restriction = v } })
+        subs.append(vm.confirm.observe { [weak self] v in onMainActor { self?.confirm = v } })
+        subs.append(vm.lastCallback.observe { [weak self] v in onMainActor { self?.lastCallback = v } })
+        subs.append(vm.dismissedCallback.observe { [weak self] v in onMainActor { self?.dismissedCallback = v } })
+        subs.append(calls.state.observe { [weak self] v in onMainActor { if self?.callBusy != v.live { self?.callBusy = v.live } } })
     }
 
     /// Which app filter applies: the chips only show once Messenger is in the picture.
@@ -57,6 +73,7 @@ final class CallsScreenModel: ObservableObject {
     private func derive() {
         let rows = list ?? []
         followUps = rows.filter { $0.followUpOpen }.count
+        callbacks = callBackHistory(rows)
         anyMessenger = (channels.map { $0.messenger.inbound || $0.messenger.outbound } ?? false)
             || rows.contains { channelOf($0.channel) == CallWords.MESSENGER }
         let app = appFilter
@@ -66,6 +83,8 @@ final class CallsScreenModel: ObservableObject {
 
     func setFollowUpsOnly(_ v: Bool) { vm.followUpsOnly.value = v }
     func setChannelFilter(_ v: String) { vm.channelFilter.value = v }
+    func dismissCallback(_ id: String?) { vm.dismissedCallback.value = id }
+    func cancelConfirm() { vm.confirm.value = nil }
 
     func close() {
         subs.forEach { $0.cancel() }

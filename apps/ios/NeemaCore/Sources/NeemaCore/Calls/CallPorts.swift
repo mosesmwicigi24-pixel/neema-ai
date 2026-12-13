@@ -38,9 +38,16 @@ public protocol CallApi: AnyObject {
     func requestPermission(to: String, name: String?) async throws -> PermissionRequestResponse
     /// POST /admin/calls/{id}/recording — pass `UploadFile.of` a file so it streams from disk.
     func uploadRecording(_ callId: String, file: UploadFile) async throws
+    /// POST /admin/calls/{id}/diagnostics: what this device saw when a call's audio never connected.
+    func diagnostics(_ callId: String, body: JSONValue) async throws
 }
 
 /// `CallApi` over the real HTTP client.
+public extension CallApi {
+    /// A port that doesn't report (the test fakes): nothing is sent.
+    func diagnostics(_ callId: String, body: JSONValue) async throws {}
+}
+
 public final class NeemaCallApi: CallApi {
     private let api: NeemaApi
     public init(_ api: NeemaApi) { self.api = api }
@@ -51,6 +58,7 @@ public final class NeemaCallApi: CallApi {
     public func answer(_ callId: String, sdp: String) async throws -> CallSdpResponse { try await api.calls.answer(callId: callId, sdp: sdp) }
     public func terminate(_ callId: String) async throws { _ = try await api.calls.terminate(callId: callId) }
     public func callback(_ callId: String) async throws { _ = try await api.calls.callback(callId: callId) }
+    public func diagnostics(_ callId: String, body: JSONValue) async throws { _ = try await api.calls.diagnostics(callId: callId, body: body) }
     public func connect(to: String, sdp: String, name: String?) async throws -> String { try await api.calls.connect(to: to, sdp: sdp, name: name).callId }
     public func permission(_ waId: String) async throws -> CallPermission { try await api.calls.permission(waId: waId) }
     public func channels() async throws -> CallChannels { try await api.calls.channels() }

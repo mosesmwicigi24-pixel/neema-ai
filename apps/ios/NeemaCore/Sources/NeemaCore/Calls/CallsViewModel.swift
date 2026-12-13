@@ -160,9 +160,43 @@ public final class CallsViewModel {
 
     /// A call back goes out on the call's own app — Messenger only while it can
     /// call (the server's switch), WhatsApp whenever there is a number.
-    public func canCallBack(_ c: Call) -> Bool {
-        if channelOf(c.channel) == CallWords.MESSENGER { return !(c.externalId ?? "").isEmpty && channels.value?.messenger.outbound == true }
-        return !(c.waId ?? "").isEmpty
+    public func canCallBack(_ c: Call) -> Bool { canCallBackOn(c, messengerOutbound: channels.value?.messenger.outbound == true) }
+
+    /// The "Call {who}?" confirmation a call back asks first (CallsView.tsx callbackDialog).
+    public let confirm = Watched<Call?>(nil)
+
+    /// The last call back placed from here: its missed call, and the attempt it had before (to see a new one land).
+    public struct LastCallback: Equatable, Sendable {
+        public let originalId: String
+        public let previousAttempt: String?
+    }
+    public let lastCallback = Watched<LastCallback?>(nil)
+
+    /// Tablet: the recent answered callback the agent closed (it stays closed until its row is tapped).
+    public let dismissedCallback = Watched<String?>(nil)
+
+    public func askCallBack(_ c: Call) {
+        if !canCallBack(c) || host.calls.state.value.live { return }
+        confirm.value = c
+    }
+
+    /// "Call back" in the confirmation: remember what it returns, then place the call.
+    public func confirmCallBack(_ callbacks: [String: CallBack]) {
+        guard let c = confirm.value else { return }
+        confirm.value = nil
+        if host.calls.state.value.live { return }
+        lastCallback.value = LastCallback(originalId: c.callId, previousAttempt: callbacks[c.callId]?.attempt.callId)
+        callBack(c)
+    }
+
+    /// The chat to open for a call: the row's thread, else (a WhatsApp account ID
+    /// with no thread yet) the one the server opens for it; nil when it can't —
+    /// then the caller opens the handle itself, or says it couldn't.
+    public func chatFor(_ c: Call) async throws -> String? {
+        if let id = c.conversationId, !id.isEmpty { return id }
+        guard isWhatsAppAccountId(callBackHandle(c)) else { return nil }
+        let id = try await api.calls.openConversation(callId: c.callId).conversationId
+        return id.isEmpty ? nil : id
     }
 
     /// "Mark follow-up done": off the Follow-ups list at once; put back, with the
@@ -196,7 +230,8 @@ public final class CallsViewModel {
     /// The row's call button / "Call back": a call to them now on the call's own app (the call screen says the rest).
     public func callBack(_ c: Call) {
         if !canCallBack(c) { return }
-        let handle = callHandle(c)
+        var handle = callBackHandle(c)
+        if handle.hasPrefix("+") { handle = String(handle.dropFirst()) }
         if handle.isEmpty { return }
         Task { @MainActor [weak self] in
             guard let self = self else { return }
@@ -299,6 +334,9 @@ public final class CallsViewModel {
         loadTranscript(cur.callId)
     }
 
+    /// The details load their call's recording notes as they open (CallsView.tsx CallTranscript mounts).
+    public func openTranscript(_ callId: String) { if transcript.value?.callId != callId { toggleTranscript(callId) } }
+
     public func toggleTranscript(_ callId: String) {
         if transcript.value?.callId == callId {
             transcriptPoll?.cancel(); transcriptPoll = nil; transcript.value = nil
@@ -315,8 +353,8 @@ public final class CallsViewModel {
                 guard let self = self else { return }
                 do { try await self.sleep(Self.TRANSCRIPT_POLL_MS) } catch { return }
                 guard let cur = self.transcript.value, cur.callId == callId else { return }
-                let st = cur.data?.status
-                if (st == "pending" || st == "processing") && self.life.active { await self.fetchTranscript(callId) }
+                let st = cur.data.map(transcriptState)
+                if (st == "queued" || st == "processing") && self.life.active { await self.fetchTranscript(callId) }
             }
         }
     }
@@ -357,8 +395,8 @@ public final class CallsViewModel {
                 if let a = error as? ApiError, a.status == 0 {
                     // No answer: the job may have started anyway. Show the truth.
                     await self.fetchTranscript(id)
-                    let st = self.transcript.value.flatMap { $0.callId == id ? $0.data?.status : nil }
-                    if st == "pending" || st == "processing" { return }
+                    let st = self.transcript.value.flatMap { $0.callId == id ? $0.data.map(transcriptState) : nil }
+                    if st == "queued" || st == "processing" { return }
                 }
                 // routers/admin.py calls_transcribe raises 409 for two reasons; the
                 // web shows the WHISPER copy for both, which misleads when the call

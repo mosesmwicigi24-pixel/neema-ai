@@ -416,6 +416,16 @@ public final class NeemaApi {
         }
         public func terminate(callId: String) async throws -> OkResponse { try await api.http.post("/admin/calls/\(enc(callId))/terminate", NeemaApi.empty) }
         public func callback(callId: String) async throws -> OkResponse { try await api.http.post("/admin/calls/\(enc(callId))/callback", NeemaApi.empty) }
+        /// Why a call's audio failed, as this device saw it (services/call_diagnostics).
+        public func diagnostics(callId: String, body: JSONValue) async throws -> OkResponse {
+            try await api.http.post("/admin/calls/\(enc(callId))/diagnostics", body)
+        }
+        /// GET /admin/calls-diagnostics: the devices' reports of calls whose audio never connected (admins).
+        public func audioReports(limit: Int = 30) async throws -> CallAudioReports { try await api.http.get("/admin/calls-diagnostics?limit=\(limit)") }
+        /// POST /admin/calls/{id}/conversation: the chat for a call whose customer is only a WhatsApp account ID.
+        public func openConversation(callId: String) async throws -> CallConversation {
+            try await api.http.post("/admin/calls/\(enc(callId))/conversation", NeemaApi.empty)
+        }
         public func connect(to: String, sdp: String, name: String? = nil) async throws -> ConnectResponse {
             var o: [String: JSONValue] = ["to": .string(to), "sdp": .string(sdp)]
             if let n = name { o["name"] = .string(n) }

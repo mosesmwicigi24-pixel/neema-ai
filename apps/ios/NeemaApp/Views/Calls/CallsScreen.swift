@@ -3,14 +3,14 @@ import AVFoundation
 import UserNotifications
 import NeemaCore
 
-/// Calls — the WhatsApp call history (components/views/CallsView.tsx,
-/// CALLING_UX.md §7; Android `CallsScreen`): All · Follow-ups, rows grouped
-/// Today / Yesterday / date, each with its direction and outcome in words and
-/// colour, length, who took it, the time, the recording / summary indicator
-/// and a one-tap call back. A row opens its details: the timeline, the
-/// recording, transcript and insights, Call back · Open chat · Mark follow-up
-/// done, and the customer's full panel. Phone: the details replace the log;
-/// tablet: side by side.
+/// Calls — history and details from the Neema Figma prototype
+/// (components/views/CallsView.tsx, CALLING_UX.md §7; Android `CallsScreen`):
+/// All calls · Follow-ups, each day's "Needs follow-up" first, then answered
+/// calls, audio failures and the other calls folded away; a call back asks
+/// first. A row opens its details: who, the outcome, Call back · Open chat,
+/// the recording & notes, the timeline, and the customer. Phone: the details
+/// replace the history; tablet (the desktop workspace, #462): side by side,
+/// the newest follow-up open, and the latest answered callback above it.
 struct CallsScreen: View {
     @EnvironmentObject private var app: AppModel
 
@@ -31,57 +31,72 @@ private struct CallsScreenBody: View {
     @SceneStorage("calls.ui") private var savedUi = ""
     @SceneStorage("calls.autoPicked") private var autoPicked = ""
     @State private var readiness = CallReadiness.ready
-    @State private var scrolledTo: String?
 
     private var vm: CallsViewModel { model.vm }
 
     var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
         GeometryReader { g in
             let width = g.size.width
             let wide = width >= 840
-            let sidePad: CGFloat = width >= 640 ? 24 : 16
-            // Little room for text (a small phone, big text): each row puts its time
-            // on the name line, and the readiness prompt its button under the words.
-            let compact = width / teamFontScale < 400
-            let list = model.list
-            // Derived once per change by the model, not per frame (a thousand rows, a scrubber ticking).
-            let followUps = model.followUps
-            let anyMessenger = model.anyMessenger
-            let appFilter = model.appFilter
+            let narrowTablet = width < 1080
             let shown = model.shown
-            // Tablet: the details pane is never an empty half — the newest call in
-            // view opens in it, and a filter that hides the open call moves the pane
-            // to the first one still shown. Decided here, so the first frame already has it.
-            let pick = detailsPick(wide: wide, shownIds: (shown ?? []).map { $0.id }, selected: model.selected?.id, autoPicked: autoPicked.isEmpty ? nil : autoPicked)
+            let callbacks = model.callbacks
+            // Tablet: the latest answered callback stands above the open call.
+            let latest = wide ? latestAnsweredCallback(model.list ?? [], callbacks) : nil
+            // What opens first: the newest follow-up, else the newest call that isn't that callback.
+            let first = shown.flatMap { firstToOpen($0, latest) }
+            let all = (shown ?? []).map { $0.id }
+            let ids = first.map { f in [f.id] + all.filter { $0 != f.id } } ?? all
+            let pick = detailsPick(wide: wide, shownIds: ids, selected: model.selected?.id, autoPicked: autoPicked.isEmpty ? nil : autoPicked)
             let view: Call? = pick.select.flatMap { id in id == model.selected?.id ? model.selected : shown?.first { $0.id == id } }
-            // A big tablet on its side: both panes grow with the room (log up to 640, details up to 600).
-            let roomy = width >= 1100
+            let recent = latest.flatMap { $0.callId != model.dismissedCallback && $0.callId != view?.callId ? $0 : nil }
+            let changed: CallBack? = model.lastCallback.flatMap { last in
+                callbacks[last.originalId].flatMap { $0.attempt.callId != last.previousAttempt ? $0 : nil }
+            }
+            let caughtUp = model.list != nil && model.followUps == 0 && model.loadError == nil
 
-            HStack(alignment: .top, spacing: 24) {
+            HStack(alignment: .top, spacing: narrowTablet ? 16 : 24) {
                 if wide || view == nil {
-                    CallLog(
-                        model: model, shown: shown, total: list?.count ?? 0, followUps: followUps, selectedId: view?.id,
-                        anyMessenger: anyMessenger, channelFilter: appFilter, readiness: readiness, compact: compact,
+                    CallHistoryList(
+                        model: model, shown: shown, selectedIds: Set([view?.callId, recent?.callId].compactMap { $0 }),
+                        latestCallback: latest, wide: wide, readiness: readiness, changed: changed, caughtUp: caughtUp,
                         onReadiness: { Task { @MainActor in await readiness.fix(); refreshReadiness() } }
                     )
-                    .frame(maxWidth: roomy ? 640 : 560)
+                    .frame(maxWidth: wide ? 520 : 600)
                     .frame(maxWidth: .infinity)
                 }
-                if let sel = view {
-                    CallDetails(model: model, sel: sel, calls: list ?? [])
-                        .frame(maxWidth: roomy ? 600 : (wide ? 420 : .infinity))
-                        .frame(minWidth: roomy ? 420 : nil)
+                if view != nil || recent != nil {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let r = recent { CallDetailView(model: model, c: r, recent: true, wide: wide) }
+                            if let v = view {
+                                CallDetailView(model: model, c: v, recent: false, wide: wide)
+                                CallsCustomerSection(model: model, c: v, wide: wide)
+                            }
+                        }
+                        .padding(.top, wide ? 24 : 8).padding(.bottom, 30)
+                    }
+                    .frame(width: wide ? (narrowTablet ? 360 : 402) : nil)
+                    .frame(maxWidth: wide ? nil : 600)
+                    .accessibilityLabel("Open call details")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, sidePad)
+            .padding(.horizontal, wide ? (narrowTablet ? 16 : 24) : (width < 360 ? 14 : 24))
             .frame(width: width, height: g.size.height)
             .onChange(of: pick) { _, p in
                 if p.select != model.selected?.id { vm.select(p.select.flatMap { id in shown?.first { $0.id == id } }) }
                 autoPicked = p.autoPicked ?? ""
             }
+            .sheet(item: Binding(get: { model.confirm }, set: { if $0 == nil { model.cancelConfirm() } })) { call in
+                CallbackDialog(c: call, wide: wide, callBusy: model.callBusy,
+                               onCancel: { model.cancelConfirm() }, onConfirm: { vm.confirmCallBack(model.callbacks) })
+                    .presentationDetents([.height(wide ? 300 : 340)])
+                    .presentationBackground(k.bg)
+            }
         }
-        .background(c.surface)
+        .background(k.bg)
         .onAppear {
             vm.restoreIfFresh(savedUi)
             vm.life.shown.update(true)
@@ -106,6 +121,949 @@ private struct CallsScreenBody: View {
         Task { @MainActor in readiness = await CallReadiness.of() }
     }
 }
+
+/// Back to the customer's chat — the row's thread when it has one, else the
+/// number; a WhatsApp account ID with no thread yet asks the server for one.
+/// `prefill` goes in the reply box, never sent.
+@MainActor
+private func openCallChat(_ app: AppModel, _ vm: CallsViewModel, _ c: Call, prefill: String? = nil) {
+    let handle = callBackHandle(c)
+    if handle.isEmpty && (c.conversationId ?? "").isEmpty { return }
+    Task { @MainActor in
+        let conv: String?
+        do { conv = try await vm.chatFor(c) } catch {
+            vm.host.toast("Couldn’t open the customer’s chat", .error)
+            return
+        }
+        if let p = prefill, let id = conv { app.prefillComposer(convId: id, text: p); return }
+        let byThread = channelOf(c.channel) == CallWords.MESSENGER || isWhatsAppAccountId(handle) || handle.isEmpty
+        app.openConversationFor(byThread ? (conv ?? handle) : handle)
+    }
+}
+
+// ── The history ───────────────────────────────────────────────────────────────
+
+private struct CallHistoryList: View {
+    @ObservedObject var model: CallsScreenModel
+    let shown: [Call]?
+    let selectedIds: Set<String>
+    let latestCallback: Call?
+    let wide: Bool
+    let readiness: CallReadiness
+    let changed: CallBack?
+    let caughtUp: Bool
+    let onReadiness: () -> Void
+    @Environment(\.neema) private var c
+
+    private var vm: CallsViewModel { model.vm }
+
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        let groups = dayGroups(shown ?? [])
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                header(k)
+                if let r = model.restriction {
+                    CallsMessage(text: "WhatsApp restricted calling on this number. \(restrictionText(r))", error: true,
+                                 action: "Dismiss") { model.calls.dismissRestriction() }.padding(.bottom, 8)
+                }
+                if !readiness.ready { ReadinessCard(r: readiness, onFix: onReadiness).padding(.bottom, 8) }
+                if let e = model.loadError {
+                    CallsMessage(text: (shown ?? []).isEmpty ? "Couldn’t load calls. \(e)" : "Couldn’t refresh the list. \(e)", error: true,
+                                 action: model.refreshing ? "Retrying…" : "Retry") { vm.refresh() }.padding(.bottom, 8)
+                }
+                HStack {
+                    Text(model.followUpsOnly ? "Follow-ups" : "Call history").font(NeemaFont.manrope(16, .bold)).foregroundColor(k.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if let g = groups.first { Text(g.label).font(NeemaFont.manrope(11)).foregroundColor(k.sub) }
+                }
+                .padding(.bottom, 10)
+                if let ch = changed, !(caughtUp && ch.answered) {
+                    CallsResultBox(title: ch.answered ? "Callback answered" : "No answer on callback",
+                                   text: "\(rowWho(ch.original)) \(ch.answered ? "no longer needs follow-up." : "stays in Needs follow-up.")",
+                                   success: ch.answered).padding(.bottom, 8)
+                }
+                if caughtUp {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !model.followUpsOnly { CallsGroupLabel(text: "Needs follow-up") }
+                        CallsCaughtUp(text: changed?.answered == true
+                                      ? "The last callback was answered. No pending follow-ups in recent calls."
+                                      : "No pending follow-ups in recent calls.")
+                    }
+                    .padding(.bottom, 13)
+                }
+                if shown == nil {
+                    if model.loadError == nil {
+                        ForEach(0..<4, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 15).fill(k.card).frame(height: 75).padding(.bottom, 8)
+                        }
+                        .accessibilityLabel("Loading calls")
+                    }
+                } else if shown!.isEmpty && !caughtUp {
+                    Text(model.followUpsOnly ? "No follow-ups in this view." : "No calls in this view.")
+                        .font(NeemaFont.manrope(13)).foregroundColor(k.sub).frame(maxWidth: .infinity).padding(.vertical, 32)
+                } else {
+                    ForEach(Array(groups.enumerated()), id: \.offset) { index, g in
+                        dayGroup(g, index: index, k)
+                    }
+                }
+            }
+            .padding(.top, wide ? 24 : 14).padding(.bottom, 30)
+        }
+        .refreshable { await pullToRefresh() }
+    }
+
+    private func pullToRefresh() async {
+        vm.refresh()
+        for _ in 0..<200 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            if !model.refreshing { break }
+        }
+    }
+
+    private func header(_ k: CallsColors) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Calls").font(NeemaFont.manrope(wide ? 32 : 36, .extrabold)).tracking(wide ? -0.55 : -1.2).foregroundColor(k.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(model.anyMessenger ? "WhatsApp and Messenger voice calls" : "WhatsApp voice calls")
+                .font(NeemaFont.manrope(14)).foregroundColor(k.sub)
+            HStack(spacing: wide ? 4 : 3) {
+                CallsTab(text: "All calls", selected: !model.followUpsOnly) { model.setFollowUpsOnly(false) }
+                CallsTab(text: "Follow-ups", selected: model.followUpsOnly, count: shown == nil ? nil : model.followUps, clear: caughtUp) {
+                    model.setFollowUpsOnly(true)
+                }
+            }
+            .padding(wide ? 4 : 3)
+            .background(RoundedRectangle(cornerRadius: wide ? 11 : 14).fill(k.tab))
+            .padding(.top, wide ? 12 : 15)
+            if model.anyMessenger {
+                HStack(spacing: wide ? 8 : 5) {
+                    ForEach([("all", "All apps"), (CallWords.WHATSAPP, "WhatsApp"), (CallWords.MESSENGER, "Messenger")], id: \.0) { pair in
+                        CallsAppChip(id: pair.0, label: pair.1, selected: model.appFilter == pair.0, wide: wide) { model.setChannelFilter(pair.0) }
+                    }
+                }
+                .padding(.top, wide ? 12 : 15)
+            }
+        }
+        .padding(.bottom, wide ? 12 : 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func dayGroup(_ g: DayGroup, index: Int, _ k: CallsColors) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if index > 0 { CallsGroupLabel(text: g.label).accessibilityAddTraits(.isHeader) }
+            if !g.pending.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    CallsGroupLabel(text: "Needs follow-up")
+                    ForEach(g.pending) { row($0, own: true) }
+                }
+            }
+            if !g.answered.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    CallsGroupLabel(text: "Answered calls")
+                    rowGroup(g.answered, k)
+                }
+            }
+            if !g.audioFailed.isEmpty { rowGroup(g.audioFailed, k) }
+            if !g.other.isEmpty {
+                if g.otherFolded {
+                    CallsOtherCalls(count: g.other.count, key: g.label) { rowGroup(g.other, k) }
+                } else {
+                    rowGroup(g.other, k)
+                }
+            }
+        }
+        .padding(.top, index > 0 ? 18 : 0)
+    }
+
+    private func rowGroup(_ rows: [Call], _ k: CallsColors) -> some View {
+        let shape = RoundedRectangle(cornerRadius: wide ? 13 : 15)
+        return VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, c in
+                if i > 0 { Rectangle().fill(k.hairline).frame(height: 1).padding(.leading, 62).padding(.trailing, 10) }
+                row(c, own: false)
+            }
+        }
+        .background(shape.fill(k.card))
+        .clipShape(shape)
+        .overlay(shape.stroke(k.line, lineWidth: 1))
+    }
+
+    private func row(_ call: Call, own: Bool) -> some View {
+        CallsRow(
+            c: call, callback: model.callbacks[call.callId], own: own, wide: wide, selected: selectedIds.contains(call.callId),
+            canCallBack: vm.canCallBack(call), callBusy: model.callBusy,
+            onOpen: {
+                if wide && call.callId == latestCallback?.callId { model.dismissCallback(nil) } else { vm.select(call) }
+            },
+            onCallBack: { vm.askCallBack(call) }
+        )
+    }
+}
+
+private struct CallsGroupLabel: View {
+    let text: String
+    @Environment(\.neema) private var c
+    var body: some View {
+        Text(text).font(NeemaFont.manrope(11, .bold)).foregroundColor(CallsColors.of(dark: c.isDark).sub)
+    }
+}
+
+/// "Other calls (n)": folded away under the featured ones.
+private struct CallsOtherCalls<Content: View>: View {
+    let count: Int
+    let key: String
+    @ViewBuilder let content: () -> Content
+    @State private var open = false
+    @Environment(\.neema) private var c
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 4) {
+                    CallGlyphIcon(glyph: .chevron).rotationEffect(.degrees(open ? 90 : 0))
+                    Text("Other calls (\(count))").font(NeemaFont.manrope(11)).foregroundColor(CallsColors.of(dark: c.isDark).sub)
+                }
+                .frame(minHeight: 36).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(open ? "Hide other calls" : "Show other calls (\(count))")
+            if open { content() }
+        }
+    }
+}
+
+private struct CallsTab: View {
+    let text: String
+    let selected: Bool
+    var count: Int? = nil
+    var clear = false
+    let action: () -> Void
+    @Environment(\.neema) private var c
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(text).font(NeemaFont.manrope(11, .bold)).foregroundColor(selected ? k.ink : k.sub).lineLimit(1)
+                if let n = count {
+                    Text("\(n)").font(NeemaFont.manrope(10)).monospacedDigit().foregroundColor(clear ? k.positive : k.accent)
+                        .padding(.horizontal, 5).padding(.vertical, 1).frame(minWidth: 23)
+                        .background(Capsule().fill(clear ? k.positiveFill : k.accentFill))
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .padding(.horizontal, 5)
+            .background(RoundedRectangle(cornerRadius: 11).fill(selected ? (c.isDark ? k.active : k.bg) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 11).stroke(selected && !c.isDark ? k.line : Color.clear, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show \(text)\(count.map { ", \($0)" } ?? "")")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+/// One app filter: "All apps" / WhatsApp / Messenger, with the app's badge.
+private struct CallsAppChip: View {
+    let id: String
+    let label: String
+    let selected: Bool
+    let wide: Bool
+    let action: () -> Void
+    @Environment(\.neema) private var c
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        Button(action: action) {
+            Group {
+                if id == "all" { Text(label).font(NeemaFont.manrope(11, .bold)).foregroundColor(selected ? k.ink : k.sub) }
+                else { CallsChannelBadge(channel: id, color: selected ? k.ink : k.sub, bold: true) }
+            }
+            .padding(.horizontal, 9).frame(minHeight: wide ? 31 : 36)
+            .background(Capsule().fill(selected ? k.active : Color.clear))
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show \(label) calls")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+/// The app a call was on, its glyph and name (CallsView.tsx ChannelBadge).
+private struct CallsChannelBadge: View {
+    let channel: String?
+    var color: Color? = nil
+    var size: CGFloat = 11
+    var bold = false
+    @Environment(\.neema) private var c
+    var body: some View {
+        HStack(spacing: 5) {
+            ChannelGlyph(channel: channel, size: 14, waTint: CallInk.whatsApp)
+            Text(channelLabel(channel)).font(NeemaFont.manrope(size, bold ? .bold : .regular))
+                .foregroundColor(color ?? CallsColors.of(dark: c.isDark).sub).lineLimit(1)
+        }
+    }
+}
+
+/// The history's message line (`.message`): a note, or an error with one action.
+private struct CallsMessage: View {
+    let text: String
+    let error: Bool
+    var action: String? = nil
+    var onAction: () -> Void = {}
+    @Environment(\.neema) private var c
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        let ink = error ? k.danger : k.accent
+        HStack(spacing: 8) {
+            Text(text).font(NeemaFont.manrope(11)).foregroundColor(ink).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
+            if let a = action {
+                Button(action: onAction) {
+                    Text(a).font(NeemaFont.manrope(11, .bold)).underline().foregroundColor(ink).padding(.horizontal, 6).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 12).fill(error ? k.dangerFill : k.accentFill))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Callback answered" / "No answer on callback" (`.result`).
+private struct CallsResultBox: View {
+    let title: String
+    let text: String
+    let success: Bool
+    @Environment(\.neema) private var c
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(NeemaFont.manrope(11, .extrabold)).foregroundColor(success ? k.positive : k.accent)
+            Text(text).font(NeemaFont.manrope(11)).foregroundColor(k.sub)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 12).fill(success ? k.positiveFill : k.accentFill))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "All caught up": no follow-up is owed.
+private struct CallsCaughtUp: View {
+    let text: String
+    @Environment(\.neema) private var c
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(k.bg)
+                WebIcon(glyph: CallIcons.check, size: 18).foregroundColor(k.positive)
+            }
+            .frame(width: 37, height: 37)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("All caught up").font(NeemaFont.manrope(15, .extrabold)).foregroundColor(k.positive)
+                Text(text).font(NeemaFont.manrope(11)).foregroundColor(k.sub)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(13)
+        .background(RoundedRectangle(cornerRadius: 12).fill(k.positiveFill))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct CallsRow: View {
+    let c: Call
+    let callback: CallBack?
+    let own: Bool
+    let wide: Bool
+    let selected: Bool
+    let canCallBack: Bool
+    let callBusy: Bool
+    let onOpen: () -> Void
+    let onCallBack: () -> Void
+    @Environment(\.neema) private var theme
+
+    var body: some View {
+        let k = CallsColors.of(dark: theme.isDark)
+        let v = callRowView(c, callback)
+        let who = rowWho(c)
+        let app = channelLabel(c.channel)
+        let time = Fmt.time(c.startedAt)
+        let toneInk: Color = v.tone == .missed ? k.danger : (v.tone == .answered ? k.positive : k.sub)
+        let shape = RoundedRectangle(cornerRadius: wide ? 13 : 15)
+        HStack(spacing: 8) {
+            Button(action: onOpen) {
+                HStack(spacing: wide ? 6 : 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 13).fill(v.tone == .missed ? k.dangerIcon : (v.tone == .answered ? k.positiveFill : k.active))
+                        switch v.glyph {
+                        case .missed: CallGlyphIcon(glyph: .missed)
+                        case .incoming: CallGlyphIcon(glyph: .incoming)
+                        case .phone: CallGlyphIcon(glyph: .phone)
+                        // The phone shows the plain handset; the tablet the Figma's answered-callback one.
+                        case .returned: CallGlyphIcon(glyph: wide ? .returned : .phone)
+                        }
+                    }
+                    .frame(width: 42, height: 42)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(who).font(NeemaFont.manrope(16, .bold)).tracking(-0.18).foregroundColor(k.ink).lineLimit(1)
+                        resultLine(v, toneInk: toneInk, k).font(NeemaFont.manrope(11)).lineLimit(2)
+                        FlowLayout(spacing: 4, lineSpacing: 2) {
+                            CallsChannelBadge(channel: c.channel)
+                            if let o = v.original { Text("· Originally missed at \(Fmt.time(o.startedAt))").font(NeemaFont.manrope(11)).foregroundColor(k.sub) }
+                            if c.hasVoicemail { Text(CallWords.VOICEMAIL).font(NeemaFont.manrope(11)).foregroundColor(k.sub) }
+                            if !(c.summary ?? "").isEmpty { Text("· Summary").font(NeemaFont.manrope(11)).foregroundColor(k.sub) }
+                            else if c.hasRecording { Text("· Recorded").font(NeemaFont.manrope(11)).foregroundColor(k.sub) }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(who), \(v.label), details, \(app)")
+            .accessibilityAddTraits(selected ? [.isSelected] : [])
+            VStack(spacing: 2) {
+                if !time.isEmpty {
+                    Text(v.retry != nil ? "Missed at \(time)" : time).font(NeemaFont.manrope(10.5)).monospacedDigit().foregroundColor(k.sub).lineLimit(1)
+                }
+                if canCallBack { callButton(v, who: who, app: app, k) }
+            }
+        }
+        .padding(.horizontal, wide ? 7 : 10).padding(.vertical, 8)
+        .frame(minHeight: wide ? 72 : 81)
+        .background(selected ? k.active : (own ? k.dangerFill : Color.clear))
+        .clipShape(RoundedRectangle(cornerRadius: own ? (wide ? 13 : 15) : 0))
+        .overlay(shape.stroke(own ? k.dangerLine : Color.clear, lineWidth: 1))
+    }
+
+    private func resultLine(_ v: CallRowView, toneInk: Color, _ k: CallsColors) -> Text {
+        var t = Text(v.label + (v.retry.map { " · \(Fmt.time($0.attempt.startedAt))" } ?? "")).bold().foregroundColor(toneInk)
+        let d = fmtCallDuration(c.duration)
+        if !d.isEmpty { t = t + Text(" · \(d)").foregroundColor(k.sub) }
+        if let a = agentFirst(c.agentName) { t = t + Text(" · \(a)").foregroundColor(k.sub) }
+        return t
+    }
+
+    @ViewBuilder
+    private func callButton(_ v: CallRowView, who: String, app: String, _ k: CallsColors) -> some View {
+        let label = "\(v.retry != nil ? "Retry call to" : "Call back") \(who) on \(app)"
+        Button(action: onCallBack) {
+            if c.followUpOpen {
+                HStack(spacing: 5) {
+                    CallGlyphIcon(glyph: .callback)
+                    Text(v.retry != nil ? "Retry call" : "Call back").font(NeemaFont.manrope(11, .bold)).foregroundColor(k.accent).lineLimit(1)
+                }
+                .padding(.horizontal, 8).frame(minHeight: wide ? 32 : 44)
+                .background(RoundedRectangle(cornerRadius: wide ? 11 : 12).fill(k.accentFill))
+                .frame(minHeight: 44).contentShape(Rectangle())
+            } else {
+                ZStack {
+                    if wide { RoundedRectangle(cornerRadius: 10).fill(k.tab).frame(width: 34, height: 30) }
+                    else { Circle().fill(k.tab).frame(width: 44, height: 44) }
+                    CallGlyphIcon(glyph: .phone)
+                }
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(callBusy)
+        .opacity(callBusy ? 0.5 : 1)
+        .accessibilityLabel(label)
+    }
+}
+
+// ── The details ───────────────────────────────────────────────────────────────
+
+/// One call's details (CallsView.tsx CallDetail): back / close, the follow-up
+/// tag, who, the app and outcome, Call back · Open chat, Mark follow-up done,
+/// the recording & notes and the timeline. `recent`: the tablet's latest
+/// answered callback, shown above the open call.
+private struct CallDetailView: View {
+    @ObservedObject var model: CallsScreenModel
+    let c: Call
+    let recent: Bool
+    let wide: Bool
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.neema) private var theme
+
+    private var vm: CallsViewModel { model.vm }
+
+    var body: some View {
+        let k = CallsColors.of(dark: theme.isDark)
+        let who = rowWho(c)
+        let appName = channelLabel(c.channel)
+        let canCall = vm.canCallBack(c)
+        let canChat = !callBackHandle(c).isEmpty || !(c.conversationId ?? "").isEmpty
+        let notes = hasCallNotes(c)
+        let badge = statusBadge(c)
+        VStack(alignment: .leading, spacing: recent ? 10 : 12) {
+            HStack {
+                Button { if recent { model.dismissCallback(c.callId) } else { vm.select(nil) } } label: {
+                    HStack(spacing: 6) {
+                        CallGlyphIcon(glyph: .back)
+                        Text(wide ? "Close" : "All calls").font(NeemaFont.manrope(11, .bold)).foregroundColor(k.sub)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(!wide ? "Back to all calls" : (recent ? "Close recent callback" : "Close call details"))
+                Spacer()
+                if c.followUpOpen {
+                    Text("Follow-up open").font(NeemaFont.manrope(11)).foregroundColor(k.danger)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(k.dangerFill))
+                }
+            }
+            HStack(spacing: 13) {
+                let initials = initialsOf(who)
+                ZStack {
+                    Circle().fill(k.active)
+                    // A bare number has no initials: a handset, as the call card shows.
+                    if initials.isEmpty || initials.first!.isNumber { CallGlyphIcon(glyph: .phone, tint: k.ink) }
+                    else { Text(initials).font(NeemaFont.fixed(16, .bold)).foregroundColor(k.ink) }
+                }
+                .frame(width: wide ? 52 : 58, height: wide ? 52 : 58)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(who).font(NeemaFont.manrope(recent ? 24 : 28, .extrabold)).tracking(-0.7).foregroundColor(k.ink)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    if !(c.name ?? "").trimmingCharacters(in: .whitespaces).isEmpty, let wa = c.waId, !wa.isEmpty {
+                        Text(Fmt.formatPhone(wa)).font(NeemaFont.manrope(12)).foregroundColor(k.sub)
+                    } else if wide {
+                        Text("\(appName) contact").font(NeemaFont.manrope(12)).foregroundColor(k.sub)
+                    }
+                }
+            }
+            FlowLayout(spacing: 6, lineSpacing: 4) {
+                CallsChannelBadge(channel: c.channel, size: 12)
+                HStack(spacing: 4) {
+                    // The tablet's workspace drops the arrow (CallsView.module.css).
+                    if !wide { WebIcon(glyph: CallIcons.of(callRowWords(c).icon), size: 13).foregroundColor(badge.positive ? k.positive : k.sub) }
+                    Text(badge.word).font(NeemaFont.manrope(12, .bold)).foregroundColor(badge.positive ? k.positive : k.sub)
+                }
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Capsule().fill(badge.positive ? k.positiveFill : k.active))
+                let d = fmtCallDuration(c.duration)
+                if !d.isEmpty { Text("· \(d)").font(NeemaFont.manrope(12)).foregroundColor(k.sub) }
+                if c.hasVoicemail { Text(CallWords.VOICEMAIL).font(NeemaFont.manrope(12)).foregroundColor(k.sub) }
+            }
+            HStack(spacing: 8) {
+                if canCall {
+                    CallsDetailButton(text: model.callBusy ? "On a call" : "Call back", glyph: .detailPhone, primary: true, wide: wide,
+                                      enabled: !model.callBusy) { vm.askCallBack(c) }
+                }
+                if canChat {
+                    CallsDetailButton(text: c.hasVoicemail ? "Open chat to listen" : "Open chat", glyph: .chat, primary: false, wide: wide) {
+                        openCallChat(app, vm, c)
+                    }
+                }
+            }
+            if c.followUpOpen {
+                let busy = model.doneBusy.contains(c.callId)
+                Button { vm.markFollowUpDone(c) } label: {
+                    Text(busy ? "Saving…" : "Mark follow-up done").font(NeemaFont.manrope(12)).underline().foregroundColor(k.accent)
+                        .padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Recording & notes").font(NeemaFont.manrope(16, .bold)).foregroundColor(k.ink).accessibilityAddTraits(.isHeader)
+                if notes && !recent, let t = model.transcript, t.callId == c.callId {
+                    CallNotesView(t: t, c: c, model: model, canChat: canChat)
+                } else if notes && !recent {
+                    Text("Loading recording…").font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                } else if notes, let s = c.summary, !s.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text(s).font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                } else {
+                    Text(noRecordingLine(c)).font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                }
+            }
+            .padding(.top, recent ? 0 : 8)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Timeline").font(NeemaFont.manrope(16, .bold)).foregroundColor(k.ink).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text(Fmt.dayLabel(c.startedAt)).font(NeemaFont.manrope(11)).foregroundColor(k.sub)
+                }
+                CallsTimeline(c: c)
+            }
+            .padding(.top, recent ? 0 : 8)
+            if recent { Rectangle().fill(k.line).frame(height: 1) }
+        }
+        .padding(.bottom, recent ? 18 : 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(recent ? "Recent callback, \(who)" : "Call details, \(who)")
+        .onAppear { if notes && !recent { vm.openTranscript(c.callId) } }
+        .onChange(of: c.callId) { _, id in if hasCallNotes(c) && !recent { vm.openTranscript(id) } }
+    }
+}
+
+private struct CallsDetailButton: View {
+    let text: String
+    let glyph: CallGlyph
+    let primary: Bool
+    let wide: Bool
+    var enabled = true
+    let action: () -> Void
+    @Environment(\.neema) private var c
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        Button(action: action) {
+            HStack(spacing: 6) {
+                CallGlyphIcon(glyph: glyph, tint: primary ? k.buttonInk : nil)
+                Text(text).font(NeemaFont.manrope(11, .bold)).foregroundColor(primary ? k.buttonInk : k.ink).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: wide ? 40 : 44)
+            .padding(.horizontal, 7)
+            .background(RoundedRectangle(cornerRadius: 13).fill(primary ? k.button : k.card))
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+    }
+}
+
+/// Rang → answered by → ended, with the waits and the talk time.
+private struct CallsTimeline: View {
+    let c: Call
+    @Environment(\.neema) private var theme
+    var body: some View {
+        let k = CallsColors.of(dark: theme.isDark)
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(timelineSteps(c).enumerated()), id: \.offset) { _, s in
+                HStack(alignment: .top, spacing: 12) {
+                    Circle().fill(s.tone == .information ? k.information : (s.tone == .positive ? k.positive : k.danger))
+                        .frame(width: 6, height: 6).padding(.top, 7)
+                    Text(s.label).font(NeemaFont.manrope(13)).foregroundColor(k.sub).frame(maxWidth: .infinity, alignment: .leading)
+                    if let at = s.at { Text(Fmt.time(at)).font(NeemaFont.manrope(10)).monospacedDigit().foregroundColor(k.sub).padding(.top, 2) }
+                }
+            }
+        }
+    }
+}
+
+/// The recording & notes (CallsView.tsx CallTranscript): Play recording, the
+/// full transcript by speaker, the summary, next step and facts, the
+/// suggested follow-up with "Use as reply", and transcription on demand.
+private struct CallNotesView: View {
+    let t: TranscriptUi
+    let c: Call
+    @ObservedObject var model: CallsScreenModel
+    let canChat: Bool
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.neema) private var theme
+    @State private var playing = false
+
+    private var vm: CallsViewModel { model.vm }
+
+    var body: some View {
+        let k = CallsColors.of(dark: theme.isDark)
+        VStack(alignment: .leading, spacing: 8) {
+            if let data = t.data {
+                let state = transcriptState(data)
+                let url = data.hasRecording ? data.recordingUrl.flatMap { $0.isEmpty ? nil : recordingUrl($0) } : nil
+                if let u = url {
+                    if playing { CallsRecordingPlayer(url: u) }
+                    else {
+                        Button { playing = true } label: {
+                            HStack(spacing: 10) {
+                                ZStack { Circle().fill(k.active); CallGlyphIcon(glyph: .play) }.frame(width: 36, height: 36)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text("Play recording").font(NeemaFont.manrope(11, .bold)).foregroundColor(k.ink)
+                                    let d = fmtCallDuration(c.duration)
+                                    if !d.isEmpty { Text(d).font(NeemaFont.manrope(11)).foregroundColor(k.sub) }
+                                }
+                                Spacer(minLength: 0)
+                                CallGlyphIcon(glyph: .wave)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(RoundedRectangle(cornerRadius: 15).fill(k.card))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if let text = data.transcript, !text.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button { vm.toggleFull() } label: {
+                            HStack {
+                                Text("\(t.showFull ? "Hide" : "Show") full transcript\(data.language.flatMap { $0.isEmpty ? nil : " · \($0)" } ?? "")")
+                                    .font(NeemaFont.manrope(11, .bold)).foregroundColor(k.ink)
+                                Spacer()
+                                CallGlyphIcon(glyph: .chevron).rotationEffect(.degrees(t.showFull ? 90 : 0))
+                            }
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if t.showFull {
+                            if let turns = transcriptTurns(text) {
+                                ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text(turn.speaker).font(NeemaFont.manrope(11, .bold)).foregroundColor(k.ink)
+                                        Text(turn.text).font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(k.card))
+                                }
+                            } else {
+                                Text(text).font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                            }
+                        }
+                        Rectangle().fill(k.hairline).frame(height: 1)
+                    }
+                }
+                let insights = data.insights ?? c.insights
+                let summary = [data.summary, c.summary].compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                let prices = callPrices(data.insightsRaw).isEmpty ? callPrices(c.insightsRaw) : callPrices(data.insightsRaw)
+                if let s = summary { block("Call summary", [s], accent: false, bullets: false, k) }
+                if let n = insights?.nextAction { block("Next step", [n], accent: true, bullets: false, k) }
+                ForEach([("Products", insights?.products ?? []), ("Prices mentioned", prices), ("Objections", insights?.objections ?? []),
+                         ("Commitments", insights?.commitments ?? [])].filter { !$0.1.isEmpty }, id: \.0) { pair in
+                    block(pair.0, pair.1, accent: false, bullets: true, k)
+                }
+                if let f = insights?.followUpMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !f.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Suggested follow-up").font(NeemaFont.manrope(11, .bold)).foregroundColor(k.ink)
+                        Text(f).font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                        if canChat {
+                            Button { openCallChat(app, vm, c, prefill: f) } label: {
+                                HStack(spacing: 6) {
+                                    CallGlyphIcon(glyph: .reply)
+                                    Text("Use as reply").font(NeemaFont.manrope(11, .bold)).foregroundColor(k.accent)
+                                }
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Text("Opens the chat with it in the reply box. Nothing is sent.").font(NeemaFont.manrope(11)).foregroundColor(k.sub)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 15).fill(k.card))
+                }
+                if state == "queued" || state == "processing" {
+                    Text("Transcribing recording…").font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                }
+                if state == "recorded" || state == "failed" {
+                    CallsMessage(
+                        text: state == "failed" ? "Transcription failed\(transcriptFailureText(data).map { " · \($0)" } ?? "")." : "Recording saved.",
+                        error: state == "failed",
+                        action: t.busy ? "Starting…" : (state == "failed" ? "Retry" : "Transcribe & summarise")
+                    ) { if !t.busy { vm.runTranscribe() } }
+                }
+                if (state == "none" || state.isEmpty) && !data.hasRecording {
+                    Text("No recording was captured for this call.").font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                }
+                if data.hasRecording && url == nil {
+                    Text("The recording couldn’t be loaded.").font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+                }
+                if let e = t.err { CallsMessage(text: e, error: true) }
+            } else if let e = t.loadErr {
+                CallsMessage(text: "Couldn’t load recording details. \(e)", error: true, action: "Retry") { vm.retryTranscript() }
+            } else {
+                Text("Loading recording…").font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+            }
+        }
+    }
+
+    private func block(_ title: String, _ lines: [String], accent: Bool, bullets: Bool, _ k: CallsColors) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(NeemaFont.manrope(11, .bold)).foregroundColor(accent ? k.accent : k.ink)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                Text(bullets ? "•  \(l)" : l).font(NeemaFont.manrope(13)).foregroundColor(k.sub)
+            }
+        }
+    }
+}
+
+/// The customer under the call (CallsView.tsx CustomerPanel): "Customer · name",
+/// opening to their full panel (profile, lead score, orders). The tablet
+/// shows who they are under it while it is closed.
+private struct CallsCustomerSection: View {
+    @ObservedObject var model: CallsScreenModel
+    let c: Call
+    let wide: Bool
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.neema) private var theme
+    @State private var open = false
+
+    var body: some View {
+        let k = CallsColors.of(dark: theme.isDark)
+        let messenger = channelOf(c.channel) == CallWords.MESSENGER
+        let handle = callHandle(c)
+        let who = rowWho(c)
+        if !handle.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Rectangle().fill(k.line).frame(height: 1)
+                Button { open.toggle() } label: {
+                    HStack(spacing: 10) {
+                        if wide {
+                            Text("CUSTOMER").font(NeemaFont.manrope(11)).foregroundColor(k.sub)
+                        } else {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("Customer").font(NeemaFont.manrope(13, .bold)).foregroundColor(k.ink)
+                                Text(who).font(NeemaFont.manrope(11)).foregroundColor(k.sub)
+                            }
+                        }
+                        Spacer()
+                        CallGlyphIcon(glyph: .chevron).rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                    .padding(.vertical, wide ? 8 : 14).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(open ? "Hide customer" : "Show customer, \(who)")
+                if open {
+                    // A synthetic conversation handle is enough — the panel fetches the real CRM profile by wa_id itself.
+                    let conv = Conversation(id: "call:\(c.callId)", waId: messenger ? nil : handle, externalId: handle, lastMessageAt: c.startedAt,
+                                            name: c.name, channel: messenger ? CallWords.MESSENGER : CallWords.WHATSAPP)
+                    CustomerPanelView(conversation: conv, onClose: { open = false },
+                                      onOpenIdentity: { _, externalId in app.openConversationFor(externalId) },
+                                      onNameChange: { _, _ in model.vm.load() })
+                        .frame(height: 560)
+                        .background(theme.bg2)
+                        .clipShape(RoundedRectangle(cornerRadius: 13))
+                } else if wide {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) {
+                            ZStack {
+                                Circle().fill(avatarColor(who))
+                                Text(initialsOf(who).isEmpty ? "?" : initialsOf(who)).font(NeemaFont.fixed(13, .medium)).foregroundColor(.white)
+                            }
+                            .frame(width: 40, height: 40)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(who).font(NeemaFont.manrope(12, .bold)).foregroundColor(k.ink)
+                                Text("\(channelLabel(c.channel)) profile").font(NeemaFont.manrope(11)).foregroundColor(k.sub)
+                                if !messenger, let wa = c.waId, !wa.isEmpty { Text(Fmt.formatPhone(wa)).font(NeemaFont.manrope(11)).foregroundColor(k.sub) }
+                            }
+                        }
+                        CallsChannelBadge(channel: c.channel, size: 12)
+                    }
+                }
+            }
+            .padding(.top, 20)
+        }
+    }
+}
+
+/// "Call {who}?" — a call back asks first (CallsView.tsx callbackDialog).
+private struct CallbackDialog: View {
+    let c: Call
+    let wide: Bool
+    let callBusy: Bool
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+    @Environment(\.neema) private var theme
+
+    var body: some View {
+        let k = CallsColors.of(dark: theme.isDark)
+        let appName = channelLabel(c.channel)
+        VStack(spacing: wide ? 12 : 7) {
+            if !wide {
+                ZStack { RoundedRectangle(cornerRadius: 16).fill(k.accentFill); CallGlyphIcon(glyph: .callback) }
+                    .frame(width: 46, height: 46).padding(.bottom, 5)
+            }
+            Text((wide ? "Callback" : appName).uppercased()).font(NeemaFont.manrope(11, .extrabold)).foregroundColor(k.accent)
+            Text("Call \(rowWho(c))?").font(NeemaFont.manrope(20, .extrabold)).foregroundColor(k.ink).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text("Start a voice call on \(appName).").font(NeemaFont.manrope(13)).foregroundColor(k.sub).multilineTextAlignment(.center)
+            if wide {
+                VStack(spacing: 0) { callButton(k); cancelButton(k) }
+            } else {
+                HStack(spacing: 8) { cancelButton(k); callButton(k) }.padding(.top, 15)
+            }
+        }
+        .padding(.horizontal, 24).padding(.top, 23).padding(.bottom, 25)
+        .frame(maxWidth: wide ? 368 : 352)
+    }
+
+    private func cancelButton(_ k: CallsColors) -> some View {
+        Button(action: onCancel) {
+            Text("Cancel").font(NeemaFont.manrope(14, .bold)).foregroundColor(wide ? k.sub : k.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 13).fill(wide ? Color.clear : k.card))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func callButton(_ k: CallsColors) -> some View {
+        Button(action: onConfirm) {
+            Text("Call back").font(NeemaFont.manrope(14, .bold)).foregroundColor(k.buttonInk)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 13).fill(k.button))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(callBusy)
+        .opacity(callBusy ? 0.5 : 1)
+    }
+}
+
+/// Why a call might not ring this phone, drawn as the Figma's "Call notifications" card.
+private struct ReadinessCard: View {
+    let r: CallReadiness
+    let onFix: () -> Void
+    @Environment(\.neema) private var c
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        HStack(alignment: .top, spacing: 12) {
+            CallGlyphIcon(glyph: .notification).padding(.top, 5)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(r.title).font(NeemaFont.manrope(11, .bold)).foregroundColor(k.ink)
+                Text(r.text).font(NeemaFont.manrope(11)).foregroundColor(k.sub)
+                HStack {
+                    Spacer()
+                    Button(action: onFix) {
+                        Text(r.button).font(NeemaFont.manrope(11, .bold)).foregroundColor(k.accent).padding(.horizontal, 7).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 5)
+        .background(RoundedRectangle(cornerRadius: 15).fill(k.card))
+    }
+}
+
+/// Play / pause + scrubber for the call recording (AVPlayer). The player is
+/// only built on the first tap of Play, so opening a call costs nothing.
+private struct CallsRecordingPlayer: View {
+    let url: String
+    @StateObject private var p = RecordingPlayback()
+    @Environment(\.neema) private var c
+
+    var body: some View {
+        let k = CallsColors.of(dark: c.isDark)
+        if p.failed {
+            CallsMessage(text: "Couldn’t play the recording.", error: true)
+        } else {
+            HStack(spacing: 8) {
+                Button { p.toggle(url) } label: {
+                    ZStack {
+                        Circle().fill(k.active)
+                        if p.buffering { ProgressView().progressViewStyle(.circular).tint(k.information).scaleEffect(0.6) }
+                        else { Image(systemName: p.playing ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .bold)).foregroundColor(k.information) }
+                    }
+                    .frame(width: 36, height: 36).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(p.playing ? "Pause" : "Play recording")
+                Slider(value: Binding(get: { p.scrub >= 0 ? p.scrub : p.progress }, set: { p.scrub = $0 }), in: 0...1) { editing in if !editing { p.scrubDone() } }
+                    .tint(k.information)
+                Text(p.label).font(NeemaFont.manrope(11)).monospacedDigit().foregroundColor(k.sub).lineLimit(1)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 15).fill(k.card))
+            .onAppear { p.toggle(url) }
+            .onDisappear { p.release() }
+        }
+    }
+}
+
 
 /// Why a call might not ring this phone like the web's take-over card, and the
 /// one tap that fixes it. On iOS the app can only be told of a call while it
@@ -148,454 +1106,6 @@ struct CallReadiness: Equatable {
             return
         }
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url, options: [:], completionHandler: nil) }
-    }
-}
-
-// ── The log ───────────────────────────────────────────────────────────────────
-
-private struct CallLog: View {
-    @ObservedObject var model: CallsScreenModel
-    let shown: [Call]?
-    let total: Int
-    let followUps: Int
-    let selectedId: String?
-    let anyMessenger: Bool
-    let channelFilter: String
-    let readiness: CallReadiness
-    let compact: Bool
-    let onReadiness: () -> Void
-    @EnvironmentObject private var app: AppModel
-
-    private var vm: CallsViewModel { model.vm }
-
-    var body: some View {
-        let items = logItems(shown ?? [])
-        let inset: CGFloat = compact ? 16 : 24
-        ScrollView {
-            // One card, as the web draws it (gradient, outline, shadow), spanning its first row to its last.
-            LazyVStack(alignment: .leading, spacing: 0) {
-                header(inset: inset)
-                if let r = model.restriction { RestrictionBanner(r: r, inset: inset) { model.calls.dismissRestriction() } }
-                if !readiness.ready { ReadinessBanner(r: readiness, compact: compact, inset: inset, onFix: onReadiness) }
-                // The log couldn't be refreshed: what we had stays, with the reason and a way to try again.
-                if let e = model.loadError, let s = shown, !s.isEmpty {
-                    LoadErrorBanner(message: e, refreshing: model.refreshing, inset: inset) { vm.refresh() }
-                }
-                if shown == nil {
-                    ForEach(0..<4, id: \.self) { _ in SkeletonRow(compact: compact) }
-                } else if shown!.isEmpty, let e = model.loadError {
-                    VStack(spacing: 6) {
-                        Text("Couldn't load calls").font(NeemaFont.manrope(15, .medium)).foregroundColor(CallInk.soft)
-                        Text(e).font(NeemaFont.manrope(13)).foregroundColor(CallInk.muted).multilineTextAlignment(.center)
-                        RetryButton(busy: model.refreshing) { vm.refresh() }.padding(.top, 10)
-                    }
-                    .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 48)
-                } else if shown!.isEmpty {
-                    VStack(spacing: 6) {
-                        Text(model.followUpsOnly ? "No follow-ups — every caller has been called back"
-                             : "No calls yet — incoming \(anyMessenger ? "WhatsApp and Messenger" : "WhatsApp") calls ring here")
-                            .font(NeemaFont.manrope(15, .medium)).foregroundColor(CallInk.soft).multilineTextAlignment(.center)
-                        Text(model.followUpsOnly ? "Every missed call has been returned or marked done."
-                             : "Keep Neema signed in — a call rings this phone while the app is open.")
-                            .font(NeemaFont.manrope(13)).foregroundColor(CallInk.muted).multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 56)
-                } else {
-                    ForEach(items) { item in
-                        switch item {
-                        case .day(let label, _):
-                            Text(label.uppercased()).font(NeemaFont.manrope(11, .semibold)).tracking(0.8).foregroundColor(CallInk.dim)
-                                .padding(.horizontal, inset).padding(.top, 14).padding(.bottom, 6)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityAddTraits(.isHeader)
-                        case .row(let call, _):
-                            VStack(spacing: 0) {
-                                Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1)
-                                CallRow(
-                                    c: call, selected: selectedId == call.id, open: model.transcript?.callId == call.callId,
-                                    canCallBack: vm.canCallBack(call), showChannel: anyMessenger, compact: compact,
-                                    onSelect: { vm.select(call) }, onToggleTranscript: { vm.toggleTranscript(call.callId) },
-                                    onCallBack: { vm.callBack(call) }
-                                )
-                                if let t = model.transcript, t.callId == call.callId, selectedId != call.id {
-                                    TranscriptPanel(t: t, vm: vm, compact: compact)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.vertical, 24)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    // radial-gradient(120% 60% at 50% 0%, #123626 0%, #0b1410 60%)
-                    .fill(EllipticalGradient(stops: [.init(color: CallInk.glow, location: 0), .init(color: CallInk.ink, location: 0.6), .init(color: CallInk.ink, location: 1)],
-                                             center: .top, startRadiusFraction: 0, endRadiusFraction: 1.2))
-                    // border: 1px solid rgba(37,211,102,0.14); box-shadow: 0 20px 50px rgba(0,0,0,0.25)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(CallInk.whatsApp.opacity(0.14), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.25), radius: 25, x: 0, y: 20)
-            )
-            .padding(.vertical, 24)
-        }
-        .refreshable { await pullToRefresh() }
-    }
-
-    private func pullToRefresh() async {
-        vm.refresh()
-        for _ in 0..<200 {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            if !model.refreshing { break }
-        }
-    }
-
-    private func header(inset: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Calls").font(NeemaFont.manrope(22, .medium)).foregroundColor(.white).accessibilityAddTraits(.isHeader)
-            Text("\(anyMessenger ? "WhatsApp and Messenger voice calls" : "WhatsApp voice calls") · \(total) total")
-                .font(NeemaFont.manrope(13)).foregroundColor(CallInk.muted).padding(.top, 2)
-            HStack(spacing: 8) {
-                FilterChip(text: "All", selected: !model.followUpsOnly) { model.setFollowUpsOnly(false) }
-                FilterChip(text: followUps > 0 ? "Follow-ups (\(followUps))" : "Follow-ups", selected: model.followUpsOnly, alert: followUps > 0) { model.setFollowUpsOnly(true) }
-            }
-            .padding(.top, 12)
-            // Every call, or only WhatsApp / only Messenger (CallsView.tsx's app filter).
-            if anyMessenger {
-                HStack(spacing: 6) {
-                    ForEach([("all", "All apps"), (CallWords.WHATSAPP, "WhatsApp"), (CallWords.MESSENGER, "Messenger")], id: \.0) { pair in
-                        AppChip(id: pair.0, label: pair.1, selected: channelFilter == pair.0) { model.setChannelFilter(pair.0) }
-                    }
-                }
-                .padding(.top, 8)
-            }
-        }
-        .padding(.horizontal, inset).padding(.top, 24).padding(.bottom, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct FilterChip: View {
-    let text: String
-    let selected: Bool
-    var alert = false
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Text(text).font(NeemaFont.manrope(13, .medium)).monospacedDigit()
-                .foregroundColor(selected ? CallInk.ink : (alert ? CallInk.missedText : CallInk.text))
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .background(Capsule().fill(selected ? CallInk.green : Color.white.opacity(0.06)))
-                .overlay(Capsule().stroke(selected ? CallInk.green : Color.white.opacity(0.12), lineWidth: 1))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Show \(text)")
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-}
-
-/// One app filter chip: "All apps" / WhatsApp / Messenger, with the app's glyph.
-private struct AppChip: View {
-    let id: String
-    let label: String
-    let selected: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if id != "all" { ChannelGlyph(channel: id, size: 13, waTint: Color(hex: 0x7EE2A8)) }
-                Text(label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(selected ? CallInk.text : CallInk.sage).lineLimit(1)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(Capsule().fill(selected ? Color.white.opacity(0.12) : Color.clear))
-            .overlay(Capsule().stroke(Color.white.opacity(selected ? 0.3 : 0.08), lineWidth: 1))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Show \(label) calls")
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-}
-
-/// A placeholder row while the log loads (no spinner: the page keeps its shape).
-private struct SkeletonRow: View {
-    let compact: Bool
-    var body: some View {
-        HStack(spacing: 12) {
-            Circle().fill(Color.white.opacity(0.07)).frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 8) {
-                RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)).frame(height: 12).frame(maxWidth: 160)
-                RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.05)).frame(height: 10).frame(maxWidth: 110)
-            }
-            Spacer()
-        }
-        .padding(.leading, compact ? 16 : 24).padding(.trailing, 24).padding(.vertical, 12)
-        .accessibilityLabel("Loading calls")
-    }
-}
-
-private struct CallRow: View {
-    let c: Call
-    let selected: Bool
-    let open: Bool
-    let canCallBack: Bool
-    let showChannel: Bool
-    let compact: Bool
-    let onSelect: () -> Void
-    let onToggleTranscript: () -> Void
-    let onCallBack: () -> Void
-
-    var body: some View {
-        let w = callRowWords(c)
-        let messenger = channelOf(c.channel) == CallWords.MESSENGER
-        let who = rowWho(c)
-        let initials = initialsOf(who)
-        let hasNote = !(c.summary ?? "").isEmpty
-        let time = Fmt.time(c.startedAt)
-        HStack(spacing: compact ? 8 : 12) {
-            Button(action: onSelect) {
-                HStack(spacing: compact ? 8 : 12) {
-                    ZStack {
-                        Circle().fill(avatarColor(who))
-                        // Initials are a picture inside a fixed circle: they don't grow with the font scale.
-                        Text(initials.isEmpty ? "?" : initials).font(NeemaFont.fixed(13, .medium)).foregroundColor(.white).lineLimit(1)
-                    }
-                    .frame(width: 40, height: 40)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(who).font(NeemaFont.manrope(14, .medium)).foregroundColor(CallInk.text).lineLimit(1)
-                            // Which app the call was on: a mixed history is never ambiguous.
-                            if showChannel { CallChannelBadge(channel: c.channel, onDark: true, fontSize: 10) }
-                        }
-                        HStack(spacing: 6) {
-                            WebIcon(glyph: CallIcons.of(w.icon), size: 13).foregroundColor(callToneColor(w.tone))
-                            // One run of text so a tight row trims the end ("· Mo…") rather than dropping a whole part.
-                            statusLine(w).font(NeemaFont.manrope(12)).lineLimit(1)
-                            if c.hasVoicemail { VoicemailBadge() }
-                        }
-                        // Little room: the time drops under the outcome, and the name keeps the line.
-                        if compact { Text(time).font(NeemaFont.manrope(11)).monospacedDigit().foregroundColor(CallInk.dim).lineLimit(1) }
-                    }
-                    .padding(.vertical, 6)
-                    Spacer(minLength: 0)
-                    if !compact { Text(time).font(NeemaFont.manrope(11)).monospacedDigit().foregroundColor(CallInk.dim).lineLimit(1) }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(who), \(w.label), \(time). Call details")
-            // The two 48 pt touch cells sit flush: their 34 pt circles still read 14 pt apart.
-            HStack(spacing: 0) {
-                if c.hasRecording || hasNote {
-                    RoundIcon(
-                        glyph: CallIcons.transcript, iconSize: 15,
-                        label: hasNote ? "Call summary & transcript" : "Call recording — transcribe & summarise",
-                        bg: open ? CallInk.whatsApp.opacity(0.22) : (hasNote ? CallInk.whatsApp.opacity(0.12) : Color.white.opacity(0.06)),
-                        tint: open || hasNote ? CallInk.green : CallInk.sage, border: Color.white.opacity(0.1), action: onToggleTranscript
-                    )
-                }
-                if canCallBack {
-                    if messenger {
-                        RoundIcon(glyph: CallIcons.phone, iconSize: 15, label: "Call \(who) back on Messenger",
-                                  bg: Msgr.badgeBg, tint: Msgr.badgeFg, border: Msgr.blue.opacity(0.4), action: onCallBack)
-                    } else {
-                        // The web's row button: WhatsApp green glyph on a soft green disc.
-                        RoundIcon(glyph: CallIcons.phone, iconSize: 15, label: "Call \(who) back on WhatsApp",
-                                  bg: CallInk.whatsApp.opacity(0.16), tint: CallInk.green, border: CallInk.whatsApp.opacity(0.3), action: onCallBack)
-                    }
-                }
-            }
-        }
-        .padding(.leading, compact ? 16 : 24).padding(.trailing, compact ? 8 : 20).padding(.vertical, 8)
-        .background(selected ? CallInk.whatsApp.opacity(0.08) : Color.clear)
-    }
-
-    /// "Missed · 3:04 · Moses · Follow up": the outcome in its colour, then length, agent, follow-up muted.
-    private func statusLine(_ w: CallRowWords) -> Text {
-        var t = Text(w.label).foregroundColor(callToneColor(w.tone))
-        let d = callDuration(c.duration)
-        if !d.isEmpty { t = t + Text(" · \(d)").foregroundColor(CallInk.muted) }
-        if let a = agentFirst(c.agentName) { t = t + Text(" · \(a)").foregroundColor(CallInk.muted) }
-        if c.followUpOpen { t = t + Text(" · Follow up").foregroundColor(CallInk.missedText) }
-        return t
-    }
-}
-
-/// 34 pt to the eye (the web's circle), 48 pt to the finger.
-private struct RoundIcon: View {
-    let glyph: WebGlyph
-    let iconSize: CGFloat
-    let label: String
-    let bg: Color
-    let tint: Color
-    let border: Color
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle().fill(bg)
-                Circle().stroke(border, lineWidth: 1)
-                WebIcon(glyph: glyph, size: iconSize).foregroundColor(tint)
-            }
-            .frame(width: 34, height: 34)
-            .frame(width: 48, height: 48)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-}
-
-/// "Voicemail": WhatsApp voicemail arrived for this call (the audio is in the chat).
-private struct VoicemailBadge: View {
-    var body: some View {
-        Text(CallWords.VOICEMAIL).font(NeemaFont.manrope(10, .semibold)).foregroundColor(CallInk.amber).lineLimit(1)
-            .padding(.horizontal, 7).padding(.vertical, 1)
-            .background(Capsule().fill(CallInk.amber.opacity(0.14)))
-            .overlay(Capsule().stroke(CallInk.amber.opacity(0.35), lineWidth: 1))
-    }
-}
-
-// ── The transcript panel ──────────────────────────────────────────────────────
-
-/// The expandable transcript + AI summary panel under a call row: summary,
-/// full transcript toggle (with language), status lines, on-demand
-/// transcription (the free path — CPU is spent only when you ask) and retry,
-/// plus playback of the recording.
-private struct TranscriptPanel: View {
-    let t: TranscriptUi
-    let vm: CallsViewModel
-    var compact = false
-    var inDetails = false
-
-    var body: some View {
-        // Under the row's text: its inset + the 40 pt avatar + the gap (in the details: the card's own padding).
-        let lead: CGFloat = inDetails ? 0 : (compact ? 64 : 68)
-        let trail: CGFloat = inDetails ? 0 : (compact ? 16 : 24)
-        let bottom: CGFloat = inDetails ? 8 : 16
-        Group {
-            if let data = t.data {
-                loaded(data)
-            } else if let err = t.loadErr {
-                HStack(spacing: 0) {
-                    Text("\(err) ").font(NeemaFont.manrope(12)).foregroundColor(CallInk.red)
-                    Button("Retry") { vm.retryTranscript() }.font(NeemaFont.manrope(12)).foregroundColor(CallInk.green).underline()
-                        .frame(minHeight: 44).padding(.horizontal, 4)
-                }
-            } else {
-                Text("Loading…").font(NeemaFont.manrope(12)).foregroundColor(CallInk.muted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, lead).padding(.trailing, trail).padding(.bottom, bottom)
-    }
-
-    @ViewBuilder private func loaded(_ data: CallTranscript) -> some View {
-        let st = data.status
-        VStack(alignment: .leading, spacing: 0) {
-            if let s = data.summary, !s.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("CALL SUMMARY").font(NeemaFont.manrope(11)).tracking(0.6).foregroundColor(CallInk.green)
-                    Text(s).font(NeemaFont.manrope(13)).lineSpacing(4).foregroundColor(CallInk.soft)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10).fill(CallInk.whatsApp.opacity(0.06)))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(CallInk.whatsApp.opacity(0.15), lineWidth: 1))
-                .padding(.bottom, 8)
-            }
-            if st == "done", let tx = data.transcript, !tx.isEmpty {
-                Button { vm.toggleFull() } label: {
-                    Text((t.showFull ? "Hide" : "Show") + " full transcript" + ((data.language ?? "").isEmpty ? "" : " · \(data.language!)"))
-                        .font(NeemaFont.manrope(11)).foregroundColor(CallInk.muted).frame(minHeight: 44).padding(.vertical, 2)
-                }
-                .buttonStyle(.plain)
-                if t.showFull { TranscriptText(text: tx) }
-            }
-            if st == "pending" || st == "processing" {
-                Text("Transcribing… this runs on our server, usually ~1–2 min.").font(NeemaFont.manrope(12)).foregroundColor(CallInk.gold)
-            }
-            if st == "recorded" {
-                Button { vm.runTranscribe() } label: {
-                    Text(t.busy ? "Starting…" : "Transcribe & summarise").font(NeemaFont.manrope(12, .medium)).foregroundColor(CallInk.ink)
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(CallInk.green))
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .disabled(t.busy)
-                .opacity(t.busy ? 0.6 : 1)
-            }
-            if st == "failed" {
-                HStack(spacing: 0) {
-                    Text("Transcription failed. ").font(NeemaFont.manrope(12)).foregroundColor(CallInk.red)
-                    Button("Retry") { vm.runTranscribe() }.font(NeemaFont.manrope(12)).foregroundColor(CallInk.green).underline()
-                        .disabled(t.busy).frame(minHeight: 44).padding(.horizontal, 4)
-                }
-            }
-            if st == "none" && !data.hasRecording {
-                Text("No recording was captured for this call.").font(NeemaFont.manrope(12)).foregroundColor(CallInk.muted)
-            }
-            if let e = t.err { Text(e).font(NeemaFont.manrope(12)).foregroundColor(CallInk.red).padding(.top, 6) }
-            if data.hasRecording, let u = data.recordingUrl, !u.isEmpty {
-                RecordingPlayer(url: recordingUrl(u)).padding(.top, 8)
-            }
-        }
-    }
-}
-
-/// The transcript: WhatsApp's own is speaker-separated ("Agent: …" /
-/// "Customer: …" lines) — each turn under its speaker's label; any other
-/// transcript as plain text.
-private struct TranscriptText: View {
-    let text: String
-    var body: some View {
-        if let turns = transcriptTurns(text) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(turn.speaker).font(NeemaFont.manrope(11, .semibold)).foregroundColor(turn.speaker == "Agent" ? CallInk.green : CallInk.gold)
-                        Text(turn.text).font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(CallInk.sage)
-                    }
-                }
-            }
-            .padding(.top, 6)
-        } else {
-            Text(text).font(NeemaFont.manrope(12)).lineSpacing(4).foregroundColor(CallInk.sage).padding(.top, 6)
-        }
-    }
-}
-
-/// Play / pause + scrubber for the call recording (AVPlayer). The player is
-/// only built on the first tap of Play, so opening a transcript costs nothing.
-private struct RecordingPlayer: View {
-    let url: String
-    @StateObject private var p = RecordingPlayback()
-
-    var body: some View {
-        if p.failed {
-            Text("Couldn't play the recording.").font(NeemaFont.manrope(12)).foregroundColor(CallInk.red)
-        } else {
-            HStack(spacing: 8) {
-                Button { p.toggle(url) } label: {
-                    ZStack {
-                        Circle().fill(CallInk.green)
-                        if p.buffering { ProgressView().progressViewStyle(.circular).tint(CallInk.ink).scaleEffect(0.6) }
-                        else { Image(systemName: p.playing ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .bold)).foregroundColor(CallInk.ink) }
-                    }
-                    .frame(width: 30, height: 30).frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(p.playing ? "Pause" : "Play recording")
-                Slider(value: Binding(get: { p.scrub >= 0 ? p.scrub : p.progress }, set: { p.scrub = $0 }), in: 0...1) { editing in if !editing { p.scrubDone() } }
-                    .tint(CallInk.green)
-                Text(p.label).font(NeemaFont.manrope(11)).monospacedDigit().foregroundColor(CallInk.muted).lineLimit(1)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
-            .onDisappear { p.release() }
-        }
     }
 }
 
@@ -660,297 +1170,5 @@ private final class RecordingPlayback: ObservableObject {
         if let e = endObserver { NotificationCenter.default.removeObserver(e) }
         player = nil; ticker = nil; endObserver = nil
         playing = false
-    }
-}
-
-// ── Banners ───────────────────────────────────────────────────────────────────
-
-/// `calling_restricted`: Meta flagged or restricted calling on the number
-/// (low quality, low pickup, the call button hidden). Calls we place may fail
-/// until it lifts — up to 7 days.
-private struct RestrictionBanner: View {
-    let r: CallingRestriction
-    let inset: CGFloat
-    let onDismiss: () -> Void
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            WebIcon(glyph: CallIcons.alert, size: 18).foregroundColor(CallInk.red).padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("WhatsApp restricted calling on this number").font(NeemaFont.manrope(13, .medium)).foregroundColor(CallInk.text)
-                Text(restrictionText(r)).font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(CallInk.sage)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onDismiss) {
-                WebIcon(glyph: CallIcons.close, size: 16).foregroundColor(CallInk.sage).frame(width: 48, height: 48).contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss")
-        }
-        .padding(.leading, 14).padding(.vertical, 12).padding(.trailing, 4)
-        .background(RoundedRectangle(cornerRadius: 12).fill(CallInk.red.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(CallInk.red.opacity(0.3), lineWidth: 1))
-        .padding(.horizontal, inset).padding(.bottom, 16)
-    }
-}
-
-/// The log is showing what it last had because a refresh failed.
-private struct LoadErrorBanner: View {
-    let message: String
-    let refreshing: Bool
-    let inset: CGFloat
-    let onRetry: () -> Void
-    var body: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Showing the last call log").font(NeemaFont.manrope(13, .medium)).foregroundColor(CallInk.text)
-                Text(message).font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(CallInk.sage)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            RetryButton(busy: refreshing, action: onRetry)
-        }
-        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 12).fill(CallInk.red.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(CallInk.red.opacity(0.25), lineWidth: 1))
-        .padding(.horizontal, inset).padding(.bottom, 12)
-    }
-}
-
-/// A small pill that retries a failed load; a spinner while it runs (no double taps).
-private struct RetryButton: View {
-    let busy: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Group {
-                if busy { ProgressView().progressViewStyle(.circular).tint(CallInk.green).scaleEffect(0.7).frame(width: 14, height: 14) }
-                else { Text("Retry").font(NeemaFont.manrope(12, .medium)).foregroundColor(CallInk.green) }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 6)
-            .background(Capsule().fill(CallInk.whatsApp.opacity(0.16)))
-            .overlay(Capsule().stroke(CallInk.whatsApp.opacity(0.3), lineWidth: 1))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .accessibilityLabel("Retry")
-    }
-}
-
-/// Why a call might not ring this phone, and the one tap that fixes it.
-private struct ReadinessBanner: View {
-    let r: CallReadiness
-    let compact: Bool
-    let inset: CGFloat
-    let onFix: () -> Void
-    var body: some View {
-        let action = Button(action: onFix) {
-            Text(r.button).font(NeemaFont.manrope(12, .medium)).foregroundColor(CallInk.ink)
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .background(Capsule().fill(CallInk.amber))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        HStack(alignment: compact ? .top : .center, spacing: 12) {
-            Image(systemName: "bell.badge.fill").font(.system(size: 16)).foregroundColor(CallInk.gold).padding(.top, compact ? 1 : 0)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(r.title).font(NeemaFont.manrope(13, .medium)).foregroundColor(CallInk.text)
-                Text(r.text).font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(CallInk.sage)
-                if compact { action }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !compact { action }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(CallInk.amber.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(CallInk.amber.opacity(0.3), lineWidth: 1))
-        .padding(.horizontal, inset).padding(.bottom, 16)
-    }
-}
-
-// ── The details ───────────────────────────────────────────────────────────────
-
-/// One call's details: what happened (rang → answered by → ended), the
-/// recording, transcript and insights, what to do next (Call back · Open chat
-/// · Mark follow-up done), then the customer's full CRM panel.
-private struct CallDetails: View {
-    @ObservedObject var model: CallsScreenModel
-    let sel: Call
-    let calls: [Call]
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.neema) private var c
-
-    private var vm: CallsViewModel { model.vm }
-
-    var body: some View {
-        let messenger = channelOf(sel.channel) == CallWords.MESSENGER
-        // The customer's handle on the call's app: the wa_id, or (Messenger) the PSID — never shown.
-        let wa = callHandle(sel)
-        let callerCalls = wa.isEmpty ? [] : calls.filter { channelOf($0.channel) == channelOf(sel.channel) && callHandle($0) == wa }
-        let w = callRowWords(sel)
-        // A synthetic conversation handle is enough — the panel fetches the real CRM profile by wa_id itself.
-        let conv = Conversation(id: "call:\(sel.callId)", waId: messenger ? nil : wa, externalId: wa, lastMessageAt: sel.startedAt,
-                                name: sel.name, channel: messenger ? CallWords.MESSENGER : CallWords.WHATSAPP)
-        VStack(spacing: 12) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 8) {
-                        WebIcon(glyph: CallIcons.of(w.icon), size: 16).foregroundColor(callToneColor(w.tone))
-                        Text(rowWho(sel)).font(NeemaFont.manrope(16, .semibold)).foregroundColor(CallInk.text).lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
-                        Button("Close") { vm.select(nil) }.font(NeemaFont.manrope(12)).foregroundColor(CallInk.sage).frame(minWidth: 44, minHeight: 44)
-                    }
-                    HStack(spacing: 6) {
-                        let d = callDuration(sel.duration)
-                        Text("\(w.label)\(d.isEmpty ? "" : " · \(d)") · \(Fmt.dateTime(sel.startedAt))").font(NeemaFont.manrope(12)).foregroundColor(callToneColor(w.tone))
-                        Spacer(minLength: 0)
-                        if sel.hasVoicemail { VoicemailBadge() }
-                        CallChannelBadge(channel: sel.channel, onDark: true)
-                    }
-                    .padding(.top, 2)
-                    if sel.hasVoicemail {
-                        Text("They left a voicemail — open the chat to listen.").font(NeemaFont.manrope(12)).foregroundColor(CallInk.sage).padding(.top, 6)
-                    }
-                    Timeline(c: sel).padding(.top, 12)
-                    // Recording / transcript state (§7), and the insights the AI drew from the call.
-                    if let line = recordingLine(sel) { Text(line).font(NeemaFont.manrope(12)).foregroundColor(CallInk.sage).padding(.top, 10) }
-                    if let ins = sel.insights { InsightsBlock(i: ins).padding(.top, 10) }
-                    if sel.hasRecording || !(sel.summary ?? "").isEmpty {
-                        let open = model.transcript?.callId == sel.callId
-                        Button { vm.toggleTranscript(sel.callId) } label: {
-                            Text(open ? "Hide summary & transcript" : "Summary, transcript & recording")
-                                .font(NeemaFont.manrope(12, .medium)).foregroundColor(CallInk.green).frame(minHeight: 48)
-                        }
-                        .buttonStyle(.plain)
-                        if open, let t = model.transcript { TranscriptPanel(t: t, vm: vm, compact: true, inDetails: true) }
-                    }
-                    FlowLayout(spacing: 8, lineSpacing: 8) {
-                        if !wa.isEmpty {
-                            // Messenger calls back on Messenger only while it can call (the channels keep this current).
-                            if vm.canCallBack(sel) {
-                                StripButton(text: messenger ? "Call back on Messenger" : "Call back", filled: true, fill: messenger ? Msgr.ink : CallInk.waTealText) { vm.callBack(sel) }
-                            }
-                            StripButton(text: "Open chat") {
-                                let key = (messenger && !(sel.conversationId ?? "").isEmpty) ? sel.conversationId! : wa
-                                app.openConversationFor(key)
-                            }
-                        }
-                        if sel.followUpOpen {
-                            StripButton(text: model.doneBusy.contains(sel.callId) ? "Saving…" : "Mark follow-up done") { vm.markFollowUpDone(sel) }
-                        }
-                    }
-                    .padding(.top, 8)
-                    if callerCalls.count > 1 {
-                        let missed = callerCalls.filter { $0.status == "missed" }.count
-                        Text("\(callerCalls.count) calls with them" + (missed > 0 ? " · \(missed) missed" : "")
-                             + (callerCalls.first?.startedAt.map { " · last \(Fmt.timeAgo($0))" } ?? ""))
-                            .font(NeemaFont.manrope(12)).foregroundColor(CallInk.sage).padding(.top, 10)
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 14)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxHeight: 460)
-            .background(RoundedRectangle(cornerRadius: 16).fill(CallInk.ink))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(CallInk.whatsApp.opacity(0.14), lineWidth: 1))
-            if !wa.isEmpty {
-                CustomerPanelView(conversation: conv, onClose: { vm.select(nil) }, onOpenIdentity: { _, externalId in app.openConversationFor(externalId) },
-                                  onNameChange: { _, _ in vm.load() })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(c.bg2)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(c.isDark ? c.border : Palette.stone200, lineWidth: 1))
-            }
-        }
-        .padding(.vertical, 24)
-    }
-}
-
-/// Rang → answered by → ended, each with its time.
-private struct Timeline: View {
-    let c: Call
-    var body: some View {
-        let out = c.direction == "outbound"
-        var steps: [(String, String?)] = []
-        steps.append((out ? "Called\(agentFirst(c.agentName).map { " by \($0)" } ?? "")" : "Rang", c.startedAt))
-        if let a = c.answeredAt { steps.append((out ? "Answered" : "Answered\(agentFirst(c.agentName).map { " by \($0)" } ?? "")", a)) }
-        let end: String? = {
-            switch c.status {
-            case "ringing": return nil
-            case "answered": return "On the call now"
-            case "completed", "ended": let d = callDuration(c.duration); return "Ended\(d.isEmpty ? "" : " · \(d)")"
-            default: return callRowWords(c).label
-            }
-        }()
-        if let e = end { steps.append((e, c.status == "answered" ? nil : c.endedAt)) }
-        let tone = callToneColor(callRowWords(c).tone)
-        return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                HStack(spacing: 10) {
-                    Circle().fill(i == steps.count - 1 ? tone : CallInk.sage).frame(width: 8, height: 8)
-                    Text(step.0).font(NeemaFont.manrope(13)).foregroundColor(CallInk.text).frame(maxWidth: .infinity, alignment: .leading)
-                    if let at = step.1 { Text(Fmt.time(at)).font(NeemaFont.manrope(12)).monospacedDigit().foregroundColor(CallInk.dim) }
-                }
-                .padding(.vertical, 2)
-            }
-        }
-    }
-}
-
-/// §7's recording words for a finished call (nil when nothing was recorded).
-private func recordingLine(_ c: Call) -> String? {
-    switch c.transcriptStatus {
-    case "recorded": return "Recording saved — Transcribe below"
-    case "pending", "processing": return "Recording saved — summary in a minute"
-    case "done": return "Recording saved · summarised"
-    case "failed": return "Recording saved — the transcript failed; retry below"
-    default: return c.hasRecording ? "Recording saved" : nil
-    }
-}
-
-/// What the AI drew from the call: intent, products, objections, agreed, next action.
-private struct InsightsBlock: View {
-    let i: CallInsights
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("INSIGHTS").font(NeemaFont.manrope(11)).tracking(0.6).foregroundColor(CallInk.green)
-            line("Wants", i.intent)
-            line("Products", i.products.isEmpty ? nil : i.products.joined(separator: ", "))
-            line("Concerns", i.objections.isEmpty ? nil : i.objections.joined(separator: "; "))
-            line("Agreed", i.commitments.isEmpty ? nil : i.commitments.joined(separator: "; "))
-            line("Next", i.nextAction)
-            line("Mood", i.sentiment)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(CallInk.whatsApp.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(CallInk.whatsApp.opacity(0.15), lineWidth: 1))
-    }
-    @ViewBuilder private func line(_ k: String, _ v: String?) -> some View {
-        if let v = v, !v.trimmingCharacters(in: .whitespaces).isEmpty {
-            Text("\(k): \(v)").font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(CallInk.soft)
-        }
-    }
-}
-
-private struct StripButton: View {
-    let text: String
-    var filled = false
-    var fill: Color = CallInk.waTealText
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if filled { WebIcon(glyph: CallIcons.phone, size: 15).foregroundColor(.white) }
-                Text(text).font(NeemaFont.manrope(14, .semibold)).foregroundColor(filled ? .white : CallInk.text)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            // The web's CallDetail buttons: the call one white on #008069, the rest quiet.
-            .background(Capsule().fill(filled ? fill : Color.white.opacity(0.08)))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
