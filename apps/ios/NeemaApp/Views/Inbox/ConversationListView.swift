@@ -1,23 +1,7 @@
 import SwiftUI
 import NeemaCore
 
-/// Email + SMS hidden for now — no traffic on those channels yet (as on the web).
-private let CHANNEL_TABS: [(id: String, label: String, short: String)] = [
-    ("all", "All", "All"), ("whatsapp", "WhatsApp", "WA"), ("facebook", "Facebook", "FB"), ("messenger", "Messenger", "MSG"), ("instagram", "Instagram", "IG"),
-]
-private let ALL_TAB_ACCENT = Palette.amber500
-private let ROW_ACCENT = Palette.amber500
 private let Green = Palette.moss600
-
-/// Lead-stage row chip palette (matches the sidebar pipeline): bg, fg, border.
-private let STAGE_CHIP: [String: (Color, Color, Color)] = [
-    "contacted": (Palette.sky100, Palette.sky700, Palette.sky200),
-    "qualified": (Palette.amber100, Palette.amber700, Palette.amber200),
-    "negotiation": (Palette.violet100, Palette.violet700, Palette.violet200),
-    "proposal": (Palette.violet100, Palette.violet700, Palette.violet200),
-    "won": (Palette.green100, Palette.green700, Palette.green200),
-    "lost": (Palette.red100, Palette.red700, Palette.red200),
-]
 
 /// The tab and chip counts from the loaded rows, for the moment before the server's summary answers.
 struct LocalBadges {
@@ -71,11 +55,22 @@ struct FitRowLayout: Layout {
     }
 }
 
+/// The Sunrise staff inbox list (SunriseInbox.tsx + ConversationsView.tsx): visible
+/// queues (Chats · Repeat · Action · Pending · Paid), channel tabs, who handles the
+/// chat, a compact search, then one row per person. On a phone the bands scroll away
+/// while reading down and come back on the way up, and the dock steps aside with
+/// them; an iPad keeps them under the plant masthead (Android `ConversationList`).
 struct ConversationListView: View {
     @ObservedObject var model: InboxScreenModel
     let perms: InboxPerms
+    @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.paymentDesk) private var desk
     @FocusState private var searchFocused: Bool
+    @State private var searchOpen = false
+    @State private var folded = false
+    @State private var lastOffset: CGFloat = 0
 
     private var vm: InboxViewModel { model.vm }
 
@@ -89,272 +84,248 @@ struct ConversationListView: View {
     /// The hardware-keyboard shortcuts of the inbox (Shortcuts.swift `appShortcut`): invisible buttons fire wherever focus is.
     private var keyShortcuts: some View {
         Group {
-            KeyButton("f") { searchFocused = true }
-            KeyButton("k") { searchFocused = true }
+            KeyButton("f") { searchOpen = true; searchFocused = true }
+            KeyButton("k") { searchOpen = true; searchFocused = true }
             KeyButton("]") { walk(true) }
             KeyButton("[") { walk(false) }
         }
     }
 
+    /// Inbox AND order access (page.tsx canSeePayments): Repeat, Pending and Paid.
+    private var canSeePayments: Bool { app.can("view_conversations") && app.can("view_orders") }
+
     var body: some View {
+        let s = SunriseTheme.of(dark: c.isDark, phone: sizeClass != .regular)
         let inbox = model.inbox
         let listUi = model.list
         let rows = model.rows
         let summary = inbox.summary
         let f = inbox.filters
         let me = perms.me
-        // Badges are counted by the SERVER over every conversation; a count over a
-        // paged list would be a count of one page. Fallbacks only before it answers.
+        // Badges are counted by the SERVER over every conversation; fallbacks only before it answers.
         let fallback = summary == nil ? localBadges(inbox.cache.values, me: me) : nil
-        let unreadCount = summary?.unread ?? fallback?.unread ?? 0
-        let humanCount = summary?.human ?? fallback?.human ?? 0
-        let yoursCount = summary?.yours ?? fallback?.yours ?? 0
         let allTags = summary?.tags ?? fallback?.tags ?? []
         let heldIds = vm.selectedHeldIds()
+        let queues = Sunrise.visibleQueues(canSeePayments: canSeePayments, deskAvailable: desk != nil)
+        let openDesk: String? = (!listUi.desk.isEmpty && desk != nil && canSeePayments) ? listUi.desk : nil
+        let queue = openDesk ?? Sunrise.queueOf(f)
+        let searchShown = searchOpen || !listUi.search.isEmpty
+        let caption: String? = openDesk == nil && queue == "attention"
+            ? (summary?.attention == nil ? "Waiting for inbox data…" : "Unread requests for help and due follow-ups") : nil
+        let health: String? = !inbox.loadError ? nil
+            : (inbox.errorText?.hasPrefix("No connection") == true ? "Offline" : "Couldn’t refresh chats") + (rows.isEmpty ? "" : " · Showing saved chats")
 
         VStack(spacing: 0) {
             keyShortcuts.frame(width: 0, height: 0)
-            // ── Header ──
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    Text(listUi.selectMode ? "\(listUi.selected.count) selected" : "Chats")
-                        .font(NeemaFont.manrope(14, .semibold)).tracking(-0.14).foregroundColor(c.text)
-                    Spacer()
-                    if listUi.selectMode {
-                        Button { vm.selectAllOrClear() } label: {
-                            Text(listUi.selected.count == rows.count && !rows.isEmpty ? "Clear" : "Select all")
-                                .font(NeemaFont.manrope(11, .medium)).foregroundColor(c.isDark ? Green : Palette.moss700).padding(8)
-                        }
-                        Button { vm.exitSelect() } label: {
-                            Text("Cancel").font(NeemaFont.manrope(11, .medium)).foregroundColor(c.muted).padding(8)
-                        }
-                    } else {
-                        if humanCount > 0 {
-                            let lt = tintOf(Palette.livePill, Palette.livePillInk, dark: c.isDark)
-                            Text("\(humanCount) live").font(NeemaFont.manrope(10, .semibold)).foregroundColor(lt.fg).lineLimit(1).fixedSize()
-                                .padding(.horizontal, 8).padding(.vertical, 2)
-                                .background(Capsule().fill(lt.bg))
-                        }
-                        Button { vm.enterSelect() } label: {
-                            Image(systemName: "checklist").font(.system(size: 16)).foregroundColor(c.muted).frame(width: 36, height: 36)
-                        }
-                        .accessibilityLabel("Select several (or press and hold a chat)")
-                    }
-                    Button { vm.toggleFilters() } label: {
-                        Image(systemName: "line.3.horizontal.decrease").font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(listUi.showFilters ? .white : c.muted)
-                            .frame(width: 30, height: 30)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(listUi.showFilters ? Green : .clear))
-                    }
-                    .accessibilityLabel("Filters")
-                }
-                Spacer().frame(height: 10)
-                // ── All / Unread / Read / Human / Yours ──
-                // Every tab keeps its whole label; spare room is shared out (a 320 pt
-                // pane shows all five); at a large text size the row scrolls sideways.
-                GeometryReader { g in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        FitRowLayout(room: g.size.width, spacing: 4) {
-                            ForEach(["all", "unread", "read", "human", "yours"], id: \.self) { t in
-                                let active = f.tab == t
-                                let accent: Color = t == "unread" ? Palette.moss700 : t == "human" ? Palette.amber700 : t == "yours" ? Green : Palette.ink
-                                let count = t == "unread" ? unreadCount : t == "human" ? humanCount : t == "yours" ? yoursCount : 0
-                                Button { vm.setTab(t) } label: {
-                                    HStack(spacing: 3) {
-                                        Text(t.prefix(1).uppercased() + t.dropFirst()).font(NeemaFont.manrope(12, .medium))
-                                            .foregroundColor(active ? .white : (c.isDark ? c.textMid : Palette.sage500)).lineLimit(1).fixedSize()
-                                        if count > 0 {
-                                            Text(count > 999 ? "999+" : String(count)).font(NeemaFont.manrope(10, .bold)).foregroundColor(.white).lineLimit(1).fixedSize()
-                                                .padding(.horizontal, 5).padding(.vertical, 2)
-                                                .background(Capsule().fill(active ? Color.white.opacity(0.25) : accent))
-                                        }
-                                    }
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .frame(maxWidth: .infinity, minHeight: 28)
-                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(active ? accent : (c.isDark ? c.bg3 : Palette.stoneGreen)))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(active ? .isSelected : [])
-                            }
-                        }
-                    }
-                }
-                .frame(height: 30)
-                Spacer().frame(height: 8)
-                // ── Search (the server searches names, phones and everything said) ──
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundColor(Palette.sage300)
-                    ZStack(alignment: .leading) {
-                        if listUi.search.isEmpty {
-                            Text("Start typing to search").font(NeemaFont.manrope(13)).foregroundColor(c.isDark ? c.muted : Palette.sage300).lineLimit(1)
-                        }
-                        TextField("", text: Binding(get: { listUi.search }, set: { vm.setSearch($0) }))
-                            .font(NeemaFont.manrope(13)).foregroundColor(c.text).tint(Green)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .focused($searchFocused)
-                            .accessibilityLabel("Search conversations")
-                    }
-                    if !listUi.search.isEmpty {
-                        Button { vm.setSearch("") } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundColor(c.muted).frame(width: 24, height: 24) }
-                            .accessibilityLabel("Clear")
-                    }
-                }
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .frame(minHeight: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.isDark ? c.bg3 : Palette.stoneGreen))
-                .roundedBorder(c.isDark ? c.border : Palette.hairline2, radius: 8)
-                Spacer().frame(height: 10)
-                // ── Channel tabs — each in its own brand hue, with unread-message counts ──
-                HStack(spacing: 6) {
-                    ForEach(CHANNEL_TABS, id: \.id) { tab in
-                        let active = f.channel == tab.id
-                        let accent = tab.id == "all" ? ALL_TAB_ACCENT : channelStyle(tab.id).color
-                        let count = summary?.unreadMessages[tab.id] ?? fallback?.channels[tab.id] ?? 0
-                        Button { vm.setChannel(tab.id) } label: {
-                            VStack(spacing: 2) {
-                                if let d = ChannelIcons.of(tab.id) {
-                                    SVGIcon(d: d, size: 14).foregroundColor(active ? .white : accent)
-                                } else {
-                                    Circle().fill(active ? Color.white : accent).frame(width: 10, height: 10)
-                                }
-                                Text(tab.short).font(NeemaFont.fixed(8, .bold)).foregroundColor(active ? .white : ink(accent, dark: c.isDark)).lineLimit(1).fixedSize()
-                            }
-                            .padding(.vertical, 2)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(active ? accent : accent.opacity(c.isDark ? 0.14 : 0.08)))
-                            .roundedBorder(active ? accent : accent.opacity(0.2), radius: 8)
-                            .overlay(alignment: .topTrailing) {
-                                if count > 0 {
-                                    Text(count > 999 ? "999+" : String(count)).font(NeemaFont.fixed(8, .bold)).foregroundColor(.white).lineLimit(1).fixedSize()
-                                        .padding(.horizontal, 3).frame(minWidth: 14, minHeight: 14)
-                                        .background(Capsule().fill(active ? Palette.red500 : accent))
-                                        .offset(x: 4, y: -4)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(count > 0 ? "\(tab.label), \(count) unread" : tab.label)
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                    }
-                }
-                // ── Extra filters: tags, then mode ──
-                if listUi.showFilters {
-                    Spacer().frame(height: 8)
-                    if !allTags.isEmpty {
-                        FlowLayout(spacing: 6, lineSpacing: 6) {
-                            FilterPill(label: "All tags", active: f.tag == nil) { vm.setTag(nil) }
-                            ForEach(allTags, id: \.self) { tag in
-                                FilterPill(label: tag, active: f.tag == tag) { vm.setTag(f.tag == tag ? nil : tag) }
-                            }
-                        }
-                        Spacer().frame(height: 6)
-                    }
-                    FlowLayout(spacing: 6, lineSpacing: 6) {
-                        ForEach(["all", "ai", "human", "paused"], id: \.self) { m in
-                            FilterPill(label: m.prefix(1).uppercased() + m.dropFirst(), active: f.mode == m) { vm.setMode(m) }
-                        }
-                    }
+            if s.phone {
+                if !folded { bands(s, queues: queues, queue: queue, openDesk: openDesk, f: f, summary: summary, fallback: fallback, allTags: allTags, searchShown: searchShown, rows: rows) }
+            } else {
+                SunriseMast(title: openDesk != nil ? "Payment review" : "Inbox", live: summary?.human, s: s) {
+                    bands(s, queues: queues, queue: queue, openDesk: openDesk, f: f, summary: summary, fallback: fallback, allTags: allTags, searchShown: searchShown, rows: rows)
                 }
             }
-            .padding(.leading, 16).padding(.trailing, 16).padding(.top, 12).padding(.bottom, 10)
-            Hairline(color: c.isDark ? c.border : Palette.hairline2)
-
-            // Rows on screen but the refresh failed: they stay, and the list says it's showing saved rows.
-            if inbox.loadError && !rows.isEmpty {
-                HStack(spacing: 8) {
-                    Text(inbox.errorText?.hasPrefix("No connection") == true ? "No connection — showing saved conversations." : "Couldn't refresh — showing saved conversations.")
-                        .font(NeemaFont.manrope(12)).foregroundColor(c.isDark ? Palette.amber400 : Palette.amber800)
-                    Spacer()
-                    Button { vm.refresh() } label: { Text("Retry").font(NeemaFont.manrope(12, .semibold)).foregroundColor(Green).padding(.horizontal, 8).padding(.vertical, 4) }
-                        .accessibilityLabel("Retry loading conversations")
-                }
-                .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 6)
-                .background(c.isDark ? Palette.amber950.opacity(0.35) : Palette.amber50)
-            }
-
-            // ── The list — paged: the next page loads as it nears its end ──
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if rows.isEmpty {
-                        VStack(spacing: 4) {
-                            if inbox.loading {
-                                // A filter's first page is on its way — "none found" would be a claim the server has not made yet.
-                                EmptyText(text: "Loading…")
-                            } else if inbox.loadError {
-                                HStack(spacing: 0) {
-                                    EmptyText(text: "Couldn't load — ")
-                                    Button { vm.refresh() } label: { Text("Retry").font(NeemaFont.manrope(14, .medium)).foregroundColor(Green).padding(.horizontal, 4).padding(.vertical, 2) }
-                                        .accessibilityLabel("Retry loading conversations")
-                                }
-                                if let e = inbox.errorText {
-                                    Text(e).font(NeemaFont.manrope(12)).foregroundColor(Palette.sage400).multilineTextAlignment(.center).padding(.horizontal, 24)
-                                }
-                            } else if !inbox.freshLoaded {
-                                EmptyText(text: "Loading…")
-                            } else {
-                                EmptyText(text: "No conversations found")
-                            }
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 64)
-                    }
-                    ForEach(Array(rows.enumerated()), id: \.element.key) { i, g in
-                        // The ACTIVE conversation is whichever sibling is open.
-                        let act = !model.thread.activeId.isEmpty && g.siblings.contains { $0.id == model.thread.activeId } ? model.thread.activeId : ""
-                        ConversationRowView(
-                            g: g, activeId: act, me: me, selectMode: listUi.selectMode, picked: listUi.selected.contains(g.key),
-                            onOpen: { id in vm.select(id) }, onToggle: { vm.toggleRow(g.key) }, onHold: { vm.enterSelect(g.key) }
-                        )
-                        .onAppear {
-                            if i >= rows.count - 6 && inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() }
-                        }
-                    }
-                    if !rows.isEmpty && (inbox.loadingMore || inbox.hasMore) {
-                        Group {
-                            if inbox.loadingMore {
-                                Text("Loading more…").font(NeemaFont.manrope(12)).foregroundColor(Palette.sage300)
-                            } else if inbox.moreError {
-                                Button { vm.loadMore(force: true) } label: { Text("Couldn't load more — Retry").font(NeemaFont.manrope(12)).foregroundColor(Green) }
-                            } else {
-                                Button { vm.loadMore() } label: { Text("Load more conversations").font(NeemaFont.manrope(12)).foregroundColor(Green) }
-                            }
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 16)
-                        // Also tops up a page that doesn't fill the pane (nothing to scroll).
-                        .onAppear { if inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() } }
-                    }
-                }
-            }
-            .refreshable {
-                vm.refresh()
-                try? await Task.sleep(nanoseconds: 700_000_000)
-            }
-
-            // ── Bulk action bar — only while selecting ──
-            if listUi.selectMode {
-                Hairline(color: c.isDark ? c.border : Palette.hairline2)
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(listUi.selected.isEmpty ? "Tap chats to select" : "\(listUi.selected.count) chat\(listUi.selected.count == 1 ? "" : "s") selected")
-                            .font(NeemaFont.manrope(11, .medium)).foregroundColor(c.isDark ? c.text : Palette.sageDeep)
-                        if !listUi.selected.isEmpty {
-                            Text(heldIds.isEmpty ? "none are human-held" : "\(heldIds.count) to hand back to Neema").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
-                        }
-                    }
-                    Spacer()
-                    Button { vm.releaseSelected() } label: {
-                        Text(listUi.bulkBusy ? "Releasing…" : "Release" + (heldIds.isEmpty ? "" : " \(heldIds.count)"))
-                            .font(NeemaFont.manrope(12, .semibold)).foregroundColor(.white)
-                            .padding(.horizontal, 12).padding(.vertical, 4).frame(minHeight: 32)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Green.opacity(!listUi.bulkBusy && !heldIds.isEmpty ? 1 : 0.4)))
-                    }
-                    .disabled(listUi.bulkBusy || heldIds.isEmpty)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .background(c.isDark ? c.bg3 : Palette.sageStrip)
+            if !s.phone || !folded { Hairline(color: s.line) }
+            if let h = health, !rows.isEmpty { SunriseHealth(text: h) { vm.refresh() } }
+            if let d = openDesk, let desk = desk {
+                desk.content(d == "paid").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                if let cap = caption { SunriseCaption(text: cap, s: s) }
+                list(s, rows: rows, me: me, listUi: listUi, f: f)
+                if listUi.selectMode { bulkBar(listUi: listUi, heldIds: heldIds) }
             }
         }
-        .background(c.bg2)
+        .background(s.paper)
+        .animation(.easeInOut(duration: 0.2), value: folded)
+        .onChange(of: queue) { _, _ in folded = false }
+        .onChange(of: folded) { _, v in app.inboxReading = v }
+        .onChange(of: searchOpen) { _, v in if v { searchFocused = true } }
+        .onChange(of: canSeePayments) { _, _ in if !queues.contains(where: { $0.key == queue }) { vm.chooseQueue("all") } }
+        .onDisappear { app.inboxReading = false }
     }
+
+    @ViewBuilder
+    private func bands(_ s: SunriseColors, queues: [SunriseQueue], queue: String, openDesk: String?, f: InboxQuery,
+                       summary: InboxSummary?, fallback: LocalBadges?, allTags: [String], searchShown: Bool, rows: [RowGroup]) -> some View {
+        let listUi = model.list
+        VStack(spacing: 0) {
+            SunriseQueueTabs(queues: queues, active: queue, counts: { sunriseQueueCount($0, summary, desk) }, s: s) { q in
+                vm.chooseQueue(q); searchOpen = false
+            }
+            .padding(.horizontal, s.phone ? 16 : 0).padding(.top, s.phone ? 6 : 0).padding(.bottom, 4)
+            if openDesk == nil {
+                VStack(spacing: 0) {
+                    SunriseChannels(active: f.channel, unread: { id in
+                        (summary?.unreadChats ?? summary?.unreadMessages)?[id] ?? fallback?.channels[id] ?? 0
+                    }, s: s) { vm.setChannel($0) }
+                    if listUi.selectMode {
+                        HStack(spacing: 0) {
+                            Text("\(listUi.selected.count) selected").font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text)
+                            Spacer()
+                            Button { vm.selectAllOrClear() } label: {
+                                Text(listUi.selected.count == rows.count && !rows.isEmpty ? "Clear" : "Select all")
+                                    .font(NeemaFont.manrope(11, .medium)).foregroundColor(c.isDark ? Palette.moss600 : Palette.moss700).padding(8)
+                            }
+                            .buttonStyle(.plain)
+                            Button { vm.exitSelect() } label: {
+                                Text("Cancel").font(NeemaFont.manrope(11, .medium)).foregroundColor(c.muted).padding(8)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .frame(minHeight: 38).padding(.bottom, 4)
+                    } else {
+                        SunriseToolbar(
+                            handler: Sunrise.handlerOf(f), searchOpen: searchShown, filtersOpen: listUi.showFilters, s: s,
+                            onHandler: { vm.setHandler($0) },
+                            onSearch: { if searchShown { searchFocused = true } else { searchOpen = true } },
+                            onSelect: { vm.enterSelect() }, onFilters: { vm.toggleFilters() }
+                        )
+                        if searchShown {
+                            SunriseSearchField(value: listUi.search, s: s, focused: $searchFocused, onChange: { vm.setSearch($0) }) {
+                                vm.setSearch(""); searchOpen = false; searchFocused = false
+                            }
+                        }
+                    }
+                    // ── Extra filters: tags, then human / paused ──
+                    if listUi.showFilters {
+                        Spacer().frame(height: 8)
+                        if !allTags.isEmpty {
+                            FlowLayout(spacing: 6, lineSpacing: 6) {
+                                FilterPill(label: "All tags", active: f.tag == nil) { vm.setTag(nil) }
+                                ForEach(allTags, id: \.self) { tag in
+                                    FilterPill(label: tag, active: f.tag == tag) { vm.setTag(f.tag == tag ? nil : tag) }
+                                }
+                            }
+                            Spacer().frame(height: 6)
+                        }
+                        FlowLayout(spacing: 6, lineSpacing: 6) {
+                            ForEach(["all", "human", "paused"], id: \.self) { m in
+                                FilterPill(label: m.prefix(1).uppercased() + m.dropFirst(), active: f.mode == m && f.owner == "all") { vm.setExtraMode(m) }
+                            }
+                        }
+                        Spacer().frame(height: 8)
+                    }
+                }
+                .padding(.horizontal, s.phone ? 16 : 2).padding(.bottom, s.phone ? 5 : 0)
+            }
+        }
+        .background(s.phone ? s.surfaceControls : Color.clear)
+    }
+
+    private func list(_ s: SunriseColors, rows: [RowGroup], me: String?, listUi: ListUi, f: InboxQuery) -> some View {
+        let inbox = model.inbox
+        let foldable = s.phone && !listUi.selectMode && !listUi.showFilters && !(searchOpen || !listUi.search.isEmpty)
+        return ScrollView {
+            LazyVStack(spacing: 0) {
+                // Reports how far the list has scrolled, to fold the bands while reading down.
+                GeometryReader { g in
+                    Color.clear.preference(key: InboxScrollOffset.self, value: g.frame(in: .named("inboxList")).minY)
+                }
+                .frame(height: 0)
+                if s.phone { SunriseInboxTitle(channel: f.channel, s: s) }
+                if rows.isEmpty {
+                    VStack(spacing: 4) {
+                        if inbox.loading {
+                            // A filter's first page is on its way — "none found" would be a claim the server has not made yet.
+                            EmptyText(text: "Loading…")
+                        } else if inbox.loadError {
+                            HStack(spacing: 0) {
+                                EmptyText(text: "Couldn't load — ")
+                                Button { vm.refresh() } label: { Text("Retry").font(NeemaFont.manrope(14, .medium)).foregroundColor(Palette.moss600).padding(.horizontal, 4).padding(.vertical, 2) }
+                                    .accessibilityLabel("Retry loading conversations")
+                            }
+                            if let e = inbox.errorText {
+                                Text(e).font(NeemaFont.manrope(12)).foregroundColor(Palette.sage400).multilineTextAlignment(.center).padding(.horizontal, 24)
+                            }
+                        } else if !inbox.freshLoaded {
+                            EmptyText(text: "Loading…")
+                        } else if !f.q.trimmingCharacters(in: .whitespaces).isEmpty {
+                            // An empty list under a search says why, and how to undo it.
+                            EmptyText(text: "No chats match “\(f.q.trimmingCharacters(in: .whitespaces))”")
+                            Button { vm.setSearch(""); searchOpen = false } label: {
+                                Text("Clear search").font(NeemaFont.manrope(14, .medium)).foregroundColor(Palette.moss700)
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0xEEF5E8)))
+                            }
+                            .buttonStyle(.plain).padding(.top, 8)
+                        } else {
+                            EmptyText(text: "No conversations found")
+                        }
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 64)
+                }
+                ForEach(Array(rows.enumerated()), id: \.element.key) { i, g in
+                    // The ACTIVE conversation is whichever sibling is open.
+                    let act = !model.thread.activeId.isEmpty && g.siblings.contains { $0.id == model.thread.activeId } ? model.thread.activeId : ""
+                    let claimed = canSeePayments && (desk?.claims.isDisjoint(with: g.siblings.map { $0.id }) == false)
+                    SunriseRowView(
+                        g: g, activeId: act, me: me, selectMode: listUi.selectMode, picked: listUi.selected.contains(g.key), claimed: claimed,
+                        s: s, first: i == 0,
+                        onOpen: { id in vm.select(id) }, onToggle: { vm.toggleRow(g.key) }, onHold: { vm.enterSelect(g.key) }
+                    )
+                    .onAppear {
+                        if i >= rows.count - 6 && inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() }
+                    }
+                }
+                if !rows.isEmpty && (inbox.loadingMore || inbox.hasMore) {
+                    Group {
+                        if inbox.loadingMore {
+                            Text("Loading more…").font(NeemaFont.manrope(12)).foregroundColor(Palette.sage300)
+                        } else if inbox.moreError {
+                            Button { vm.loadMore(force: true) } label: { Text("Couldn’t load more · Retry").font(NeemaFont.manrope(12)).foregroundColor(Palette.moss600) }
+                        } else {
+                            Button { vm.loadMore() } label: { Text("Load more conversations").font(NeemaFont.manrope(12)).foregroundColor(Palette.moss600) }
+                        }
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 16)
+                    // Also tops up a page that doesn't fill the pane (nothing to scroll).
+                    .onAppear { if inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() } }
+                }
+            }
+        }
+        .coordinateSpace(name: "inboxList")
+        .onPreferenceChange(InboxScrollOffset.self) { y in
+            let top = max(0, -y)
+            guard foldable else { if folded { folded = false }; lastOffset = top; return }
+            if top <= 0 { folded = false; lastOffset = 0; return }
+            // Ignore tiny changes of direction.
+            if abs(top - lastOffset) >= 8 { folded = top > lastOffset; lastOffset = top }
+        }
+        .refreshable {
+            vm.refresh()
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
+    }
+
+    private func bulkBar(listUi: ListUi, heldIds: [String]) -> some View {
+        VStack(spacing: 0) {
+            Hairline(color: c.isDark ? c.border : Palette.hairline2)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(listUi.selected.isEmpty ? "Tap chats to select" : "\(listUi.selected.count) chat\(listUi.selected.count == 1 ? "" : "s") selected")
+                        .font(NeemaFont.manrope(11, .medium)).foregroundColor(c.isDark ? c.text : Palette.sageDeep)
+                    if !listUi.selected.isEmpty {
+                        Text(heldIds.isEmpty ? "none are human-held" : "\(heldIds.count) to hand back to Neema").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
+                    }
+                }
+                Spacer()
+                Button { vm.releaseSelected() } label: {
+                    Text(listUi.bulkBusy ? "Releasing…" : "Release" + (heldIds.isEmpty ? "" : " \(heldIds.count)"))
+                        .font(NeemaFont.manrope(12, .semibold)).foregroundColor(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 4).frame(minHeight: 32)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.moss600.opacity(!listUi.bulkBusy && !heldIds.isEmpty ? 1 : 0.4)))
+                }
+                .disabled(listUi.bulkBusy || heldIds.isEmpty)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(c.isDark ? c.bg3 : Palette.sageStrip)
+        }
+    }
+}
+
+/// How far the inbox list has scrolled (its top's position in the list's own space).
+private struct InboxScrollOffset: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct EmptyText: View {
@@ -380,137 +351,3 @@ private struct FilterPill: View {
     }
 }
 
-struct ConversationRowView: View {
-    let g: RowGroup
-    let activeId: String
-    let me: String?
-    let selectMode: Bool
-    let picked: Bool
-    let onOpen: (String) -> Void
-    let onToggle: () -> Void
-    let onHold: () -> Void
-    @Environment(\.neema) private var c
-
-    var body: some View {
-        // The row shows the person; the ACTIVE conversation is whichever sibling is open.
-        let conv = g.siblings.first { $0.id == activeId } ?? g.rep
-        let isActive = g.siblings.contains { $0.id == activeId }
-        let hasUnread = g.unread > 0
-        let multi = g.siblings.count > 1
-        let name = Inbox.inboxName(conv)
-        // Human pickup on ANY of this person's channels shows on the row.
-        let chipConv = g.siblings.first { $0.interceptMode == "human" } ?? conv
-        let stage = g.siblings.compactMap { $0.leadStage?.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
-        let orders = max(0, g.siblings.map { $0.ordersCount }.max() ?? 0)
-        let heldHere = g.siblings.contains { $0.interceptMode == "human" }
-        let bg: Color = picked ? Palette.pickedRow : isActive ? Palette.activeRow : .clear
-        let edge: Color = picked ? Green : isActive ? ROW_ACCENT : hasUnread ? Palette.unreadEdge : .clear
-        let shown: Color = bg == .clear ? .clear : (c.isDark ? bg.opacity(0.12) : bg)
-
-        VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 0) {
-                Rectangle().fill(edge).frame(width: 3)
-                HStack(alignment: .top, spacing: 0) {
-                    if selectMode {
-                        // As on the web: faded whenever nobody human holds the row — picked or not —
-                        // so the Release count never surprises; a little smaller until picked.
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(picked ? Green : c.bg2)
-                            RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(picked ? Green : Palette.sageRim)
-                            if picked { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundColor(.white) }
-                        }
-                        .frame(width: 18, height: 18)
-                        .scaleEffect(picked ? 1 : 0.92)
-                        .opacity(heldHere ? 1 : 0.45)
-                        .padding(.top, 12).padding(.trailing, 12)
-                    }
-                    ZStack(alignment: .topTrailing) {
-                        AvatarView(name: name, url: conv.avatarUrl, size: 38)
-                        if let iso = conv.countryIso, iso.count == 2, let u = URL(string: "https://flagcdn.com/w20/\(iso.lowercased()).png") {
-                            AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
-                                .frame(width: 16, height: 12)
-                                .clipShape(RoundedRectangle(cornerRadius: 2))
-                                .overlay(RoundedRectangle(cornerRadius: 2).stroke(c.bg2))
-                                .offset(x: 3, y: -2)
-                                .accessibilityLabel(Fmt.countryName(iso))
-                        }
-                        if hasUnread {
-                            Circle().fill(c.bg2).frame(width: 10, height: 10)
-                                .overlay(Circle().fill(ROW_ACCENT).padding(2))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                .offset(x: -2, y: -2)
-                        }
-                    }
-                    .frame(width: 38, height: 38)
-                    Spacer().frame(width: 12)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(name).font(NeemaFont.manrope(14, hasUnread ? .semibold : .medium)).foregroundColor(c.text).lineLimit(1)
-                            Spacer(minLength: 0)
-                            // Repeat-buyer badge: completed (paid) orders.
-                            if orders > 0 {
-                                Text(orders > 99 ? "99+" : String(orders)).font(NeemaFont.fixed(9, .bold)).foregroundColor(.white).lineLimit(1)
-                                    .padding(.horizontal, 4).padding(.vertical, 3.5).frame(minWidth: 16)
-                                    .background(Capsule().fill(LinearGradient(colors: [Palette.amber500, Palette.amber600], startPoint: .topLeading, endPoint: .bottomTrailing)))
-                                    .accessibilityLabel("\(orders) orders")
-                            }
-                            Text(g.lastAt.map { Fmt.timeAgo($0) } ?? "").font(NeemaFont.manrope(10, hasUnread ? .semibold : .regular))
-                                .foregroundColor(hasUnread ? ink(Palette.moss700, dark: c.isDark) : (c.isDark ? c.muted : Palette.sage300)).lineLimit(1).fixedSize()
-                        }
-                        FlowLayout(spacing: 4, lineSpacing: 4) {
-                            // One chip per linked channel; tapping opens THAT channel's thread.
-                            ForEach(g.siblings) { s in
-                                let open = s.id == activeId
-                                ChannelCodeChip(channel: s.channel, open: open, dotted: multi && s.unread > 0 && !open)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { if multi && !selectMode { onOpen(s.id) } }
-                                    .accessibilityLabel("Open \(channelStyle(s.channel).label)")
-                            }
-                            if let st = stage, st != "new" {
-                                let (sbg, sfg, sbd) = STAGE_CHIP[st] ?? STAGE_CHIP["contacted"]!
-                                let t = tintOf(sbg, sfg, sbd, dark: c.isDark)
-                                Text(st.prefix(1).uppercased() + st.dropFirst()).font(NeemaFont.manrope(10, .semibold)).foregroundColor(t.fg).lineLimit(1)
-                                    .padding(.horizontal, 6).padding(.vertical, 1)
-                                    .background(RoundedRectangle(cornerRadius: 4).fill(t.bg)).roundedBorder(t.border, radius: 4)
-                            }
-                            if let iso = conv.countryIso, !iso.trimmingCharacters(in: .whitespaces).isEmpty {
-                                let ct = tintOf(Palette.orange100, Palette.orange700, Palette.orange300, dark: c.isDark)
-                                Text(Fmt.countryName(iso)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(ct.fg).lineLimit(1)
-                                    .frame(maxWidth: 110)
-                                    .padding(.horizontal, 6).padding(.vertical, 1)
-                                    .background(RoundedRectangle(cornerRadius: 4).fill(ct.bg)).roundedBorder(ct.border, radius: 4)
-                            }
-                            if chipConv.interceptMode != "ai" {
-                                InterceptBadge(mode: chipConv.interceptMode)
-                                if chipConv.interceptMode == "human", chipConv.assignedAgentId != nil {
-                                    let mine = chipConv.assignedAgentId == me
-                                    let first = chipConv.assignedAgentName?.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
-                                    Text(mine ? "● Yours" : "🔒 \(first ?? "Agent")").font(NeemaFont.manrope(10, .medium)).lineLimit(1)
-                                        .foregroundColor(ink(mine ? Palette.moss700 : Palette.amber600, dark: c.isDark))
-                                        .frame(maxWidth: 100)
-                                }
-                            }
-                            if hasUnread {
-                                CountCapsule(n: g.unread, color: Green)
-                                    .accessibilityLabel("\(g.unread) unread")
-                            }
-                        }
-                        Text((conv.lastMessagePreview?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 } ?? "No messages yet")
-                            .font(NeemaFont.manrope(12, hasUnread ? .medium : .regular)).lineLimit(2).lineSpacing(2)
-                            .foregroundColor(hasUnread ? (c.isDark ? c.textMid : Palette.sageDeep) : c.muted)
-                    }
-                }
-                .padding(.leading, 13).padding(.trailing, 16).padding(.vertical, 12)
-            }
-            .background(shown)
-            .contentShape(Rectangle())
-            // Press and hold to start selecting — the WhatsApp gesture.
-            .onTapGesture { if selectMode { onToggle() } else { onOpen(conv.id) } }
-            .onLongPressGesture { if !selectMode { onHold() } }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel("\(name), \(hasUnread ? "\(g.unread) unread, " : "")\(conv.lastMessagePreview ?? "")")
-            Hairline(color: c.isDark ? c.border : Palette.sageRule)
-        }
-    }
-}

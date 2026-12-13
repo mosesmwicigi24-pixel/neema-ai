@@ -32,6 +32,10 @@ public struct Conversation: Identifiable, Equatable, Hashable, Sendable, Decodab
     public var countryIso: String?
     public var flagUrl: String?
     public var tags: [String]
+    /// A follow-up Neema planned is due now (the Action queue).
+    public var followUpDue: Bool = false
+    /// What they last said about buying: needs_time, comparing, consulting, paid_claim, …
+    public var customerState: String? = nil
 
     public init(id: String, waId: String? = nil, personId: String? = nil, externalId: String? = nil,
                 interceptMode: String = "ai", leadStage: String? = nil, assignedAgentId: String? = nil,
@@ -39,7 +43,7 @@ public struct Conversation: Identifiable, Equatable, Hashable, Sendable, Decodab
                 lastMessagePreview: String? = nil, status: String = "open", createdAt: String? = nil,
                 updatedAt: String? = nil, name: String? = nil, avatarUrl: String? = nil, ordersCount: Int = 0,
                 channel: String = "whatsapp", unread: Int = 0, country: String? = nil, countryIso: String? = nil,
-                flagUrl: String? = nil, tags: [String] = []) {
+                flagUrl: String? = nil, tags: [String] = [], followUpDue: Bool = false, customerState: String? = nil) {
         self.id = id; self.waId = waId; self.personId = personId; self.externalId = externalId
         self.interceptMode = interceptMode; self.leadStage = leadStage; self.assignedAgentId = assignedAgentId
         self.assignedAgentName = assignedAgentName; self.interceptSince = interceptSince; self.lastMessageAt = lastMessageAt
@@ -47,6 +51,7 @@ public struct Conversation: Identifiable, Equatable, Hashable, Sendable, Decodab
         self.updatedAt = updatedAt; self.name = name; self.avatarUrl = avatarUrl; self.ordersCount = ordersCount
         self.channel = channel; self.unread = unread; self.country = country; self.countryIso = countryIso
         self.flagUrl = flagUrl; self.tags = tags
+        self.followUpDue = followUpDue; self.customerState = customerState
     }
 
     /// Channel-native handle: wa_id for WhatsApp, PSID/IGSID otherwise.
@@ -57,7 +62,7 @@ public struct Conversation: Identifiable, Equatable, Hashable, Sendable, Decodab
     enum K: String, CodingKey {
         case id, wa_id, person_id, external_id, intercept_mode, lead_stage, assigned_agent_id, assigned_agent_name,
              intercept_since, last_message_at, last_message_preview, status, created_at, updated_at, name, avatar_url,
-             orders_count, channel, unread, country, country_iso, flag_url, tags
+             orders_count, channel, unread, country, country_iso, flag_url, tags, follow_up_due, customer_state
     }
 
     public init(from decoder: Decoder) throws {
@@ -72,7 +77,8 @@ public struct Conversation: Identifiable, Equatable, Hashable, Sendable, Decodab
                   avatarUrl: c.string(.avatar_url), ordersCount: c.int(.orders_count, default: 0),
                   channel: c.string(.channel, default: "whatsapp"), unread: c.int(.unread, default: 0),
                   country: c.string(.country), countryIso: c.string(.country_iso), flagUrl: c.string(.flag_url),
-                  tags: c.stringList(.tags))
+                  tags: c.stringList(.tags), followUpDue: c.bool(.follow_up_due, default: false),
+                  customerState: c.string(.customer_state))
     }
 }
 
@@ -96,18 +102,35 @@ public struct InboxSummary: Equatable, Sendable, Decodable {
     public var yours: Int
     public var unreadMessages: [String: Int]
     public var tags: [String]
-    public init(unread: Int = 0, human: Int = 0, yours: Int = 0, unreadMessages: [String: Int] = [:], tags: [String] = []) {
+    /// Unread CHATS per channel (the channel tabs); nil from an older server.
+    public var unreadChats: [String: Int]? = nil
+    /// The Sunrise queues' counts (nil from an older server; returning nil without order access).
+    public var returning: Int? = nil
+    public var total: Int? = nil
+    public var needs: Int? = nil
+    public var due: Int? = nil
+    public var attention: Int? = nil
+    public init(unread: Int = 0, human: Int = 0, yours: Int = 0, unreadMessages: [String: Int] = [:], tags: [String] = [],
+                unreadChats: [String: Int]? = nil, returning: Int? = nil, total: Int? = nil, needs: Int? = nil, due: Int? = nil, attention: Int? = nil) {
         self.unread = unread; self.human = human; self.yours = yours; self.unreadMessages = unreadMessages; self.tags = tags
+        self.unreadChats = unreadChats; self.returning = returning; self.total = total; self.needs = needs; self.due = due; self.attention = attention
     }
-    enum K: String, CodingKey { case unread, human, yours, unread_messages, tags }
+    enum K: String, CodingKey { case unread, human, yours, unread_messages, tags, unread_chats, returning, total, needs, due, attention }
     public init(from decoder: Decoder) throws {
         let c = try decoder.lenient(K.self)
         var counts: [String: Int] = [:]
         if let o = c.value(.unread_messages)?.objectValue {
             for (k, v) in o { if let d = v.lenientDouble { counts[k] = Int(d) } }
         }
+        var chats: [String: Int]? = nil
+        if let o = c.value(.unread_chats)?.objectValue {
+            var m: [String: Int] = [:]
+            for (k, v) in o { if let d = v.lenientDouble { m[k] = Int(d) } }
+            chats = m
+        }
         self.init(unread: c.int(.unread, default: 0), human: c.int(.human, default: 0), yours: c.int(.yours, default: 0),
-                  unreadMessages: counts, tags: c.stringList(.tags))
+                  unreadMessages: counts, tags: c.stringList(.tags), unreadChats: chats,
+                  returning: c.int(.returning), total: c.int(.total), needs: c.int(.needs), due: c.int(.due), attention: c.int(.attention))
     }
 }
 

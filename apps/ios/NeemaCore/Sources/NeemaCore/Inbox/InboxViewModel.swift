@@ -495,6 +495,28 @@ public final class InboxViewModel {
     public func setTag(_ tag: String?) { clearPicks(); setFilters { var f = $0; f.tag = tag; return f } }
     public func toggleFilters() { mutList { $0.showFilters.toggle() } }
 
+    /// A Sunrise queue: Chats, Repeat and Action filter the list; Pending and
+    /// Paid open the payment desk in its place. Another queue (or Chats again)
+    /// starts clean — no handler, tag, channel, search or selection.
+    public func chooseQueue(_ queue: String) {
+        let f = inbox.value.filters
+        let desk = queue == "pending" || queue == "paid"
+        let target = desk ? "all" : queue
+        let fresh = desk || queue == "all" || target != Sunrise.queueOf(f) || !list.value.desk.isEmpty
+        if fresh {
+            searchJob?.cancel()
+            mutList { $0.search = ""; $0.showFilters = false; $0.selectMode = false; $0.selected = [] }
+        }
+        mutList { $0.desk = desk ? queue : "" }
+        setFilters { fresh ? Sunrise.chooseQueue(InboxQuery(), target) : Sunrise.chooseQueue($0, target) }
+    }
+
+    /// The handler segmented control (Neema / Me / Team / Wait); a second tap clears it.
+    public func setHandler(_ handler: String) { clearPicks(); setFilters { Sunrise.chooseHandler($0, handler) } }
+
+    /// More filters' Human / Paused / All: a mode instead of a handler.
+    public func setExtraMode(_ m: String) { clearPicks(); setFilters { var f = $0; f.owner = "all"; f.mode = m; return f } }
+
     /// Search waits for a pause in typing so every keystroke is not a query.
     public func setSearch(_ q: String) {
         mutList { $0.search = q; $0.selected = [] }
@@ -1984,6 +2006,7 @@ public final class InboxViewModel {
         var m = InboxMemory()
         m.activeId = t.activeId; m.threadOpen = t.threadOpen
         m.tab = f.tab; m.channel = f.channel; m.mode = f.mode; m.tag = f.tag; m.search = l.search; m.q = f.q; m.showFilters = l.showFilters
+        m.owner = f.owner; m.queue = f.queue; m.desk = l.desk
         m.composers = composers; m.txMode = live.txMode; m.notes = notes
         m.dialog = (d.transfer && !t.activeId.isEmpty) ? "transfer" : nil
         m.outbox = outbox
@@ -2017,7 +2040,7 @@ public final class InboxViewModel {
         // The search box as typed runs as the query (its pause may not have passed before the app died).
         var f = m.filters
         f.q = m.search
-        mutList { $0.search = m.search; $0.showFilters = m.showFilters }
+        mutList { $0.search = m.search; $0.showFilters = m.showFilters; $0.desk = m.desk }
         if f != inbox.value.filters {
             mutInbox { s in s.filters = f; s.orderKey = Inbox.filterKey(of: f); s.orderIds = [] }
         }
