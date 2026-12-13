@@ -5,7 +5,9 @@
 // - onNameChange propagates name updates to parent conversations list
 // - Open by default; can be minimised with the chevron toggle
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { LatestRead } from "@/lib/inboxLists";
+import { canEditProfile, editBlockedReason, tagsWith } from "@/lib/profileGuard";
 import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Btn } from "@/components/ui/Btn";
@@ -538,12 +540,14 @@ async function crmReq<T>(
     method: string,
     path: string,
     body?: unknown,
+    signal?: AbortSignal,
 ): Promise<T> {
     const headers = await crmHeaders();
     const res = await fetch(`${BASE}${path}`, {
         method,
         headers,
         credentials: "include",
+        signal,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     if (!res.ok) {
@@ -1165,6 +1169,47 @@ function SidebarCalls({ waId, psid }: { waId?: string; psid?: string }) {
     );
 }
 
+/** The longest the profile read may hold: it includes the hub's history. */
+const PROFILE_READ_MS = 20_000;
+
+/** The customer as the inbox row knows them: name, number, channel, stage. */
+function rowProfile(conversation: Props["conversation"], custId: string): CustomerProfile {
+    return {
+        id: custId,
+        wa_id: custId,
+        name: conversation.name ?? null,
+        name_confirmed: false,
+        email: null,
+        phone: conversation.wa_id,
+        location: null,
+        age: null,
+        tags: [],
+        lead_stage: conversation.lead_stage || "new",
+        lead_score: 0,
+        channels: [
+            {
+                channel: (conversation.channel as any) || "whatsapp",
+                identifier: conversation.wa_id,
+                first_seen: conversation.last_message_at,
+                last_seen: conversation.last_message_at,
+                conversation_count: 1,
+            },
+        ],
+        merged_ids: [],
+        linked_identities: [],
+        total_orders: 0,
+        total_spent: 0,
+        last_order_at: null,
+        last_seen_at: conversation.last_message_at,
+        first_seen_at: conversation.last_message_at,
+        notes: null,
+        created_at: conversation.last_message_at,
+        country_iso: (conversation as any).country_iso ?? null,
+        country:     (conversation as any).country     ?? null,
+        flag_url:    (conversation as any).flag_url    ?? null,
+    } as CustomerProfile;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Main component
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1196,8 +1241,11 @@ export function CustomerSidebar({
     const [activeTab, setActiveTab] = useState<
         "profile" | "insights" | "activity"
     >(initialTab);
-    const [profile, setProfile] = useState<CustomerProfile | null>(null);
-    const [loading, setLoading] = useState(true);
+    const [profile, setProfile] = useState<CustomerProfile | null>(
+        () => rowProfile(conversation, conversation.wa_id ?? conversation.external_id ?? ""));
+    /** The full profile read: on its way, landed, or failed (the row's own
+     *  identity shows in all three). */
+    const [detail, setDetail] = useState<"loading" | "ready" | "failed">("loading");
     const [saving, setSaving] = useState(false);
     const [editNotes, setEditNotes] = useState(false);
     const [noteDraft, setNoteDraft] = useState("");
@@ -1243,81 +1291,67 @@ export function CustomerSidebar({
         ? `?channel=${encodeURIComponent(conversation.channel)}`
         : "";
 
+    // What the inbox row already says about this customer. It is on screen at
+    // once; the profile read below adds the rest when it arrives.
+    const rowRef = useRef(conversation);
+    rowRef.current = conversation;
+    const cbRef = useRef({ onSummary, onOverview });
+    cbRef.current = { onSummary, onOverview };
+    const profileRead = useRef<LatestRead | null>(null);
+    profileRead.current ??= new LatestRead();
+    /** The customer whose full profile (not just the row) is on screen. */
+    const detailFor = useRef<string | null>(null);
+    const who = custId + chParam;
+
     const loadProfile = useCallback(async () => {
-        setLoading(true);
+        // One read at a time, with a limit: the profile waits on the hub's
+        // purchase history, and a slow hub must not hold the panel.
+        const read = profileRead.current!.start();
+        const convId = rowRef.current.id;
+        if (detailFor.current !== who) setDetail("loading");
         try {
             const data = await crmReq<CustomerProfile>(
                 "GET",
                 `/admin/customers/${encodeURIComponent(custId)}${chParam}`,
+                undefined,
+                AbortSignal.any([read.signal, AbortSignal.timeout(PROFILE_READ_MS)]),
             );
+            // A newer read, or another customer, owns the panel now.
+            if (!profileRead.current!.isLatest(read.seq)) return;
             const history = data.purchase_history;
             const trusted = history?.source === "hub" && history.status === "ok" &&
                 history.complete_lookup && history.unverified_numbers === 0 && !history.partial && !history.truncated;
-            onSummary?.(conversation.id, {lead_score: data.lead_score, collected: trusted ? history.collected ?? [] : []});
-            onOverview?.({
+            cbRef.current.onSummary?.(convId, {lead_score: data.lead_score, collected: trusted ? history.collected ?? [] : []});
+            cbRef.current.onOverview?.({
                 name: data.name, phone: data.phone, country: data.country, country_iso: data.country_iso,
                 lead_stage: data.lead_stage, lead_score: data.lead_score,
             });
+            detailFor.current = who;
             setProfile(data);
             setNoteDraft(data.notes || "");
+            setDetail("ready");
         } catch {
-            onSummary?.(conversation.id, {lead_score: null, collected: []});
-            onOverview?.(null);
-            // Fallback: minimal profile from conversation data
-            setProfile({
-                id: custId,
-                wa_id: custId,
-                name: conversation.name ?? null,
-                name_confirmed: false,
-                email: null,
-                phone: conversation.wa_id,
-                location: null,
-                age: null,
-                tags: [],
-                lead_stage: conversation.lead_stage || "new",
-                lead_score: 0,
-                channels: [
-                    {
-                        channel: (conversation.channel as any) || "whatsapp",
-                        identifier: conversation.wa_id,
-                        first_seen: conversation.last_message_at,
-                        last_seen: conversation.last_message_at,
-                        conversation_count: 1,
-                    },
-                ],
-                merged_ids: [],
-                linked_identities: [],
-                total_orders: 0,
-                total_spent: 0,
-                last_order_at: null,
-                last_seen_at: conversation.last_message_at,
-                first_seen_at: conversation.last_message_at,
-                notes: null,
-                created_at: conversation.last_message_at,
-                country_iso: (conversation as any).country_iso ?? null,
-                country:     (conversation as any).country     ?? null,
-                flag_url:    (conversation as any).flag_url    ?? null,
-            });
-        } finally {
-            setLoading(false);
+            if (!profileRead.current!.isLatest(read.seq) || read.signal.aborted) return;
+            // A refresh that failed leaves the full profile already shown.
+            if (detailFor.current === who) return;
+            cbRef.current.onSummary?.(convId, {lead_score: null, collected: []});
+            cbRef.current.onOverview?.(null);
+            setProfile(rowProfile(rowRef.current, custId));
+            setDetail("failed");
         }
-    }, [
-        custId,
-        chParam,
-        conversation.id,
-        onSummary,
-        onOverview,
-        conversation.wa_id,
-        conversation.name,
-        conversation.channel,
-        conversation.lead_stage,
-        conversation.country_iso,
-        conversation.last_message_at,
-    ]);
+    }, [custId, chParam, who]);
 
+    // Keyed by the CUSTOMER, never by the row's preview: a new message in the
+    // chat used to change `last_message_at`, rebuild this read and blank the
+    // panel to a spinner each time (2026-12-12).
     useEffect(() => {
+        if (detailFor.current !== who) {
+            setProfile(rowProfile(rowRef.current, custId));
+            setNoteDraft("");
+        }
         loadProfile();
-    }, [loadProfile]);
+        return () => profileRead.current?.cancel();
+    }, [loadProfile, who, custId]);
 
     // ── Merge suggestions — evidence the system already holds ────────────────
     type MergeSug = { merge_with: string; name: string | null; phone: string | null;
@@ -1344,6 +1378,11 @@ export function CustomerSidebar({
 
     const doMerge = useCallback(async (target: string) => {
         if (!target.trim()) return;
+        // Merging is keyed by the profile's own id, which the row does not carry.
+        if (!canEditProfile(detail) || detailFor.current !== who) {
+            onToast(editBlockedReason(detail), "error");
+            return;
+        }
         try {
             await crmReq(
                 "POST",
@@ -1358,11 +1397,18 @@ export function CustomerSidebar({
             onToast("Failed to merge profiles", "error");
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [profile?.wa_id, custId, chParam, loadProfile, onToast]);
+    }, [profile?.wa_id, custId, chParam, loadProfile, onToast, detail, who]);
 
     const patch = useCallback(
         async (updates: Partial<CustomerProfile & { notes: string }>) => {
             if (!profile) return;
+            // What is on screen is the inbox row, not this customer's profile:
+            // its tags and notes are blanks, and its key may not be the
+            // profile's. Nothing is written from it.
+            if (!canEditProfile(detail) || detailFor.current !== who) {
+                onToast(editBlockedReason(detail), "error");
+                return;
+            }
             setSaving(true);
             const prev = profile;
             setProfile({ ...profile, ...updates });
@@ -1388,7 +1434,7 @@ export function CustomerSidebar({
                 setSaving(false);
             }
         },
-        [profile, onToast, onNameChange, onFactsChange, custId, chParam],
+        [profile, onToast, onNameChange, onFactsChange, custId, chParam, detail, who],
     );
 
     // Pending made-to-order enquiry for this conversation (measurement form).
@@ -1439,20 +1485,25 @@ export function CustomerSidebar({
         }
     };
 
+    /** The customer's full profile is on screen (not just the inbox row). */
+    const ready = canEditProfile(detail);
     const addTag = () => {
-        if (!tagInput.trim() || !profile) return;
-        patch({ tags: [...(profile.tags || []), tagInput.trim()] });
+        if (!tagInput.trim() || !profile || !ready) return;
+        patch({ tags: tagsWith(profile.tags, tagInput) });
         setTagInput("");
     };
     const removeTag = (tag: string) => {
-        if (!profile) return;
+        if (!profile || !ready) return;
         patch({ tags: profile.tags.filter((t) => t !== tag) });
     };
 
     // Prefer the hub-sourced order history (full purchase history across POS,
     // web AND WhatsApp) served on the profile; fall back to the local WhatsApp
     // orders list only when the profile hasn't provided one.
-    const showOrders = canSeeOrders && profile?.orders_visible !== false;
+    // Until the server has said what this agent may see of the customer's
+    // orders, the row alone does not open them: not while the profile is on
+    // its way, and not when it failed.
+    const showOrders = canSeeOrders && detail === "ready" && profile?.orders_visible !== false;
     const customerOrders: PanelOrder[] = !showOrders ? [] : (profile?.orders ??
         (orders.filter(
             (o) =>
@@ -1474,26 +1525,6 @@ export function CustomerSidebar({
     // rendered further down the same panel.
     const computedScore = Math.min(100, Math.round(profile?.lead_score ?? 0));
 
-    if (loading) {
-        return (
-            <div
-                className="w-80 flex-shrink-0 flex items-center justify-center"
-                style={{
-                    backgroundColor: "#f8fafc",
-                    borderLeft: "1px solid #e2e8f0",
-                }}
-            >
-                <div
-                    className="w-5 h-5 border-2 border-t-transparent rounded-full animate-spin"
-                    style={{
-                        borderColor: "#1e293b",
-                        borderTopColor: "transparent",
-                    }}
-                />
-            </div>
-        );
-    }
-
     if (!profile) return null;
 
     const stageMeta = STAGE_META[profile.lead_stage] ?? STAGE_META.new;
@@ -1506,6 +1537,17 @@ export function CustomerSidebar({
                 ...(className ? {} : { borderLeft: "1px solid #e2e8f0" }),
             }}
         >
+            {detail !== "ready" && (
+                <div role="status" className="px-4 py-1.5 flex items-center gap-2 text-[9px]"
+                    style={{ backgroundColor: detail === "failed" ? "#fffbeb" : "#f8fafc",
+                             color: detail === "failed" ? "#92400e" : "#64748b",
+                             borderBottom: "1px solid #e2e8f0" }}>
+                    <span>{detail === "failed" ? "Couldn’t load the full profile" : "Loading the full profile…"}</span>
+                    {detail === "failed" && (
+                        <button type="button" className="font-semibold underline" onClick={() => loadProfile()}>Retry</button>
+                    )}
+                </div>
+            )}
             {/* Header */}
             {!hideHeader && (
             <div
@@ -1657,10 +1699,10 @@ export function CustomerSidebar({
                             Lead score
                         </span>
                         <span className="text-xs font-semibold tabular-nums text-stone-700 dark:text-stone-200">
-                            {computedScore}/100
+                            {detail === "ready" ? `${computedScore}/100` : "—"}
                         </span>
                     </div>
-                    <ScoreBar score={computedScore} />
+                    {detail === "ready" && <ScoreBar score={computedScore} />}
                 </div>
 
                 {/* Segment badge + buying rhythm — quick read while chatting */}
@@ -2317,6 +2359,11 @@ export function CustomerSidebar({
                         </Section>
 
                         <Section title="Tags">
+                            {!ready ? (
+                                <p className="text-[9px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
+                                    {detail === "failed" ? "Not loaded. Retry above to see and edit." : "Loading…"}
+                                </p>
+                            ) : (<>
                             <div className="flex flex-wrap gap-1 mb-2">
                                 {(profile.tags || []).map((tag) => (
                                     <span
@@ -2366,9 +2413,15 @@ export function CustomerSidebar({
                                     +
                                 </button>
                             </div>
+                            </>)}
                         </Section>
 
                         <Section title="Notes">
+                            {!ready ? (
+                                <p className="text-[9px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
+                                    {detail === "failed" ? "Not loaded. Retry above to see and edit." : "Loading…"}
+                                </p>
+                            ) : (<>
                             {editNotes ? (
                                 <div>
                                     <textarea
@@ -2432,6 +2485,7 @@ export function CustomerSidebar({
                                     )}
                                 </button>
                             )}
+                            </>)}
                         </Section>
 
                         <Section

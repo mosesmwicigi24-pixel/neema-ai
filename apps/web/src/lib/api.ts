@@ -72,6 +72,7 @@ async function req<T>(
     method: string,
     path: string,
     body?: unknown,
+    signal?: AbortSignal,
 ): Promise<T> {
     const headers = await authHeaders();
     // A request that never settles is a spinner that never dies: a dropped
@@ -84,10 +85,15 @@ async function req<T>(
             method,
             headers,
             credentials: "include",
-            signal: AbortSignal.timeout(30_000),
+            // A caller's own signal (a read superseded by a newer one) joins
+            // the 30s limit: whichever fires first ends the request.
+            signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+                : AbortSignal.timeout(30_000),
             ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         });
     } catch (e: any) {
+        // Cancelled by its caller: not a failure, and never reported as one.
+        if (signal?.aborted) throw Object.assign(new Error(`${method} ${path} → cancelled`), { name: "AbortError" });
         if (e?.name === "TimeoutError" || e?.name === "AbortError") {
             throw new Error(`${method} ${path} → timed out after 30s`);
         }
@@ -139,7 +145,7 @@ export interface PostIdentity {
     evidence?: string;
 }
 
-const get = <T>(path: string) => req<T>("GET", path);
+const get = <T>(path: string, signal?: AbortSignal) => req<T>("GET", path, undefined, signal);
 const post = <T>(path: string, body: unknown) => req<T>("POST", path, body);
 
 // ── Account recovery (no session needed) ──────────────────────────────────────
@@ -455,7 +461,7 @@ export const conversationsApi = {
     get: (id: string) => get<ApiConversation>(`/admin/conversations/${id}`),
 
     /** One page of the inbox — whole PEOPLE, with every thread each has. */
-    page: (p: InboxQuery & { limit: number; cursor?: string | null }) => {
+    page: (p: InboxQuery & { limit: number; cursor?: string | null }, signal?: AbortSignal) => {
         const q = new URLSearchParams({ limit: String(p.limit) });
         if (p.cursor)                        q.set("cursor", p.cursor);
         if (p.queue && p.queue !== "all") q.set("queue", p.queue);
@@ -466,7 +472,7 @@ export const conversationsApi = {
         if (p.tag)                           q.set("tag", p.tag);
         if (p.q && p.q.trim())               q.set("q", p.q.trim());
         return get<{ items: ApiConversation[]; next_cursor: string | null } | ApiConversation[]>(
-            `/admin/conversations?${q.toString()}`,
+            `/admin/conversations?${q.toString()}`, signal,
         ).then((res) =>
             // The API and web images deploy separately, sometimes a minute
             // apart. An API older than this client ignores `limit` and returns
@@ -496,12 +502,13 @@ export const conversationsApi = {
     messages: async (
         id: string,
         opts?: { before?: string; limit?: number },
+        signal?: AbortSignal,
     ): Promise<Message[]> => {
         const qs = new URLSearchParams();
         if (opts?.before) qs.set("before", opts.before);
         if (opts?.limit) qs.set("limit", String(opts.limit));
         const raw = await get<ApiThreadItem[]>(
-            `/admin/conversations/${id}/messages${qs.size ? `?${qs}` : ""}`,
+            `/admin/conversations/${id}/messages${qs.size ? `?${qs}` : ""}`, signal,
         );
         return raw.map(mapThreadItem);
     },
