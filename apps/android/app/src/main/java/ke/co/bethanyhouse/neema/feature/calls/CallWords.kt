@@ -18,6 +18,8 @@ data class CallRowWords(val label: String, val tone: CallTone, val icon: ImageVe
 fun callRowWords(c: Call): CallRowWords {
     val out = c.direction == "outbound"
     val dir = if (out) CallIcons.DirOut else CallIcons.DirIn
+    // Answered on paper, but the audio never connected (#466): never "Incoming" with talk time.
+    if (c.audioFailed) return CallRowWords("Audio failed", CallTone.Bad, dir)
     return when (c.status) {
         "ringing" -> CallRowWords(if (out) "Calling…" else "Ringing…", CallTone.Live, dir)
         "answered" -> CallRowWords("On a call", CallTone.Live, dir)

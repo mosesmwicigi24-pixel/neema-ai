@@ -541,6 +541,8 @@ data class Call(
     /** A missed / callback call nobody has returned or marked done yet. */
     @SerialName("follow_up_open") val followUpOpen: Boolean = false,
     @SerialName("follow_up_done_at") val followUpDoneAt: String? = null,
+    /** The call ended without its audio ever connecting (server `audio_failed`): "Audio failed", never talk time. */
+    @SerialName("audio_failed") val audioFailed: Boolean = false,
 ) {
     /** [insightsRaw] read leniently (null when absent or not an object). Not serialized. */
     val insights: CallInsights? by lazy(LazyThreadSafetyMode.PUBLICATION) { CallInsights.of(insightsRaw) }
@@ -649,6 +651,10 @@ data class CallTranscript(
     @SerialName("recording_url") val recordingUrl: String? = null,
     /** The AI's read of the call, as on the row (see [Call.insights]). */
     @SerialName("insights") val insightsRaw: JsonElement? = null,
+    /** none | recorded | queued | processing | done | failed — [status] folded to its kind (newer servers). */
+    val state: String? = null,
+    /** When [state] is "failed": why, in words. */
+    val failure: String? = null,
 ) {
     val insights: CallInsights? by lazy(LazyThreadSafetyMode.PUBLICATION) { CallInsights.of(insightsRaw) }
 }

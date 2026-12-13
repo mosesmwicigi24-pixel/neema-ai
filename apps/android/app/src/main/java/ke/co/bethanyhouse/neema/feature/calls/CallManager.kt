@@ -205,17 +205,19 @@ data class CallUiState(
     /** "WhatsApp" / "Messenger". */
     val app: String get() = channelLabel(channel)
     /** Their number to show under the name (never a PSID). */
-    val number: String? get() = from?.takeIf { it.isNotEmpty() && !messenger }
+    val number: String? get() = from?.takeIf { it.isNotEmpty() && !messenger && !isWhatsAppAccountId(it) }
     /** Ringing, placing, connecting or on a call — anything but idle and the wrap-up. */
     val live: Boolean get() = phase != CallPhase.Idle && phase != CallPhase.Ended
     /** Name, else +number ("Messenger caller" on Messenger), else "Unknown caller". */
     val who: String get() = name?.takeIf { it.isNotBlank() }
-        ?: if (messenger) MESSENGER_CALLER else number?.let { "+$it" } ?: "Unknown caller"
+        ?: if (messenger) MESSENGER_CALLER else if (isWhatsAppAccountId(from)) "WhatsApp caller" else number?.let { "+$it" } ?: "Unknown caller"
     /**
      * The key "Open chat" / "Message" opens: the wa_id (the inbox matches it),
      * else the conversation. On Messenger the conversation first, else the PSID.
      */
     val chatKey: String? get() = if (messenger) conversationId?.takeIf { it.isNotEmpty() } ?: from?.takeIf { it.isNotEmpty() }
+        // A WhatsApp account ID (no phone number) opens by its conversation when the call carries one.
+        else if (isWhatsAppAccountId(from)) conversationId?.takeIf { it.isNotEmpty() } ?: from
         else from?.takeIf { it.isNotEmpty() } ?: conversationId?.takeIf { it.isNotEmpty() }
     /** A headset or Bluetooth is there: the audio button opens a list instead of toggling the speaker. */
     val routeChoice: Boolean get() = routes.any { it.isHeadset }
@@ -919,8 +921,14 @@ class CallManager internal constructor(
                 val id = evt.str("call_id") ?: return
                 val cur = _state.value
                 if (cur.waiting?.callId == id) update { it.copy(waiting = null) }
-                if (cur.callId == id && cur.live) {
-                    finish(outcomeOf(evt.str("outcome"), cur, evt.str("agent_name"), evt.str("agent_id")), evt.str("duration")?.toIntOrNull())
+                val outcome = evt.str("outcome")
+                // WhatsApp logged a pickup and a hang-up while this device was still
+                // connecting: the audio never formed — "Audio failed", not a completed call (#466).
+                if (cur.callId == id && cur.live && cur.phase == CallPhase.Connecting && liveSince == null && peer != null &&
+                    (outcome == "completed" || outcome == "ended")) {
+                    failAudio(id, "ended_before_audio", providerEnded = true, providerSeconds = evt.str("duration")?.toIntOrNull())
+                } else if (cur.callId == id && cur.live) {
+                    finish(outcomeOf(outcome, cur, evt.str("agent_name"), evt.str("agent_id")), evt.str("duration")?.toIntOrNull())
                 }
                 // A no_answer corrected to rejected a moment later: the latest word wins.
                 else if (cur.callId == id && evt.str("outcome") == "rejected") correctToRejected()
@@ -2169,9 +2177,13 @@ class CallManager internal constructor(
      * report the web sends since #375); its one-line reading lands on the
      * card. The report never holds the card up.
      */
-    private fun failAudio(id: String, stage: String) {
+    private fun failAudio(id: String, stage: String, providerEnded: Boolean = false, providerSeconds: Int? = null) {
         val s = _state.value
         val snap = runCatching { peer?.snapshot() }.getOrNull()
+        // The media really never formed (callContext.tsx #466): only then may the
+        // server log the call "Audio failed" — even after WhatsApp logged a pickup.
+        val audioSetupFailed = s.callId == id && liveSince == null &&
+            snap?.connection != "connected" && snap?.ice != "connected" && snap?.ice != "completed"
         val body = kotlinx.serialization.json.buildJsonObject {
             put("stage", kotlinx.serialization.json.JsonPrimitive(stage))
             put("client", kotlinx.serialization.json.JsonPrimitive("android"))
@@ -2188,9 +2200,16 @@ class CallManager internal constructor(
                 put("relay_errors", kotlinx.serialization.json.JsonPrimitive(snap.relayErrors))
                 put("seconds", kotlinx.serialization.json.JsonPrimitive(snap.seconds))
             }
+            put("audio_setup_failed", kotlinx.serialization.json.JsonPrimitive(audioSetupFailed))
         }
-        finish(CallOutcome.Failed(AUDIO_NOT_CONNECTED))
-        terminateSoon(id, failed = true)
+        when {
+            audioSetupFailed || !providerEnded -> {
+                finish(CallOutcome.Failed(AUDIO_NOT_CONNECTED))
+                // WhatsApp already ended it: nothing to hang up.
+                if (!providerEnded) terminateSoon(id, failed = true)
+            }
+            else -> finish(CallOutcome.Completed, providerSeconds)
+        }
         ui.launch {
             val reading = try { api.diagnostics(id, body) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 logW("call diagnostics not sent", e); null
