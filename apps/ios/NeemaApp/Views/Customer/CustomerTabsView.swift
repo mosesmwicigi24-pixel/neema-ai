@@ -16,12 +16,7 @@ struct ProfileTab: View {
         let p = ctx.profile
         let ui = model.ui
         VStack(alignment: .leading, spacing: 0) {
-            NeemaBox(placeholder: "Ask Neema… “what were his sizes?”", actionLabel: "Ask", busy: ui.askBusy, result: ui.askAnswer,
-                     text: Binding(get: { ui.askDraft }, set: { vm.setAskDraft($0) })) { vm.ask() }
-            if ctx.canReply {
-                NeemaBox(placeholder: "Team answer… “yes, we make it — KES 3,500, ~5 days”", actionLabel: "Neema delivers", busy: ui.answerBusy, result: ui.answerStatus,
-                         text: Binding(get: { ui.answerDraft }, set: { vm.setAnswerDraft($0) })) { vm.answerViaNeema() }
-            }
+            // Ask Neema and the team answer live in the conversation's menu, as on the web (#455 `hideNeemaTools`).
             CrmSection("Contact Details") {
                 if let src = p.leadSource, !src.isEmpty {
                     let meta = CustomerWords.sourceMeta(src)
@@ -49,7 +44,6 @@ struct ProfileTab: View {
                 if let name = p.parish?.name, !name.isEmpty {
                     InfoRow(label: "Parish", value: "⛪ \(name)" + ((p.parish?.location?.isEmpty == false) ? " · \(p.parish!.location!)" : ""))
                 }
-                field("Age", "age", (p.age ?? 0) != 0 ? String(p.age!) : "", "e.g. 35", keyboard: .numberPad) { vm.saveAge($0) }
             }
             PipelineSection(model: model, ctx: ctx)
             TagsSection(model: model, ctx: ctx)
@@ -78,7 +72,7 @@ private struct PipelineSection: View {
         // Customs render between Proposal and Won, and count toward forward progress.
         let stages = ["new", "contacted", "qualified", "proposal"] + customs + ["won", "lost"]
         let forward = ["new", "contacted", "qualified", "proposal", "negotiation"] + customs + ["won"]
-        CrmSection("Lead Pipeline") {
+        CardSection("Lead Pipeline", icon: "arrow.triangle.branch") {
             if p.leadStageSource == "auto" {
                 HStack(spacing: 0) {
                     Text("✦ Neema").font(NeemaFont.manrope(10, .semibold)).foregroundColor(Palette.violet600.themed(c.isDark))
@@ -410,6 +404,59 @@ private struct MergeCandidate: View {
 
 // ── Insights tab ────────────────────────────────────────────────────────────
 
+/// A card with an icon tile (#459's Profile and Insights cards).
+struct CardSection<Content: View>: View {
+    let title: String
+    let icon: String
+    @ViewBuilder let content: () -> Content
+    @Environment(\.neema) private var c
+
+    init(_ title: String, icon: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.icon = icon; self.content = content
+    }
+
+    var body: some View {
+        let dark = c.isDark
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 13)).foregroundColor(dark ? Color(hex: 0x75E5BD) : Color(hex: 0x007761))
+                    .frame(width: 28, height: 28)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(dark ? Color(hex: 0x1B3740) : Color(hex: 0xEAF4EF)))
+                Text(title).font(NeemaFont.manrope(11, .bold)).foregroundColor(Sunrise.ink(dark)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+            }
+            .padding(.bottom, 12)
+            content()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Sunrise.paper(dark)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Sunrise.line(dark), lineWidth: 1))
+        .padding(.bottom, 12)
+    }
+}
+
+/// `InsightRows`: label on the left, the value bold on the right, a rule between rows.
+struct InsightRowsView: View {
+    let rows: [InsightRow]
+    @Environment(\.neema) private var c
+    var body: some View {
+        let dark = c.isDark
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                if i > 0 { Rectangle().fill(Sunrise.line(dark)).frame(height: 1) }
+                HStack(alignment: .top, spacing: 8) {
+                    Text(row.label).font(NeemaFont.manrope(11)).foregroundColor(Sunrise.mutedInk(dark))
+                        .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(2)
+                    Text(row.value).font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(Sunrise.ink(dark))
+                        .multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing).layoutPriority(3)
+                }
+                .padding(.top, i == 0 ? 0 : 10).padding(.bottom, i == rows.count - 1 ? 0 : 10)
+            }
+        }
+    }
+}
+
 struct InsightsTab: View {
     let ctx: PanelCtx
     @Environment(\.neema) private var c
@@ -418,69 +465,71 @@ struct InsightsTab: View {
 
     var body: some View {
         let p = ctx.profile
-        VStack(alignment: .leading, spacing: 0) {
-            CrmSection("Purchase Summary") {
-                let n = ctx.orderCount
-                KvRow(label: "Total orders", value: String(n))
-                KvRow(label: "Total spent", value: Fmt.currency(ctx.totalSpent))
-                KvRow(label: "Avg order value", value: {
-                    if let a = p.avgOrderValue, a != 0 { return Fmt.currency(a.rounded()) }
-                    if n > 0 { return Fmt.currency((ctx.totalSpent / Double(n)).rounded()) }
-                    return "—"
-                }())
-                KvRow(label: "Last order", value: {
-                    if let iso = ctx.lastOrder?.createdIso, Fmt.millis(iso) != nil { return Fmt.timeAgo(iso) }
-                    if let l = p.lastOrderAt { return Fmt.timeAgo(l) }
-                    return "—"
-                }())
-                KvRow(label: "Customer since", value: p.firstSeenAt.map { Fmt.date($0) } ?? "—")
-            }
-            if let r = p.buyingRhythm {
-                CrmSection("Buying Rhythm") {
-                    KvRow(label: "Buys", value: (r.cadenceLabel?.isEmpty == false ? r.cadenceLabel : nil) ?? "—")
-                    KvRow(label: "Avg gap between orders", value: (r.avgIntervalDays ?? 0) != 0 ? "\(Fmt.number(r.avgIntervalDays)) days" : "—")
-                    // crm.py `_buying_rhythm` floors (now − last order).days; a hub order stamped in local time but read as UTC can come back as -1.
-                    KvRow(label: "Since last order", value: r.daysSinceLast.map { "\(max(0, $0)) days" } ?? "—")
-                    if r.overdue {
-                        Text("⏰ Overdue — it's been longer than their usual gap. A good moment to check in.")
-                            .font(NeemaFont.manrope(11)).foregroundColor(Palette.amber700.themed(c.isDark))
+        let dark = c.isDark
+        // Purchases, rhythm, products and the score's parts are order data (#441).
+        if ctx.showOrders {
+            VStack(alignment: .leading, spacing: 0) {
+                CardSection("Purchase Summary", icon: "doc.text") {
+                    ForEach(Array(ProfileInsights.purchaseNotices(p.purchaseHistory).enumerated()), id: \.offset) { _, n in
+                        Text(n.text).font(NeemaFont.manrope(11)).lineSpacing(2)
+                            .foregroundColor(n.warning ? (dark ? Palette.amber300 : Color(hex: 0x9A3412)) : c.textMid)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8).padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.amber500.dim(0.1)))
-                            .roundedBorder(Palette.amber200, radius: 4)
-                            .padding(.top, 4)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(n.warning ? (dark ? Palette.amber500.opacity(0.12) : Color(hex: 0xFFF7ED)) : (dark ? c.bg3 : Color(hex: 0xF1F5F9))))
+                            .padding(.bottom, 8)
+                    }
+                    InsightRowsView(rows: ProfileInsights.purchaseSummaryRows(p, orderCount: ctx.orderCount, totalSpent: ctx.totalSpent, lastOrderAt: ctx.lastOrder?.createdIso))
+                }
+                if let r = p.buyingRhythm {
+                    CardSection("Buying Rhythm", icon: "calendar") {
+                        InsightRowsView(rows: [
+                            InsightRow("Buys", (r.cadenceLabel?.isEmpty == false ? r.cadenceLabel : nil) ?? "—"),
+                            InsightRow("Avg gap between orders", (r.avgIntervalDays ?? 0) != 0 ? "\(Fmt.number(r.avgIntervalDays)) days" : "—"),
+                            // crm.py `_buying_rhythm` floors (now − last order).days; a hub order stamped in local time but read as UTC can come back as -1.
+                            InsightRow("Since last order", r.daysSinceLast.map { "\(max(0, $0)) days" } ?? "—"),
+                        ])
+                        if r.overdue {
+                            Text("Overdue · It’s been longer than their usual gap. A good moment to check in.")
+                                .font(NeemaFont.manrope(11)).lineSpacing(2).foregroundColor(dark ? Color(hex: 0xFFBF60) : Color(hex: 0x9E4C00))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(dark ? Color(hex: 0x362A22) : Color(hex: 0xFFF5E7)))
+                                .padding(.top, 12)
+                        }
                     }
                 }
-            }
-            if !ctx.orders.isEmpty {
-                CrmSection("Top Products") {
-                    let top = topProducts()
-                    ForEach(Array(top.enumerated()), id: \.offset) { idx, item in
-                        HStack {
-                            Text(item.name).font(NeemaFont.manrope(12)).foregroundColor(c.textMid).lineLimit(1).padding(.trailing, 8)
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 1) {
-                                Text(Fmt.currency(item.total)).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
-                                Text("×\(Fmt.number(item.qty))").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
+                if !ctx.orders.isEmpty {
+                    CardSection("Top Products", icon: "shippingbox") {
+                        let top = topProducts()
+                        ForEach(Array(top.enumerated()), id: \.offset) { idx, item in
+                            if idx > 0 { Rectangle().fill(Sunrise.line(dark)).frame(height: 1) }
+                            HStack(alignment: .top) {
+                                Text(item.name).font(NeemaFont.manrope(12)).foregroundColor(Sunrise.ink(dark)).padding(.trailing, 12)
+                                Spacer(minLength: 0)
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text(Fmt.currency(item.total)).font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(Sunrise.ink(dark))
+                                    Text("×\(Fmt.number(item.qty))").font(NeemaFont.manrope(11)).foregroundColor(Sunrise.mutedInk(dark))
+                                }
                             }
+                            .padding(.top, idx == 0 ? 0 : 10).padding(.bottom, idx == top.count - 1 ? 0 : 10)
                         }
-                        .padding(.vertical, 6)
-                        if idx < top.count - 1 { CrmHairline() }
                     }
                 }
-            }
-            // Straight from the API — the server owns the scoring, so this can never drift from the ranking.
-            CrmSection("Lead Score Breakdown") {
-                ForEach(Array(p.leadScoreBreakdown.enumerated()), id: \.offset) { _, row in
-                    VStack(spacing: 2) {
-                        HStack {
-                            Text(row.label).font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
-                            Spacer()
-                            Text("\(Fmt.number(row.pts))/\(Fmt.number(row.max))").font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
+                // Straight from the API — the server owns the scoring, so this can never drift from the ranking.
+                if !p.leadScoreBreakdown.isEmpty {
+                    CardSection("Lead Score Breakdown", icon: "gauge") {
+                        ForEach(Array(p.leadScoreBreakdown.enumerated()), id: \.offset) { i, row in
+                            VStack(spacing: 6) {
+                                HStack {
+                                    Text(row.label).font(NeemaFont.manrope(11)).foregroundColor(Sunrise.mutedInk(dark))
+                                    Spacer()
+                                    Text("\(Fmt.number(row.pts))/\(Fmt.number(row.max))").font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(Sunrise.ink(dark))
+                                }
+                                ProgressBar(fraction: row.max != 0 ? row.pts / row.max : 0, color: dark ? Color(hex: 0x53D8AE) : Color(hex: 0x168467)).frame(height: 6)
+                            }
+                            .padding(.bottom, i == p.leadScoreBreakdown.count - 1 ? 0 : 12)
                         }
-                        ProgressBar(fraction: row.max != 0 ? row.pts / row.max : 0, color: Palette.green500).frame(height: 4)
                     }
-                    .padding(.bottom, 8)
                 }
             }
         }

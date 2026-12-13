@@ -148,7 +148,8 @@ struct LeadDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 stat("Orders", String(lead.totalOrders))
-                stat("Total spent", leadMoney(lead.totalSpent))
+                // No money for a viewer without order access (#441).
+                if let spent = lead.totalSpent { stat("Total spent", leadMoney(spent)) }
             }
             HStack(spacing: 12) {
                 stat("Lead score", "\(lead.leadScore)/100")

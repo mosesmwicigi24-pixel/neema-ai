@@ -239,6 +239,17 @@ public final class NeemaApi {
             (try await api.http.get("/admin/conversations/\(id)/activity") as ActivityResponse).events
         }
 
+        /// The customer journey's ledger: `level=customer`, with whether orders may be shown (#439/#441).
+        public func journey(id: String) async throws -> ActivityResponse {
+            try await api.http.get("/admin/conversations/\(id)/activity?level=customer")
+        }
+
+        /// Read-only Hub payment evidence for the review desk and the thread strip (#433–#446).
+        public func paymentReview(verify: Bool, before: Int64? = nil) async throws -> PaymentReviewPage {
+            try await api.http.get("/admin/conversations/payment-review" + query([("verify", verify ? "true" : "false"),
+                                                                                  ("before", before.flatMap { $0 == 0 ? nil : String($0) })]))
+        }
+
         /// One page of the merged message + system-event timeline (newest 50 by default).
         public func messages(id: String, before: String? = nil, limit: Int? = nil) async throws -> [Message] {
             try await api.http.get("/admin/conversations/\(id)/messages" + query([("before", before), ("limit", limit.map(String.init))]))

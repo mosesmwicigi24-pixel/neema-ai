@@ -105,13 +105,15 @@ public struct PanelCtx: Equatable, Sendable {
     public let canEdit: Bool
     public let canReply: Bool
     public let isAdmin: Bool
+    /// The viewer may see this customer's orders and money (`showOrders`, #441).
+    public let showOrders: Bool
     /// The profile's stage matched to the pipeline's own spelling (see `Crm.canonicalStage`).
     public let stage: String
 
     public init(profile: CustomerProfile, orders: [PanelOrder], totalSpent: Double, lastOrder: PanelOrder?, customStages: [String],
-                canEdit: Bool, canReply: Bool, isAdmin: Bool) {
+                canEdit: Bool, canReply: Bool, isAdmin: Bool, showOrders: Bool = true) {
         self.profile = profile; self.orders = orders; self.totalSpent = totalSpent; self.lastOrder = lastOrder; self.customStages = customStages
-        self.canEdit = canEdit; self.canReply = canReply; self.isAdmin = isAdmin
+        self.canEdit = canEdit; self.canReply = canReply; self.isAdmin = isAdmin; self.showOrders = showOrders
         self.stage = Crm.canonicalStage(profile.leadStage, customs: customStages)
     }
 
@@ -120,12 +122,14 @@ public struct PanelCtx: Equatable, Sendable {
     /// The panel's orders: the hub history served on the profile (POS, web AND WhatsApp), else the local
     /// WhatsApp orders for this customer; lifetime spend is the hub's, the client sum only a fallback.
     public static func make(profile p: CustomerProfile, allOrders: [Order], waId: String?, customStages: [String],
-                            canEdit: Bool = true, canReply: Bool = true, isAdmin: Bool) -> PanelCtx {
-        let orders = p.orders ?? allOrders.filter { $0.waId == waId || $0.contactPhone == waId }.map { PanelOrder(order: $0) }
+                            canEdit: Bool = true, canReply: Bool = true, isAdmin: Bool, canSeeOrders: Bool = true) -> PanelCtx {
+        // Orders, money and Hub history only for a viewer who may see them, unless the server withheld them (#441).
+        let show = ProfileInsights.showOrders(canSeeOrders: canSeeOrders, profile: p)
+        let orders = !show ? [] : p.orders ?? allOrders.filter { $0.waId == waId || $0.contactPhone == waId }.map { PanelOrder(order: $0) }
         let totalSpent = p.totalSpent != 0 ? p.totalSpent : orders.reduce(0) { $0 + $1.amount }
         let lastOrder = orders.max { (Fmt.millis($0.createdIso) ?? 0) < (Fmt.millis($1.createdIso) ?? 0) }
         return PanelCtx(profile: p, orders: orders, totalSpent: totalSpent, lastOrder: lastOrder, customStages: customStages,
-                        canEdit: canEdit, canReply: canReply, isAdmin: isAdmin)
+                        canEdit: canEdit, canReply: canReply, isAdmin: isAdmin, showOrders: show)
     }
 }
 
