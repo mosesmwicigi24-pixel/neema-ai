@@ -49,7 +49,7 @@ struct ReportsBody: View {
                 ScrollView {
                     EmptyStateView(title: "Couldn't load the report", subtitle: err, icon: "icloud.slash") {
                         Button(action: { vm.retry() }) {
-                            Text("Retry").font(NeemaFont.manrope(13, .semibold)).foregroundColor(.white)
+                            Text("Retry").font(NeemaFont.manrope(11, .semibold)).foregroundColor(.white)
                                 .padding(.horizontal, 16).frame(minHeight: 40)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.gold))
                         }
@@ -64,7 +64,7 @@ struct ReportsBody: View {
                 // Still downloading, or the first report is being built off the main thread.
                 VStack(spacing: 10) {
                     ProgressView().progressViewStyle(.circular).tint(c.gold)
-                    Text("Loading every conversation for the report…").font(NeemaFont.manrope(14)).foregroundColor(c.textDim).multilineTextAlignment(.center)
+                    Text("Loading every conversation for the report…").font(NeemaFont.manrope(12)).foregroundColor(c.textDim).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(16)
@@ -133,8 +133,8 @@ struct ReportsBody: View {
     /// Title left, range + export right (wide); stacked on a phone.
     private func header(_ r: Report) -> some View {
         let title = VStack(alignment: .leading, spacing: 2) {
-            Text("Reports").font(NeemaFont.manrope(20, .bold)).foregroundColor(c.text)
-            Text("\(ui.range.label) · \(r.convs.count) conversations").font(NeemaFont.manrope(14)).foregroundColor(c.textDim)
+            Text("Reports").font(NeemaFont.manrope(18, .bold)).foregroundColor(c.text)
+            Text("\(ui.range.label) · \(r.convs.count) conversations").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
         }
         return Group {
             if wide {
@@ -159,15 +159,15 @@ struct ReportsBody: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(ui.range.label).font(NeemaFont.manrope(13)).foregroundColor(c.text)
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium)).foregroundColor(c.textDim)
+                    Text(ui.range.label).font(NeemaFont.manrope(11)).foregroundColor(c.text)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium)).foregroundColor(c.textDim)
                 }
                 .padding(.horizontal, 12).frame(minHeight: 38)
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(c.border))
             }
             if ui.range == .custom {
                 DateButton(date: ui.customFrom) { picking = DatePick(which: "from") }
-                Text("to").font(NeemaFont.manrope(12)).foregroundColor(c.border2)
+                Text("to").font(NeemaFont.manrope(10)).foregroundColor(c.border2)
                 DateButton(date: ui.customTo) { picking = DatePick(which: "to") }
             }
             // The web shows Export CSV to everyone who can open Reports (it never
@@ -175,8 +175,8 @@ struct ReportsBody: View {
             // stays itself, just quieter, while a second tap is ignored.
             Button(action: exportCsv) {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.down.to.line").font(.system(size: 14, weight: .semibold))
-                    Text("Export CSV").font(NeemaFont.manrope(12, .semibold))
+                    Image(systemName: "arrow.down.to.line").font(.system(size: 12, weight: .semibold))
+                    Text("Export CSV").font(NeemaFont.manrope(10, .semibold))
                 }
                 .foregroundColor(.white)
                 .padding(.horizontal, 14).frame(minHeight: 38)
@@ -202,7 +202,7 @@ struct ReportsBody: View {
                         let on = ui.tab == t
                         Button(action: { vm.setTab(t) }) {
                             VStack(spacing: 0) {
-                                Text(t.label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(on ? c.gold2 : (c.isDark ? c.muted : c.border2))
+                                Text(t.label).font(NeemaFont.manrope(10, .semibold)).foregroundColor(on ? c.gold2 : (c.isDark ? c.muted : c.border2))
                                     .padding(.horizontal, 16).padding(.vertical, 12)
                                 Rectangle().fill(on ? c.gold2 : .clear).frame(height: 2)
                             }
@@ -236,8 +236,8 @@ private struct DateButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "calendar").font(.system(size: 14, weight: .medium)).foregroundColor(c.textDim)
-                Text(text).font(NeemaFont.manrope(12)).foregroundColor(date == nil ? c.muted : c.text)
+                Image(systemName: "calendar").font(.system(size: 12, weight: .medium)).foregroundColor(c.textDim)
+                Text(text).font(NeemaFont.manrope(10)).foregroundColor(date == nil ? c.muted : c.text)
             }
             .padding(.horizontal, 10).frame(minHeight: 38)
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(c.border))
@@ -357,7 +357,7 @@ struct OverviewTab: View {
                         ForEach(Array(line.enumerated()), id: \.offset) { _, item in
                             VStack(spacing: 0) {
                                 BigNumber(text: String(item.2), color: item.1, max: 20)
-                                Text(item.0).font(NeemaFont.manrope(11)).foregroundColor(c.muted).lineLimit(1)
+                                Text(item.0).font(NeemaFont.manrope(9)).foregroundColor(c.muted).lineLimit(1)
                                 ThinBar(fraction: r.orders.isEmpty ? 0 : Double(item.2) / Double(r.orders.count), color: item.1)
                                     .frame(height: 4).padding(.top, 8)
                             }
@@ -374,6 +374,6 @@ private struct ChartTitle: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text.uppercased()).font(NeemaFont.manrope(11, .bold)).tracking(0.6).foregroundColor(c.muted).padding(.bottom, 8)
+        Text(text.uppercased()).font(NeemaFont.manrope(9, .bold)).tracking(0.6).foregroundColor(c.muted).padding(.bottom, 8)
     }
 }

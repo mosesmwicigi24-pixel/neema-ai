@@ -86,7 +86,7 @@ private fun BaseRoleBadge(role: String) {
         else -> Triple(c.bg3, c.gold2, c.bg4)
     }
     Text(
-        role.replaceFirstChar { it.uppercase() }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = text, maxLines = 1,
+        role.replaceFirstChar { it.uppercase() }, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = text, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(fill).border(1.dp, edge, RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 2.dp),
     )
@@ -147,7 +147,7 @@ fun ProfileScreen(dash: DashboardViewModel) {
         val loadError by vm.loadError.collectAsStateWithLifecycle()
         Box(Modifier.fillMaxSize().background(c.bg).padding(16.dp), contentAlignment = Alignment.Center) {
             val why = loadError
-            if (why == null) Text("Loading profile…", fontSize = 14.sp, color = c.faint)
+            if (why == null) Text("Loading profile…", fontSize = 12.sp, color = c.faint)
             else ke.co.bethanyhouse.neema.feature.reports.LoadProblem(
                 title = "Couldn't load your profile", message = why,
                 retrying = refreshing, onRetry = vm::refresh, modifier = Modifier.widthIn(max = 480.dp),
@@ -188,7 +188,7 @@ fun ProfileScreen(dash: DashboardViewModel) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column {
                     Text("Profile", style = MaterialTheme.typography.headlineSmall, color = c.text)
-                    Text("Manage your account and preferences", fontSize = 13.sp, color = c.faint)
+                    Text("Manage your account and preferences", fontSize = 11.sp, color = c.faint)
                 }
 
                 // ── Profile card ────────────────────────────────────────────
@@ -200,7 +200,7 @@ fun ProfileScreen(dash: DashboardViewModel) {
                     val details = @Composable { m: Modifier ->
                         Column(m) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(agent.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text,
+                                Text(agent.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text,
                                     modifier = Modifier.align(Alignment.CenterVertically))
                                 Box(Modifier.align(Alignment.CenterVertically)) { BaseRoleBadge(agent.role) }
                             }
@@ -208,13 +208,13 @@ fun ProfileScreen(dash: DashboardViewModel) {
                                 Spacer(Modifier.height(4.dp))
                                 RoleChip(rn, hexColor(teamRow.roleColor))
                             }
-                            Text(agent.email, fontSize = 14.sp, color = c.faint, modifier = Modifier.padding(top = 2.dp))
+                            Text(agent.email, fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(top = 2.dp))
                             Text(
                                 buildString {
                                     append("Joined ${if (agent.createdAt != null) Fmt.date(agent.createdAt) else "—"}")
                                     if (agent.lastSeenAt != null) append(" · Last active ${Fmt.date(agent.lastSeenAt)}")
                                 },
-                                fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(top = 4.dp),
+                                fontSize = 10.sp, color = c.faint, modifier = Modifier.padding(top = 4.dp),
                             )
                         }
                     }
@@ -284,8 +284,8 @@ fun ProfileScreen(dash: DashboardViewModel) {
                 Panel(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Password", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                            Text("Change your login password", fontSize = 12.sp, color = c.faint)
+                            Text("Password", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                            Text("Change your login password", fontSize = 10.sp, color = c.faint)
                         }
                         Spacer(Modifier.width(8.dp))
                         TeamButton(if (changingPassword) "Cancel" else "Change", { changingPassword = !changingPassword }, small = true,
@@ -358,7 +358,7 @@ fun ProfileScreen(dash: DashboardViewModel) {
                                 ) {
                                     Box(Modifier.size(6.dp).clip(CircleShape).background(if (has) c.gold else Palette.Stone300))
                                     Spacer(Modifier.width(8.dp))
-                                    Text(p.label, fontSize = 12.sp, color = if (has) (if (c.isDark) c.gold2 else HasPermText) else c.faint)
+                                    Text(p.label, fontSize = 10.sp, color = if (has) (if (c.isDark) c.gold2 else HasPermText) else c.faint)
                                 }
                             }
                             if (pair.size < perRow) Spacer(Modifier.weight(1f))
@@ -438,7 +438,7 @@ private fun PasswordForm(vm: ProfileViewModel, saving: Boolean, onSubmit: (Strin
 @Composable
 private fun RoleChip(name: String, fill: Color) {
     Text(
-        name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = contentOn(fill), maxLines = 1,
+        name, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = contentOn(fill), maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
@@ -446,7 +446,7 @@ private fun RoleChip(name: String, fill: Color) {
 @Composable
 private fun ProfileCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Panel(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
-        Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.text)
+        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.text)
         Spacer(Modifier.height(16.dp))
         content()
     }
@@ -476,10 +476,10 @@ private fun SoundsCard(prefs: ke.co.bethanyhouse.neema.core.util.AppPrefs) {
         // Mute: the first thing here, as it is the thing reached for in a hurry.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (status != null) "Messages muted" else "Mute messages", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
+                Text(if (status != null) "Messages muted" else "Mute messages", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.text)
                 Text(
                     status ?: "Silence message sounds and vibration for a while. Messages still arrive; calls still ring.",
-                    fontSize = 12.sp, color = if (status != null) c.gold else c.faint, lineHeight = 16.sp,
+                    fontSize = 10.sp, color = if (status != null) c.gold else c.faint, lineHeight = 14.sp,
                 )
             }
         }
@@ -526,8 +526,8 @@ private fun ToggleRow(label: String, desc: String, checked: Boolean, onToggle: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
-            Text(desc, fontSize = 12.sp, color = c.faint, lineHeight = 16.sp)
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.text)
+            Text(desc, fontSize = 10.sp, color = c.faint, lineHeight = 14.sp)
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = null, colors = neemaSwitchColors())
@@ -541,12 +541,12 @@ internal fun TextSizeRow(scale: Float, onChange: (Float) -> Unit) {
     val ts = ke.co.bethanyhouse.neema.core.ui.theme.TextScale
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Text size", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
-            Text("Makes every screen's text larger or smaller", fontSize = 12.sp, color = c.faint, lineHeight = 16.sp)
+            Text("Text size", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.text)
+            Text("Makes every screen's text larger or smaller", fontSize = 10.sp, color = c.faint, lineHeight = 14.sp)
         }
         Spacer(Modifier.width(8.dp))
         TextSizeButton("A−", "Smaller text", ts.canShrink(scale), small = true) { onChange(ts.smaller(scale)) }
-        Text(ts.label(scale), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text,
+        Text(ts.label(scale), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.text,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(min = 52.dp))
         TextSizeButton("A+", "Larger text", ts.canGrow(scale), small = false) { onChange(ts.bigger(scale)) }
     }
@@ -561,7 +561,7 @@ private fun TextSizeButton(text: String, label: String, enabled: Boolean, small:
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = if (small) 13.sp else 17.sp, fontWeight = FontWeight.Bold, color = if (enabled) c.text else c.muted)
+        Text(text, fontSize = if (small) 11.sp else 15.sp, fontWeight = FontWeight.Bold, color = if (enabled) c.text else c.muted)
     }
 }
 
@@ -576,8 +576,8 @@ private fun LinkRow(icon: ImageVector, label: String, desc: String, chevron: Boo
         Icon(icon, null, tint = c.textDim, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text)
-            Text(desc, fontSize = 12.sp, color = c.faint)
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.text)
+            Text(desc, fontSize = 10.sp, color = c.faint)
         }
         if (chevron) Icon(Icons.Outlined.ChevronRight, null, tint = c.muted)
     }

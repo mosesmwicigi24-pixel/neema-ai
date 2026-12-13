@@ -93,10 +93,10 @@ internal fun CallAudioReportsCard(dash: DashboardViewModel) {
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text("Call audio reports", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.semantics { heading() })
+                Text("Call audio reports", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.semantics { heading() })
                 Text(
                     "When a call is answered but the audio never connects, the device sends why. No numbers, no audio.",
-                    fontSize = 12.sp, color = c.textDim, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp),
+                    fontSize = 10.sp, color = c.textDim, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -104,12 +104,12 @@ internal fun CallAudioReportsCard(dash: DashboardViewModel) {
             if (d != null && d.items.isNotEmpty()) TextButton(onClick = {
                 clipboard.setText(AnnotatedString(callAudioReportsText(d)))
                 dash.toast("Call audio reports copied", ToastType.Success)
-            }) { Text("Copy all", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-            TextButton(onClick = ::load, enabled = !loading) { Text("Refresh", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }) { Text("Copy all", fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = ::load, enabled = !loading) { Text("Refresh", fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
         }
-        error?.let { Text(it, fontSize = 13.sp, color = c.red, modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
+        error?.let { Text(it, fontSize = 11.sp, color = c.red, modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
         val d = data
-        if (error == null && d == null) Text("Loading…", fontSize = 13.sp, color = c.textDim, modifier = Modifier.padding(top = 12.dp))
+        if (error == null && d == null) Text("Loading…", fontSize = 11.sp, color = c.textDim, modifier = Modifier.padding(top = 12.dp))
         if (d != null) {
             val relayBg = if (c.isDark) (if (d.relay) Color(0xFF273A2B) else Color(0xFF362C20)) else (if (d.relay) Color(0xFFEEF8E4) else Color(0xFFFFF4E5))
             val relayFg = if (c.isDark) (if (d.relay) Color(0xFFCDFAAA) else Color(0xFFFFBF70)) else (if (d.relay) Color(0xFF1F4D0C) else Color(0xFF7A4B00))
@@ -123,18 +123,18 @@ internal fun CallAudioReportsCard(dash: DashboardViewModel) {
                         else " Devices only have a free public relay to fall back on, so calls on mobile data and many Wi‑Fi networks may not connect.",
                     )
                 }.toAnnotatedString(),
-                fontSize = 13.sp, color = relayFg, lineHeight = 19.sp,
+                fontSize = 11.sp, color = relayFg, lineHeight = 17.sp,
                 modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(relayBg)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             )
-            if (d.items.isEmpty()) Text("No failed-audio reports.", fontSize = 13.sp, color = c.textDim, modifier = Modifier.padding(top = 12.dp))
+            if (d.items.isEmpty()) Text("No failed-audio reports.", fontSize = 11.sp, color = c.textDim, modifier = Modifier.padding(top = 12.dp))
             else {
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     d.byReading.entries.sortedByDescending { it.value }.forEach { (reading, n) ->
                         Row {
-                            Text("$n×", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                            Text("$n×", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                             Spacer(Modifier.width(8.dp))
-                            Text(reading, fontSize = 13.sp, color = c.text)
+                            Text(reading, fontSize = 11.sp, color = c.text)
                         }
                     }
                 }
@@ -149,13 +149,13 @@ internal fun CallAudioReportsCard(dash: DashboardViewModel) {
                         ) {
                             Text(
                                 "${audioStage(r.stage)} · ${r.at?.let(Fmt::dateTime).orEmpty()}",
-                                fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.text,
+                                fontSize = 11.sp, fontWeight = FontWeight.Medium, color = c.text,
                             )
-                            Text(audioReportLine(r), fontSize = 12.sp, color = c.textDim)
+                            Text(audioReportLine(r), fontSize = 10.sp, color = c.textDim)
                         }
                         if (expanded) SelectionContainer {
                             Text(
-                                callAudioReportText(r), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = c.textDim, lineHeight = 15.sp,
+                                callAudioReportText(r), fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = c.textDim, lineHeight = 13.sp,
                                 modifier = Modifier.padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.bg)
                                     .border(1.dp, c.hairline, RoundedCornerShape(8.dp)).heightIn(max = 320.dp)
                                     .verticalScroll(rememberScrollState()).padding(12.dp),

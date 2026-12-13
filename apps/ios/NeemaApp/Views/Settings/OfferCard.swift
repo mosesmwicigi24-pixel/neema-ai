@@ -26,7 +26,7 @@ struct OfferCard: View {
             } else if let why = ui.loadErrors["offer"] {
                 CardLoadProblem(why: why, title: "Couldn't load the offer") { vm.retry("offer") }
             } else {
-                Text("Loading…").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                Text("Loading…").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
             }
         }
         .alert("End this offer?", isPresented: $confirmEnd) {
@@ -102,7 +102,7 @@ struct OfferCard: View {
             if let camp = campaign {
                 FlowLayout(spacing: 8, lineSpacing: 4) {
                     TeamPill(text: s.running ? "Running" : "Not running", color: s.running ? c.green : Palette.amber700)
-                    Text("\(camp.name) · \(Int(camp.percent))% off").font(NeemaFont.manrope(12)).foregroundColor(c.textMid)
+                    Text("\(camp.name) · \(Int(camp.percent))% off").font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
                 }
                 .padding(.bottom, 8)
             }
@@ -115,7 +115,7 @@ struct OfferCard: View {
                     .padding(.bottom, 12)
             }
             if let camp = campaign, !s.running {
-                Text(notRunningNote(camp)).font(NeemaFont.manrope(11)).foregroundColor(Palette.amber700)
+                Text(notRunningNote(camp)).font(NeemaFont.manrope(9)).foregroundColor(Palette.amber700)
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
             }
         }
@@ -154,7 +154,7 @@ struct OfferCard: View {
             }
         }
         Text("Orders still reach the hub at the list price with the offer noted on them — a person applies it before payment.")
-            .font(NeemaFont.manrope(11)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
+            .font(NeemaFont.manrope(9)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
         FlowLayout(spacing: 8, lineSpacing: 8) {
             SettingsSaveButton(label: campaign != nil ? "Update offer" : "Start offer", saving: ui.savingOffer) { vm.saveOffer(ui.draft) }
             if campaign != nil {
@@ -164,8 +164,8 @@ struct OfferCard: View {
     }
 
     private func saysLine(_ says: String) -> Text {
-        Text("Neema says: ").font(NeemaFont.manrope(12)).foregroundColor(c.text)
-            + Text(says).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
+        Text("Neema says: ").font(NeemaFont.manrope(10)).foregroundColor(c.text)
+            + Text(says).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text)
     }
 
     private func notRunningNote(_ camp: Campaign) -> String {
@@ -192,9 +192,9 @@ struct OfferCard: View {
     private func skuChip(_ sku: String) -> some View {
         let name = offerProductName(model.catalog, sku)
         return HStack(spacing: 0) {
-            Text(name.map { "\(sku) · \($0)" } ?? sku).font(NeemaFont.manrope(12)).foregroundColor(c.gold2).lineLimit(1).padding(.leading, 10)
+            Text(name.map { "\(sku) · \($0)" } ?? sku).font(NeemaFont.manrope(10)).foregroundColor(c.gold2).lineLimit(1).padding(.leading, 10)
             Button { vm.editDraft { d in d.skus.removeAll { $0 == sku } } } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundColor(c.gold2)
+                Image(systemName: "xmark").font(.system(size: 8, weight: .semibold)).foregroundColor(c.gold2)
                     .frame(width: 32, height: 32).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -233,7 +233,7 @@ struct CategoryChips: View {
                 }
             }
             if known.isEmpty {
-                Text("The catalogue hasn't loaded — type the categories instead.").font(NeemaFont.manrope(11)).foregroundColor(c.muted)
+                Text("The catalogue hasn't loaded — type the categories instead.").font(NeemaFont.manrope(9)).foregroundColor(c.muted)
             }
             AddTextRow(placeholder: "Add a category") { v in
                 if !selected.contains(where: { $0.caseInsensitiveCompare(v) == .orderedSame }) { onChange(selected + [v]) }
@@ -255,8 +255,8 @@ struct OfferDateButton: View {
         HStack(spacing: 4) {
             Button(action: onOpen) {
                 HStack(spacing: 8) {
-                    Image(systemName: "calendar").font(.system(size: 16)).foregroundColor(c.textDim)
-                    Text(value.map { Fmt.date($0) } ?? emptyLabel).font(NeemaFont.manrope(14))
+                    Image(systemName: "calendar").font(.system(size: 14)).foregroundColor(c.textDim)
+                    Text(value.map { Fmt.date($0) } ?? emptyLabel).font(NeemaFont.manrope(12))
                         .foregroundColor(value != nil ? c.text : c.muted).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -267,7 +267,7 @@ struct OfferDateButton: View {
             .buttonStyle(.plain)
             if clearable && value != nil {
                 Button(action: onClear) {
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(c.textDim).frame(width: 44, height: 44)
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).foregroundColor(c.textDim).frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear date")
@@ -354,18 +354,18 @@ struct SkuPickerSheet: View {
             TeamBtn(label: "Cancel", action: onDismiss)
         }) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundColor(c.muted)
-                TextField("Search name or SKU…", text: $query).font(NeemaFont.manrope(14)).foregroundColor(c.text)
+                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundColor(c.muted)
+                TextField("Search name or SKU…", text: $query).font(NeemaFont.manrope(12)).foregroundColor(c.text)
                     .textInputAutocapitalization(.never).autocorrectionDisabled(true)
             }
             .padding(.horizontal, 12).frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.bg))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(c.border))
-            Text("\(picked.count) selected").font(NeemaFont.manrope(11)).foregroundColor(c.muted).padding(.top, 8)
+            Text("\(picked.count) selected").font(NeemaFont.manrope(9)).foregroundColor(c.muted).padding(.top, 8)
             if all.isEmpty {
-                Text("The catalogue hasn't loaded yet — type SKUs on the form instead.").font(NeemaFont.manrope(12)).foregroundColor(c.muted).padding(.top, 12)
+                Text("The catalogue hasn't loaded yet — type SKUs on the form instead.").font(NeemaFont.manrope(10)).foregroundColor(c.muted).padding(.top, 12)
             } else if shown.isEmpty {
-                Text("No products match “\(query)”.").font(NeemaFont.manrope(12)).foregroundColor(c.muted).padding(.top, 12)
+                Text("No products match “\(query)”.").font(NeemaFont.manrope(10)).foregroundColor(c.muted).padding(.top, 12)
             }
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(shown) { r in pickRow(r) }
@@ -380,10 +380,10 @@ struct SkuPickerSheet: View {
             if on { picked.removeAll { $0.caseInsensitiveCompare(r.sku) == .orderedSame } } else { picked.append(r.sku) }
         } label: {
             HStack(alignment: .center, spacing: 8) {
-                Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 20)).foregroundColor(on ? c.gold : c.muted)
+                Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 18)).foregroundColor(on ? c.gold : c.muted)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(r.name).font(NeemaFont.manrope(13)).foregroundColor(c.text).lineLimit(2).multilineTextAlignment(.leading)
-                    Text("\(r.sku) · \(r.category)").font(NeemaFont.manrope(11)).foregroundColor(c.muted).lineLimit(1)
+                    Text(r.name).font(NeemaFont.manrope(11)).foregroundColor(c.text).lineLimit(2).multilineTextAlignment(.leading)
+                    Text("\(r.sku) · \(r.category)").font(NeemaFont.manrope(9)).foregroundColor(c.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

@@ -111,7 +111,7 @@ internal fun SunriseMast(title: String, live: Int?, s: SunriseColors, content: @
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(90.dp, 78.dp).alpha(0.3f),
             )
             Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, color = s.ink)
+                Text(title, fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, color = s.ink)
                 if (live != null) {
                     Spacer(Modifier.width(13.dp))
                     LivePill(live, s, phone = false)
@@ -135,7 +135,7 @@ internal fun LivePill(n: Int, s: SunriseColors, phone: Boolean) {
     ) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(if (phone) s.positiveIndicator else fg))
         Spacer(Modifier.width(if (phone) 5.dp else 6.dp))
-        Text("$n live", fontSize = if (phone) 11.sp else 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, softWrap = false)
+        Text("$n live", fontSize = if (phone) 9.sp else 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, softWrap = false)
     }
 }
 
@@ -186,10 +186,10 @@ internal fun SunriseQueueTabs(
                             ),
                             contentAlignment = Alignment.Center,
                         ) { Icon(queueIcon(q.key), null, tint = if (on && chats) Color(0xFFE9FFF5) else color, modifier = Modifier.size(16.dp)) }
-                        Text(count, fontSize = 13.5.sp, lineHeight = 16.sp, fontWeight = if (phone) FontWeight.ExtraBold else FontWeight.Bold, color = countInk, maxLines = 1, softWrap = false)
+                        Text(count, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = if (phone) FontWeight.ExtraBold else FontWeight.Bold, color = countInk, maxLines = 1, softWrap = false)
                     }
                     Text(
-                        q.short, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        q.short, fontSize = 9.sp, lineHeight = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = labelInk, maxLines = 1, softWrap = false,
                     )
                 }
@@ -236,7 +236,7 @@ internal fun SunriseChannels(active: String, unread: (String) -> Int, s: Sunrise
                 Column(Modifier.align(Alignment.Center).padding(horizontal = 2.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (s.phone) ChannelMark(id, 21.dp) else ChannelGlyph(id, 30.dp, roundedTile = true)
                     Spacer(Modifier.height(if (s.phone) 4.dp else 3.dp))
-                    Text(short, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = ink, maxLines = 1, softWrap = false)
+                    Text(short, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = ink, maxLines = 1, softWrap = false)
                 }
                 if (n > 0) Box(Modifier.align(Alignment.TopCenter).padding(top = if (s.phone) 5.dp else 3.dp).offset(x = 18.dp)) {
                     val (badgeBg, badgeFg) = when {
@@ -245,7 +245,7 @@ internal fun SunriseChannels(active: String, unread: (String) -> Int, s: Sunrise
                         else -> Color(0xFF006D57) to Color.White
                     }
                     Text(
-                        if (n > 99) "99+" else "$n", fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, color = badgeFg, maxLines = 1,
+                        if (n > 99) "99+" else "$n", fontSize = 8.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, color = badgeFg, maxLines = 1,
                         modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(badgeBg).border(1.dp, s.paper, RoundedCornerShape(12.dp)).padding(horizontal = 3.dp),
                     )
                 }
@@ -343,7 +343,7 @@ internal fun SunriseToolbar(
                         .semantics(mergeDescendants = true) { selected = on; contentDescription = "$label · $hint" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = fg, maxLines = 1, softWrap = false)
+                    Text(label, fontSize = 9.sp, lineHeight = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = fg, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -389,10 +389,10 @@ internal fun SunriseSearchField(value: String, s: SunriseColors, focus: FocusReq
         Icon(Icons.Outlined.Search, null, tint = if (s.phone) s.mutedInk else s.teal, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(7.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Search chats", fontSize = 13.sp, color = s.mutedInk, maxLines = 1)
+            if (value.isEmpty()) Text("Search chats", fontSize = 11.sp, color = s.mutedInk, maxLines = 1)
             BasicTextField(
                 value = value, onValueChange = onChange, singleLine = true,
-                textStyle = TextStyle(fontFamily = NeemaFont, fontSize = if (s.phone) 16.sp else 14.sp, color = s.ink), cursorBrush = SolidColor(s.teal),
+                textStyle = TextStyle(fontFamily = NeemaFont, fontSize = if (s.phone) 14.sp else 12.sp, color = s.ink), cursorBrush = SolidColor(s.teal),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search chats" },
             )
         }
@@ -407,7 +407,7 @@ internal fun SunriseSearchField(value: String, s: SunriseColors, focus: FocusReq
 @Composable
 internal fun SunriseInboxTitle(channel: String, s: SunriseColors) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 15.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Inbox", fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.55).sp, color = s.ink, modifier = Modifier.weight(1f))
+        Text("Inbox", fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.55).sp, color = s.ink, modifier = Modifier.weight(1f))
         Row(
             Modifier.clip(RoundedCornerShape(20.dp)).background(s.scope).padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -415,7 +415,7 @@ internal fun SunriseInboxTitle(channel: String, s: SunriseColors) {
             Box(Modifier.size(5.dp).clip(CircleShape).background(s.ink))
             Spacer(Modifier.width(5.dp))
             Text(
-                if (channel == "all") "All channels" else channelLabel(channel), fontSize = 11.sp, lineHeight = 15.sp, color = s.ink, maxLines = 1,
+                if (channel == "all") "All channels" else channelLabel(channel), fontSize = 9.sp, lineHeight = 13.sp, color = s.ink, maxLines = 1,
             )
         }
     }
@@ -425,7 +425,7 @@ internal fun SunriseInboxTitle(channel: String, s: SunriseColors) {
 @Composable
 internal fun SunriseCaption(text: String, s: SunriseColors) {
     Text(
-        text, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = s.mutedInk,
+        text, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = s.mutedInk,
         modifier = Modifier.fillMaxWidth().background(s.subtle).padding(horizontal = 14.dp, vertical = 6.dp),
     )
 }
@@ -439,9 +439,9 @@ internal fun SunriseHealth(text: String, onRetry: () -> Unit) {
     ) {
         Icon(if (text.startsWith("Offline")) Icons.Outlined.WifiOff else Icons.Outlined.Refresh, null, tint = Color(0xFF804400), modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(7.dp))
-        Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xFF804400), modifier = Modifier.weight(1f))
+        Text(text, fontSize = 10.sp, lineHeight = 14.sp, color = Color(0xFF804400), modifier = Modifier.weight(1f))
         Text(
-            "Retry", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF804400),
+            "Retry", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF804400),
             textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
             modifier = Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Retry loading conversations", onClick = onRetry)
                 .padding(horizontal = 6.dp, vertical = 8.dp),
@@ -466,11 +466,11 @@ internal fun CustomerFactsLine(conv: Conversation, stage: String, handler: Conve
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (flag != null) {
-                    Text(flag, fontSize = if (s.phone) 11.sp else 15.sp, lineHeight = 15.sp)
+                    Text(flag, fontSize = if (s.phone) 9.sp else 13.sp, lineHeight = 13.sp)
                     Spacer(Modifier.width(if (s.phone) 4.dp else 5.dp))
                 }
                 Text(
-                    country, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = if (s.phone) s.amber else s.teal,
+                    country, fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = if (s.phone) s.amber else s.teal,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp),
                 )
             }
@@ -503,7 +503,7 @@ private fun StagePill(stage: String, s: SunriseColors) {
         Box(Modifier.size(if (s.phone) 4.dp else 6.dp).clip(CircleShape).background(dot))
         Spacer(Modifier.width(4.dp))
         Text(
-            CustomerFacts.stageLabel(stage), fontSize = if (s.phone) 9.sp else 11.5.sp, lineHeight = 13.sp,
+            CustomerFacts.stageLabel(stage), fontSize = if (s.phone) 8.sp else 9.5.sp, lineHeight = 11.sp,
             fontWeight = if (s.phone) FontWeight.Bold else FontWeight.Medium, color = fg, maxLines = 1,
         )
     }
@@ -523,7 +523,7 @@ private fun HandlerLabel(handler: Conversation, me: String?, s: SunriseColors) {
             modifier = Modifier.size(if (s.phone) 12.dp else 14.dp).clip(RoundedCornerShape(if (s.phone) 3.dp else 4.dp)),
         ) else Icon(Icons.Outlined.Person, null, tint = color, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(4.dp))
-        Text(h.label, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = if (h.mine) FontWeight.Bold else FontWeight.Medium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
+        Text(h.label, fontSize = 9.sp, lineHeight = 13.sp, fontWeight = if (h.mine) FontWeight.Bold else FontWeight.Medium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
     }
 }
 
@@ -610,26 +610,26 @@ internal fun SunriseRow(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        name, fontSize = if (s.phone) 16.sp else 12.5.sp, lineHeight = if (s.phone) 22.sp else 17.sp,
+                        name, fontSize = if (s.phone) 14.sp else 10.5.sp, lineHeight = if (s.phone) 20.sp else 15.sp,
                         letterSpacing = if (s.phone) (-0.18).sp else 0.sp,
                         fontWeight = if (hasUnread) FontWeight.ExtraBold else FontWeight.SemiBold, color = s.ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
                     if (hasUnread) Text(
-                        if (g.unread > 99) "99+" else "${g.unread}", fontSize = 10.sp, lineHeight = 10.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Color.White,
+                        if (g.unread > 99) "99+" else "${g.unread}", fontSize = 8.sp, lineHeight = 8.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Color.White,
                         modifier = Modifier.padding(start = 6.dp).defaultMinSize(minWidth = 18.dp, minHeight = 18.dp).clip(RoundedCornerShape(50))
                             .background(SunriseTheme.UnreadBadge).padding(horizontal = 4.dp, vertical = 4.dp)
                             .semantics { contentDescription = "${g.unread} unread messages" },
                     )
                     // Repeat-buyer badge: completed (paid) orders.
                     if (orders > 0) Text(
-                        if (orders > 99) "99+" else "$orders", fontSize = 9.sp, lineHeight = 9.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Color.White,
+                        if (orders > 99) "99+" else "$orders", fontSize = 8.sp, lineHeight = 8.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = Color.White,
                         modifier = Modifier.padding(start = 6.dp).defaultMinSize(minWidth = 16.dp, minHeight = 16.dp).clip(RoundedCornerShape(50))
                             .background(Brush.linearGradient(listOf(Palette.Amber500, Palette.Amber600))).padding(horizontal = 4.dp, vertical = 3.5.dp)
                             .semantics { contentDescription = "$orders completed order${if (orders > 1) "s" else ""}" },
                     )
                     Text(
-                        g.lastAt?.let { Fmt.timeAgo(it) } ?: "", fontSize = 11.sp,
+                        g.lastAt?.let { Fmt.timeAgo(it) } ?: "", fontSize = 9.sp,
                         fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
                         color = s.time, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp),
                     )
@@ -646,7 +646,7 @@ internal fun SunriseRow(
                             val open = sib.id == activeId
                             Box {
                                 Text(
-                                    CH_SHORT[sib.channel] ?: st.label, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                    CH_SHORT[sib.channel] ?: st.label, fontSize = 8.sp, fontWeight = FontWeight.Bold,
                                     color = if (open) Color.White else ink(st.color), maxLines = 1,
                                     modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (open) st.color else st.color.copy(alpha = if (s.dark) 0.16f else 0.08f))
                                         .border(1.dp, if (open) st.color else st.color.copy(alpha = if (s.dark) 0.45f else 0.2f), RoundedCornerShape(4.dp))
@@ -661,7 +661,7 @@ internal fun SunriseRow(
                         if (state != null && !(claimed && state == "paid_claim")) {
                             val t = tint(Color(0xFFFFF7ED), Color(0xFF9A3412), Color(0xFFFDBA74))
                             Text(
-                                Sunrise.CUSTOMER_STATE_WORD.getValue(state), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = t.fg, maxLines = 1,
+                                Sunrise.CUSTOMER_STATE_WORD.getValue(state), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = t.fg, maxLines = 1,
                                 modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(t.bg).border(1.dp, t.border, RoundedCornerShape(4.dp))
                                     .padding(horizontal = 6.dp, vertical = 1.dp)
                                     .semantics { contentDescription = "They said: ${Sunrise.CUSTOMER_STATE_WORD.getValue(state)}" },
@@ -672,7 +672,7 @@ internal fun SunriseRow(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     conv.lastMessagePreview?.takeIf { it.isNotBlank() } ?: "No messages yet",
-                    fontSize = if (s.phone) 13.sp else 11.5.sp, lineHeight = if (s.phone) 19.sp else 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    fontSize = if (s.phone) 11.sp else 9.5.sp, lineHeight = if (s.phone) 17.sp else 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = if (hasUnread) s.ink else s.mutedInk, fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
                 )
             }
@@ -684,7 +684,7 @@ internal fun SunriseRow(
 private fun RowChip(text: String, fg: Color, bg: Color, s: SunriseColors) {
     val t = if (s.dark) darkTint(fg) else Tint(bg, fg, bg)
     Text(
-        text, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = t.fg, maxLines = 1,
+        text, fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = t.fg, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(t.bg).padding(horizontal = 5.dp, vertical = 2.dp),
     )
 }

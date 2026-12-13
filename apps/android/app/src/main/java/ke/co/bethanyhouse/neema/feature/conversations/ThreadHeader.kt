@@ -120,7 +120,7 @@ internal fun ThreadHeader(
             } else stats?.glance?.leadScore?.let { Row(Modifier.padding(top = 6.dp)) { LeadScore(it, h) } }
             if (glance is GlanceState.Failed) {
                 Text(
-                    "Customer summary unavailable · Retry", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = h.muted,
+                    "Customer summary unavailable · Retry", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = h.muted,
                     modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onRetryGlance)
                         .heightIn(min = 32.dp).wrapContentHeight().padding(horizontal = 6.dp),
                 )
@@ -148,32 +148,32 @@ private fun ThreadIdentity(
                     .border(2.dp, h.paper, CircleShape)
                     .semantics { contentDescription = ThreadFacts.country(c.countryIso, null) ?: "" },
                 contentAlignment = Alignment.Center,
-            ) { Text(flag, fontSize = 13.sp, lineHeight = 13.sp) }
+            ) { Text(flag, fontSize = 11.sp, lineHeight = 11.sp) }
         }
         Spacer(Modifier.width(if (wide) 12.dp else 10.dp))
         Column(Modifier.weight(1f)) {
             FlowRowCompat(spacing = 8.dp) {
                 Text(
-                    name, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = h.ink,
+                    name, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, color = h.ink,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = if (onProfile != null) Modifier.clip(RoundedCornerShape(4.dp))
                         .clickable(onClickLabel = "View customer profile", role = Role.Button, onClick = onProfile) else Modifier,
                 )
-                ThreadFacts.country(c.countryIso, c.country)?.let { Text(it, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = h.muted) }
+                ThreadFacts.country(c.countryIso, c.country)?.let { Text(it, fontSize = 9.sp, fontWeight = FontWeight.Medium, color = h.muted) }
                 StageChip(ThreadFacts.stage(c), h)
             }
             FlowRowCompat(Modifier.padding(top = 2.dp), spacing = 8.dp) {
                 ChannelIcons.of(c.channel)?.let { Icon(it, channelStyle(c.channel).label, tint = channelStyle(c.channel).color, modifier = Modifier.size(15.dp)) }
-                    ?: Text(channelStyle(c.channel).label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = channelStyle(c.channel).color)
-                if (phone.isNotEmpty() && !duplicate) Text(phone, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = h.ink, fontFamily = NeemaMono, maxLines = 1)
-                else if (isWebVisitor(c.waId)) Text("Web chat", fontSize = 11.sp, color = h.muted)
+                    ?: Text(channelStyle(c.channel).label, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = channelStyle(c.channel).color)
+                if (phone.isNotEmpty() && !duplicate) Text(phone, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = h.ink, fontFamily = NeemaMono, maxLines = 1)
+                else if (isWebVisitor(c.waId)) Text("Web chat", fontSize = 9.sp, color = h.muted)
                 HandlerChip(c, me, locked, full = wide, h = h)
                 // The same person on other channels: one tap switches the thread.
                 if (siblings.size > 1) siblings.forEach { s ->
                     val st = channelStyle(s.channel)
                     val open = s.id == c.id
                     Text(
-                        CH_SHORT[s.channel] ?: st.label, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        CH_SHORT[s.channel] ?: st.label, fontSize = 8.sp, fontWeight = FontWeight.Bold,
                         color = if (open) Color.White else ink(st.color), maxLines = 1,
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (open) st.color else st.color.copy(alpha = if (Neema.colors.isDark) 0.16f else 0.08f))
                             .clickable(enabled = !open, onClickLabel = "Open the ${st.label} thread") { onSwitch(s) }.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -198,7 +198,7 @@ private fun StageChip(stage: String, h: HeadInk) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = "Lead stage: $stage" }) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
         Spacer(Modifier.width(4.dp))
-        Text(ThreadFacts.stageLabel(stage), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
+        Text(ThreadFacts.stageLabel(stage), fontSize = 9.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
     }
 }
 
@@ -221,7 +221,7 @@ private fun HandlerChip(c: Conversation, me: String?, locked: Boolean, full: Boo
             else -> Icon(Icons.Filled.Person, null, Modifier.size(13.dp), tint = tint)
         }
         Spacer(Modifier.width(4.dp))
-        Text(label, fontSize = 11.sp, fontWeight = if (hd.mine) FontWeight.Bold else FontWeight.SemiBold, color = tint, maxLines = 1)
+        Text(label, fontSize = 9.sp, fontWeight = if (hd.mine) FontWeight.Bold else FontWeight.SemiBold, color = tint, maxLines = 1)
     }
 }
 
@@ -252,9 +252,9 @@ private fun HeaderControls(controls: List<HeaderControl>, menu: List<HeaderMenuI
                     else when (a.tone) {
                         HeaderTone.Note -> Icon(Icons.Filled.StickyNote2, null, Modifier.size(14.dp), tint = fg)
                         HeaderTone.Intercept -> Icon(Icons.Filled.PanTool, null, Modifier.size(13.dp), tint = fg)
-                        HeaderTone.Release -> Text("↩", fontSize = 12.sp, color = fg)
+                        HeaderTone.Release -> Text("↩", fontSize = 10.sp, color = fg)
                     }
-                    Text(a.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg, maxLines = 1)
+                    Text(a.label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = fg, maxLines = 1)
                 }
             }
         }
@@ -280,10 +280,10 @@ private fun HeaderControls(controls: List<HeaderControl>, menu: List<HeaderMenuI
                         enabled = !item.changesState || convBusy.isEmpty(),
                         leadingIcon = when {
                             item.icon != null -> ({ Icon(item.icon, null, Modifier.size(16.dp), tint = fg) })
-                            item.glyph != null -> ({ Text(item.glyph, fontSize = 13.sp, color = fg) })
+                            item.glyph != null -> ({ Text(item.glyph, fontSize = 11.sp, color = fg) })
                             else -> null
                         },
-                        text = { Text(item.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = fg) },
+                        text = { Text(item.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = fg) },
                         onClick = { open = false; item.onClick() },
                     )
                 }
@@ -301,8 +301,8 @@ private fun LeadScore(score: Int, h: HeadInk) {
             .semantics(mergeDescendants = true) { contentDescription = "Lead score $score out of 100" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Lead score ", fontSize = 11.sp, color = h.muted)
-        Text("$score/100", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = h.ink)
+        Text("Lead score ", fontSize = 9.sp, color = h.muted)
+        Text("$score/100", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = h.ink)
     }
 }
 
@@ -323,8 +323,8 @@ private fun SalesStats(orders: Int, money: List<CustomerGlance.Collected>, h: He
             cells.forEachIndexed { i, (k, v) ->
                 if (i > 0) VerticalDivider(color = h.line)
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(k, fontSize = 11.sp, color = h.muted, maxLines = 1)
-                    Text(v, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = h.ink, maxLines = 1)
+                    Text(k, fontSize = 9.sp, color = h.muted, maxLines = 1)
+                    Text(v, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = h.ink, maxLines = 1)
                 }
             }
         }

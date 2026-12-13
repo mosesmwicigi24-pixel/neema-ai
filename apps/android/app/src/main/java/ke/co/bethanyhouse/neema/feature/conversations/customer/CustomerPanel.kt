@@ -132,7 +132,7 @@ private fun PanelHeader(onClose: () -> Unit, onActivity: (() -> Unit)?, activity
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.Person, null, tint = Sunrise.ink, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Profile", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink, modifier = Modifier.weight(1f))
+        Text("Profile", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink, modifier = Modifier.weight(1f))
         if (onActivity != null) {
             Row(
                 Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp))
@@ -143,7 +143,7 @@ private fun PanelHeader(onClose: () -> Unit, onActivity: (() -> Unit)?, activity
             ) {
                 Icon(Icons.Outlined.Timeline, null, tint = Sunrise.teal, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("Activity", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
+                Text("Activity", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
             }
         }
         IconButton(onClick = onClose) {
@@ -251,10 +251,10 @@ private fun LoadErrorBanner(vm: CustomerViewModel, refreshing: Boolean) {
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(msg, fontSize = 11.sp, lineHeight = 15.sp, color = amber, modifier = Modifier.weight(1f))
+        Text(msg, fontSize = 9.sp, lineHeight = 13.sp, color = amber, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         TextButton(onClick = { vm.refresh() }, enabled = !refreshing, contentPadding = PaddingValues(horizontal = 10.dp)) {
-            Text(if (refreshing) "Retrying…" else "Retry", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = amber)
+            Text(if (refreshing) "Retrying…" else "Retry", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = amber)
         }
     }
     HorizontalDivider(color = if (c.isDark) Palette.Amber500.copy(alpha = 0.3f) else Palette.Amber300)
@@ -292,17 +292,17 @@ private fun Hero(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!p.name.isNullOrEmpty()) {
-                        Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1,
+                        Text(p.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     } else {
                         // The thread header's words for an unnamed web visitor; otherwise the web's "Unknown".
-                        Text(if (isWebVisitor(p.waId)) "Website visitor" else "Unknown", fontSize = 14.sp, fontStyle = FontStyle.Italic, color = c.muted)
+                        Text(if (isWebVisitor(p.waId)) "Website visitor" else "Unknown", fontSize = 12.sp, fontStyle = FontStyle.Italic, color = c.muted)
                     }
-                    if (p.nameConfirmed) Text(" ✓", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Palette.Emerald600)
+                    if (p.nameConfirmed) Text(" ✓", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Palette.Emerald600)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val flag = Fmt.flagEmoji(p.countryIso)
-                    if (flag.isNotEmpty()) Text("$flag ", fontSize = 12.sp)
+                    if (flag.isNotEmpty()) Text("$flag ", fontSize = 10.sp)
                     // The web: the phone when it has ≥ 7 digits, else the wa_id.
                     val phoneLike = (p.phone ?: "").count { it.isDigit() } >= 7 && !isWebVisitor(p.phone)
                     // A Messenger call's details (Calls view): the PSID standing in for the key is no number — never shown.
@@ -310,7 +310,7 @@ private fun Hero(
                         !conversation.externalId.isNullOrEmpty() && p.waId?.filter { it.isDigit() } == conversation.externalId?.filter { it.isDigit() }
                     if (webVisitor || phoneLike || !appId) Text(
                         if (webVisitor) "Web chat" else Fmt.formatPhone(if (phoneLike) p.phone else p.waId),
-                        fontSize = 12.sp, color = c.muted, fontFamily = if (webVisitor) null else NeemaMono,
+                        fontSize = 10.sp, color = c.muted, fontFamily = if (webVisitor) null else NeemaMono,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -325,7 +325,7 @@ private fun Hero(
                     ) {
                         Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(sm.dot))
                         Spacer(Modifier.width(4.dp))
-                        Text(sm.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = sm.color.themed())
+                        Text(sm.label, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = sm.color.themed())
                     }
                     p.countryIso?.takeIf { it.isNotEmpty() }?.let { iso ->
                         Hint(p.country ?: iso) {
@@ -337,11 +337,11 @@ private fun Hero(
                                     modifier = Modifier.size(16.dp).clip(RoundedCornerShape(2.dp)).border(1.dp, c.hairline, RoundedCornerShape(2.dp)))
                                 Spacer(Modifier.width(4.dp))
                                 // An explicit (user-entered) country wins over the ISO's English name.
-                                Text(p.country?.trim()?.ifEmpty { null } ?: Fmt.countryName(iso), fontSize = 10.sp, color = c.textMid)
+                                Text(p.country?.trim()?.ifEmpty { null } ?: Fmt.countryName(iso), fontSize = 8.sp, color = c.textMid)
                             }
                         }
                     }
-                    if (saving) Text("saving…", fontSize = 10.sp, color = c.muted)
+                    if (saving) Text("saving…", fontSize = 8.sp, color = c.muted)
                 }
             }
         }
@@ -349,8 +349,8 @@ private fun Hero(
         // The SERVER owns the score (it ranks the leads list on it).
         val score = minOf(100, p.leadScore.roundToInt())
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
-            Text("Lead Score", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c.muted, modifier = Modifier.weight(1f))
-            Text("$score/100", fontSize = 10.sp, color = c.textMid)
+            Text("Lead Score", fontSize = 8.sp, fontWeight = FontWeight.Medium, color = c.muted, modifier = Modifier.weight(1f))
+            Text("$score/100", fontSize = 8.sp, color = c.textMid)
         }
         ScoreBar(score)
 
@@ -362,16 +362,16 @@ private fun Hero(
                 Hint(tm?.title) {
                     val fg = tm?.color?.themed() ?: c.textMid
                     Text(
-                        p.tierLabel?.ifEmpty { null } ?: tm?.label ?: tier, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg,
+                        p.tierLabel?.ifEmpty { null } ?: tm?.label ?: tier, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = fg,
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (c.isDark || tm == null) fg.dim(0.1f) else tm.bg)
                             .border(1.dp, tm?.border ?: c.hairline, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
-                p.buyingRhythm?.cadenceLabel?.takeIf { it.isNotEmpty() }?.let { Text("Buys $it", fontSize = 10.sp, color = c.textMid) }
+                p.buyingRhythm?.cadenceLabel?.takeIf { it.isNotEmpty() }?.let { Text("Buys $it", fontSize = 8.sp, color = c.textMid) }
                 if (p.buyingRhythm?.overdue == true) {
                     Hint("Past their usual buying gap — a good moment to reach out") {
                         Text(
-                            "⏰ Overdue", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Palette.Amber700.themed(),
+                            "⏰ Overdue", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Palette.Amber700.themed(),
                             modifier = Modifier.clip(RoundedCornerShape(4.dp))
                                 .background(if (c.isDark) Palette.Amber500.dim(0.1f) else Palette.Amber50)
                                 .border(1.dp, Palette.Amber300, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
@@ -399,7 +399,7 @@ private fun Hero(
                     ) {
                         ChannelBadge(badgeKey(ch.channel, ch.identifier), 20.dp)
                         Spacer(Modifier.width(4.dp))
-                        Text(label, fontSize = 10.sp, color = c.text)
+                        Text(label, fontSize = 8.sp, color = c.text)
                     }
                 }
             }
@@ -418,12 +418,12 @@ private fun Hero(
                     ) {
                         ChannelBadge("whatsapp", 20.dp)
                         Spacer(Modifier.width(4.dp))
-                        Text(if (inviteBusy) "Sending invite…" else "Invite to WhatsApp", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text(if (inviteBusy) "Sending invite…" else "Invite to WhatsApp", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
                 }
             }
             if (p.mergedIds.isNotEmpty()) {
-                Text("+${p.mergedIds.size} merged", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = Palette.Violet600.themed())
+                Text("+${p.mergedIds.size} merged", fontSize = 8.sp, fontWeight = FontWeight.Medium, color = Palette.Violet600.themed())
             }
         }
 
@@ -467,7 +467,7 @@ private fun Hero(
                 ) {
                     Icon(Icons.Outlined.ChatBubbleOutline, null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (templateBusy) "Sending…" else "Send template", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(if (templateBusy) "Sending…" else "Send template", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }
@@ -484,8 +484,8 @@ private fun QuickStats(ctx: PanelCtx) {
             ("Convs" to "$convs")
         stats.forEachIndexed { i, (label, value) ->
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(label, fontSize = 10.sp, color = c.textMid)
+                    Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(label, fontSize = 8.sp, color = c.textMid)
                 }
                 if (i < stats.size - 1) VerticalDivider(color = c.hairline)
             }
@@ -505,7 +505,7 @@ private fun Tabs(active: CustomerTab, onSelect: (CustomerTab) -> Unit) {
             ) {
                 // One line each, even at font scale 2.0 — the three labels never run together.
                 Text(
-                    t.label.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+                    t.label.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                     color = if (on) c.text else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                 )
@@ -528,22 +528,22 @@ private fun EnquiryCard(vm: CustomerViewModel, canProduce: Boolean, inline: Bool
     val green = if (c.isDark) c.gold2 else Palette.ForestInk
     if (!inline) HorizontalDivider(color = c.hairline)
     Column(Modifier.fillMaxWidth().background(c.bg2).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text("🧵 MADE-TO-ORDER REQUEST", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = c.textMid,
+        Text("🧵 MADE-TO-ORDER REQUEST", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = c.textMid,
             modifier = Modifier.padding(bottom = 8.dp))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.greenDim)
                 .border(1.dp, c.hairline, RoundedCornerShape(8.dp)).padding(10.dp),
         ) {
-            Text(e.productName?.ifEmpty { null } ?: "Custom item", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(e.productName?.ifEmpty { null } ?: "Custom item", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             if (e.measurements.isNotEmpty()) {
-                Text(e.measurements.entries.joinToString(" · ") { (k, v) -> "$k: ${v.display()}" }, fontSize = 10.sp, color = green,
+                Text(e.measurements.entries.joinToString(" · ") { (k, v) -> "$k: ${v.display()}" }, fontSize = 8.sp, color = green,
                     modifier = Modifier.padding(top = 4.dp))
             }
-            e.notes?.takeIf { it.isNotEmpty() }?.let { Text("Notes: $it", fontSize = 10.sp, color = green, modifier = Modifier.padding(top = 4.dp)) }
+            e.notes?.takeIf { it.isNotEmpty() }?.let { Text("Notes: $it", fontSize = 8.sp, color = green, modifier = Modifier.padding(top = 4.dp)) }
             when (e.status) {
-                "pushed" -> Text("✓ In production" + (e.hubOrderNumber?.let { " · $it" } ?: ""), fontSize = 10.sp,
+                "pushed" -> Text("✓ In production" + (e.hubOrderNumber?.let { " · $it" } ?: ""), fontSize = 8.sp,
                     fontWeight = FontWeight.SemiBold, color = c.gold2, modifier = Modifier.padding(top = 8.dp))
-                "declined" -> Text("Dismissed", fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(top = 8.dp))
+                "declined" -> Text("Dismissed", fontSize = 8.sp, color = c.muted, modifier = Modifier.padding(top = 8.dp))
                 else -> if (canProduce) {
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TintButton(if (pushing) "Sending…" else "→ Push to production", c.gold, { vm.pushProduction() },
@@ -551,7 +551,7 @@ private fun EnquiryCard(vm: CustomerViewModel, canProduce: Boolean, inline: Bool
                         NeutralButton("Dismiss", { vm.declineProduction() }, textColor = c.textMid, enabled = !pushing)
                     }
                     if (!e.pushable) {
-                        Text("No linked hub product — set this order up in the hub manually.", fontSize = 9.sp, color = c.muted,
+                        Text("No linked hub product — set this order up in the hub manually.", fontSize = 8.sp, color = c.muted,
                             modifier = Modifier.padding(top = 6.dp))
                     }
                 }
@@ -595,6 +595,6 @@ internal fun ReachCallButton(button: CallButton, busy: Boolean, modifier: Modifi
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Text(if (busy) "Calling…" else "Call", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (busy) "Calling…" else "Call", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

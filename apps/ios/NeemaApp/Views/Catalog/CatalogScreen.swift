@@ -76,8 +76,8 @@ struct CatalogBody: View {
                     LoadProblem(message: err, title: "Couldn't load the catalogue", retrying: ui.refreshing, onRetry: { vm.retry() })
                 } else if view.filtered.isEmpty {
                     VStack(spacing: 12) {
-                        Text("📦").font(.system(size: 30))
-                        Text("No items found").font(NeemaFont.manrope(14)).foregroundColor(c.muted)
+                        Text("📦").font(.system(size: 28))
+                        Text("No items found").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 64)
                 }
@@ -102,8 +102,8 @@ struct CatalogBody: View {
 
     private func header(_ v: CatalogView) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Catalog").font(NeemaFont.manrope(20, .bold)).foregroundColor(c.text)
-            countsLine(v).font(NeemaFont.manrope(14))
+            Text("Catalog").font(NeemaFont.manrope(18, .bold)).foregroundColor(c.text)
+            countsLine(v).font(NeemaFont.manrope(12))
         }
     }
 
@@ -118,10 +118,10 @@ struct CatalogBody: View {
 
     private var sourceBanner: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "info.circle").font(.system(size: 14, weight: .medium)).foregroundColor(c.gold2).padding(.top, 2)
+            Image(systemName: "info.circle").font(.system(size: 12, weight: .medium)).foregroundColor(c.gold2).padding(.top, 2)
             (Text("Live from the Bethany House hub.").fontWeight(.semibold)
                 + Text(" Prices and stock are maintained in the hub and shared with the POS and website — this is exactly what Neema quotes to customers. To change a product, edit it in the hub."))
-                .font(NeemaFont.manrope(12)).foregroundColor(c.gold2)
+                .font(NeemaFont.manrope(10)).foregroundColor(c.gold2)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -176,9 +176,9 @@ struct CategoryMenu: View {
         } label: {
             HStack(spacing: 6) {
                 Text(selected == "all" ? "All categories" : "\(CatalogRules.glyph(selected)) \(selected)")
-                    .font(NeemaFont.manrope(14, .medium)).foregroundColor(c.text).lineLimit(1)
+                    .font(NeemaFont.manrope(12, .medium)).foregroundColor(c.text).lineLimit(1)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundColor(c.isDark ? c.muted : c.border2)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundColor(c.isDark ? c.muted : c.border2)
             }
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 52)
@@ -244,7 +244,7 @@ struct StockBadge: View {
         let fg = item.inStock ? (dark ? Palette.emerald400 : Palette.emerald600) : (dark ? Palette.red400 : Palette.red500)
         let bg = dark ? fg.opacity(0.12) : (item.inStock ? Palette.emerald50 : Palette.red50)
         let line = dark ? fg.opacity(0.35) : (item.inStock ? Palette.emerald200 : Palette.red200)
-        Text(CatalogRules.stockText(item)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(fg).lineLimit(1)
+        Text(CatalogRules.stockText(item)).font(NeemaFont.manrope(8, .semibold)).foregroundColor(fg).lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(bg))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(line))
@@ -255,7 +255,7 @@ struct AliasChip: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).lineLimit(1)
+        Text(text).font(NeemaFont.manrope(8)).foregroundColor(c.textDim).lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(c.bg))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(c.bg3))
@@ -292,12 +292,12 @@ struct ProductCard: View {
                     }
                     let hasDescription = !(item.description ?? "").isEmpty
                     if hasDescription {
-                        Text(item.description ?? "").font(NeemaFont.manrope(12)).foregroundColor(c.muted).lineLimit(2).padding(.top, 4)
+                        Text(item.description ?? "").font(NeemaFont.manrope(10)).foregroundColor(c.muted).lineLimit(2).padding(.top, 4)
                     }
-                    Text(CatalogRules.unbroken(CatalogRules.priceText(item))).font(NeemaFont.manrope(14, .bold))
+                    Text(CatalogRules.unbroken(CatalogRules.priceText(item))).font(NeemaFont.manrope(12, .bold))
                         .foregroundColor(c.isDark ? c.gold2 : Palette.moss800).monospacedDigit().padding(.top, hasDescription ? 8 : 4)
                     if !item.variants.isEmpty {
-                        Text("\(item.variants.count) variants").font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 2)
+                        Text("\(item.variants.count) variants").font(NeemaFont.manrope(8)).foregroundColor(c.textDim).padding(.top, 2)
                     }
                     if !item.aliases.isEmpty {
                         FlowLayout(spacing: 4, lineSpacing: 4) {
@@ -306,9 +306,9 @@ struct ProductCard: View {
                         .padding(.top, 8)
                     }
                     HStack(spacing: 4) {
-                        Text(item.sku).font(NeemaFont.mono(10)).foregroundColor(c.muted).lineLimit(1)
+                        Text(item.sku).font(NeemaFont.mono(8)).foregroundColor(c.muted).lineLimit(1)
                         Spacer(minLength: 0)
-                        if let id = item.hubProductId { Text("#\(id)").font(NeemaFont.mono(10)).foregroundColor(c.muted) }
+                        if let id = item.hubProductId { Text("#\(id)").font(NeemaFont.mono(8)).foregroundColor(c.muted) }
                     }
                     .padding(.top, 8)
                 }
@@ -327,7 +327,7 @@ struct ProductCard: View {
     }
 
     private var nameText: some View {
-        Text(item.name).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).multilineTextAlignment(.leading)
+        Text(item.name).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).multilineTextAlignment(.leading)
     }
 }
 
@@ -352,9 +352,9 @@ struct PriceAuditBanner: View {
             // The web's toggle is the heading button only: a tap on the list below leaves it open.
             Button(action: onToggle) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(headline(gaps.count, pp.count, rate)).font(NeemaFont.manrope(14, .semibold)).foregroundColor(fg900)
+                    Text(headline(gaps.count, pp.count, rate)).font(NeemaFont.manrope(12, .semibold)).foregroundColor(fg900)
                     Text("Neema quotes exactly what the hub holds — these are wrong quotes waiting to happen. Fix the rows in the hub. \(open ? "Hide" : "Show") the list.")
-                        .font(NeemaFont.manrope(12)).foregroundColor(fg800)
+                        .font(NeemaFont.manrope(10)).foregroundColor(fg800)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, open ? 0 : 16)
@@ -371,22 +371,22 @@ struct PriceAuditBanner: View {
                             Text("USD in hub").frame(maxWidth: .infinity, alignment: .trailing)
                             Text("KES ÷ \(rate)").frame(maxWidth: .infinity, alignment: .trailing)
                         }
-                        .font(NeemaFont.manrope(12, .bold)).foregroundColor(fg900.opacity(0.7))
+                        .font(NeemaFont.manrope(10, .bold)).foregroundColor(fg900.opacity(0.7))
                         ForEach(Array(gaps.enumerated()), id: \.offset) { _, g in
                             Hairline(color: Palette.amber200).padding(.vertical, 4)
                             HStack(spacing: 4) {
-                                gapName(g, ink: fg950, dark: dark).font(NeemaFont.manrope(12)).frame(maxWidth: .infinity, alignment: .leading)
-                                Text(CatalogRules.num(g.kes)).font(NeemaFont.manrope(12)).foregroundColor(fg950).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
-                                Text(CatalogRules.usd(g.usd)).font(NeemaFont.manrope(12, .semibold)).monospacedDigit()
+                                gapName(g, ink: fg950, dark: dark).font(NeemaFont.manrope(10)).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(CatalogRules.num(g.kes)).font(NeemaFont.manrope(10)).foregroundColor(fg950).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                                Text(CatalogRules.usd(g.usd)).font(NeemaFont.manrope(10, .semibold)).monospacedDigit()
                                     // red-700 / blue-700 by day; red-400 / blue-400 so they read on the night banner.
                                     .foregroundColor(g.usd > g.usdExpected ? (dark ? Palette.red400 : Palette.red700) : (dark ? Palette.blue400 : Palette.blue700))
                                     .frame(maxWidth: .infinity, alignment: .trailing)
-                                Text(CatalogRules.usd(g.usdExpected)).font(NeemaFont.manrope(12)).foregroundColor(fg950).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                                Text(CatalogRules.usd(g.usdExpected)).font(NeemaFont.manrope(10)).foregroundColor(fg950).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
                             }
                         }
                     }
                     if !pp.isEmpty {
-                        perPieceLine(pp).font(NeemaFont.manrope(12)).foregroundColor(fg900)
+                        perPieceLine(pp).font(NeemaFont.manrope(10)).foregroundColor(fg900)
                             .padding(.top, gaps.isEmpty ? 0 : 12)
                     }
                 }

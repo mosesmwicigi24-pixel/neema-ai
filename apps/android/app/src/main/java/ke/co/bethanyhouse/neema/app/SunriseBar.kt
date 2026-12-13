@@ -67,7 +67,7 @@ internal fun SunriseHeader(
             Tile(WebIcons.Menu, "Open navigation menu", s, framed = !calls, width = 34, onClick = onMenu)
             Image(painterResource(R.drawable.inbox_brand), null, contentScale = ContentScale.Fit, modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
             Text(
-                "Neema", fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.45).sp, color = s.ink,
+                "Neema", fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.45).sp, color = s.ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
             )
             if (!calls && live != null) LivePill(live, s, phone = true)
@@ -77,7 +77,7 @@ internal fun SunriseHeader(
             Box {
                 Tile(WebIcons.Bell, if (bell > 0) "Notifications, $bell unread" else "Notifications", s, framed = !calls, onClick = onBell)
                 if (bell > 0) {
-                    val size = 10.sp.scaledAtMost(1.2f)
+                    val size = 8.sp.scaledAtMost(1.2f)
                     Box(
                         Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).defaultMinSize(16.dp, 16.dp)
                             .clip(RoundedCornerShape(50)).background(Palette.Red500).padding(horizontal = 4.dp),
@@ -146,12 +146,12 @@ private fun DockTab(icon: ImageVector, label: String, badge: Int, active: Boolea
             ) {
                 Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
                 if (badge > 0) Text(
-                    if (badge > 99) "99+" else "$badge", fontSize = 8.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, color = s.ink, maxLines = 1,
+                    if (badge > 99) "99+" else "$badge", fontSize = 8.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, color = s.ink, maxLines = 1,
                     modifier = Modifier.align(Alignment.TopEnd).offset(6.dp, (-3).dp).clip(RoundedCornerShape(50)).background(s.subtle).padding(horizontal = 4.dp),
                 )
             }
-            val size = 11.sp.scaledAtMost(1.3f)
-            Text(label, fontSize = size, lineHeight = 15.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val size = 9.sp.scaledAtMost(1.3f)
+            Text(label, fontSize = size, lineHeight = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

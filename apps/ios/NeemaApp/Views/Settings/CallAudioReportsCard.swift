@@ -30,21 +30,21 @@ struct CallAudioReportsCard: View {
             }
             .padding(.top, 8)
             if let e = error {
-                Text(e).font(NeemaFont.manrope(13)).foregroundColor(c.red).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                Text(e).font(NeemaFont.manrope(11)).foregroundColor(c.red).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             }
             if error == nil && data == nil {
-                Text("Loading…").font(NeemaFont.manrope(13)).foregroundColor(c.textDim).padding(.top, 8)
+                Text("Loading…").font(NeemaFont.manrope(11)).foregroundColor(c.textDim).padding(.top, 8)
             }
             if let d = data {
                 relay(d).padding(.top, 12)
                 if d.items.isEmpty {
-                    Text("No failed-audio reports.").font(NeemaFont.manrope(13)).foregroundColor(c.textDim).padding(.top, 12)
+                    Text("No failed-audio reports.").font(NeemaFont.manrope(11)).foregroundColor(c.textDim).padding(.top, 12)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(d.byReading.enumerated()), id: \.offset) { _, pair in
                             HStack(alignment: .top, spacing: 8) {
-                                Text("\(pair.1)×").font(NeemaFont.manrope(13, .semibold)).monospacedDigit().foregroundColor(c.text)
-                                Text(pair.0).font(NeemaFont.manrope(13)).foregroundColor(c.text).fixedSize(horizontal: false, vertical: true)
+                                Text("\(pair.1)×").font(NeemaFont.manrope(11, .semibold)).monospacedDigit().foregroundColor(c.text)
+                                Text(pair.0).font(NeemaFont.manrope(11)).foregroundColor(c.text).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -55,8 +55,8 @@ struct CallAudioReportsCard: View {
                             Button { open = open == i ? nil : i } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("\(audioStage(r.stage)) · \(r.at.map { Fmt.dateTime($0) } ?? "")")
-                                        .font(NeemaFont.manrope(13, .medium)).foregroundColor(c.text)
-                                    Text(audioReportLine(r)).font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
+                                        .font(NeemaFont.manrope(11, .medium)).foregroundColor(c.text)
+                                    Text(audioReportLine(r)).font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .padding(.vertical, 8)
@@ -66,7 +66,7 @@ struct CallAudioReportsCard: View {
                             .accessibilityHint(open == i ? "Hides the report" : "Shows the report")
                             if open == i {
                                 ScrollView {
-                                    Text(callAudioReportText(r)).font(.system(size: 11, design: .monospaced)).foregroundColor(c.textDim)
+                                    Text(callAudioReportText(r)).font(.system(size: 9, design: .monospaced)).foregroundColor(c.textDim)
                                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                 }
                                 .frame(maxHeight: 320)
@@ -89,7 +89,7 @@ struct CallAudioReportsCard: View {
         return (Text("Our own call relay is \(d.relay ? "on" : "off"). ").bold()
                 + Text(d.relay ? "Devices are offered it first."
                        : "Devices only have a free public relay to fall back on, so calls on mobile data and many Wi‑Fi networks may not connect."))
-            .font(NeemaFont.manrope(13)).foregroundColor(fg).fixedSize(horizontal: false, vertical: true)
+            .font(NeemaFont.manrope(11)).foregroundColor(fg).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 12).fill(bg))

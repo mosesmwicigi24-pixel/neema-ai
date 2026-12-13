@@ -47,13 +47,13 @@ struct TextSizeRow: View {
         let i = TextSize.index(of: current)
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Text size").font(NeemaFont.manrope(14, .medium)).foregroundColor(c.text)
-                Text("Makes every screen's text larger or smaller").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                Text("Text size").font(NeemaFont.manrope(12, .medium)).foregroundColor(c.text)
+                Text("Makes every screen's text larger or smaller").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             step("A−", size: 13, label: "Smaller text", enabled: i > 0) { index = i - 1 }
-            Text(TextSize.label(current)).font(NeemaFont.fixed(13, .semibold)).foregroundColor(c.text)
+            Text(TextSize.label(current)).font(NeemaFont.fixed(11, .semibold)).foregroundColor(c.text)
                 .frame(minWidth: 48).accessibilityLabel("Text size \(TextSize.label(current))")
             step("A+", size: 17, label: "Larger text", enabled: i < TextSize.steps.count - 1) { index = i + 1 }
         }

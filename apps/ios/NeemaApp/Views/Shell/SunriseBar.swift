@@ -18,7 +18,7 @@ struct SunriseHeader: View {
                 tile(WebIcons.menu, "Open navigation menu", s, size: 34, bordered: true) { app.drawerOpen = true }
                 Image("InboxBrand").resizable().scaledToFit().frame(width: 32, height: 32)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
-                Text("Neema").font(NeemaFont.capped(20, .bold, maxScale: 1.3)).tracking(-0.45).foregroundColor(s.ink).lineLimit(1)
+                Text("Neema").font(NeemaFont.capped(18, .bold, maxScale: 1.3)).tracking(-0.45).foregroundColor(s.ink).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 if !calls { SunriseLivePill(n: app.inboxHuman, s: s, phone: true) }
                 Spacer(minLength: 0)
@@ -31,7 +31,7 @@ struct SunriseHeader: View {
                 ZStack(alignment: .topTrailing) {
                     tile(WebIcons.bell, app.unreadBell > 0 ? "Notifications, \(app.unreadBell) unread" : "Notifications", s, size: 33, bordered: s.dark) { app.bellOpen = true }
                     if app.unreadBell > 0 {
-                        Text(app.unreadBell > 9 ? "9+" : String(app.unreadBell)).font(NeemaFont.capped(10, .semibold, maxScale: 1.2)).foregroundColor(.white)
+                        Text(app.unreadBell > 9 ? "9+" : String(app.unreadBell)).font(NeemaFont.capped(8, .semibold, maxScale: 1.2)).foregroundColor(.white)
                             .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                             .background(Capsule().fill(Palette.red500))
                             .offset(x: 4, y: -4)
@@ -108,7 +108,7 @@ struct SunriseDock: View {
                             .offset(x: 6, y: -3)
                     }
                 }
-                Text(label).font(NeemaFont.capped(11, active ? .semibold : .medium, maxScale: 1.3)).foregroundColor(tint).lineLimit(1)
+                Text(label).font(NeemaFont.capped(9, active ? .semibold : .medium, maxScale: 1.3)).foregroundColor(tint).lineLimit(1)
             }
             .padding(.top, 7).padding(.bottom, 8)
             .frame(maxWidth: .infinity, minHeight: 58)

@@ -110,7 +110,7 @@ struct TeamIconBtn: View {
         // Growing a little with a large font to keep level with the text buttons.
         let grow = min(1.4, max(1, 1 + (teamFontScale - 1) * 0.4))
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 15 * grow, weight: .medium)).foregroundColor(col.fg)
+            Image(systemName: icon).font(.system(size: 13 * grow, weight: .medium)).foregroundColor(col.fg)
                 .frame(width: 34 * grow, height: 34 * grow)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(col.bg))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(col.bd))
@@ -170,9 +170,9 @@ struct LabeledInput: View {
         VStack(alignment: .leading, spacing: 6) {
             if let l = label {
                 if form {
-                    Text(l.uppercased()).font(NeemaFont.manrope(12, .medium)).tracking(0.6).foregroundColor(c.muted)
+                    Text(l.uppercased()).font(NeemaFont.manrope(10, .medium)).tracking(0.6).foregroundColor(c.muted)
                 } else {
-                    Text(l).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.textDim)
+                    Text(l).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.textDim)
                 }
             }
             Group {
@@ -182,7 +182,7 @@ struct LabeledInput: View {
                     TextField(placeholder ?? "", text: $text)
                 }
             }
-            .font(NeemaFont.manrope(14)).foregroundColor(c.text)
+            .font(NeemaFont.manrope(12)).foregroundColor(c.text)
             .keyboardType(password ? .default : keyboard)
             .textInputAutocapitalization(noAuto ? .never : capitalization)
             .autocorrectionDisabled(noAuto)
@@ -193,7 +193,7 @@ struct LabeledInput: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(form ? c.surface : c.bg))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(edge, lineWidth: focused || isError ? 1.5 : 1))
             if let s = supporting {
-                Text(s).font(NeemaFont.manrope(11)).foregroundColor(isError ? c.red : c.textDim)
+                Text(s).font(NeemaFont.manrope(9)).foregroundColor(isError ? c.red : c.textDim)
             }
         }
         .padding(.bottom, form ? 12 : 10)
@@ -215,7 +215,7 @@ struct SelectField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let l = label { Text(l).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.textDim) }
+            if let l = label { Text(l).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.textDim) }
             Menu {
                 ForEach(options) { o in
                     Button { selected = o.id } label: {
@@ -224,9 +224,9 @@ struct SelectField: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text(options.first { $0.id == selected }?.text ?? selected).font(NeemaFont.manrope(14)).foregroundColor(c.text).lineLimit(2)
+                    Text(options.first { $0.id == selected }?.text ?? selected).font(NeemaFont.manrope(12)).foregroundColor(c.text).lineLimit(2)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundColor(c.textDim)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundColor(c.textDim)
                 }
                 .padding(.horizontal, 12).frame(minHeight: 48)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.bg))
@@ -256,7 +256,7 @@ struct FormSheet<Content: View, Buttons: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(NeemaFont.manrope(16, .semibold)).foregroundColor(c.text).lineLimit(2)
+            Text(title).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).lineLimit(2)
                 .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 14)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) { content() }
@@ -285,7 +285,7 @@ struct RoleSquare: View {
         RoundedRectangle(cornerRadius: size >= 40 ? 12 : 8, style: .continuous).fill(hexColor(role.color))
             .frame(width: size, height: size)
             .overlay(Text(role.name.isEmpty ? "?" : String(role.name.prefix(1)).uppercased())
-                .font(NeemaFont.fixed(14, .bold)).foregroundColor(roleInk(role.color)))
+                .font(NeemaFont.fixed(12, .bold)).foregroundColor(roleInk(role.color)))
             .accessibilityHidden(true)
     }
 }
@@ -297,7 +297,7 @@ struct RoleBadge: View {
     let content: Color
 
     var body: some View {
-        Text(text).font(NeemaFont.manrope(11, .semibold)).foregroundColor(content).lineLimit(1)
+        Text(text).font(NeemaFont.manrope(9, .semibold)).foregroundColor(content).lineLimit(1)
             .padding(.horizontal, 7).padding(.vertical, 2)
             .background(Capsule().fill(fill))
     }
@@ -310,7 +310,7 @@ struct TeamPill: View {
     var filled: Bool = false
 
     var body: some View {
-        Text(text).font(NeemaFont.manrope(11, .semibold)).lineLimit(1)
+        Text(text).font(NeemaFont.manrope(9, .semibold)).lineLimit(1)
             .foregroundColor(filled ? contentOn(color) : color)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(Capsule().fill(filled ? color : color.opacity(0.13)))
@@ -323,7 +323,7 @@ struct PermChip: View {
     @Environment(\.neema) private var c
 
     var body: some View {
-        Text(label).font(NeemaFont.manrope(10, .medium)).foregroundColor(c.gold2).lineLimit(1)
+        Text(label).font(NeemaFont.manrope(8, .medium)).foregroundColor(c.gold2).lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(c.goldDim))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(c.border))
@@ -339,11 +339,11 @@ struct ProtectedTag: View {
     var body: some View {
         let fill = c.isDark ? c.goldDim : c.bg3
         if compact {
-            Text("Protected").font(NeemaFont.manrope(9, .semibold)).foregroundColor(c.gold2)
+            Text("Protected").font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.gold2)
                 .padding(.horizontal, 4).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 4).fill(fill))
         } else {
-            Text("PROTECTED").font(NeemaFont.manrope(9, .bold)).tracking(0.8).foregroundColor(c.gold2)
+            Text("PROTECTED").font(NeemaFont.manrope(8, .bold)).tracking(0.8).foregroundColor(c.gold2)
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(Capsule().fill(fill))
         }
@@ -369,7 +369,7 @@ struct PermissionPicker: View {
         let perRow = ((width - 6) / 2) / teamFontScale < 110 ? 1 : 2
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text("Permissions").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.textDim)
+                Text("Permissions").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.textDim)
                 Spacer(minLength: 4)
                 TextLink(label: hasAll ? "Deselect all" : "Select all", size: 12) { onChange(hasAll ? [] : all) }
             }
@@ -377,7 +377,7 @@ struct PermissionPicker: View {
                 groupBlock(group, perRow: perRow)
             }
             Text("\(selected.filter { all.contains($0) }.count) of \(all.count) permissions selected")
-                .font(NeemaFont.manrope(11)).foregroundColor(c.textDim).padding(.top, 4)
+                .font(NeemaFont.manrope(9)).foregroundColor(c.textDim).padding(.top, 4)
         }
         .measureWidth($width)
     }
@@ -388,7 +388,7 @@ struct PermissionPicker: View {
         let rows = stride(from: 0, to: gp.count, by: perRow).map { Array(gp[$0..<min($0 + perRow, gp.count)]) }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(group.uppercased()).font(NeemaFont.manrope(10, .bold)).tracking(0.8).foregroundColor(c.gold2)
+                Text(group.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(0.8).foregroundColor(c.gold2)
                 Spacer(minLength: 4)
                 TextLink(label: allSel ? "Deselect" : "Select all", size: 11) {
                     onChange(allSel ? selected.filter { k in !gp.contains { $0.key == k } } : uniqueStrings(selected + gp.map { $0.key }))
@@ -415,10 +415,10 @@ struct PermissionPicker: View {
                     RoundedRectangle(cornerRadius: 4).fill(checked ? c.gold : c.bg2)
                     // Unticked, the box's edge must read at 3:1: the pale green by day, grey-green by night.
                     RoundedRectangle(cornerRadius: 4).stroke(checked ? c.gold : (c.isDark ? c.muted : c.border2), lineWidth: 1.5)
-                    if checked { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundColor(onGold(c)) }
+                    if checked { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundColor(onGold(c)) }
                 }
                 .frame(width: 18, height: 18)
-                Text(perm.label).font(NeemaFont.manrope(12, .medium)).foregroundColor(checked ? c.gold2 : c.textMid)
+                Text(perm.label).font(NeemaFont.manrope(10, .medium)).foregroundColor(checked ? c.gold2 : c.textMid)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
@@ -464,10 +464,10 @@ struct AssignRoleDialog: View {
             TeamBtn(label: "Cancel", action: onDismiss)
         }) {
             Text("Select a role. The agent will immediately receive those permissions.")
-                .font(NeemaFont.manrope(12)).foregroundColor(c.textDim).padding(.bottom, 12)
+                .font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.bottom, 12)
             ForEach(roles) { role in roleRow(role, selected: roleId == role.id) }
             if roles.isEmpty {
-                Text("No roles yet — create one on the Roles tab.").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                Text("No roles yet — create one on the Roles tab.").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
             }
             Hairline(color: c.isDark ? c.hairline : c.bg3).padding(.top, 6)
             Toggle(isOn: Binding(get: { override }, set: { on in
@@ -477,9 +477,9 @@ struct AssignRoleDialog: View {
                 }
             })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Custom permissions for this agent").font(NeemaFont.manrope(13, .semibold)).foregroundColor(c.text)
+                    Text("Custom permissions for this agent").font(NeemaFont.manrope(11, .semibold)).foregroundColor(c.text)
                     Text(override ? "This agent gets exactly the permissions ticked below, instead of the role's." : "Off — the agent gets the role's permissions.")
-                        .font(NeemaFont.manrope(11)).foregroundColor(c.textDim)
+                        .font(NeemaFont.manrope(9)).foregroundColor(c.textDim)
                 }
             }
             .tint(c.gold)
@@ -489,7 +489,7 @@ struct AssignRoleDialog: View {
                 // falls back to their base role's defaults, not to nothing.
                 if !perms.contains(where: { k in PermissionCatalog.ALL.contains { $0.key == k } }) {
                     Text("With nothing ticked, the agent falls back to the default permissions of their base role (\(capitalizeFirst(agent.role))) — not to none.")
-                        .font(NeemaFont.manrope(11)).foregroundColor(c.isDark ? Palette.amber300 : Palette.amber800)
+                        .font(NeemaFont.manrope(9)).foregroundColor(c.isDark ? Palette.amber300 : Palette.amber800)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.isDark ? Palette.amber950.opacity(0.45) : Palette.amber50))
@@ -512,17 +512,17 @@ struct AssignRoleDialog: View {
                 RoleSquare(role: role, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     FlowLayout(spacing: 8, lineSpacing: 2) {
-                        Text(role.name).font(NeemaFont.manrope(13, .bold)).foregroundColor(c.text)
+                        Text(role.name).font(NeemaFont.manrope(11, .bold)).foregroundColor(c.text)
                         if role.isProtected { ProtectedTag(compact: true) }
                     }
                     if !role.description.isEmpty {
-                        Text(role.description).font(NeemaFont.manrope(11)).foregroundColor(c.textDim).multilineTextAlignment(.leading)
+                        Text(role.description).font(NeemaFont.manrope(9)).foregroundColor(c.textDim).multilineTextAlignment(.leading)
                     }
-                    Text("\(role.permissions.count) permission\(role.permissions.count != 1 ? "s" : "")").font(NeemaFont.manrope(11)).foregroundColor(c.muted)
+                    Text("\(role.permissions.count) permission\(role.permissions.count != 1 ? "s" : "")").font(NeemaFont.manrope(9)).foregroundColor(c.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if sel {
-                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundColor(c.gold).padding(.leading, 8)
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundColor(c.gold).padding(.leading, 8)
                         .accessibilityLabel("Selected")
                 }
             }
@@ -560,7 +560,7 @@ struct CreateAgentDialog: View {
             LabeledInput(label: "Password", text: model.bind(\.createPassword), placeholder: "Min. 8 characters", password: true, submit: .done)
             SelectField(label: "Base Role", options: Self.roles, selected: model.bind(\.createRole))
             Text("Assign a detailed custom role after creating the agent using the Role button.")
-                .font(NeemaFont.manrope(11)).foregroundColor(teamFaint(c)).padding(.top, 4)
+                .font(NeemaFont.manrope(9)).foregroundColor(teamFaint(c)).padding(.top, 4)
         }
     }
 }
@@ -608,9 +608,9 @@ struct ResetPasswordDialog: View {
 
     /// "Set a new password for **email**."
     private func setFor(_ email: String) -> Text {
-        Text("Set a new password for ").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
-            + Text(email).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
-            + Text(".").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
+        Text("Set a new password for ").font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
+            + Text(email).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text)
+            + Text(".").font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
     }
 }
 
@@ -628,14 +628,14 @@ struct RemoveAgentDialog: View {
         }) {
             boldQuestion("Remove ", agent.name, "?")
             Text("This cannot be undone. Their conversations will be unassigned.")
-                .font(NeemaFont.manrope(12)).foregroundColor(c.textDim).padding(.top, 4)
+                .font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 4)
         }
     }
 
     private func boldQuestion(_ pre: String, _ bold: String, _ post: String) -> Text {
-        Text(pre).font(NeemaFont.manrope(14)).foregroundColor(c.text)
-            + Text(bold).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text)
-            + Text(post).font(NeemaFont.manrope(14)).foregroundColor(c.text)
+        Text(pre).font(NeemaFont.manrope(12)).foregroundColor(c.text)
+            + Text(bold).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
+            + Text(post).font(NeemaFont.manrope(12)).foregroundColor(c.text)
     }
 }
 
@@ -662,7 +662,7 @@ struct RoleEditorDialog: View {
         }) {
             LabeledInput(label: "Role Name", text: model.bind(\.roleName), placeholder: "e.g. Sales Agent", capitalization: .words)
             LabeledInput(label: "Description", text: model.bind(\.roleDescription), placeholder: "Brief description", submit: .done)
-            Text("Colour").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.textDim).padding(.bottom, 6)
+            Text("Colour").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.textDim).padding(.bottom, 6)
             FlowLayout(spacing: 4, lineSpacing: 4) {
                 ForEach(Array(ROLE_COLORS.enumerated()), id: \.offset) { i, hex in
                     swatch(i, hex, selected: f.roleColor.caseInsensitiveCompare(hex) == .orderedSame)
@@ -680,7 +680,7 @@ struct RoleEditorDialog: View {
             ZStack {
                 if sel { Circle().stroke(col, lineWidth: 2).frame(width: 32, height: 32) }
                 Circle().fill(col).frame(width: 24, height: 24)
-                if sel { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundColor(roleInk(hex)) }
+                if sel { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundColor(roleInk(hex)) }
             }
             .frame(width: 40, height: 40)
             .contentShape(Circle())
@@ -706,13 +706,13 @@ struct DeleteRoleDialog: View {
         }) {
             question
             Text("\(agentCount) agent(s) will be unassigned from this role.")
-                .font(NeemaFont.manrope(12)).foregroundColor(c.textDim).padding(.top, 4)
+                .font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 4)
         }
     }
 
     private var question: Text {
-        Text("Delete role ").font(NeemaFont.manrope(14)).foregroundColor(c.text)
-            + Text(role.name).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text)
-            + Text("?").font(NeemaFont.manrope(14)).foregroundColor(c.text)
+        Text("Delete role ").font(NeemaFont.manrope(12)).foregroundColor(c.text)
+            + Text(role.name).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
+            + Text("?").font(NeemaFont.manrope(12)).foregroundColor(c.text)
     }
 }

@@ -209,13 +209,13 @@ struct MobileHeader: View {
                 Spacer().frame(width: 12)
                 if roomy {
                     // The wordmark keeps its letters; the view's name is what truncates (MobileHeader.kt).
-                    Text("Neema").font(NeemaFont.capped(14, .semibold, maxScale: 1.5)).foregroundColor(chrome.title).lineLimit(1).fixedSize().layoutPriority(1)
+                    Text("Neema").font(NeemaFont.capped(12, .semibold, maxScale: 1.5)).foregroundColor(chrome.title).lineLimit(1).fixedSize().layoutPriority(1)
                     Spacer().frame(width: 12)
-                    Text("·").font(NeemaFont.capped(14, maxScale: 1.5)).foregroundColor(chrome.separator).fixedSize().layoutPriority(1)
+                    Text("·").font(NeemaFont.capped(12, maxScale: 1.5)).foregroundColor(chrome.separator).fixedSize().layoutPriority(1)
                     Spacer().frame(width: 12)
                 }
                 Text(app.view.label)
-                    .font(NeemaFont.capped(14, roomy ? .medium : .semibold, maxScale: 1.5))
+                    .font(NeemaFont.capped(12, roomy ? .medium : .semibold, maxScale: 1.5))
                     .foregroundColor(roomy ? chrome.subtitle : chrome.title)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -251,7 +251,7 @@ struct HeaderBell: View {
             ZStack(alignment: .topTrailing) {
                 WebIcon(glyph: WebIcons.bell, size: 18).foregroundColor(chrome.icon).frame(width: 48, height: 48)
                 if count > 0 {
-                    Text(count > 9 ? "9+" : String(count)).font(NeemaFont.capped(10, .semibold, maxScale: 1.2)).foregroundColor(.white)
+                    Text(count > 9 ? "9+" : String(count)).font(NeemaFont.capped(8, .semibold, maxScale: 1.2)).foregroundColor(.white)
                         .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                         .background(Capsule().fill(Palette.red500))
                         .padding(.top, 6).padding(.trailing, 6)
@@ -316,7 +316,7 @@ struct BottomTab: View {
                 }
                 VStack(spacing: 4) {
                     WebIcon(glyph: glyph, size: 20).foregroundColor(tint)
-                    Text(label).font(NeemaFont.capped(10, active ? .semibold : .medium, maxScale: 1.3)).foregroundColor(tint).lineLimit(1)
+                    Text(label).font(NeemaFont.capped(8, active ? .semibold : .medium, maxScale: 1.3)).foregroundColor(tint).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // top-2 left-1/2 ml-2: the count starts 8 pt right of the tab's centre, 6 pt down.
@@ -502,8 +502,8 @@ struct SidebarView: View {
                 NeemaLogo()
                 VStack(alignment: .leading, spacing: 2) {
                     // The wordmark is a logo: it grows with the text size only to 130%.
-                    Text("Neema Agentic").font(NeemaFont.capped(13, .semibold, maxScale: 1.3)).foregroundColor(Brand.textLight).lineLimit(1)
-                    Text("ADMIN PORTAL").font(NeemaFont.capped(10, .medium, maxScale: 1.3)).tracking(0.8).foregroundColor(Brand.textMuted).lineLimit(1).fixedSize()
+                    Text("Neema Agentic").font(NeemaFont.capped(11, .semibold, maxScale: 1.3)).foregroundColor(Brand.textLight).lineLimit(1)
+                    Text("ADMIN PORTAL").font(NeemaFont.capped(8, .medium, maxScale: 1.3)).tracking(0.8).foregroundColor(Brand.textMuted).lineLimit(1).fixedSize()
                 }
                 .padding(.leading, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -530,7 +530,7 @@ struct SidebarView: View {
                 HStack(spacing: 10) {
                     WebIcon(glyph: WebIcons.icon(for: item.view), size: 20).foregroundColor(fg)
                     if !isCollapsed {
-                        Text(item.view.label).font(NeemaFont.manrope(13, active ? .semibold : .medium)).foregroundColor(fg).lineLimit(1)
+                        Text(item.view.label).font(NeemaFont.manrope(11, active ? .semibold : .medium)).foregroundColor(fg).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if item.badge > 0 { AmberBadge(count: item.badge, onPill: active) }
                     }
@@ -583,8 +583,8 @@ struct SidebarView: View {
                     }
                     if !isCollapsed {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(name.isEmpty ? "—" : name).font(NeemaFont.manrope(12, .semibold)).foregroundColor(Brand.textLight).lineLimit(1)
-                            Text(roleLine).font(NeemaFont.manrope(10)).foregroundColor(Brand.textMuted).lineLimit(1)
+                            Text(name.isEmpty ? "—" : name).font(NeemaFont.manrope(10, .semibold)).foregroundColor(Brand.textLight).lineLimit(1)
+                            Text(roleLine).font(NeemaFont.manrope(8)).foregroundColor(Brand.textMuted).lineLimit(1)
                         }
                         .padding(.leading, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -654,7 +654,7 @@ struct BellButton: View {
                     .frame(width: side, height: side)
                     .overlay(WebIcon(glyph: WebIcons.bell, size: 16).foregroundColor(open ? Palette.moss700 : Palette.sage400))
                 if count > 0 {
-                    Text(count > 9 ? "9+" : String(count)).font(NeemaFont.capped(9, .bold, maxScale: 1.2)).foregroundColor(.white)
+                    Text(count > 9 ? "9+" : String(count)).font(NeemaFont.capped(8, .bold, maxScale: 1.2)).foregroundColor(.white)
                         .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                         .background(Capsule().fill(Palette.red500))
                         .overlay(Capsule().stroke(Brand.navy, lineWidth: 2))
@@ -682,9 +682,9 @@ struct AccountCard: View {
             HStack(spacing: 12) {
                 AvatarView(name: name == "—" ? "User" : name, url: app.me?.avatarUrl, size: 40).environment(\.neema, NeemaColors.light)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(NeemaFont.manrope(13, .semibold)).foregroundColor(Palette.ink).lineLimit(1)
-                    Text(email).font(NeemaFont.manrope(11)).foregroundColor(Palette.sage500).lineLimit(1)
-                    Text(role.uppercased()).font(NeemaFont.manrope(9, .bold)).tracking(0.72).foregroundColor(Brand.moss)
+                    Text(name).font(NeemaFont.manrope(11, .semibold)).foregroundColor(Palette.ink).lineLimit(1)
+                    Text(email).font(NeemaFont.manrope(9)).foregroundColor(Palette.sage500).lineLimit(1)
+                    Text(role.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(0.72).foregroundColor(Brand.moss)
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(Capsule().fill(Palette.moss50))
                         .overlay(Capsule().stroke(Palette.moss200))
@@ -703,7 +703,7 @@ struct AccountCard: View {
             Button { app.setDark(!app.dark) } label: {
                 HStack(spacing: 8) {
                     WebIcon(glyph: app.dark ? WebIcons.sun : WebIcons.moon, size: 14).foregroundColor(Palette.pewter600)
-                    Text(app.dark ? "Light mode" : "Dark mode").font(NeemaFont.manrope(12, .medium)).foregroundColor(Palette.pewter700)
+                    Text(app.dark ? "Light mode" : "Dark mode").font(NeemaFont.manrope(10, .medium)).foregroundColor(Palette.pewter700)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ThemePill(on: app.dark)
                 }
@@ -736,7 +736,7 @@ struct AccountCard: View {
         return Button(action: action) {
             HStack(spacing: 10) {
                 WebIcon(glyph: glyph, size: 14).foregroundColor(danger ? color : Palette.pewter600).opacity(danger ? 1 : 0.65)
-                Text(title).font(NeemaFont.manrope(12, .medium)).foregroundColor(color)
+                Text(title).font(NeemaFont.manrope(10, .medium)).foregroundColor(color)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
@@ -851,7 +851,7 @@ struct OfflineDot: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(Palette.amber600).frame(width: 6, height: 6)
-            Text("Reconnecting…").font(NeemaFont.capped(10, .semibold, maxScale: 1.3)).foregroundColor(Palette.amber800).lineLimit(1)
+            Text("Reconnecting…").font(NeemaFont.capped(8, .semibold, maxScale: 1.3)).foregroundColor(Palette.amber800).lineLimit(1)
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(Capsule().fill(Palette.amber100))

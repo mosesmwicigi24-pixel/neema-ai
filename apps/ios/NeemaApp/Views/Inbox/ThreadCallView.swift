@@ -77,8 +77,8 @@ struct ThreadCallEventView: View {
             HStack(spacing: 6) {
                 CallDirGlyph(icon: words?.icon, color: tone)
                 CallChannelBadge(channel: call?.channel, onDark: c.isDark, fontSize: 10)
-                Text(label).font(NeemaFont.manrope(11, .semibold)).foregroundColor(tone).lineLimit(1)
-                if !rest.isEmpty { Text(" · \(rest)").font(NeemaFont.manrope(11)).foregroundColor(c.textMid).lineLimit(1) }
+                Text(label).font(NeemaFont.manrope(9, .semibold)).foregroundColor(tone).lineLimit(1)
+                if !rest.isEmpty { Text(" · \(rest)").font(NeemaFont.manrope(9)).foregroundColor(c.textMid).lineLimit(1) }
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Capsule().fill(c.isDark ? c.bg3 : Palette.stone100))
@@ -114,40 +114,40 @@ private struct CallSummaryCard: View {
     var body: some View {
         let green = c.isDark ? Palette.emerald300 : Palette.emerald700
         VStack(alignment: .leading, spacing: 0) {
-            Text("CALL SUMMARY").font(NeemaFont.manrope(10, .semibold)).tracking(0.6).foregroundColor(green)
+            Text("CALL SUMMARY").font(NeemaFont.manrope(8, .semibold)).tracking(0.6).foregroundColor(green)
             if let s = summary {
                 let long = s.count > 220
                 Spacer().frame(height: 4)
-                Text(s).font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(c.text).lineLimit(long && !more ? 3 : nil)
+                Text(s).font(NeemaFont.manrope(10)).lineSpacing(3).foregroundColor(c.text).lineLimit(long && !more ? 3 : nil)
                 if long {
                     Button { more.toggle() } label: {
-                        Text(more ? "Show less" : "Show more").font(NeemaFont.manrope(11, .semibold)).foregroundColor(green).frame(minHeight: 32)
+                        Text(more ? "Show less" : "Show more").font(NeemaFont.manrope(9, .semibold)).foregroundColor(green).frame(minHeight: 32)
                     }
                 }
             }
             if let n = nextAction {
                 Spacer().frame(height: 6)
-                (Text("Next: ").bold() + Text(n)).font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(c.text)
+                (Text("Next: ").bold() + Text(n)).font(NeemaFont.manrope(10)).lineSpacing(3).foregroundColor(c.text)
             }
             if !facts.isEmpty { Spacer().frame(height: 6) }
             ForEach(facts, id: \.0) { k, v in
-                (Text("\(k): ").bold().foregroundColor(c.textMid) + Text(v.joined(separator: " · "))).font(NeemaFont.manrope(11)).lineSpacing(3).foregroundColor(c.text)
+                (Text("\(k): ").bold().foregroundColor(c.textMid) + Text(v.joined(separator: " · "))).font(NeemaFont.manrope(9)).lineSpacing(3).foregroundColor(c.text)
             }
             if let reply = followUp {
                 Spacer().frame(height: 8)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("SUGGESTED REPLY").font(NeemaFont.manrope(10, .semibold)).tracking(0.6).foregroundColor(c.textMid)
-                    Text(reply).font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(c.text).textSelection(.enabled)
+                    Text("SUGGESTED REPLY").font(NeemaFont.manrope(8, .semibold)).tracking(0.6).foregroundColor(c.textMid)
+                    Text(reply).font(NeemaFont.manrope(10)).lineSpacing(3).foregroundColor(c.text).textSelection(.enabled)
                     Spacer().frame(height: 6)
                     HStack(spacing: 8) {
                         Button { onUseAsReply(reply); used = true } label: {
-                            Text("Use as reply").font(NeemaFont.manrope(12, .semibold)).foregroundColor(.white)
+                            Text("Use as reply").font(NeemaFont.manrope(10, .semibold)).foregroundColor(.white)
                                 .padding(.horizontal, 12).padding(.vertical, 9)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.replyGreen))
                         }
                         .frame(minHeight: 48)
                         .accessibilityLabel("Put the suggested reply in the message box")
-                        Text(used ? "In the reply box — edit, then send" : "Goes in the reply box — not sent").font(NeemaFont.manrope(11)).foregroundColor(c.textMid)
+                        Text(used ? "In the reply box — edit, then send" : "Goes in the reply box — not sent").font(NeemaFont.manrope(9)).foregroundColor(c.textMid)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

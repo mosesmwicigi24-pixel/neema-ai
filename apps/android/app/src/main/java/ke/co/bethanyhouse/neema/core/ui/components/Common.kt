@@ -139,7 +139,7 @@ fun ChannelChip(channel: String?, modifier: Modifier = Modifier, showLabel: Bool
         Box(Modifier.size(7.dp).clip(CircleShape).background(s.color))
         if (showLabel) {
             Spacer(Modifier.width(5.dp))
-            Text(s.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = s.color)
+            Text(s.label, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = s.color)
         }
     }
 }
@@ -153,7 +153,7 @@ fun Pill(text: String, color: Color, modifier: Modifier = Modifier, filled: Bool
             .background(if (filled) color else color.copy(alpha = 0.13f))
             .padding(horizontal = 8.dp, vertical = 3.dp),
         color = if (filled) contentOn(color) else color,
-        fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
     )
 }
 
@@ -239,7 +239,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Compos
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text.uppercase(), modifier = Modifier.weight(1f),
-            fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Neema.colors.muted,
+            fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Neema.colors.muted,
         )
         trailing?.invoke()
     }
@@ -256,9 +256,9 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, hint: 
         val oneWord = label.none { it.isWhitespace() }
         BasicText(
             label,
-            style = LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = Neema.colors.muted)),
+            style = LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(fontSize = 10.sp, color = Neema.colors.muted)),
             maxLines = if (oneWord) 1 else 2, overflow = TextOverflow.Ellipsis,
-            autoSize = if (oneWord) TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp, stepSize = 0.5.sp) else null,
+            autoSize = if (oneWord) TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 10.sp, stepSize = 0.5.sp) else null,
         )
         Spacer(Modifier.height(4.dp))
         // The same for the figure: "20/20" or "Online" shrinks rather than split as "20/2 / 0".
@@ -266,12 +266,12 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, hint: 
         BasicText(
             value,
             style = TabularNums.merge(
-                androidx.compose.ui.text.TextStyle(fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = accent ?: MaterialTheme.colorScheme.onSurface),
+                androidx.compose.ui.text.TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = accent ?: MaterialTheme.colorScheme.onSurface),
             ),
             maxLines = if (oneToken) 1 else 2, overflow = TextOverflow.Ellipsis,
-            autoSize = if (oneToken) TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 22.sp, stepSize = 1.sp) else null,
+            autoSize = if (oneToken) TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 20.sp, stepSize = 1.sp) else null,
         )
-        if (hint != null) Text(hint, fontSize = 11.sp, color = Neema.colors.muted, maxLines = 2)
+        if (hint != null) Text(hint, fontSize = 9.sp, color = Neema.colors.muted, maxLines = 2)
     }
 }
 
@@ -290,7 +290,7 @@ fun SearchField(
     placeholder: String = "Search…",
     modifier: Modifier = Modifier,
     height: Dp = 40.dp,
-    fontSize: androidx.compose.ui.unit.TextUnit = 16.sp,
+    fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
     /** Catalog's field uses `#cee6b2`; the others `#b5da8b`. */
     borderColor: Color? = null,
 ) {
@@ -469,6 +469,6 @@ fun CountBadge(n: Int, modifier: Modifier = Modifier, color: Color = Neema.color
             .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (n > 99) "99+" else n.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(if (n > 99) "99+" else n.toString(), color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
     }
 }

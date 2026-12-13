@@ -171,13 +171,13 @@ internal fun ConversationList(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     EmptyText("Couldn't load — ")
                                     Text(
-                                        "Retry", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Green,
+                                        "Retry", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Green,
                                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Retry loading conversations", onClick = vm::refresh)
                                             .padding(horizontal = 4.dp, vertical = 2.dp),
                                     )
                                 }
                                 inbox.errorText?.let {
-                                    Text(it, fontSize = 12.sp, color = Palette.Sage400, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp))
+                                    Text(it, fontSize = 10.sp, color = Palette.Sage400, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp))
                                 }
                             }
                             !inbox.freshLoaded -> EmptyText("Loading…")
@@ -186,7 +186,7 @@ internal fun ConversationList(
                                 EmptyText("No chats match “${f.q.trim()}”")
                                 Spacer(Modifier.height(12.dp))
                                 Text(
-                                    "Clear search", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.Moss700,
+                                    "Clear search", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.Moss700,
                                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFEEF5E8))
                                         .clickable { vm.setSearch(""); searchOpen = false }.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
@@ -207,11 +207,11 @@ internal fun ConversationList(
                 }
                 if (rows.isNotEmpty() && (inbox.loadingMore || inbox.hasMore)) item(key = "more") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                        if (inbox.loadingMore) Text("Loading more…", fontSize = 12.sp, color = Palette.Sage300)
+                        if (inbox.loadingMore) Text("Loading more…", fontSize = 10.sp, color = Palette.Sage300)
                         else if (inbox.moreError) TextButton(onClick = { vm.loadMore(force = true) }) {
-                            Text("Couldn’t load more · Retry", fontSize = 12.sp, color = Green)
+                            Text("Couldn’t load more · Retry", fontSize = 10.sp, color = Green)
                         }
-                        else TextButton(onClick = { vm.loadMore() }) { Text("Load more conversations", fontSize = 12.sp, color = Green) }
+                        else TextButton(onClick = { vm.loadMore() }) { Text("Load more conversations", fontSize = 10.sp, color = Green) }
                     }
                 }
             }
@@ -224,18 +224,18 @@ internal fun ConversationList(
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (listUi.selected.isEmpty()) "Tap chats to select" else "${listUi.selected.size} chat${if (listUi.selected.size == 1) "" else "s"} selected",
-                        fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (c.isDark) c.text else Palette.SageDeep,
+                        fontSize = 9.sp, fontWeight = FontWeight.Medium, color = if (c.isDark) c.text else Palette.SageDeep,
                     )
                     if (listUi.selected.isNotEmpty()) Text(
                         if (heldIds.isEmpty()) "none are human-held" else "${heldIds.size} to hand back to Neema",
-                        fontSize = 10.sp, color = c.muted,
+                        fontSize = 8.sp, color = c.muted,
                     )
                 }
                 Button(
                     onClick = vm::releaseSelected, enabled = !listUi.bulkBusy && heldIds.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.White, disabledContainerColor = Green.copy(alpha = 0.4f), disabledContentColor = Color.White), shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), modifier = Modifier.webHeight(32.dp),
-                ) { Text(if (listUi.bulkBusy) "Releasing…" else "Release" + if (heldIds.isNotEmpty()) " ${heldIds.size}" else "", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                ) { Text(if (listUi.bulkBusy) "Releasing…" else "Release" + if (heldIds.isNotEmpty()) " ${heldIds.size}" else "", fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
     }
@@ -246,16 +246,16 @@ internal fun ConversationList(
 private fun SelectBar(listUi: ListUi, rows: List<RowGroup>, vm: ConversationsViewModel) {
     val c = Neema.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${listUi.selected.size} selected", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+        Text("${listUi.selected.size} selected", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
         TextButton(onClick = vm::selectAllOrClear) {
-            Text(if (listUi.selected.size == rows.size && rows.isNotEmpty()) "Clear" else "Select all", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (c.isDark) Green else Palette.Moss700)
+            Text(if (listUi.selected.size == rows.size && rows.isNotEmpty()) "Clear" else "Select all", fontSize = 9.sp, fontWeight = FontWeight.Medium, color = if (c.isDark) Green else Palette.Moss700)
         }
-        TextButton(onClick = vm::exitSelect) { Text("Cancel", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = c.muted) }
+        TextButton(onClick = vm::exitSelect) { Text("Cancel", fontSize = 9.sp, fontWeight = FontWeight.Medium, color = c.muted) }
     }
 }
 
 @Composable
-private fun EmptyText(text: String) = Text(text, fontSize = 14.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.Sage300)
+private fun EmptyText(text: String) = Text(text, fontSize = 12.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.Sage300)
 
 /** The tab and chip counts from the loaded rows, for the moment before the server's summary answers. */
 private class LocalBadges(val unread: Int, val human: Int, val yours: Int, val tags: List<String>, val channels: Map<String, Int>)
@@ -284,7 +284,7 @@ private fun localBadges(all: Collection<ke.co.bethanyhouse.neema.core.model.Conv
 private fun FilterPill(label: String, active: Boolean, onClick: () -> Unit) {
     val t = tint(Palette.Willow100, Palette.Willow600)
     Text(
-        label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (active) Color.White else t.fg,
+        label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = if (active) Color.White else t.fg,
         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (active) Green else t.bg).clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )

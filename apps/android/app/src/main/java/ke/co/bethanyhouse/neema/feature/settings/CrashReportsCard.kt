@@ -94,38 +94,38 @@ internal fun CrashReportsCard(dash: DashboardViewModel) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.bg2)
             .border(1.dp, if (c.isDark) c.hairline else c.bg4, RoundedCornerShape(12.dp)).padding(20.dp),
     ) {
-        Text("App crash reports", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text("App crash reports", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         Text(
             "When the Android app closes on someone, it sends what went wrong here. Copy a report and send it on to get it fixed.",
-            fontSize = 12.sp, color = c.textDim, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp),
+            fontSize = 10.sp, color = c.textDim, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp),
         )
         Spacer(Modifier.height(12.dp))
         TextButton(onClick = ::load, enabled = !loading) {
             Text(if (loading) "Loading…" else if (reports == null) "Show crash reports" else "Refresh")
         }
-        error?.let { Text(it, fontSize = 12.sp, color = c.red) }
+        error?.let { Text(it, fontSize = 10.sp, color = c.red) }
         val list = reports
-        if (list != null && list.isEmpty()) Text("No crash reports — nothing has closed on anyone.", fontSize = 12.sp, color = c.textDim)
+        if (list != null && list.isEmpty()) Text("No crash reports — nothing has closed on anyone.", fontSize = 10.sp, color = c.textDim)
         list?.forEach { r ->
             val expanded = open == r.id
             Column(
                 Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).background(c.bg)
                     .clickable(role = Role.Button) { open = if (expanded) null else r.id }.padding(12.dp),
             ) {
-                Text(r.summary.ifBlank { r.kind }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = if (expanded) 6 else 2)
+                Text(r.summary.ifBlank { r.kind }, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = if (expanded) 6 else 2)
                 Text(
                     listOfNotNull(
                         (r.at ?: r.receivedAt)?.let { Fmt.timeAgo(it) },
                         r.agentName, r.device, r.sdk?.let { "Android API $it" }, r.build?.let { "build $it" },
                         if (r.kind != "crash") r.kind else null,
                     ).joinToString(" · "),
-                    fontSize = 11.sp, color = c.muted,
+                    fontSize = 9.sp, color = c.muted,
                 )
                 if (expanded) {
                     Spacer(Modifier.height(8.dp))
                     SelectionContainer {
                         Text(
-                            r.trace, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = c.textDim, lineHeight = 14.sp,
+                            r.trace, fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = c.textDim, lineHeight = 12.sp,
                             modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
                         )
                     }

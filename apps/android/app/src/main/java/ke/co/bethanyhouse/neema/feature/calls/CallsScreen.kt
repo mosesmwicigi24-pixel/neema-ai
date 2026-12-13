@@ -349,11 +349,11 @@ private fun CallHistory(
         item(key = "header", contentType = "header") {
             Column(Modifier.fillMaxWidth().padding(bottom = if (wide) 12.dp else 20.dp)) {
                 Text(
-                    "Calls", color = k.ink, fontSize = if (wide) 32.sp else 36.sp, fontWeight = FontWeight.ExtraBold,
-                    lineHeight = if (wide) 40.sp else 43.sp, letterSpacing = if (wide) (-0.55).sp else (-1.2).sp,
+                    "Calls", color = k.ink, fontSize = if (wide) 30.sp else 34.sp, fontWeight = FontWeight.ExtraBold,
+                    lineHeight = if (wide) 38.sp else 41.sp, letterSpacing = if (wide) (-0.55).sp else (-1.2).sp,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(if (anyMessenger) "WhatsApp and Messenger voice calls" else "WhatsApp voice calls", color = k.sub, fontSize = 14.sp, lineHeight = 21.sp)
+                Text(if (anyMessenger) "WhatsApp and Messenger voice calls" else "WhatsApp voice calls", color = k.sub, fontSize = 12.sp, lineHeight = 19.sp)
                 Spacer(Modifier.height(if (wide) 12.dp else 15.dp))
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(if (wide) 11.dp else 14.dp)).background(k.tab).padding(if (wide) 4.dp else 3.dp),
@@ -389,10 +389,10 @@ private fun CallHistory(
         item(key = "heading", contentType = "heading") {
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (followUpsOnly) "Follow-ups" else "Call history", color = k.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                    lineHeight = 22.sp, modifier = Modifier.weight(1f).semantics { heading() },
+                    if (followUpsOnly) "Follow-ups" else "Call history", color = k.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    lineHeight = 20.sp, modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                groups.firstOrNull()?.let { Text(it.label, color = k.sub, fontSize = 11.sp) }
+                groups.firstOrNull()?.let { Text(it.label, color = k.sub, fontSize = 9.sp) }
             }
         }
         if (changed != null && !(caughtUp && changed.answered)) {
@@ -420,7 +420,7 @@ private fun CallHistory(
             shown.isEmpty() && !caughtUp -> item(key = "empty", contentType = "state") {
                 Text(
                     if (followUpsOnly) "No follow-ups in this view." else "No calls in this view.",
-                    color = k.sub, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    color = k.sub, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                 )
             }
             else -> itemsIndexed(groups, key = { i, g -> "group:$i:${g.label}" }, contentType = { _, _ -> "day" }) { index, g ->
@@ -456,7 +456,7 @@ private fun CallHistory(
 
 @Composable
 private fun GroupLabel(text: String, modifier: Modifier = Modifier) =
-    Text(text, color = callsColors.sub, fontSize = 11.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp, modifier = modifier)
+    Text(text, color = callsColors.sub, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 13.sp, modifier = modifier)
 
 /** A rounded card of rows with a hairline between them (inset past the icon). */
 @Composable
@@ -483,7 +483,7 @@ private fun OtherCalls(g: DayGroup, wide: Boolean, row: @Composable (Call, Boole
         ) {
             CallGlyphIcon(CallGlyph.Chevron, Modifier.rotate(if (open) 90f else 0f))
             Spacer(Modifier.width(4.dp))
-            Text("Other calls (${g.other.size})", color = callsColors.sub, fontSize = 11.sp)
+            Text("Other calls (${g.other.size})", color = callsColors.sub, fontSize = 9.sp)
         }
         if (open) Box(Modifier.padding(top = 6.dp)) { RowGroup(g.other, wide, row) }
     }
@@ -505,11 +505,11 @@ private fun Tab(text: String, selected: Boolean, modifier: Modifier, count: Int?
             .pressedOn(press).padding(horizontal = 5.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, color = if (selected) k.ink else k.sub, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(text, color = if (selected) k.ink else k.sub, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         if (count != null) {
             Spacer(Modifier.width(8.dp))
             Text(
-                "$count", color = if (clear) k.positive else k.accent, fontSize = 10.sp, style = TabularNums, textAlign = TextAlign.Center,
+                "$count", color = if (clear) k.positive else k.accent, fontSize = 8.sp, style = TabularNums, textAlign = TextAlign.Center,
                 modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (clear) k.positiveFill else k.accentFill)
                     .widthIn(min = 23.dp).padding(horizontal = 5.dp, vertical = 1.dp),
             )
@@ -529,14 +529,14 @@ private fun AppChip(id: String, label: String, selected: Boolean, wide: Boolean,
             .background(if (selected) k.active else Color.Transparent).pressedOn(press).padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (id == "all") Text(label, color = if (selected) k.ink else k.sub, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        else ChannelBadge(id, color = if (selected) k.ink else k.sub, fontSize = 11.sp, bold = true)
+        if (id == "all") Text(label, color = if (selected) k.ink else k.sub, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        else ChannelBadge(id, color = if (selected) k.ink else k.sub, fontSize = 9.sp, bold = true)
     }
 }
 
 /** The app a call was on, its glyph and name (CallsView.tsx ChannelBadge). */
 @Composable
-private fun ChannelBadge(channel: String?, color: Color = callsColors.sub, fontSize: TextUnit = 11.sp, bold: Boolean = false) {
+private fun ChannelBadge(channel: String?, color: Color = callsColors.sub, fontSize: TextUnit = 9.sp, bold: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         ChannelGlyph(channel, 14.dp, waTint = ChannelColors.WhatsApp)
         Spacer(Modifier.width(5.dp))
@@ -554,9 +554,9 @@ private fun Message(text: String, error: Boolean, modifier: Modifier = Modifier,
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, color = if (error) k.danger else k.accent, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f).padding(vertical = 5.dp))
+        Text(text, color = if (error) k.danger else k.accent, fontSize = 9.sp, lineHeight = 14.sp, modifier = Modifier.weight(1f).padding(vertical = 5.dp))
         if (action != null) Text(
-            action, color = if (error) k.danger else k.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline,
+            action, color = if (error) k.danger else k.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline,
             modifier = Modifier.clickable(role = Role.Button, onClick = onAction).minimumInteractiveComponentSize().padding(horizontal = 6.dp),
         )
     }
@@ -570,8 +570,8 @@ private fun ResultBox(title: String, body: String, success: Boolean, modifier: M
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (success) k.positiveFill else k.accentFill)
             .padding(horizontal = 12.dp, vertical = 9.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {
-        Text(title, color = if (success) k.positive else k.accent, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-        Text(body, color = k.sub, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+        Text(title, color = if (success) k.positive else k.accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+        Text(body, color = k.sub, fontSize = 9.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -588,8 +588,8 @@ private fun CaughtUp(message: String) {
         }
         Spacer(Modifier.width(12.dp))
         Column {
-            Text("All caught up", color = k.positive, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-            Text(message, color = k.sub, fontSize = 11.sp, lineHeight = 16.sp)
+            Text("All caught up", color = k.positive, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            Text(message, color = k.sub, fontSize = 9.sp, lineHeight = 14.sp)
         }
     }
 }
@@ -648,7 +648,7 @@ private fun CallRow(
             }
             Spacer(Modifier.width(if (wide) 6.dp else 10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(who, color = k.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp, letterSpacing = (-0.18).sp,
+                Text(who, color = k.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp, letterSpacing = (-0.18).sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     buildAnnotatedString {
@@ -660,7 +660,7 @@ private fun CallRow(
                         fmtCallDuration(c.duration).takeIf { it.isNotEmpty() }?.let { append(" · $it") }
                         agentFirst(c.agentName)?.let { append(" · $it") }
                     },
-                    color = k.sub, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = k.sub, fontSize = 9.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
                     ChannelBadge(c.channel)
@@ -669,13 +669,13 @@ private fun CallRow(
                         if (c.hasVoicemail) VOICEMAIL else null,
                         if (!c.summary.isNullOrEmpty()) "· Summary" else if (c.hasRecording) "· Recorded" else null,
                     )
-                    meta.forEach { Text(it, color = k.sub, fontSize = 11.sp, lineHeight = 15.sp) }
+                    meta.forEach { Text(it, color = k.sub, fontSize = 9.sp, lineHeight = 13.sp) }
                 }
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (time.isNotEmpty()) {
-                Text(if (v.retry != null) "Missed at $time" else time, color = k.sub, fontSize = 10.5.sp, style = TabularNums, maxLines = 1)
+                Text(if (v.retry != null) "Missed at $time" else time, color = k.sub, fontSize = 8.5.sp, style = TabularNums, maxLines = 1)
             }
             if (canCallBack) {
                 val press = remember { MutableInteractionSource() }
@@ -691,7 +691,7 @@ private fun CallRow(
                     ) {
                         CallGlyphIcon(CallGlyph.Callback)
                         Spacer(Modifier.width(5.dp))
-                        Text(if (v.retry != null) "Retry call" else "Call back", color = k.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(if (v.retry != null) "Retry call" else "Call back", color = k.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 } else {
                     Box(
@@ -753,11 +753,11 @@ private fun CallDetail(
             ) {
                 CallGlyphIcon(CallGlyph.Back)
                 Spacer(Modifier.width(6.dp))
-                Text(if (wide) "Close" else "All calls", color = k.sub, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (wide) "Close" else "All calls", color = k.sub, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.weight(1f))
             if (c.followUpOpen) Text(
-                "Follow-up open", color = k.danger, fontSize = 11.sp,
+                "Follow-up open", color = k.danger, fontSize = 9.sp,
                 modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(k.dangerFill).padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
@@ -772,15 +772,15 @@ private fun CallDetail(
             Spacer(Modifier.width(13.dp))
             Column {
                 Text(
-                    who, color = k.ink, fontSize = if (recent) 24.sp else 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.7).sp,
-                    lineHeight = if (recent) 29.sp else 34.sp, modifier = Modifier.semantics { heading() },
+                    who, color = k.ink, fontSize = if (recent) 22.sp else 26.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.7).sp,
+                    lineHeight = if (recent) 27.sp else 32.sp, modifier = Modifier.semantics { heading() },
                 )
                 val sub = if (!c.name.isNullOrBlank() && !c.waId.isNullOrEmpty()) Fmt.formatPhone(c.waId) else if (wide) "$app contact" else null
-                sub?.let { Text(it, color = k.sub, fontSize = 12.sp) }
+                sub?.let { Text(it, color = k.sub, fontSize = 10.sp) }
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ChannelBadge(c.channel, fontSize = 12.sp)
+            ChannelBadge(c.channel, fontSize = 10.sp)
             Row(
                 Modifier.clip(RoundedCornerShape(20.dp)).background(if (positive) k.positiveFill else k.active).padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -790,10 +790,10 @@ private fun CallDetail(
                     Icon(callRowWords(c).icon, null, tint = if (positive) k.positive else k.sub, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(badge, color = if (positive) k.positive else k.sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(badge, color = if (positive) k.positive else k.sub, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
-            fmtCallDuration(c.duration).takeIf { it.isNotEmpty() }?.let { Text("· $it", color = k.sub, fontSize = 12.sp) }
-            if (c.hasVoicemail) Text(VOICEMAIL, color = k.sub, fontSize = 12.sp)
+            fmtCallDuration(c.duration).takeIf { it.isNotEmpty() }?.let { Text("· $it", color = k.sub, fontSize = 10.sp) }
+            if (c.hasVoicemail) Text(VOICEMAIL, color = k.sub, fontSize = 10.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canCall) DetailButton(
@@ -808,7 +808,7 @@ private fun CallDetail(
         if (c.followUpOpen) {
             val busy = c.callId in doneBusy
             Text(
-                if (busy) "Saving…" else "Mark follow-up done", color = k.accent, fontSize = 12.sp, textDecoration = TextDecoration.Underline,
+                if (busy) "Saving…" else "Mark follow-up done", color = k.accent, fontSize = 10.sp, textDecoration = TextDecoration.Underline,
                 modifier = Modifier.clickable(enabled = !busy, role = Role.Button) { vm.markFollowUpDone(c) }.heightIn(min = 48.dp)
                     .wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
             )
@@ -817,15 +817,15 @@ private fun CallDetail(
             SectionTitle("Recording & notes", Modifier.padding(bottom = 7.dp))
             when {
                 notes && !recent && transcript?.callId == c.callId -> Notes(transcript, c, vm, canChat)
-                notes && !recent -> Text("Loading recording…", color = k.sub, fontSize = 13.sp)
-                notes -> Text(c.summary?.takeIf { it.isNotBlank() } ?: noRecordingLine(c), color = k.sub, fontSize = 13.sp, lineHeight = 19.sp)
-                else -> Text(noRecordingLine(c), color = k.sub, fontSize = 13.sp, lineHeight = 19.sp)
+                notes && !recent -> Text("Loading recording…", color = k.sub, fontSize = 11.sp)
+                notes -> Text(c.summary?.takeIf { it.isNotBlank() } ?: noRecordingLine(c), color = k.sub, fontSize = 11.sp, lineHeight = 17.sp)
+                else -> Text(noRecordingLine(c), color = k.sub, fontSize = 11.sp, lineHeight = 17.sp)
             }
         }
         Column(Modifier.padding(top = if (recent) 0.dp else 8.dp)) {
             Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle("Timeline", Modifier.weight(1f))
-                Text(Fmt.dayLabel(c.startedAt), color = k.sub, fontSize = 11.sp)
+                Text(Fmt.dayLabel(c.startedAt), color = k.sub, fontSize = 9.sp)
             }
             Timeline(c)
         }
@@ -835,7 +835,7 @@ private fun CallDetail(
 
 @Composable
 private fun SectionTitle(text: String, modifier: Modifier = Modifier) = Text(
-    text, color = callsColors.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp, letterSpacing = (-0.18).sp,
+    text, color = callsColors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp, letterSpacing = (-0.18).sp,
     modifier = modifier.semantics { heading() },
 )
 
@@ -854,7 +854,7 @@ private fun DetailButton(
     ) {
         CallGlyphIcon(glyph, tint = if (primary) k.buttonInk else null)
         Spacer(Modifier.width(6.dp))
-        Text(text, color = if (primary) k.buttonInk else k.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(text, color = if (primary) k.buttonInk else k.ink, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -872,10 +872,10 @@ private fun Timeline(c: Call) {
                     ),
                 )
                 Spacer(Modifier.width(12.dp))
-                Text(s.label, color = k.sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(s.label, color = k.sub, fontSize = 11.sp, modifier = Modifier.weight(1f))
                 s.at?.let {
                     Spacer(Modifier.width(12.dp))
-                    Text(Fmt.time(it), color = k.sub, fontSize = 10.sp, style = TabularNums, modifier = Modifier.padding(top = 2.dp))
+                    Text(Fmt.time(it), color = k.sub, fontSize = 8.sp, style = TabularNums, modifier = Modifier.padding(top = 2.dp))
                 }
             }
         }
@@ -894,7 +894,7 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (data == null) {
             val err = t.loadErr
-            if (err == null) Text("Loading recording…", color = k.sub, fontSize = 13.sp)
+            if (err == null) Text("Loading recording…", color = k.sub, fontSize = 11.sp)
             else Message("Couldn’t load recording details. $err", error = true, action = "Retry", onAction = vm::retryTranscript)
             return@Column
         }
@@ -913,8 +913,8 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
                     Box(Modifier.size(36.dp).clip(CircleShape).background(k.active), contentAlignment = Alignment.Center) { CallGlyphIcon(CallGlyph.Play) }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Play recording", color = k.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        fmtCallDuration(c.duration).takeIf { it.isNotEmpty() }?.let { Text(it, color = k.sub, fontSize = 11.sp) }
+                        Text("Play recording", color = k.ink, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        fmtCallDuration(c.duration).takeIf { it.isNotEmpty() }?.let { Text(it, color = k.sub, fontSize = 9.sp) }
                     }
                     CallGlyphIcon(CallGlyph.Wave)
                 }
@@ -928,18 +928,18 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
                 ) {
                     Text(
                         "${if (t.showFull) "Hide" else "Show"} full transcript" + (data.language?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""),
-                        color = k.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                        color = k.ink, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                     )
                     CallGlyphIcon(CallGlyph.Chevron, Modifier.rotate(if (t.showFull) 90f else 0f))
                 }
                 if (t.showFull) {
                     val turns = remember(text) { transcriptTurns(text) }
-                    if (turns == null) Text(text, color = k.sub, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 8.dp))
+                    if (turns == null) Text(text, color = k.sub, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(bottom = 8.dp))
                     else Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         turns.forEach { (who, said) ->
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(k.card).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                Text(who, color = k.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Text(said, color = k.sub, fontSize = 13.sp, lineHeight = 19.sp)
+                                Text(who, color = k.ink, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text(said, color = k.sub, fontSize = 11.sp, lineHeight = 17.sp)
                             }
                         }
                     }
@@ -951,16 +951,16 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
         val summary = data.summary?.takeIf { it.isNotBlank() } ?: c.summary?.takeIf { it.isNotBlank() }
         val prices = remember(data, c) { callPrices(data.insightsRaw).ifEmpty { callPrices(c.insightsRaw) } }
         if (summary != null || insights != null) {
-            summary?.let { NoteBlock("Call summary") { Text(it, color = k.sub, fontSize = 13.sp, lineHeight = 19.sp) } }
-            insights?.nextAction?.let { NoteBlock("Next step", accent = true) { Text(it, color = k.sub, fontSize = 13.sp, lineHeight = 19.sp) } }
+            summary?.let { NoteBlock("Call summary") { Text(it, color = k.sub, fontSize = 11.sp, lineHeight = 17.sp) } }
+            insights?.nextAction?.let { NoteBlock("Next step", accent = true) { Text(it, color = k.sub, fontSize = 11.sp, lineHeight = 17.sp) } }
             listOf("Products" to insights?.products, "Prices mentioned" to prices, "Objections" to insights?.objections, "Commitments" to insights?.commitments)
                 .forEach { (title, items) ->
-                    if (!items.isNullOrEmpty()) NoteBlock(title) { items.forEach { Text("•  $it", color = k.sub, fontSize = 13.sp, lineHeight = 19.sp) } }
+                    if (!items.isNullOrEmpty()) NoteBlock(title) { items.forEach { Text("•  $it", color = k.sub, fontSize = 11.sp, lineHeight = 17.sp) } }
                 }
             insights?.followUpMessage?.trim()?.takeIf { it.isNotEmpty() }?.let { followUp ->
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(k.card).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Text("Suggested follow-up", color = k.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(followUp, color = k.sub, fontSize = 13.sp, lineHeight = 19.sp)
+                    Text("Suggested follow-up", color = k.ink, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(followUp, color = k.sub, fontSize = 11.sp, lineHeight = 17.sp)
                     if (canChat) {
                         Row(
                             Modifier.clickable(role = Role.Button) { vm.openChat(c, followUp) }.heightIn(min = 48.dp),
@@ -968,14 +968,14 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
                         ) {
                             CallGlyphIcon(CallGlyph.Reply)
                             Spacer(Modifier.width(6.dp))
-                            Text("Use as reply", color = k.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Use as reply", color = k.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
-                        Text("Opens the chat with it in the reply box. Nothing is sent.", color = k.sub, fontSize = 11.sp)
+                        Text("Opens the chat with it in the reply box. Nothing is sent.", color = k.sub, fontSize = 9.sp)
                     }
                 }
             }
         }
-        if (state == "queued" || state == "processing") Text("Transcribing recording…", color = k.sub, fontSize = 13.sp)
+        if (state == "queued" || state == "processing") Text("Transcribing recording…", color = k.sub, fontSize = 11.sp)
         if (state == "recorded" || state == "failed") {
             Message(
                 if (state == "failed") "Transcription failed${transcriptFailureText(data)?.let { " · $it" } ?: ""}." else "Recording saved.",
@@ -984,8 +984,8 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
                 onAction = { if (!t.busy) vm.runTranscribe() },
             )
         }
-        if ((state == "none" || state.isEmpty()) && !data.hasRecording) Text("No recording was captured for this call.", color = k.sub, fontSize = 13.sp)
-        if (data.hasRecording && url == null) Text("The recording couldn’t be loaded.", color = k.sub, fontSize = 13.sp)
+        if ((state == "none" || state.isEmpty()) && !data.hasRecording) Text("No recording was captured for this call.", color = k.sub, fontSize = 11.sp)
+        if (data.hasRecording && url == null) Text("The recording couldn’t be loaded.", color = k.sub, fontSize = 11.sp)
         t.err?.let { Message(it, error = true) }
     }
 }
@@ -993,7 +993,7 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
 @Composable
 private fun NoteBlock(title: String, accent: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Column {
-        Text(title, color = if (accent) callsColors.accent else callsColors.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        Text(title, color = if (accent) callsColors.accent else callsColors.ink, fontSize = 9.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 2.dp))
         content()
     }
@@ -1026,10 +1026,10 @@ private fun CustomerSection(dash: DashboardViewModel, vm: CallsViewModel, c: Cal
                 .heightIn(min = 48.dp).padding(vertical = if (wide) 8.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (wide) Text("CUSTOMER", color = k.sub, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            if (wide) Text("CUSTOMER", color = k.sub, fontSize = 9.sp, modifier = Modifier.weight(1f))
             else Column(Modifier.weight(1f)) {
-                Text("Customer", color = k.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(who, color = k.sub, fontSize = 11.sp)
+                Text("Customer", color = k.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(who, color = k.sub, fontSize = 9.sp)
             }
             CallGlyphIcon(CallGlyph.Chevron, Modifier.rotate(if (open) 90f else 0f))
         }
@@ -1050,12 +1050,12 @@ private fun CustomerSection(dash: DashboardViewModel, vm: CallsViewModel, c: Cal
                     }
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(who, color = k.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("${channelLabel(c.channel)} profile", color = k.sub, fontSize = 11.sp)
-                        if (!messenger && !c.waId.isNullOrEmpty()) Text(Fmt.formatPhone(c.waId), color = k.sub, fontSize = 11.sp)
+                        Text(who, color = k.ink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("${channelLabel(c.channel)} profile", color = k.sub, fontSize = 9.sp)
+                        if (!messenger && !c.waId.isNullOrEmpty()) Text(Fmt.formatPhone(c.waId), color = k.sub, fontSize = 9.sp)
                     }
                 }
-                ChannelBadge(c.channel, fontSize = 12.sp)
+                ChannelBadge(c.channel, fontSize = 10.sp)
             }
         }
     }
@@ -1078,17 +1078,17 @@ private fun CallbackDialog(c: Call, wide: Boolean, callBusy: Boolean, onCancel: 
                 Modifier.padding(bottom = 5.dp).size(46.dp).clip(RoundedCornerShape(16.dp)).background(k.accentFill),
                 contentAlignment = Alignment.Center,
             ) { CallGlyphIcon(CallGlyph.Callback) }
-            Text((if (wide) "Callback" else app).uppercase(), color = k.accent, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Call ${rowWho(c)}?", color = k.ink, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold,
+            Text((if (wide) "Callback" else app).uppercase(), color = k.accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Call ${rowWho(c)}?", color = k.ink, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-            Text("Start a voice call on $app.", color = k.sub, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text("Start a voice call on $app.", color = k.sub, fontSize = 11.sp, textAlign = TextAlign.Center)
             val cancel: @Composable (Modifier) -> Unit = { m ->
                 val press = remember { MutableInteractionSource() }
                 Box(
                     m.touchCell(press, role = Role.Button, onClick = onCancel).heightIn(min = if (wide) 34.dp else 44.dp)
                         .clip(RoundedCornerShape(13.dp)).background(if (wide) Color.Transparent else k.card).pressedOn(press),
                     contentAlignment = Alignment.Center,
-                ) { Text("Cancel", color = if (wide) k.sub else k.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Cancel", color = if (wide) k.sub else k.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             }
             val call: @Composable (Modifier) -> Unit = { m ->
                 val press = remember { MutableInteractionSource() }
@@ -1096,7 +1096,7 @@ private fun CallbackDialog(c: Call, wide: Boolean, callBusy: Boolean, onCancel: 
                     m.touchCell(press, enabled = !callBusy, role = Role.Button, onClick = onConfirm).alpha(if (callBusy) 0.5f else 1f)
                         .heightIn(min = if (wide) 38.dp else 44.dp).clip(RoundedCornerShape(13.dp)).background(k.button).pressedOn(press),
                     contentAlignment = Alignment.Center,
-                ) { Text("Call back", color = k.buttonInk, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Call back", color = k.buttonInk, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             }
             if (wide) Column(Modifier.fillMaxWidth()) { call(Modifier.fillMaxWidth()); cancel(Modifier.fillMaxWidth()) }
             else Row(Modifier.fillMaxWidth().padding(top = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1170,7 +1170,7 @@ private fun RecordingPlayer(url: String) {
             colors = SliderDefaults.colors(thumbColor = k.information, activeTrackColor = k.information, inactiveTrackColor = k.line),
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(max = 32.dp),
         )
-        Text(if (dur > 0) "${fmtMs(pos)} / ${fmtMs(dur)}" else fmtMs(pos), color = k.sub, fontSize = 11.sp, style = TabularNums, maxLines = 1)
+        Text(if (dur > 0) "${fmtMs(pos)} / ${fmtMs(dur)}" else fmtMs(pos), color = k.sub, fontSize = 9.sp, style = TabularNums, maxLines = 1)
     }
 }
 
@@ -1227,10 +1227,10 @@ private fun ReadinessCard(r: CallReadiness, onStayConnected: () -> Unit, modifie
         CallGlyphIcon(CallGlyph.Notification, Modifier.padding(top = 5.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = k.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold, lineHeight = 16.sp)
-            Text(body, color = k.sub, fontSize = 11.sp, lineHeight = 16.sp)
+            Text(title, color = k.ink, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp)
+            Text(body, color = k.sub, fontSize = 9.sp, lineHeight = 14.sp)
             Text(
-                button, color = k.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                button, color = k.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.End).clickable(role = Role.Button) { open() }.minimumInteractiveComponentSize().padding(horizontal = 7.dp),
             )
         }

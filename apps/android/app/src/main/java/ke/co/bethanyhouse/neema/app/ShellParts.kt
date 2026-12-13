@@ -94,7 +94,7 @@ fun ToastView(toast: Toast, mobile: Boolean, modifier: Modifier = Modifier) {
             Icon(glyph, null, tint = Color.White, modifier = Modifier.size(12.dp))
         }
         Spacer(Modifier.width(8.dp))
-        Text(toast.message, color = look.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+        Text(toast.message, color = look.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
     }
 }
 
@@ -151,14 +151,14 @@ internal fun ConnectivityBar(offline: Boolean, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(10.dp))
             if (offline) {
                 Column(Modifier.weight(1f)) {
-                    Text("You're offline", color = tone.text, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("You're offline", color = tone.text, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         "Showing what was last loaded. Check your connection.",
-                        color = tone.text, fontSize = 12.sp, lineHeight = 16.sp,
+                        color = tone.text, fontSize = 10.sp, lineHeight = 14.sp,
                     )
                 }
             } else {
-                Text("Back online", color = tone.text, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Back online", color = tone.text, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             }
         }
         HorizontalDivider(color = tone.border)
@@ -223,11 +223,11 @@ private fun MuteControl(status: String?, onMute: (Long?) -> Unit, onUnmute: () -
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (status != null) {
-                Text(status, fontSize = 12.sp, color = idle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Text(status, fontSize = 10.sp, color = idle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 DropdownMenuItem(text = { Text("Unmute") }, onClick = { open = false; onUnmute() })
-                Text("Or mute for", fontSize = 12.sp, color = idle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Text("Or mute for", fontSize = 10.sp, color = idle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             } else {
-                Text("Mute message sounds", fontSize = 12.sp, color = idle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Text("Mute message sounds", fontSize = 10.sp, color = idle, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
             ke.co.bethanyhouse.neema.core.notify.MUTE_CHOICES.forEach { (label, ms) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onMute(ms) })
@@ -266,10 +266,10 @@ fun NotificationsPanel(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Notifications", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.title, modifier = Modifier.semantics { heading() })
+            Text("Notifications", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.title, modifier = Modifier.semantics { heading() })
             if (unread > 0) {
                 Spacer(Modifier.width(8.dp))
-                val badge = 10.sp.scaledAtMost(1.3f)
+                val badge = 8.sp.scaledAtMost(1.3f)
                 Text(
                     "$unread", color = Color.White, fontSize = badge, fontWeight = FontWeight.Bold,
                     lineHeight = badge,
@@ -280,7 +280,7 @@ fun NotificationsPanel(
             Spacer(Modifier.weight(1f))
             if (onMute != null) MuteControl(muteStatus, onMute, onUnmute, c.action, c.faint)
             if (unread > 0) Text(
-                "Mark all read", color = c.action, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                "Mark all read", color = c.action, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onMarkAllRead)
                     .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
             )
@@ -295,9 +295,9 @@ fun NotificationsPanel(
                     Text("🔔", fontSize = 24.dp.asFixedSp())
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("All caught up", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.title, textAlign = TextAlign.Center)
+                Text("All caught up", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.title, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(2.dp))
-                Text("No new notifications", fontSize = 12.sp, color = c.faint, textAlign = TextAlign.Center)
+                Text("No new notifications", fontSize = 10.sp, color = c.faint, textAlign = TextAlign.Center)
             }
         } else {
             LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
@@ -318,17 +318,17 @@ fun NotificationsPanel(
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.Top) {
                                     Text(
-                                        n.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp,
+                                        n.title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, lineHeight = 14.sp,
                                         color = if (!n.read) c.title else c.readTitle, modifier = Modifier.weight(1f),
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         Fmt.timeAgo(java.time.Instant.ofEpochMilli(n.at).toString(), now),
-                                        fontSize = 10.sp, color = c.faint, maxLines = 1, modifier = Modifier.padding(top = 2.dp),
+                                        fontSize = 8.sp, color = c.faint, maxLines = 1, modifier = Modifier.padding(top = 2.dp),
                                     )
                                 }
                                 if (n.body.isNotBlank()) Text(
-                                    n.body, fontSize = 11.sp, lineHeight = 16.sp, color = c.body,
+                                    n.body, fontSize = 9.sp, lineHeight = 14.sp, color = c.body,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
                                 )
                             }
@@ -349,10 +349,10 @@ fun NotificationsPanel(
             ) {
                 Text(
                     "${items.size} notification${if (items.size != 1) "s" else ""}",
-                    fontSize = 11.sp, color = c.faint, modifier = Modifier.weight(1f),
+                    fontSize = 9.sp, color = c.faint, modifier = Modifier.weight(1f),
                 )
                 Text(
-                    "Clear all", fontSize = 11.sp, color = c.faint, fontWeight = FontWeight.Medium,
+                    "Clear all", fontSize = 9.sp, color = c.faint, fontWeight = FontWeight.Medium,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClear)
                         .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
                 )

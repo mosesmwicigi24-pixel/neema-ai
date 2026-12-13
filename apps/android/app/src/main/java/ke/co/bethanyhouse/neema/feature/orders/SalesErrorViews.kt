@@ -45,11 +45,11 @@ fun StaleBanner(reason: String, onRetry: () -> Unit, modifier: Modifier = Modifi
         Icon(Icons.Outlined.CloudOff, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text("Couldn't refresh — showing what was loaded", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = fg)
-            Text(reason, fontSize = 12.sp, lineHeight = 16.sp, color = fg.copy(alpha = 0.85f))
+            Text("Couldn't refresh — showing what was loaded", fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = fg)
+            Text(reason, fontSize = 10.sp, lineHeight = 14.sp, color = fg.copy(alpha = 0.85f))
         }
         Text(
-            "Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = fg,
+            "Retry", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRetry)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         )
@@ -74,7 +74,7 @@ fun InlineError(message: String, modifier: Modifier = Modifier, pending: Boolean
     }
     Text(
         message,
-        fontSize = 12.sp, lineHeight = 16.sp, color = fg,
+        fontSize = 10.sp, lineHeight = 14.sp, color = fg,
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     )

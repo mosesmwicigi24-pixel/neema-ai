@@ -390,7 +390,7 @@ private fun OfflineDot(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(Palette.Amber600))
-        Text("  Reconnecting…", fontSize = 10.sp.scaledAtMost(1.3f), color = Palette.Amber800, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text("  Reconnecting…", fontSize = 8.sp.scaledAtMost(1.3f), color = Palette.Amber800, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -418,13 +418,13 @@ internal fun MobileHeader(
             NeemaLogo(28.dp, corner = 8.dp, glow = false)
             Spacer(Modifier.width(12.dp))
             if (roomy) {
-                Text("Neema", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = chrome.title, maxLines = 1)
+                Text("Neema", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = chrome.title, maxLines = 1)
                 Spacer(Modifier.width(12.dp))
-                Text("·", fontSize = 14.sp, color = chrome.separator)
+                Text("·", fontSize = 12.sp, color = chrome.separator)
                 Spacer(Modifier.width(12.dp))
             }
             Text(
-                title, fontSize = 14.sp, fontWeight = if (roomy) FontWeight.Medium else FontWeight.SemiBold,
+                title, fontSize = 12.sp, fontWeight = if (roomy) FontWeight.Medium else FontWeight.SemiBold,
                 color = if (roomy) chrome.subtitle else chrome.title,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).semantics { heading() },
@@ -440,7 +440,7 @@ internal fun MobileHeader(
             ) {
                 Icon(WebIcons.Bell, null, tint = chrome.icon, modifier = Modifier.size(18.dp))
                 if (bell > 0) {
-                    val size = 10.sp.scaledAtMost(1.2f)
+                    val size = 8.sp.scaledAtMost(1.2f)
                     Box(
                         Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).defaultMinSize(16.dp, 16.dp)
                             .clip(RoundedCornerShape(50)).background(Palette.Red500).padding(horizontal = 4.dp),
@@ -509,7 +509,7 @@ private fun BottomTab(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.height(4.dp))
-            val size = 10.sp.scaledAtMost(1.3f)
+            val size = 8.sp.scaledAtMost(1.3f)
             Text(
                 label, fontSize = size, lineHeight = size * 1.4f, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                 color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,

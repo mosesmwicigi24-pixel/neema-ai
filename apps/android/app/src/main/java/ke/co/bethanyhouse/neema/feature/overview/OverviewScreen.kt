@@ -135,13 +135,13 @@ fun OverviewScreen(
                 // ── Header ───────────────────────────────────────────────
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Overview", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.text)
-                        Text("Real-time metrics and platform performance", fontSize = 14.sp, color = c.muted)
+                        Text("Overview", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text)
+                        Text("Real-time metrics and platform performance", fontSize = 12.sp, color = c.muted)
                     }
                     if (statsLoading) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Refreshing…", fontSize = 12.sp, color = c.muted)
+                        Text("Refreshing…", fontSize = 10.sp, color = c.muted)
                     }
                 }
 
@@ -308,7 +308,7 @@ private fun faint(): Color = Neema.colors.muted
 
 @Composable
 private fun PanelTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = Neema.colors.muted, modifier = modifier)
+    Text(text.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = Neema.colors.muted, modifier = modifier)
 }
 
 @Composable
@@ -340,10 +340,10 @@ private fun StatCard(label: String, value: String, sub: String, icon: ImageVecto
                 Box(Modifier.padding(vertical = 2.dp).size(56.dp, 24.dp).alpha(pulse).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.10f)))
             } else {
                 // The whole figure, always: it shrinks to fit rather than "KES 98,7…".
-                Box(Modifier.padding(end = 32.dp)) { BigNumber(value, tone.ink, max = 19.sp) }
+                Box(Modifier.padding(end = 32.dp)) { BigNumber(value, tone.ink, max = 17.sp) }
             }
-            Text(label, fontSize = 12.sp, color = CardLabel, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
-            Text(sub, fontSize = 12.sp, color = CardSub, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(label, fontSize = 10.sp, color = CardLabel, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(sub, fontSize = 10.sp, color = CardSub, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -354,38 +354,38 @@ private fun AttributionPanel(a: Attribution, wide: Boolean) {
     Panel(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
         PanelHeader(
             title = { PanelTitle("Where Sales Come From") },
-            trailing = { Text("${a.totals.leads} attributed lead${if (a.totals.leads == 1) "" else "s"}", fontSize = 11.sp, color = c.muted) },
+            trailing = { Text("${a.totals.leads} attributed lead${if (a.totals.leads == 1) "" else "s"}", fontSize = 9.sp, color = c.muted) },
         )
         Spacer(Modifier.height(10.dp))
         val slate = Palette.Slate500
         if (wide) {
             Row(Modifier.padding(vertical = 6.dp)) {
                 listOf("Source" to 1.2f, "Post" to 2f, "Leads" to 0.7f, "Orders" to 0.7f, "Revenue (KES)" to 1.2f).forEachIndexed { i, (h, w) ->
-                    Text(h.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.muted, modifier = Modifier.weight(w), textAlign = if (i >= 2) TextAlign.End else TextAlign.Start)
+                    Text(h.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = c.muted, modifier = Modifier.weight(w), textAlign = if (i >= 2) TextAlign.End else TextAlign.Start)
                 }
             }
             HorizontalDivider(color = c.hairline)
             a.sources.take(8).forEach { r ->
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(capitalizeWords(r.source), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.text, modifier = Modifier.weight(1.2f))
+                    Text(capitalizeWords(r.source), fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c.text, modifier = Modifier.weight(1.2f))
                     Text(
-                        r.postTitle ?: r.post ?: "—", fontSize = 10.sp, color = slate, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        r.postTitle ?: r.post ?: "—", fontSize = 8.sp, color = slate, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontFamily = if (r.postTitle.isNullOrEmpty()) NeemaMono else null, modifier = Modifier.weight(2f),
                     )
-                    Text("${r.leads}", fontSize = 12.sp, color = c.text, modifier = Modifier.weight(0.7f), textAlign = TextAlign.End)
-                    Text("${r.orders}", fontSize = 12.sp, color = c.text, modifier = Modifier.weight(0.7f), textAlign = TextAlign.End)
-                    Text(Fmt.currency(r.revenue), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1.2f), textAlign = TextAlign.End)
+                    Text("${r.leads}", fontSize = 10.sp, color = c.text, modifier = Modifier.weight(0.7f), textAlign = TextAlign.End)
+                    Text("${r.orders}", fontSize = 10.sp, color = c.text, modifier = Modifier.weight(0.7f), textAlign = TextAlign.End)
+                    Text(Fmt.currency(r.revenue), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1.2f), textAlign = TextAlign.End)
                 }
                 HorizontalDivider(color = c.hairline.copy(alpha = 0.5f))
             }
             if (a.unattributed.orders > 0) {
                 val grey = Palette.Slate400
                 Row(Modifier.padding(vertical = 8.dp)) {
-                    Text("unattributed", fontSize = 12.sp, fontStyle = FontStyle.Italic, color = grey, modifier = Modifier.weight(1.2f))
-                    Text("—", fontSize = 12.sp, color = grey, modifier = Modifier.weight(2f))
-                    Text("—", fontSize = 12.sp, color = grey, modifier = Modifier.weight(0.7f), textAlign = TextAlign.End)
-                    Text("${a.unattributed.orders}", fontSize = 12.sp, color = grey, modifier = Modifier.weight(0.7f), textAlign = TextAlign.End)
-                    Text(Fmt.currency(a.unattributed.revenue), fontSize = 12.sp, color = grey, modifier = Modifier.weight(1.2f), textAlign = TextAlign.End)
+                    Text("unattributed", fontSize = 10.sp, fontStyle = FontStyle.Italic, color = grey, modifier = Modifier.weight(1.2f))
+                    Text("—", fontSize = 10.sp, color = grey, modifier = Modifier.weight(2f))
+                    Text("—", fontSize = 10.sp, color = grey, modifier = Modifier.weight(0.7f), textAlign = TextAlign.End)
+                    Text("${a.unattributed.orders}", fontSize = 10.sp, color = grey, modifier = Modifier.weight(0.7f), textAlign = TextAlign.End)
+                    Text(Fmt.currency(a.unattributed.revenue), fontSize = 10.sp, color = grey, modifier = Modifier.weight(1.2f), textAlign = TextAlign.End)
                 }
             }
         } else {
@@ -414,14 +414,14 @@ private fun AttributionCard(source: String, post: String, mono: Boolean, leads: 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.bg).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                source, fontSize = 13.sp, fontWeight = if (dim) FontWeight.Normal else FontWeight.SemiBold,
+                source, fontSize = 11.sp, fontWeight = if (dim) FontWeight.Normal else FontWeight.SemiBold,
                 fontStyle = if (dim) FontStyle.Italic else FontStyle.Normal, color = fg, modifier = Modifier.weight(1f),
             )
-            Text(revenue, fontSize = 13.sp, fontWeight = if (dim) FontWeight.Normal else FontWeight.SemiBold, color = fg)
+            Text(revenue, fontSize = 11.sp, fontWeight = if (dim) FontWeight.Normal else FontWeight.SemiBold, color = fg)
         }
-        Text(post, fontSize = 11.sp, color = if (dim) fg else Palette.Slate500, fontFamily = if (mono) NeemaMono else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(post, fontSize = 9.sp, color = if (dim) fg else Palette.Slate500, fontFamily = if (mono) NeemaMono else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(4.dp))
-        Text("Leads $leads  ·  Orders $orders", fontSize = 11.sp, color = if (dim) fg else c.muted)
+        Text("Leads $leads  ·  Orders $orders", fontSize = 9.sp, color = if (dim) fg else c.muted)
     }
 }
 
@@ -439,9 +439,9 @@ private fun RevenueChart(bars: List<DayBar>, modifier: Modifier) {
     Panel(modifier, padding = PaddingValues(16.dp)) {
         PanelHeader(
             title = { PanelTitle("7-Day Revenue (KES)") },
-            trailing = { Text(Fmt.currency(bars.sumOf { it.value }), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = strong(), style = tabular) },
+            trailing = { Text(Fmt.currency(bars.sumOf { it.value }), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = strong(), style = tabular) },
         )
-        Text(picked?.let { "${bars[it].label}: ${Fmt.currency(bars[it].value)}" } ?: " ", fontSize = 11.sp, color = c.textDim, modifier = Modifier.padding(top = 8.dp))
+        Text(picked?.let { "${bars[it].label}: ${Fmt.currency(bars[it].value)}" } ?: " ", fontSize = 9.sp, color = c.textDim, modifier = Modifier.padding(top = 8.dp))
         Canvas(
             Modifier.fillMaxWidth().height(104.dp).padding(top = 4.dp).pointerInput(bars) {
                 detectTapGestures { pos ->
@@ -472,11 +472,11 @@ private fun RevenueChart(bars: List<DayBar>, modifier: Modifier) {
         }
         val todayLabel = strong()
         AxisLabels(
-            bars.map { it.label }, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp),
+            bars.map { it.label }, fontSize = 8.sp, modifier = Modifier.padding(top = 2.dp),
             fontWeight = { FontWeight.Medium },
         ) { i -> if (bars[i].isToday) todayLabel else c.muted }
         if (bars.all { it.value == 0.0 }) {
-            Text("No orders in the last 7 days", fontSize = 12.sp, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            Text("No orders in the last 7 days", fontSize = 10.sp, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
         }
     }
 }
@@ -497,8 +497,8 @@ private fun OrderStatusPanel(s: Headline, modifier: Modifier) {
             items.forEach { (label, count, colors) ->
                 Column {
                     Row {
-                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.textDim, modifier = Modifier.weight(1f))
-                        Text("$count", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.second, style = tabular)
+                        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c.textDim, modifier = Modifier.weight(1f))
+                        Text("$count", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.second, style = tabular)
                     }
                     Spacer(Modifier.height(6.dp))
                     ThinBar(if (s.totalOrders > 0) count.toFloat() / s.totalOrders else 0f, colors.first)
@@ -520,7 +520,7 @@ private fun ChannelPanel(rows: List<ChannelRow>, stats: Stats?, localCount: Int,
         PanelTitle("By Channel")
         Spacer(Modifier.height(14.dp))
         if (rows.isEmpty()) {
-            Text("No channel data yet", fontSize = 12.sp, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
+            Text("No channel data yet", fontSize = 10.sp, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 known.forEach { r ->
@@ -533,8 +533,8 @@ private fun ChannelPanel(rows: List<ChannelRow>, stats: Stats?, localCount: Int,
                         Column(Modifier.weight(1f)) {
                             // Counts drop under the name when a large font leaves no room beside it.
                             PanelHeader(
-                                title = { Text(cfg.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.gold2) },
-                                trailing = { Text("${r.count} · ${r.open} open", fontSize = 12.sp, color = c.muted, style = tabular) },
+                                title = { Text(cfg.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2) },
+                                trailing = { Text("${r.count} · ${r.open} open", fontSize = 10.sp, color = c.muted, style = tabular) },
                             )
                             Spacer(Modifier.height(6.dp))
                             ThinBar(r.count.toFloat() / total, cfg.color)
@@ -554,7 +554,7 @@ private fun ActivityPanel(feed: List<ActivityEntry>, now: Long, modifier: Modifi
         PanelTitle("Recent Activity")
         Spacer(Modifier.height(8.dp))
         if (feed.isEmpty()) {
-            Text("No activity yet", fontSize = 12.sp, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
+            Text("No activity yet", fontSize = 10.sp, color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
         } else {
             feed.forEachIndexed { i, e ->
                 if (i > 0) HorizontalDivider(color = c.bg)
@@ -562,7 +562,7 @@ private fun ActivityPanel(feed: List<ActivityEntry>, now: Long, modifier: Modifi
                     Box(
                         Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(c.bg).border(1.dp, c.bg3, RoundedCornerShape(8.dp)),
                         contentAlignment = Alignment.Center,
-                    ) { Text(e.icon, fontSize = 13.sp) }
+                    ) { Text(e.icon, fontSize = 11.sp) }
                     Spacer(Modifier.width(12.dp))
                     Text(
                         buildAnnotatedString {
@@ -571,10 +571,10 @@ private fun ActivityPanel(feed: List<ActivityEntry>, now: Long, modifier: Modifi
                             if (!e.target.isNullOrEmpty()) append(" · ${e.target}")
                         },
                         // Two lines, more at a large font, so the order amount is never the part cut off.
-                        fontSize = 12.sp, lineHeight = 16.sp, color = c.gold2, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        fontSize = 10.sp, lineHeight = 14.sp, color = c.gold2, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(Fmt.timeAgo(e.at, now), fontSize = 10.sp, color = c.muted)
+                    Text(Fmt.timeAgo(e.at, now), fontSize = 8.sp, color = c.muted)
                 }
             }
         }
@@ -592,25 +592,25 @@ private fun TopProductsPanel(top: List<TopProduct>) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             top.forEachIndexed { i, p ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = faint(), modifier = Modifier.width(16.dp))
+                    Text("${i + 1}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = faint(), modifier = Modifier.width(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         val revenue: @Composable () -> Unit = {
-                            Text(Fmt.currency(p.revenue), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = strong(), style = tabular)
+                            Text(Fmt.currency(p.revenue), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = strong(), style = tabular)
                         }
                         if (large) {
                             // A large font: the name gets its own lines, the amount sits under it.
-                            Text(p.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+                            Text(p.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
                             revenue()
                         } else Row {
-                            Text(p.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(p.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(8.dp))
                             revenue()
                         }
                         Spacer(Modifier.height(4.dp))
                         ThinBar((p.revenue / maxRev).toFloat(), c.gold)
                     }
-                    Text("×${qtyText(p.qty)}", fontSize = 10.sp, color = c.muted, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+                    Text("×${qtyText(p.qty)}", fontSize = 8.sp, color = c.muted, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
                 }
             }
         }

@@ -84,7 +84,7 @@ struct OrderDetailView: View {
                         }
                     }
                     if let p = OrderUi.phoneLine(order, displayedName: name) {
-                        Text(p.unbroken).font(NeemaFont.mono(12)).foregroundColor(c.textDim)
+                        Text(p.unbroken).font(NeemaFont.mono(10)).foregroundColor(c.textDim)
                     }
                 }
             }
@@ -92,7 +92,7 @@ struct OrderDetailView: View {
     }
 
     private var nameText: some View {
-        Text(order.contactName?.isEmpty == false ? name : name.unbroken).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text)
+        Text(order.contactName?.isEmpty == false ? name : name.unbroken).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
     }
 
     private var metaGrid: some View {
@@ -120,23 +120,23 @@ struct OrderDetailView: View {
             VStack(alignment: .leading, spacing: 8) {
                 FlowLayout(spacing: 6, lineSpacing: 4) {
                     Text(order.hubOrderNumber.flatMap { $0.isEmpty ? nil : $0 } ?? "not in hub")
-                        .font(NeemaFont.mono(12, medium: true)).foregroundColor(c.gold2)
+                        .font(NeemaFont.mono(10, medium: true)).foregroundColor(c.gold2)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 4).fill(c.bg3))
                     if let h = hub { StatusBadge(text: h.label, tone: h.tone) }
                     if let p = order.hubPaymentStatus, !p.isEmpty {
-                        Text("Payment: \(p.prefix(1).uppercased() + p.dropFirst())").font(NeemaFont.manrope(12)).foregroundColor(c.textMid)
+                        Text("Payment: \(p.prefix(1).uppercased() + p.dropFirst())").font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
                     }
                     if let push = order.hubPushStatus, !push.isEmpty, push != "failed" {
-                        Text("Push: \(push)").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
+                        Text("Push: \(push)").font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
                     }
                 }
                 if order.hubPushStatus == "failed" {
                     let red = ToneLook.of(.red)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("PUSH FAILED").font(NeemaFont.manrope(10, .bold)).foregroundColor(red.text(c.isDark))
+                        Text("PUSH FAILED").font(NeemaFont.manrope(8, .bold)).foregroundColor(red.text(c.isDark))
                         Text(order.hubLastError.flatMap { $0.isEmpty ? nil : $0 } ?? "The push to the hub failed")
-                            .font(NeemaFont.manrope(12)).foregroundColor(red.text(c.isDark))
+                            .font(NeemaFont.manrope(10)).foregroundColor(red.text(c.isDark))
                     }
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,16 +163,16 @@ struct OrderDetailView: View {
         box {
             VStack(alignment: .leading, spacing: 8) {
                 if order.items.isEmpty {
-                    Text("No items recorded").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                    Text("No items recorded").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                         .frame(maxWidth: .infinity).padding(.vertical, 8)
                 } else {
                     ForEach(Array(order.items.enumerated()), id: \.offset) { _, item in
                         HStack(alignment: .top, spacing: 8) {
                             // The SKU follows the name, or drops under it when the line is full.
                             FlowLayout(spacing: 6, lineSpacing: 2) {
-                                Text(item.name).font(NeemaFont.manrope(12, .medium)).foregroundColor(c.text)
+                                Text(item.name).font(NeemaFont.manrope(10, .medium)).foregroundColor(c.text)
                                 if let sku = item.sku, !sku.isEmpty {
-                                    Text(sku).font(NeemaFont.mono(10)).foregroundColor(c.textDim)
+                                    Text(sku).font(NeemaFont.mono(8)).foregroundColor(c.textDim)
                                 }
                             }
                             Spacer(minLength: 8)
@@ -180,11 +180,11 @@ struct OrderDetailView: View {
                                 // A line whose price this build can't read shows its
                                 // quantity alone, never a made-up "KES 0".
                                 if item.priceKnown {
-                                    Text(OrderUi.money(item.lineTotal, order.currency).unbroken).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).monospacedDigit()
+                                    Text(OrderUi.money(item.lineTotal, order.currency).unbroken).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).monospacedDigit()
                                     Text("\(OrderUi.money(item.effectiveUnit, order.currency).unbroken) × \(OrderUi.qtyText(item.effectiveQty))")
-                                        .font(NeemaFont.manrope(10)).foregroundColor(c.textDim).monospacedDigit()
+                                        .font(NeemaFont.manrope(8)).foregroundColor(c.textDim).monospacedDigit()
                                 } else {
-                                    Text("× \(OrderUi.qtyText(item.effectiveQty))").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).monospacedDigit()
+                                    Text("× \(OrderUi.qtyText(item.effectiveQty))").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).monospacedDigit()
                                 }
                             }
                         }
@@ -193,9 +193,9 @@ struct OrderDetailView: View {
                 // pt-2.5 mt-2 over a #cee6b2 rule
                 Hairline(color: c.bg4)
                 HStack {
-                    Text("Total").font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text)
+                    Text("Total").font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
                     Spacer()
-                    Text(OrderUi.money(order.amount, order.currency).unbroken).font(NeemaFont.manrope(16, .bold)).foregroundColor(c.gold2).monospacedDigit()
+                    Text(OrderUi.money(order.amount, order.currency).unbroken).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.gold2).monospacedDigit()
                 }
                 .padding(.top, 2)
             }
@@ -206,8 +206,8 @@ struct OrderDetailView: View {
     private func noteBox(_ note: String) -> some View {
         let amber = ToneLook.of(.amber)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("📝 NOTE").font(NeemaFont.manrope(10, .bold)).tracking(0.25).foregroundColor(c.isDark ? amber.dot : Palette.amber600)
-            Text(note).font(NeemaFont.manrope(12)).foregroundColor(c.isDark ? Palette.amber200 : Palette.amber800)
+            Text("📝 NOTE").font(NeemaFont.manrope(8, .bold)).tracking(0.25).foregroundColor(c.isDark ? amber.dot : Palette.amber600)
+            Text(note).font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? Palette.amber200 : Palette.amber800)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
