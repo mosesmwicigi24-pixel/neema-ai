@@ -142,12 +142,12 @@ fun DealsScreen(dash: DashboardViewModel) {
             ) {
                 item(key = "header", contentType = "header") {
                     Column(Modifier.padding(bottom = 16.dp)) {
-                        Text("Deals", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                        Text("Deals", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                         Text(
                             // Never loaded: no counts — "0 open · 0 won" would be a claim.
                             if (deals == null) "What Neema owns right now"
                             else "What Neema owns right now · ${open.size} open · $wonCount won",
-                            fontSize = 12.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp),
+                            fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                 }
@@ -167,16 +167,16 @@ fun DealsScreen(dash: DashboardViewModel) {
                     QueueSlice(first = true, last = rows.isEmpty()) {
                         Text(
                             "PLANNED ACTIONS — NEEMA'S NEXT MOVES",
-                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.275.sp, color = c.muted,
+                            fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.275.sp, color = c.muted,
                         )
                         Spacer(Modifier.height(8.dp))
                         when {
                             // The reason is in the banner / error state just below.
-                            pending == null && err != null -> Text("Couldn't load the queue.", fontSize = 12.sp, color = stone400())
-                            pending == null -> Text("Loading…", fontSize = 12.sp, color = stone400())
+                            pending == null && err != null -> Text("Couldn't load the queue.", fontSize = 10.sp, color = stone400())
+                            pending == null -> Text("Loading…", fontSize = 10.sp, color = stone400())
                             pending.isEmpty() -> Text(
                                 "Nothing queued. Promises made in chat (hers or the customer's) land here automatically.",
-                                fontSize = 12.sp, color = stone400(),
+                                fontSize = 10.sp, color = stone400(),
                             )
                         }
                     }
@@ -321,16 +321,16 @@ private fun ActionRow(
                     append(if (a.kind == "customer_promise") "their timeline" else "her promise")
                 }
             },
-            fontSize = 12.sp,
+            fontSize = 10.sp,
         )
         if (!a.reason.isNullOrBlank()) {
-            Text(a.reason, fontSize = 12.sp, color = if (c.isDark) c.textMid else Palette.Slate600,
+            Text(a.reason, fontSize = 10.sp, color = if (c.isDark) c.textMid else Palette.Slate600,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         if (!a.draft.isNullOrBlank()) {
             Text(
                 "“${a.draft}”",
-                fontSize = 11.sp, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                fontSize = 9.sp, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
                     .background(c.bg2).border(1.dp, if (c.isDark) c.hairline else Palette.Stone100, RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -352,7 +352,7 @@ private fun ActionRow(
                 CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = slate())
                 Text(
                     if (checking) "No answer yet — checking whether it went…" else "Working…",
-                    fontSize = 11.sp, color = slate(), modifier = Modifier.padding(start = 6.dp),
+                    fontSize = 9.sp, color = slate(), modifier = Modifier.padding(start = 6.dp),
                 )
             }
         }
@@ -416,7 +416,7 @@ private fun StageColumn(stage: Stage, col: List<Deal>, modifier: Modifier, card:
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             col.forEach { d -> key(d.id) { card(d) } }
             if (col.isEmpty()) {
-                Text("—", fontSize = 11.sp, color = if (c.isDark) c.border else Palette.Stone300, textAlign = TextAlign.Center,
+                Text("—", fontSize = 9.sp, color = if (c.isDark) c.border else Palette.Stone300, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
             }
         }
@@ -430,9 +430,9 @@ private fun StageHeader(stage: Stage, count: Int) {
     Row(Modifier.padding(horizontal = 4.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(stage.color))
         Spacer(Modifier.width(8.dp))
-        Text(stage.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text(stage.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         Spacer(Modifier.width(8.dp))
-        Text(count.toString(), fontSize = 10.sp, color = c.muted)
+        Text(count.toString(), fontSize = 8.sp, color = c.muted)
     }
 }
 
@@ -459,35 +459,35 @@ private fun DealCard(
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 d.customer.ifBlank { "Unknown" },
-                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text,
+                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textDecoration = if (canOpen) TextDecoration.Underline else null,
                 modifier = Modifier.weight(1f).clickable(enabled = canOpen, onClick = onOpen),
             )
             Spacer(Modifier.width(8.dp))
-            Text(liveAgo(d.updatedAt), fontSize = 10.sp, color = if (c.isDark) c.muted else Palette.Sage300)
+            Text(liveAgo(d.updatedAt), fontSize = 8.sp, color = if (c.isDark) c.muted else Palette.Sage300)
         }
         if (!d.title.isNullOrBlank()) {
-            Text(d.title, fontSize = 11.sp, color = if (c.isDark) c.textMid else Palette.Slate600,
+            Text(d.title, fontSize = 9.sp, color = if (c.isDark) c.textMid else Palette.Slate600,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
         if (!d.blocking.isNullOrBlank()) {
-            Text("⛔ ${d.blocking}", fontSize = 10.sp, color = if (c.isDark) Palette.Amber500 else Palette.Amber700,
+            Text("⛔ ${d.blocking}", fontSize = 8.sp, color = if (c.isDark) Palette.Amber500 else Palette.Amber700,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
         d.nextAction?.dueAt?.takeIf { it.isNotBlank() }?.let { due ->
             Text(
                 "→ ${if (d.nextAction.owner == "ai") "Neema" else "You"} · ${fmtDue(due)}",
-                fontSize = 10.sp, color = if (c.isDark) c.green else Palette.Moss600, modifier = Modifier.padding(top = 4.dp),
+                fontSize = 8.sp, color = if (c.isDark) c.green else Palette.Moss600, modifier = Modifier.padding(top = 4.dp),
             )
         }
         if (isEditing) {
             OutlinedTextField(
                 value = guidanceDraft, onValueChange = onGuidanceDraft,
-                placeholder = { Text("e.g. \"No discount on this one\"", fontSize = 11.sp) },
-                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                placeholder = { Text("e.g. \"No discount on this one\"", fontSize = 9.sp) },
+                textStyle = LocalTextStyle.current.copy(fontSize = 10.sp),
                 minLines = 2, maxLines = 5,
-                supportingText = { Text("${guidanceDraft.length}/400", fontSize = 10.sp) },
+                supportingText = { Text("${guidanceDraft.length}/400", fontSize = 8.sp) },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             if (guidanceError != null) InlineError(guidanceError, Modifier.padding(top = 4.dp))
@@ -499,7 +499,7 @@ private fun DealCard(
         } else {
             // The web shows the guidance as a hover title; on a phone it is printed.
             if (!d.guidance.isNullOrBlank()) {
-                Text("📌 ${d.guidance}", fontSize = 10.sp, fontStyle = FontStyle.Italic, color = c.textMid,
+                Text("📌 ${d.guidance}", fontSize = 8.sp, fontStyle = FontStyle.Italic, color = c.textMid,
                     maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             }
             // A flow, not a row: a narrow column wraps Lost instead of crushing it.
@@ -548,10 +548,10 @@ internal fun DraftDialogCard(
     val c = Neema.colors
     Surface(shape = RoundedCornerShape(24.dp), color = c.bg2, shadowElevation = 6.dp) {
         Column(Modifier.padding(24.dp)) {
-            Text("Edit before sending", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text("Edit before sending", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             Spacer(Modifier.height(12.dp))
             if (!action.reason.isNullOrBlank()) {
-                Text(action.reason, fontSize = 12.sp, color = c.muted, modifier = Modifier.padding(bottom = 8.dp))
+                Text(action.reason, fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(bottom = 8.dp))
             }
             OutlinedTextField(
                 value = text, onValueChange = onText, enabled = !busy,

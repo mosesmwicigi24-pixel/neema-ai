@@ -180,13 +180,15 @@ struct LeadsBody: View {
 
     private func headerText(board: LeadBoard, unknown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Leads Pipeline").font(NeemaFont.manrope(20, .bold)).tracking(-0.5).foregroundColor(c.text)
-            Text(subtitle(board: board, unknown: unknown)).font(NeemaFont.manrope(14)).foregroundColor(c.textDim).monospacedDigit()
+            Text("Leads Pipeline").font(NeemaFont.manrope(18, .bold)).tracking(-0.5).foregroundColor(c.text)
+            Text(subtitle(board: board, unknown: unknown)).font(NeemaFont.manrope(12)).foregroundColor(c.textDim).monospacedDigit()
         }
     }
 
     private func subtitle(board: LeadBoard, unknown: Bool) -> String {
         if unknown { return ui.loadError != nil ? "Not loaded" : "Loading…" }
+        // Without order access the server sends no money: no sums (#441).
+        guard board.moneyVisible else { return "\(ui.leads.count) leads" }
         return "\(ui.leads.count) leads · Pipeline \(leadMoney(board.pipelineValue)) · Won \(leadMoney(board.wonValue))"
     }
 
@@ -328,7 +330,7 @@ private struct StagePill: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let l = look { Circle().fill(l.dot).frame(width: 6, height: 6) }
-                Text(label).font(NeemaFont.manrope(12, .medium)).foregroundColor(fg).monospacedDigit().lineLimit(1)
+                Text(label).font(NeemaFont.manrope(10, .medium)).foregroundColor(fg).monospacedDigit().lineLimit(1)
             }
             .padding(.horizontal, 12).padding(.vertical, 2)
             .frame(minHeight: 28)
@@ -364,7 +366,7 @@ struct LeadStageColumn: View {
             header.padding(.bottom, 8)
             ScrollView(showsIndicators: false) {
                 if leads.isEmpty {
-                    Text("No leads").font(NeemaFont.manrope(12)).foregroundColor(c.border2)
+                    Text("No leads").font(NeemaFont.manrope(10)).foregroundColor(c.border2)
                         .frame(maxWidth: .infinity).padding(.vertical, 32)
                 } else {
                     LazyVStack(spacing: 8) {
@@ -384,12 +386,12 @@ struct LeadStageColumn: View {
     private var header: some View {
         HStack(spacing: 6) {
             Circle().fill(look.dot).frame(width: 8, height: 8)
-            Text(stage.label).font(NeemaFont.manrope(12, .bold)).foregroundColor(look.textC(c.isDark)).lineLimit(1)
+            Text(stage.label).font(NeemaFont.manrope(10, .bold)).foregroundColor(look.textC(c.isDark)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 0) {
-                Text(String(leads.count)).font(NeemaFont.manrope(12, .bold)).foregroundColor(look.textC(c.isDark)).monospacedDigit()
+                Text(String(leads.count)).font(NeemaFont.manrope(10, .bold)).foregroundColor(look.textC(c.isDark)).monospacedDigit()
                 if value > 0 {
-                    Text(leadMoney(value)).font(NeemaFont.manrope(10)).foregroundColor(look.textC(c.isDark).opacity(0.7)).monospacedDigit().lineLimit(1)
+                    Text(leadMoney(value)).font(NeemaFont.manrope(8)).foregroundColor(look.textC(c.isDark).opacity(0.7)).monospacedDigit().lineLimit(1)
                 }
             }
         }
@@ -433,14 +435,14 @@ struct LeadCard: View {
                 AvatarView(name: Fmt.displayName(lead.name, lead.handle), size: 32)
                 VStack(alignment: .leading, spacing: 0) {
                     if hasName {
-                        Text(lead.name ?? "").font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).lineLimit(1)
+                        Text(lead.name ?? "").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).lineLimit(1)
                     } else {
-                        Text("Unknown").font(NeemaFont.manrope(12)).italic().foregroundColor(c.isDark ? c.muted : Palette.stone400)
+                        Text("Unknown").font(NeemaFont.manrope(10)).italic().foregroundColor(c.isDark ? c.muted : Palette.stone400)
                     }
-                    Text(Fmt.formatPhone(lead.handle)).font(NeemaFont.mono(10)).foregroundColor(c.textDim).lineLimit(1)
+                    Text(Fmt.formatPhone(lead.handle)).font(NeemaFont.mono(8)).foregroundColor(c.textDim).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(lead.leadScore)/100").font(NeemaFont.manrope(10, .bold)).foregroundColor(c.textDim).monospacedDigit().lineLimit(1)
+                Text("\(lead.leadScore)/100").font(NeemaFont.manrope(8, .bold)).foregroundColor(c.textDim).monospacedDigit().lineLimit(1)
             }
             // Score bar
             GeometryReader { g in
@@ -454,15 +456,15 @@ struct LeadCard: View {
             HStack(spacing: 4) {
                 ForEach(Array(lead.channels.prefix(3).enumerated()), id: \.offset) { _, ch in LeadChannelIcon(channel: ch) }
                 Spacer(minLength: 0)
-                if lead.totalSpent > 0 {
-                    Text(leadMoney(lead.totalSpent)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2).monospacedDigit().lineLimit(1)
+                if let spent = lead.totalSpent, spent > 0 {
+                    Text(leadMoney(spent)).font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.gold2).monospacedDigit().lineLimit(1)
                 }
             }
             .padding(.top, 8)
             if !lead.tags.isEmpty {
                 FlowLayout(spacing: 4, lineSpacing: 4) {
                     ForEach(Array(lead.tags.prefix(3).enumerated()), id: \.offset) { _, tag in
-                        Text(tag).font(NeemaFont.manrope(9)).foregroundColor(c.gold2)
+                        Text(tag).font(NeemaFont.manrope(8)).foregroundColor(c.gold2)
                             .padding(.horizontal, 4).padding(.vertical, 2)
                             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(c.bg3))
                     }
@@ -470,7 +472,7 @@ struct LeadCard: View {
                 .padding(.top, 6)
             }
             if let seen = lead.lastSeenAt, !seen.isEmpty {
-                Text(Fmt.timeAgo(seen, now: now)).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 6)
+                Text(Fmt.timeAgo(seen, now: now)).font(NeemaFont.manrope(8)).foregroundColor(c.textDim).padding(.top, 6)
             }
             // Stage moves. Hover-only on the web; always shown on a touch screen.
             if prev != nil || next != nil {
@@ -508,7 +510,7 @@ private struct MoveButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(label).font(NeemaFont.manrope(11)).foregroundColor(fg.opacity(enabled ? 1 : 0.45)).lineLimit(1)
+            Text(label).font(NeemaFont.manrope(9)).foregroundColor(fg.opacity(enabled ? 1 : 0.45)).lineLimit(1)
                 .padding(.horizontal, 4).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(bg))

@@ -91,24 +91,21 @@ fun iconFor(v: ViewId): ImageVector = when (v) {
 }
 
 /**
- * The amber chat-bubble mark. The sidebar's is 32dp with 10dp corners and an
- * amber glow; the mobile header's (MobileNav.tsx) is 28dp, 8dp corners, flat.
+ * The Neema Agentic mark: the sidebar's is 32dp with 10dp corners, the
+ * mobile header's (MobileNav.tsx) 28dp with 8dp corners.
  */
 @Composable
-fun NeemaLogo(size: Dp = 32.dp, corner: Dp = 10.dp, glow: Boolean = true) {
-    val shape = RoundedCornerShape(corner)
-    Box(
-        Modifier.size(size)
-            .then(if (glow) Modifier.shadow(6.dp, shape, ambientColor = Brand.Amber, spotColor = Brand.Amber) else Modifier)
-            .clip(shape).background(Brand.Amber),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(WebIcons.Logo, null, tint = Color.White, modifier = Modifier.size(size * 0.5f))
-    }
+fun NeemaLogo(size: Dp = 32.dp, corner: Dp = 10.dp, @Suppress("UNUSED_PARAMETER") glow: Boolean = true) {
+    // The Neema Agentic mark (public/neema-agentic-icon.png, #452).
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(ke.co.bethanyhouse.neema.R.drawable.neema_agentic_icon), null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.size(size).clip(RoundedCornerShape(corner)),
+    )
 }
 
 /**
- * components/ui/Sidebar.tsx: navy rail, "Neema AI · Admin Portal", the bell,
+ * components/ui/Sidebar.tsx: navy rail, "Neema Agentic · Admin Portal", the bell,
  * amber active pill with badges, and the account menu in the footer.
  * [collapsed] shows the 60dp icon rail; [onToggleCollapse] null hides the toggle
  * (the phone drawer is always expanded). Sizes are the web's, in dp.
@@ -174,9 +171,9 @@ fun NeemaSidebar(
                 NeemaLogo()
                 Column(Modifier.weight(1f).padding(start = 6.dp)) {
                     // The wordmark is a logo: it grows with the font size only to 130%.
-                    val mark = 13.sp.scaledAtMost(1.3f)
-                    val tag = 10.sp.scaledAtMost(1.3f)
-                    Text("Neema AI", color = Brand.TextLight, fontWeight = FontWeight.SemiBold, fontSize = mark, lineHeight = mark * 1.25f, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val mark = 11.sp.scaledAtMost(1.3f)
+                    val tag = 8.sp.scaledAtMost(1.3f)
+                    Text("Neema Agentic", color = Brand.TextLight, fontWeight = FontWeight.SemiBold, fontSize = mark, lineHeight = mark * 1.25f, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // Like the web's (no overflow: hidden), the tag may run into the bell's empty margin rather than be cut.
                     Text("ADMIN PORTAL", color = Brand.TextMuted, fontWeight = FontWeight.Medium, fontSize = tag, lineHeight = tag * 1.4f, letterSpacing = 0.8.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.padding(top = 2.dp))
                 }
@@ -252,11 +249,11 @@ fun NeemaSidebar(
                 }
                 if (!collapsed) {
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text(userName.ifBlank { "—" }, color = Brand.TextLight, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(userName.ifBlank { "—" }, color = Brand.TextLight, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         // text-transform: capitalize — each word's first letter.
                         Text(
                             userRole.ifBlank { userEmail }.ifBlank { "—" }.split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } },
-                            color = Brand.TextMuted, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = Brand.TextMuted, fontSize = 8.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 1.dp),
                         )
                     }
@@ -295,7 +292,7 @@ private fun SidebarItem(item: NavItem, active: Boolean, collapsed: Boolean, onCl
             if (!collapsed) {
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    item.id.label, color = fg, fontSize = 13.sp,
+                    item.id.label, color = fg, fontSize = 11.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -319,7 +316,7 @@ private fun SidebarItem(item: NavItem, active: Boolean, collapsed: Boolean, onCl
 fun AmberBadge(n: Int, onActive: Boolean = false, small: Boolean = false, onNavy: Boolean = false, bottomNav: Boolean = false) {
     val min = if (small || bottomNav) 14.dp else 18.dp
     val onPill = onNavy || onActive
-    val size = (if (bottomNav) 9.sp else if (small) 8.sp else 10.sp).scaledAtMost(1.3f)
+    val size = (if (bottomNav) 8.sp else if (small) 8.sp else 8.sp).scaledAtMost(1.3f)
     Box(
         Modifier.defaultMinSize(minWidth = min, minHeight = min)
             .clip(RoundedCornerShape(50))
@@ -358,7 +355,7 @@ private fun BellButton(count: Int, open: Boolean, compact: Boolean, onClick: () 
             Icon(WebIcons.Bell, null, tint = if (open) Palette.Moss700 else Palette.Sage400, modifier = Modifier.size(16.dp))
         }
         if (count > 0) {
-            val size = 9.sp.scaledAtMost(1.2f)
+            val size = 8.sp.scaledAtMost(1.2f)
             Box(
                 Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp)
                     .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp).clip(RoundedCornerShape(50))
@@ -397,10 +394,10 @@ private fun AccountCard(
                 Avatar(name.ifBlank { "User" }, avatarUrl, size = 40.dp)
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(name.ifBlank { "—" }, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(email.ifBlank { "—" }, fontSize = 11.sp, lineHeight = 15.sp, color = Palette.Sage500, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(name.ifBlank { "—" }, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(email.ifBlank { "—" }, fontSize = 9.sp, lineHeight = 13.sp, color = Palette.Sage500, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 Text(
-                    role.uppercase(), fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.72.sp, color = Brand.Moss,
+                    role.uppercase(), fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.72.sp, color = Brand.Moss,
                     modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(Palette.Moss50)
                         .border(1.dp, Palette.Moss200, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
                 )
@@ -419,7 +416,7 @@ private fun AccountCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(if (dark) WebIcons.Sun else WebIcons.Moon, null, tint = Palette.Pewter600, modifier = Modifier.size(14.dp))
-            Text(if (dark) "Light mode" else "Dark mode", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.Pewter700, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            Text(if (dark) "Light mode" else "Dark mode", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = Palette.Pewter700, modifier = Modifier.weight(1f).padding(start = 8.dp))
             ThemePill(dark)
         }
         HorizontalDivider(color = hairline)
@@ -452,7 +449,7 @@ private fun MenuRow(icon: ImageVector, label: String, danger: Boolean = false, o
         // red-600 for the destructive row: the web's red-500 is 3.8:1 on white.
         val c = if (danger) Palette.Red600 else Palette.Pewter700
         Icon(icon, null, tint = if (danger) c else Palette.Pewter600, modifier = Modifier.size(14.dp).alpha(if (danger) 1f else 0.65f))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c, modifier = Modifier.padding(start = 10.dp))
+        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c, modifier = Modifier.padding(start = 10.dp))
     }
 }
 

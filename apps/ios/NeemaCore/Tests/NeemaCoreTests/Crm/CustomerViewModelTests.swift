@@ -41,7 +41,9 @@ final class CustomerViewModelTests: CustomerTestCase {
         XCTAssertEqual(p.name, "Fr. Peter Kamau")
         XCTAssertEqual(p.waId, PETER)
         XCTAssertEqual(p.phone, PETER)
-        XCTAssertEqual(p.leadStage, "new")
+        // The thread row's stage, never a reset to New (#407: `conversation.lead_stage || "new"`).
+        XCTAssertEqual(p.leadStage, CustomerFixtures.conversation("c1").leadStage ?? "new")
+        XCTAssertEqual(p.leadStage, "proposal")
         XCTAssertEqual(p.leadScore, 0)
         XCTAssertEqual(p.channels.count, 1)
         XCTAssertEqual(p.channels[0].channel, "whatsapp")

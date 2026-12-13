@@ -57,14 +57,14 @@ class LeadsContractTest {
         assertEquals(8, leads.size)
         val u1 = leads.first()
         assertEquals(86, u1.leadScore)
-        assertEquals(24500.0, u1.totalSpent, 0.0)
+        assertEquals(24500.0, u1.totalSpent!!, 0.0)
         assertEquals("regular", u1.tier)
         assertEquals(12.0, u1.buyingRhythm!!.daysSinceLast!!, 0.0)
         assertEquals(30.5, u1.buyingRhythm!!.avgIntervalDays!!, 0.0)
         assertNotNull(Fmt.millis(u1.lastSeenAt))
         // No orders: Python's sum([]) is the int 0, and the rhythm is all nulls.
         val u2 = leads.first { it.id == "u2" }
-        assertEquals(0.0, u2.totalSpent, 0.0)
+        assertEquals(0.0, u2.totalSpent!!, 0.0)
         assertEquals("prospect", u2.tier)
         assertNull(u2.buyingRhythm!!.daysSinceLast); assertNull(u2.buyingRhythm!!.cadenceLabel)
         // An Instagram handle is no phone: phone is null, the handle is the wa_id.
@@ -88,7 +88,7 @@ class LeadsContractTest {
         val l = decode("""[{"id":"0c7d0a3e-1d2b-4c5e-8f90-a1b2c3d4e5f6","wa_id":"254700000001","lead_stage":"new",
             "lead_score":42.0,"total_spent":"18000.50","total_orders":1}]""").single()
         assertEquals(42, l.leadScore)
-        assertEquals(18000.5, l.totalSpent, 0.0)
+        assertEquals(18000.5, l.totalSpent!!, 0.0)
         assertNull(l.buyingRhythm); assertNull(l.tier); assertNull(l.name); assertNull(l.notes)
         assertEquals(emptyList<String>(), l.tags); assertEquals(emptyList<String>(), l.channels)
     }

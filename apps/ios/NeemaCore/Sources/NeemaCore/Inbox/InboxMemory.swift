@@ -19,6 +19,10 @@ public struct InboxMemory: Codable, Equatable, Sendable {
     public var search: String = ""
     public var q: String = ""
     public var showFilters: Bool = false
+    /// The Sunrise handler filter (server `owner`), work queue and open payment desk.
+    public var owner: String = "all"
+    public var queue: String = "all"
+    public var desk: String = ""
     /// Each person's composer, by composer key (the open one included).
     public var composers: [String: SavedComposer] = [:]
     public var txMode: [String: Bool] = [:]
@@ -31,10 +35,10 @@ public struct InboxMemory: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public var filters: InboxQuery { InboxQuery(tab: tab, channel: channel, mode: mode, tag: tag, q: q) }
+    public var filters: InboxQuery { InboxQuery(tab: tab, channel: channel, mode: mode, tag: tag, q: q, owner: owner, queue: queue) }
     public var isEmpty: Bool { self == InboxMemory() }
 
-    enum K: String, CodingKey { case activeId, threadOpen, tab, channel, mode, tag, search, q, showFilters, composers, txMode, notes, dialog, outbox }
+    enum K: String, CodingKey { case activeId, threadOpen, tab, channel, mode, tag, search, q, showFilters, owner, queue, desk, composers, txMode, notes, dialog, outbox }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -47,6 +51,9 @@ public struct InboxMemory: Codable, Equatable, Sendable {
         search = try c.decodeIfPresent(String.self, forKey: .search) ?? ""
         q = try c.decodeIfPresent(String.self, forKey: .q) ?? ""
         showFilters = try c.decodeIfPresent(Bool.self, forKey: .showFilters) ?? false
+        owner = try c.decodeIfPresent(String.self, forKey: .owner) ?? "all"
+        queue = try c.decodeIfPresent(String.self, forKey: .queue) ?? "all"
+        desk = try c.decodeIfPresent(String.self, forKey: .desk) ?? ""
         composers = try c.decodeIfPresent([String: SavedComposer].self, forKey: .composers) ?? [:]
         txMode = try c.decodeIfPresent([String: Bool].self, forKey: .txMode) ?? [:]
         notes = try c.decodeIfPresent([String: String].self, forKey: .notes) ?? [:]

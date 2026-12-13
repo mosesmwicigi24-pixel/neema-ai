@@ -3,24 +3,6 @@ import NeemaCore
 
 // ═══════════════════════════ Thread pane ═══════════════════════════
 
-/// The thread's header actions (web `<Btn>`s): one state-changing action stays pinned beside the badges on a phone.
-struct HeaderAction: Identifiable {
-    let id: String
-    let label: String
-    let emoji: String
-    var busyKey: String? = nil
-    /// The web Btn variant: primary (amber) vs secondary.
-    var primary: Bool = false
-    /// Phone: the one state-changing action kept one tap away beside the badges.
-    var pin: Bool
-    var danger: Bool = false
-    let action: () -> Void
-
-    init(_ id: String, _ label: String, _ emoji: String, busyKey: String? = nil, primary: Bool = false, pin: Bool? = nil, danger: Bool = false, action: @escaping () -> Void) {
-        self.id = id; self.label = label; self.emoji = emoji; self.busyKey = busyKey; self.primary = primary; self.pin = pin ?? primary; self.danger = danger; self.action = action
-    }
-}
-
 /// What the message rows can ask of the screen.
 struct ThreadCallbacks {
     let onView: (Viewer) -> Void
@@ -34,6 +16,10 @@ struct ThreadCallbacks {
     let onEditFailed: (String) -> Void
     /// A call card's "Use as reply": the AI's follow-up into the composer (never sent by itself).
     let onUseAsReply: (String) -> Void
+    /// A comment card whose stored picture expired (or never came): the post's picture now.
+    var fetchPostMedia: (String, String?) async -> PostMedia? = { _, _ in nil }
+    /// A private reply's "Open Messenger thread".
+    var onOpenMessenger: (String) -> Void = { _ in }
 }
 
 struct ThreadPaneView: View {
@@ -53,31 +39,40 @@ struct ThreadPaneView: View {
     let onInvite: () -> Void
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
+    @Environment(\.openURL) private var openURL
+    @State private var glance: GlanceState = .idle
+    @State private var glanceRetry = 0
 
     private var vm: InboxViewModel { model.vm }
 
-    /// The header's buttons for what this agent may do with the thread (a plain function: a view builder can't hold statements).
-    private func headerActions(_ can: ThreadControls, inline: Bool) -> [HeaderAction] {
-        var actions: [HeaderAction] = []
-        if can.intercept { actions.append(HeaderAction("intercept", "Intercept", "⚡", busyKey: "intercept", primary: true) { vm.intercept(conv.id) }) }
-        if can.pickUp { actions.append(HeaderAction("pickup", "Pick up", "🙋", busyKey: "intercept", primary: true) { vm.intercept(conv.id) }) }
-        if can.release { actions.append(HeaderAction("release", "Release", "↩", busyKey: "release", pin: !actions.contains { $0.pin }) { vm.release(conv.id) }) }
-        if can.pause { actions.append(HeaderAction("pause", "Pause", "⏸", busyKey: "pause") { vm.pause(conv.id) }) }
-        if can.resume { actions.append(HeaderAction("resume", "Resume", "▶", busyKey: "release", primary: true, pin: !actions.contains { $0.pin }) { vm.release(conv.id) }) }
-        if can.transfer { actions.append(HeaderAction("transfer", inline ? "" : "Transfer", "⇄") { vm.showTransfer(true) }) }
-        if can.note { actions.append(HeaderAction("note", inline ? "" : "Add note", "📝") { vm.showNote(true) }) }
-        if can.clearHistory { actions.append(HeaderAction("clear", inline ? "" : "Clear history", "🗑️", danger: true) { vm.showClear(true) }) }
-        return actions
+    /// The header's three buttons (web #458): Note, then the one hand-off control.
+    private func headerControls(_ can: ThreadControls) -> [HeaderControl] {
+        var out: [HeaderControl] = []
+        if can.note { out.append(HeaderControl(label: "Note", tone: .note, busyKey: nil) { vm.showNote(true) }) }
+        if can.intercept { out.append(HeaderControl(label: "Intercept", tone: .intercept, busyKey: "intercept") { vm.intercept(conv.id) }) }
+        if can.release { out.append(HeaderControl(label: "Release", tone: .release, busyKey: "release") { vm.release(conv.id) }) }
+        return out
     }
 
-    /// Shortcuts to the customer panel's Ask Neema / Answer-via-Neema boxes and
-    /// Invite button (CustomerSidebar.tsx), which the web shows to everyone.
-    private func menuItems(invite: Bool) -> [(String, () -> Void)] {
-        var menu: [(String, () -> Void)] = []
-        menu.append(("🔎 Ask Neema", onAsk))
-        menu.append(("💬 Neema delivers a team answer", onAnswer))
-        if invite { menu.append(("🟢 Invite to WhatsApp", onInvite)) }
-        if let a = onActivity { menu.append(("🕘 Activity log", a)) }
+    /// More: the actions used least (ConversationsView.tsx's thread menu, in its order).
+    private func menuItems(_ can: ThreadControls, invite: Bool) -> [HeaderMenuItem] {
+        var menu: [HeaderMenuItem] = []
+        if conv.channel != "whatsapp" {
+            let label = conv.channel == "facebook" ? "Open the comment on Facebook" : conv.channel == "instagram" ? "Open on Instagram" : "Open in the Page inbox"
+            menu.append(HeaderMenuItem(label: label, systemImage: "arrow.up.right.square") { vm.openOnPlatform(conv.id) { openURL($0) } })
+        }
+        if let p = onProfile { menu.append(HeaderMenuItem(label: "Profile", systemImage: "person", action: p)) }
+        if can.pause { menu.append(HeaderMenuItem(label: "Pause", systemImage: "pause", changesState: true) { vm.pause(conv.id) }) }
+        if can.resume { menu.append(HeaderMenuItem(label: "Resume", systemImage: "play", changesState: true) { vm.release(conv.id) }) }
+        if can.pickUp { menu.append(HeaderMenuItem(label: "Pick up", systemImage: "hand.raised", changesState: true) { vm.intercept(conv.id) }) }
+        if can.transfer { menu.append(HeaderMenuItem(label: "Hand to a colleague", systemImage: "person.2") { vm.showTransfer(true) }) }
+        if can.note { menu.append(HeaderMenuItem(label: "Add internal note", systemImage: "note.text") { vm.showNote(true) }) }
+        // Shortcuts to the customer panel's Ask Neema / Answer-via-Neema boxes and Invite button.
+        menu.append(HeaderMenuItem(label: "Ask Neema", systemImage: "sparkles", action: onAsk))
+        if perms.canHandle { menu.append(HeaderMenuItem(label: "Neema team answer", systemImage: "bubble.left", action: onAnswer)) }
+        if invite { menu.append(HeaderMenuItem(label: "Invite to WhatsApp", systemImage: "plus.bubble", action: onInvite)) }
+        if let a = onActivity { menu.append(HeaderMenuItem(label: "Activity log", systemImage: "clock.arrow.circlepath", action: a)) }
+        if can.clearHistory { menu.append(HeaderMenuItem(label: "Clear history", danger: true) { vm.showClear(true) }) }
         return menu
     }
 
@@ -85,8 +80,7 @@ struct ThreadPaneView: View {
         let thread = model.thread
         let composer = model.composer
         let can = threadControls(conv, perms)
-        let inline = wide && roomyHeader
-        let actions = headerActions(can, inline: inline)
+        let controls = headerControls(can)
         let siblings: [Conversation] = conv.personId == nil ? [conv] :
             model.inbox.cache.values.filter { $0.personId == conv.personId }
                 .sorted { a, b in (Inbox.CHAN_ORDER.firstIndex(of: a.channel) ?? 99) < (Inbox.CHAN_ORDER.firstIndex(of: b.channel) ?? 99) }
@@ -96,7 +90,11 @@ struct ThreadPaneView: View {
         // CustomerSidebar's rule: the invite exists only for a person with a real
         // 7–15-digit phone on their profile and no WhatsApp thread yet.
         let invitePhone = Inbox.inviteTarget(thread.reach, conv.id)
-        let menu = menuItems(invite: invitePhone != nil)
+        let menu = menuItems(can, invite: invitePhone != nil)
+        // A linked channel may hold the only saved lead stage (never another customer's).
+        let identity = ThreadFacts.withLeadStage(conv, rows: Array(model.inbox.cache.values))
+        // The lead score and verified purchases — for those who may see payments.
+        let seePayments = app.currentAgent.map { Perms.hasAll($0, [Perms.VIEW_CONVERSATIONS, Perms.VIEW_ORDERS]) } ?? false
         let callbacks = ThreadCallbacks(
             onView: onView,
             onRecover: { id, done in vm.recoverMedia(id, onDone: done) },
@@ -106,25 +104,43 @@ struct ThreadPaneView: View {
             onLoadOlder: { vm.loadOlder() },
             onRetrySend: { vm.retrySend($0) },
             onEditFailed: { vm.editFailed($0) },
-            onUseAsReply: { vm.useAsReply($0) }
+            onUseAsReply: { vm.useAsReply($0) },
+            fetchPostMedia: { postId, ch in await vm.postMedia(postId, channel: ch) },
+            onOpenMessenger: { vm.openMessenger($0) }
         )
 
         GeometryReader { g in
             VStack(spacing: 0) {
                 ThreadHeader(
-                    conv: conv, siblings: siblings, convBusy: thread.busyFor(conv.id), wide: wide, roomy: roomyHeader,
-                    actions: actions, menu: menu,
+                    conv: identity, siblings: siblings, me: perms.me, convBusy: thread.busyFor(conv.id), wide: wide,
+                    controls: controls, menu: menu,
                     // Regular agents see who holds it; admins never see the lock.
-                    locked: can.locked ? (conv.assignedAgentName?.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? "Locked") : nil,
+                    locked: can.locked,
                     showBack: !wide, onBack: { vm.closeThread() },
                     // A shortcut to the customer panel's Call button, which the web shows to
                     // every signed-in agent (CustomerSidebar.tsx) — so no role gate here either.
                     canCall: conv.channel == "whatsapp" && !digits.isEmpty,
                     onCall: { vm.call(waId: digits, name: conv.name) },
                     onProfile: onProfile,
-                    onSwitch: { vm.select($0.id) }
+                    onSwitch: { vm.select($0.id) },
+                    glance: glance, onRetryGlance: { glanceRetry += 1 }
                 )
+                // Read 250 ms after the thread opens: quick scrolling never reads the Hub per chat.
+                .task(id: "\(conv.id)|\(seePayments)|\(glanceRetry)") {
+                    glance = .idle
+                    guard seePayments else { return }
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    if Task.isCancelled { return }
+                    do {
+                        let got = try await vm.glance(conv.id)
+                        if !Task.isCancelled { glance = got.map { GlanceState.ready($0) } ?? GlanceState.idle }
+                    } catch {
+                        if !Task.isCancelled { glance = .failed }
+                    }
+                }
                 Hairline(color: hairline(c))
+                // Read-only Hub payment evidence for this chat (#439/#446): a report or a confirmed order.
+                ThreadPaymentsView(conversation: conv)
                 ThreadMessagesView(
                     convId: conv.id, channel: conv.channel,
                     messages: thread.messages[conv.id] ?? [],
@@ -145,9 +161,9 @@ struct ThreadPaneView: View {
                 } else if can.locked {
                     Hairline(color: hairline(c))
                     HStack(spacing: 8) {
-                        Text("🔒").font(.system(size: 16))
+                        Text("🔒").font(.system(size: 14))
                         (Text("Handled by ") + Text(conv.assignedAgentName ?? "another agent").bold().foregroundColor(c.isDark ? Palette.mossNight : Palette.moss600) + Text(" — ask them to release or transfer it to you"))
-                            .font(NeemaFont.manrope(12)).foregroundColor(Palette.sage400)
+                            .font(NeemaFont.manrope(10)).foregroundColor(Palette.sage400)
                     }
                     .frame(maxWidth: .infinity).padding(16)
                     .background(c.isDark ? c.bg2 : Palette.sageBanner)
@@ -155,130 +171,6 @@ struct ThreadPaneView: View {
             }
         }
         .background(c.isDark ? c.bg : Palette.mist)
-    }
-}
-
-// ═══════════════════════════ Header ═══════════════════════════
-
-struct ThreadHeader: View {
-    let conv: Conversation
-    let siblings: [Conversation]
-    let convBusy: String
-    let wide: Bool
-    /// Beside other panes with room to spare: every action inline (icon-only ones in the top row).
-    let roomy: Bool
-    let actions: [HeaderAction]
-    let menu: [(String, () -> Void)]
-    let locked: String?
-    let showBack: Bool
-    let onBack: () -> Void
-    let canCall: Bool
-    let onCall: () -> Void
-    let onProfile: (() -> Void)?
-    let onSwitch: (Conversation) -> Void
-    @Environment(\.neema) private var c
-
-    var body: some View {
-        let name = Inbox.inboxName(conv)
-        let inline = wide && roomy
-        let items: [(String, () -> Void)] = (inline ? [] : actions.filter { !$0.pin }.map { a in ("\(a.emoji) \(a.label)", a.action) }) + menu
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 0) {
-                if showBack {
-                    Button(action: onBack) { Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundColor(c.muted).frame(width: 44, height: 44) }
-                        .accessibilityLabel("Back")
-                } else {
-                    Spacer().frame(width: 8)
-                }
-                AvatarView(name: name, url: conv.avatarUrl, size: 32)
-                Spacer().frame(width: 10)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).lineLimit(1)
-                    // A Meta thread has no wa_id (its key is a PSID): no empty second line under the name.
-                    let h = Inbox.inboxHandle(conv)
-                    if !h.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text(h).font(Inbox.isWebVisitor(conv.waId) ? NeemaFont.manrope(12) : NeemaFont.mono(12)).foregroundColor(Palette.sage300).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 4)
-                // A roomy tablet thread: the icon-only actions (transfer, note, clear)
-                // sit up here with the call and profile buttons, so the badge row
-                // below never wraps into a second line of buttons.
-                if inline {
-                    ForEach(actions.filter { $0.label.isEmpty }) { a in HeaderButton(action: a, convBusy: convBusy).padding(.horizontal, 2) }
-                }
-                if canCall {
-                    Button(action: onCall) { Image(systemName: "phone.fill").font(.system(size: 17)).foregroundColor(ChannelColors.whatsApp).frame(width: 44, height: 44) }
-                        .accessibilityLabel("Call on WhatsApp")
-                }
-                if let p = onProfile {
-                    Button(action: p) { Image(systemName: "person.fill").font(.system(size: 17)).foregroundColor(Palette.moss700).frame(width: 44, height: 44) }
-                        .accessibilityLabel("View customer profile")
-                }
-                if !items.isEmpty {
-                    Menu {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                            Button(item.0, action: item.1)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(c.muted).frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("More")
-                }
-            }
-            HStack(alignment: .center, spacing: 8) {
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    InterceptBadge(mode: conv.interceptMode)
-                    // The web shows "→ agent" only on large screens (hidden lg:block).
-                    if wide, conv.assignedAgentId != nil, let n = conv.assignedAgentName {
-                        Text("→ \(n)").font(NeemaFont.manrope(12)).foregroundColor(Palette.sage300)
-                    }
-                    if let l = locked {
-                        Text("🔒 \(l)").font(NeemaFont.manrope(12)).foregroundColor(c.isDark ? c.muted : Palette.stone400)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(c.isDark ? c.bg3 : Palette.stone100))
-                    }
-                    // The same person on other channels: one tap switches the thread.
-                    if siblings.count > 1 {
-                        ForEach(siblings) { s in
-                            let open = s.id == conv.id
-                            ChannelCodeChip(channel: s.channel, open: open)
-                                .contentShape(Rectangle())
-                                .onTapGesture { if !open { onSwitch(s) } }
-                                .accessibilityLabel("Open the \(channelStyle(s.channel).label) thread")
-                        }
-                    }
-                    if inline {
-                        ForEach(actions.filter { !$0.label.isEmpty }) { a in HeaderButton(action: a, convBusy: convBusy) }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Phone / a narrow thread: the one state-changing action stays one tap away, beside the badges.
-                if !inline, let a = actions.first(where: { $0.pin }) {
-                    HeaderButton(action: a, convBusy: convBusy)
-                }
-            }
-            .padding(.leading, 8)
-        }
-        .padding(.horizontal, 8).padding(.vertical, 8)
-        .background(c.bg2)
-    }
-}
-
-private struct HeaderButton: View {
-    let action: HeaderAction
-    let convBusy: String
-    var body: some View {
-        WebBtn(
-            label: action.label.isEmpty ? nil : action.label,
-            variant: action.primary ? .primary : action.danger ? .danger : .secondary,
-            lead: action.emoji,
-            // Exactly-once: while one control is in flight every control that changes state waits.
-            enabled: action.busyKey == nil || convBusy.isEmpty,
-            busy: action.busyKey != nil && convBusy == action.busyKey,
-            action: action.action
-        )
-        .accessibilityLabel(action.label.isEmpty ? action.id : action.label)
     }
 }
 
@@ -311,24 +203,26 @@ struct ThreadMessagesView: View {
     var body: some View {
         let sorted = ThreadRows.sort(messages)
         let rows = ThreadRows.build(sorted, unreadSnap: unreadSnap)
+        // A private reply shows once: under our public reply when loaded, else under the comment.
+        let replyAnchors = ThreadFacts.privateReplyAnchors(sorted)
         ZStack(alignment: .top) {
             (c.isDark ? c.bg : Palette.mist).ignoresSafeArea(edges: .bottom)
             if loading && messages.isEmpty {
                 ProgressView().tint(c.gold).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if error && messages.isEmpty {
                 VStack(spacing: 8) {
-                    Text("Couldn't load this conversation.").font(NeemaFont.manrope(14)).foregroundColor(Palette.amber700)
+                    Text("Couldn't load this conversation.").font(NeemaFont.manrope(12)).foregroundColor(Palette.amber700)
                     if let e = errorText, e != "Couldn't load this conversation." {
-                        Text(e).font(NeemaFont.manrope(12)).foregroundColor(c.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
+                        Text(e).font(NeemaFont.manrope(10)).foregroundColor(c.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
                     }
                     Button(action: cb.onRetry) {
-                        Text("Try again").font(NeemaFont.manrope(12, .medium)).foregroundColor(.white).padding(.horizontal, 16).padding(.vertical, 8)
+                        Text("Try again").font(NeemaFont.manrope(10, .medium)).foregroundColor(.white).padding(.horizontal, 16).padding(.vertical, 8)
                             .background(Capsule().fill(Palette.amber500))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if messages.isEmpty {
-                Text("No messages yet").font(NeemaFont.manrope(14)).foregroundColor(Palette.sagePale).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("No messages yet").font(NeemaFont.manrope(12)).foregroundColor(Palette.sagePale).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 // As WhatsApp (owner, 2026-11-20): oldest at the top, newest at the bottom,
                 // and a SHORT thread starts right under the header. The list is flipped,
@@ -340,7 +234,7 @@ struct ThreadMessagesView: View {
                     Spacer(minLength: 0)
                     LazyVStack(spacing: 8) {
                         ForEach(rows.reversed()) { row in
-                            ThreadRowView(row: row, channel: channel, recovered: recovered, brokenVideos: brokenVideos, cb: cb)
+                            ThreadRowView(row: row, channel: channel, recovered: recovered, brokenVideos: brokenVideos, cb: cb, replyAnchors: replyAnchors)
                                 .flipped()
                         }
                         if hasMore {
@@ -349,12 +243,12 @@ struct ThreadMessagesView: View {
                                     ProgressView().tint(Palette.sagePale).scaleEffect(0.8)
                                 } else if olderError {
                                     Button(action: cb.onLoadOlder) {
-                                        Text("Couldn't load older messages — tap to retry").font(NeemaFont.manrope(11, .medium)).foregroundColor(Palette.amber700)
+                                        Text("Couldn't load older messages — tap to retry").font(NeemaFont.manrope(9, .medium)).foregroundColor(Palette.amber700)
                                             .padding(.horizontal, 10).padding(.vertical, 4)
                                     }
                                     .accessibilityLabel("Retry loading older messages")
                                 } else {
-                                    Text("↑ scroll for older messages").font(NeemaFont.manrope(10)).foregroundColor(Palette.stone400)
+                                    Text("↑ scroll for older messages").font(NeemaFont.manrope(8)).foregroundColor(Palette.stone400)
                                 }
                             }
                             .frame(maxWidth: .infinity).padding(4)
@@ -382,6 +276,7 @@ private struct ThreadRowView: View {
     let recovered: [String: String]
     let brokenVideos: Set<String>
     let cb: ThreadCallbacks
+    var replyAnchors: [String: String] = [:]
     @Environment(\.neema) private var c
 
     var body: some View {
@@ -390,7 +285,7 @@ private struct ThreadRowView: View {
             DividerPill(text: "\(n) new \(n == 1 ? "message" : "messages")", line: Palette.moss700.opacity(0.3), bg: Palette.willow100, fg: Palette.moss700)
         case .postHead(let ctx, _):
             HStack {
-                CommentContextCard(ctx: ctx, inbound: true, channel: channel, heading: "Your post — their comments below", onView: cb.onView, fetchVideo: cb.fetchVideo)
+                CommentContextCard(ctx: ctx, inbound: true, channel: channel, heading: "Your post — their comments below", onView: cb.onView, fetchVideo: cb.fetchVideo, fetchPostMedia: cb.fetchPostMedia)
                     .frame(maxWidth: 420)
                 Spacer(minLength: 0)
             }
@@ -403,15 +298,15 @@ private struct ThreadRowView: View {
                     Rectangle().fill(rule).frame(height: 1)
                     HStack(spacing: 6) {
                         Circle().fill(Palette.amber400).frame(width: 6, height: 6)
-                        (Text("Escalated to agent") + (msg.createdAt != nil ? Text(" · \(Fmt.timeAgo(msg.createdAt))").font(NeemaFont.manrope(9)).foregroundColor(ink(Palette.amber600, dark: c.isDark)) : Text("")))
-                            .font(NeemaFont.manrope(10, .semibold)).foregroundColor(t.fg).multilineTextAlignment(.center)
+                        (Text("Escalated to agent") + (msg.createdAt != nil ? Text(" · \(Fmt.timeAgo(msg.createdAt))").font(NeemaFont.manrope(8)).foregroundColor(ink(Palette.amber600, dark: c.isDark)) : Text("")))
+                            .font(NeemaFont.manrope(8, .semibold)).foregroundColor(t.fg).multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(t.bg)).overlay(Capsule().stroke(t.border))
                     .padding(.horizontal, 8)
                     Rectangle().fill(rule).frame(height: 1)
                 }
-                Text(reason).font(NeemaFont.manrope(10)).foregroundColor(ink(Palette.amber600, dark: c.isDark)).multilineTextAlignment(.center).lineSpacing(2)
+                Text(reason).font(NeemaFont.manrope(8)).foregroundColor(ink(Palette.amber600, dark: c.isDark)).multilineTextAlignment(.center).lineSpacing(2)
                     .frame(maxWidth: 360)
             }
             .padding(.vertical, 4)
@@ -431,13 +326,13 @@ private struct ThreadRowView: View {
             let t = tintOf(Palette.amber50, Palette.amber800, Palette.amber200, dark: c.isDark)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("📝").font(.system(size: 12))
-                    Text("INTERNAL NOTE").font(NeemaFont.manrope(10, .semibold)).tracking(0.5).foregroundColor(ink(Palette.amber600, dark: c.isDark))
+                    Text("📝").font(.system(size: 10))
+                    Text("INTERNAL NOTE").font(NeemaFont.manrope(8, .semibold)).tracking(0.5).foregroundColor(ink(Palette.amber600, dark: c.isDark))
                 }
-                Text(msg.body).font(NeemaFont.manrope(12)).lineSpacing(3).foregroundColor(t.fg).textSelection(.enabled)
+                Text(msg.body).font(NeemaFont.manrope(10)).lineSpacing(3).foregroundColor(t.fg).textSelection(.enabled)
                 HStack(spacing: 4) {
-                    if msg.sendState == "sending" { Image(systemName: "clock").font(.system(size: 9)).foregroundColor(Palette.amber400) }
-                    Text(msg.sendState == "sending" ? "Saving…" : (msg.createdAt.map { Fmt.timeAgo($0) } ?? "")).font(NeemaFont.manrope(10)).foregroundColor(Palette.amber400)
+                    if msg.sendState == "sending" { Image(systemName: "clock").font(.system(size: 8)).foregroundColor(Palette.amber400) }
+                    Text(msg.sendState == "sending" ? "Saving…" : (msg.createdAt.map { Fmt.timeAgo($0) } ?? "")).font(NeemaFont.manrope(8)).foregroundColor(Palette.amber400)
                 }
                 if msg.sendState == "failed" { FailedLine(msg: msg, color: Palette.red700, cb: cb) }
             }
@@ -447,7 +342,9 @@ private struct ThreadRowView: View {
             .dashedBorder(t.border, radius: 12)
             .frame(maxWidth: .infinity)
         case .bubble(let msg, let album):
-            MessageBubble(msg: msg, album: album, channel: channel, recovered: recovered, brokenVideos: brokenVideos, cb: cb)
+            MessageBubble(msg: msg, album: album, channel: channel, recovered: recovered, brokenVideos: brokenVideos, cb: cb, replyAnchors: replyAnchors)
+        case .kind(let msg, let view):
+            MessageKindPill(view: view, at: msg.createdAt)
         case .call(let msg):
             ThreadCallEventView(msg: msg, onUseAsReply: cb.onUseAsReply)
         }
@@ -467,7 +364,7 @@ private struct DividerPill: View {
         let rule = c.isDark ? c.border : line
         HStack(spacing: 0) {
             Rectangle().fill(rule).frame(height: 1)
-            Text(text).font(NeemaFont.manrope(10, .semibold)).foregroundColor(t.fg).lineLimit(3).multilineTextAlignment(.center)
+            Text(text).font(NeemaFont.manrope(8, .semibold)).foregroundColor(t.fg).lineLimit(3).multilineTextAlignment(.center)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .frame(maxWidth: 280)
                 .background(Capsule().fill(t.bg))
@@ -488,6 +385,7 @@ private struct MessageBubble: View {
     let recovered: [String: String]
     let brokenVideos: Set<String>
     let cb: ThreadCallbacks
+    var replyAnchors: [String: String] = [:]
     @Environment(\.neema) private var c
     @State private var drag: CGFloat = 0
 
@@ -503,46 +401,49 @@ private struct MessageBubble: View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
                 if inbound && drag > 8 {
-                    Image(systemName: "arrowshape.turn.up.left").font(.system(size: 15)).foregroundColor(c.muted.opacity(min(1, drag / threshold)))
+                    Image(systemName: "arrowshape.turn.up.left").font(.system(size: 13)).foregroundColor(c.muted.opacity(min(1, drag / threshold)))
                 }
                 if !inbound { Spacer(minLength: 0) }
                 VStack(alignment: inbound ? .leading : .trailing, spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {
                         if !inbound {
                             Text((msg.sender == "ai" ? "Neema" : (msg.agentName ?? "Agent")).uppercased())
-                                .font(NeemaFont.manrope(10, .medium)).tracking(0.5).foregroundColor(fg.opacity(0.7))
+                                .font(NeemaFont.manrope(8, .medium)).tracking(0.5).foregroundColor(fg.opacity(0.7))
                                 .padding(.bottom, 4).padding(.leading, isMedia ? 4 : 0)
                         }
                         if let q = msg.replyTo { QuoteStrip(q: q, inbound: inbound, fg: fg) }
                         BubbleBody(msg: msg, mediaUrl: mediaUrl, album: album, channel: channel, inbound: inbound, fg: fg, brokenVideos: brokenVideos, cb: cb)
+                        if let pr = msg.privateReply, replyAnchors[pr.commentId] == msg.id {
+                            PrivateCommentReplyCard(reply: pr, onOpenThread: cb.onOpenMessenger)
+                        }
                         // Reading glass: the English under a foreign message (both directions).
                         if let tr = msg.translation, !tr.trimmingCharacters(in: .whitespaces).isEmpty {
                             let tc: Color = inbound ? Palette.stone500 : msg.sender == "ai" ? Color.white.opacity(0.7) : Palette.bubbleInk.opacity(0.7)
                             let line: Color = inbound ? (c.isDark ? c.border : Palette.stone200) : msg.sender == "ai" ? Color.white.opacity(0.25) : Palette.bubbleInk.opacity(0.25)
                             DashedRule(color: line).padding(.top, 6)
                             HStack(alignment: .top, spacing: 0) {
-                                Text("🌐 ").font(NeemaFont.manrope(11))
-                                Text(tr).font(NeemaFont.manrope(11)).italic().lineSpacing(3).foregroundColor(tc)
+                                Text("🌐 ").font(NeemaFont.manrope(9))
+                                Text(tr).font(NeemaFont.manrope(9)).italic().lineSpacing(3).foregroundColor(tc)
                                 if let from = msg.translatedFrom {
-                                    Text(" \(from.uppercased())").font(NeemaFont.manrope(9)).tracking(0.5).foregroundColor(tc.opacity(0.6))
+                                    Text(" \(from.uppercased())").font(NeemaFont.manrope(8)).tracking(0.5).foregroundColor(tc.opacity(0.6))
                                 }
                             }
                             .padding(.top, 4)
                         }
                         HStack(spacing: 8) {
                             if msg.sendState == "failed" {
-                                Image(systemName: "exclamationmark.circle").font(.system(size: 11)).foregroundColor(msg.sender == "ai" ? Palette.red300 : Palette.red800)
+                                Image(systemName: "exclamationmark.circle").font(.system(size: 9)).foregroundColor(msg.sender == "ai" ? Palette.red300 : Palette.red800)
                                     .accessibilityLabel("Not sent")
                             } else if msg.id.hasPrefix("optimistic-") {
-                                Image(systemName: "clock").font(.system(size: 9)).foregroundColor(fg.opacity(0.6)).accessibilityLabel("Sending")
+                                Image(systemName: "clock").font(.system(size: 8)).foregroundColor(fg.opacity(0.6)).accessibilityLabel("Sending")
                             }
                             Text(msg.sendState == "sending" ? "Sending…" : msg.sendState == "failed" ? "Not sent" : (msg.createdAt.map { Fmt.timeAgo($0) } ?? ""))
-                                .font(NeemaFont.manrope(10, msg.sendState == "failed" ? .semibold : .regular))
+                                .font(NeemaFont.manrope(8, msg.sendState == "failed" ? .semibold : .regular))
                                 .foregroundColor(msg.sendState == "failed" ? (msg.sender == "ai" ? Palette.red300 : Palette.red800) : inbound ? (c.isDark ? c.muted : Palette.sage300) : fg.opacity(0.6))
                             // Reply to this message — a threaded quote (native on WhatsApp).
                             if inbound && !msg.body.trimmingCharacters(in: .whitespaces).isEmpty {
                                 Button { cb.onReply(msg) } label: {
-                                    Text("↩ Reply").font(NeemaFont.manrope(10, .medium)).foregroundColor(c.isDark ? c.textMid : Palette.sage300)
+                                    Text("↩ Reply").font(NeemaFont.manrope(8, .medium)).foregroundColor(c.isDark ? c.textMid : Palette.sage300)
                                 }
                                 .accessibilityLabel("Reply to this message")
                             }
@@ -606,10 +507,10 @@ private struct FailedLine: View {
     var body: some View {
         HStack(spacing: 8) {
             if end { Spacer(minLength: 0) }
-            Text(msg.sendError ?? "Not sent").font(NeemaFont.manrope(11)).lineSpacing(2).foregroundColor(color).multilineTextAlignment(end ? .trailing : .leading)
-            Button { cb.onRetrySend(msg.id) } label: { Text("Retry").font(NeemaFont.manrope(12, .semibold)).foregroundColor(Palette.moss600).padding(.horizontal, 6).padding(.vertical, 4) }
+            Text(msg.sendError ?? "Not sent").font(NeemaFont.manrope(9)).lineSpacing(2).foregroundColor(color).multilineTextAlignment(end ? .trailing : .leading)
+            Button { cb.onRetrySend(msg.id) } label: { Text("Retry").font(NeemaFont.manrope(10, .semibold)).foregroundColor(Palette.moss600).padding(.horizontal, 6).padding(.vertical, 4) }
                 .accessibilityLabel("Send it again")
-            Button { cb.onEditFailed(msg.id) } label: { Text("Edit").font(NeemaFont.manrope(12, .medium)).foregroundColor(c.muted).padding(.horizontal, 6).padding(.vertical, 4) }
+            Button { cb.onEditFailed(msg.id) } label: { Text("Edit").font(NeemaFont.manrope(10, .medium)).foregroundColor(c.muted).padding(.horizontal, 6).padding(.vertical, 4) }
                 .accessibilityLabel("Edit the message")
             if !end { Spacer(minLength: 0) }
         }
@@ -626,13 +527,14 @@ private struct QuoteStrip: View {
 
     var body: some View {
         let img = q.mediaType == "image" ? q.mediaUrl : nil
-        let raw = (q.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let preview = MessageKinds.templatePreview(q.text, direction: q.sender == "ai" || q.sender == "human_agent" ? "outbound" : "inbound")
+        let raw = (preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let text: String = !raw.isEmpty && raw != "[image]" ? raw : img != nil ? "📷 Photo" : q.mediaType.map { "[\($0)]" } ?? "(media)"
         HStack(spacing: 0) {
             Rectangle().fill(inbound ? Palette.moss600 : Color.white.opacity(0.55)).frame(width: 2, height: 40)
             VStack(alignment: .leading, spacing: 1) {
-                Text(q.sender == "user" ? "CUSTOMER" : q.sender == "ai" ? "NEEMA" : "YOU").font(NeemaFont.manrope(9, .semibold)).tracking(0.5).foregroundColor(fg.opacity(0.7))
-                Text(text).font(NeemaFont.manrope(11)).lineLimit(2).foregroundColor(fg.opacity(0.8))
+                Text(q.sender == "user" ? "CUSTOMER" : q.sender == "ai" ? "NEEMA" : "YOU").font(NeemaFont.manrope(8, .semibold)).tracking(0.5).foregroundColor(fg.opacity(0.7))
+                Text(text).font(NeemaFont.manrope(9)).lineLimit(2).foregroundColor(fg.opacity(0.8))
             }
             .padding(.horizontal, 6).padding(.vertical, 2)
             if let i = img, let u = URL(string: i) {
@@ -677,11 +579,20 @@ private struct BubbleBody: View {
             // A media message whose URL never landed: say what was sent, offer to fetch it back.
             if let kind = (mt == "video" ? "video" : mt == "image" ? "image" : nil), mediaUrl == nil {
                 MediaFallback(kind: kind, messageId: msg.id, inbound: inbound, onRecover: cb.onRecover, onRecovered: { _ in })
-            } else if raw.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text("Message can't be displayed (unsupported type) — ask them to resend as text.")
-                    .font(NeemaFont.manrope(12)).italic().lineSpacing(3).foregroundColor(Palette.stone400)
+            } else if let kind = MessageKinds.viewForRow(text: raw, mediaType: mt, meta: msg.meta, direction: msg.direction) {
+                // A non-plain message drawn as what it IS (a location, a contact, a
+                // reaction, a cart …); a type WhatsApp won't show us — or an old empty /
+                // warning row — as a calm card that names it. Never a bare warning.
+                MessageKindCard(view: kind, inbound: inbound, fg: fg)
+            } else if let summary = MessageKinds.templateSummary(raw, direction: msg.direction) {
+                TemplateBubble(summary: summary, badge: inbound ? nil : MessageKinds.outreachBadge(msg.meta, summary: true), ai: msg.sender == "ai", fg: fg)
             } else {
-                WaTextView(text: raw, color: fg, link: link)
+                // An unprompted outbound (a follow-up, a template, a reminder) says so
+                // under its text, with Meta's delivery status when one was reported.
+                VStack(alignment: .leading, spacing: 0) {
+                    WaTextView(text: raw, color: fg, link: link)
+                    if !inbound, let badge = MessageKinds.outreachBadge(msg.meta) { OutreachLine(badge: badge, ai: msg.sender == "ai") }
+                }
             }
         } else if let mu = mediaUrl, let mt = mt {
             if mt == "image" || mt.hasPrefix("image/") {

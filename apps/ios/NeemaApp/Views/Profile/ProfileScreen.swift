@@ -79,7 +79,7 @@ struct ProfileBody: View {
                 LoadProblem(message: why, title: "Couldn't load your profile", retrying: ui.refreshing, onRetry: { vm.refresh() })
                     .frame(maxWidth: 480)
             } else {
-                Text("Loading profile…").font(NeemaFont.manrope(14)).foregroundColor(teamFaint(c))
+                Text("Loading profile…").font(NeemaFont.manrope(12)).foregroundColor(teamFaint(c))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -100,8 +100,8 @@ struct ProfileBody: View {
             // The web caps this page at max-w-2xl; tablets keep that reading width.
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Profile").font(NeemaFont.manrope(20, .bold)).tracking(-0.5).foregroundColor(c.text)
-                    Text("Manage your account and preferences").font(NeemaFont.manrope(13)).foregroundColor(teamFaint(c))
+                    Text("Profile").font(NeemaFont.manrope(18, .bold)).tracking(-0.5).foregroundColor(c.text)
+                    Text("Manage your account and preferences").font(NeemaFont.manrope(11)).foregroundColor(teamFaint(c))
                 }
                 profileCard(agent, compact: compact)
                 statsRow(agent, available: available, permCount: known, stack: stackTiles)
@@ -170,7 +170,7 @@ struct ProfileBody: View {
     private func details(_ agent: Agent) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowLayout(spacing: 8, lineSpacing: 4) {
-                Text(agent.name).font(NeemaFont.manrope(16, .bold)).foregroundColor(c.text)
+                Text(agent.name).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text)
                 BaseRoleBadge(role: agent.role)
             }
             if let rn = teamRow?.roleName, !rn.isEmpty {
@@ -178,8 +178,8 @@ struct ProfileBody: View {
                 RoleBadge(text: rn, fill: hexColor(teamRow?.roleColor), content: roleInk(teamRow?.roleColor)).padding(.top, 4)
             }
             // One line with the tail cut: an address has no break point, and SwiftUI would split it mid-word where Compose fits it.
-            Text(agent.email).font(NeemaFont.manrope(14)).foregroundColor(teamFaint(c)).lineLimit(1).truncationMode(.tail).padding(.top, 2)
-            Text(joinedLine(agent)).font(NeemaFont.manrope(12)).foregroundColor(teamFaint(c)).padding(.top, 4)
+            Text(agent.email).font(NeemaFont.manrope(12)).foregroundColor(teamFaint(c)).lineLimit(1).truncationMode(.tail).padding(.top, 2)
+            Text(joinedLine(agent)).font(NeemaFont.manrope(10)).foregroundColor(teamFaint(c)).padding(.top, 4)
         }
     }
 
@@ -236,8 +236,8 @@ struct ProfileBody: View {
         PanelCard(padding: 20) {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Password").font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text)
-                    Text("Change your login password").font(NeemaFont.manrope(12)).foregroundColor(teamFaint(c))
+                    Text("Password").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
+                    Text("Change your login password").font(NeemaFont.manrope(10)).foregroundColor(teamFaint(c))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 TeamBtn(label: changingPassword ? "Cancel" : "Change", variant: .secondary, small: true) { changingPassword.toggle() }
@@ -286,9 +286,9 @@ struct ProfileBody: View {
             ProfileSection(title: "Sounds & vibration") {
                 // Mute: the first thing here, as it is the thing reached for in a hurry.
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(status != nil ? "Messages muted" : "Mute messages").font(NeemaFont.manrope(14, .medium)).foregroundColor(c.text)
+                    Text(status != nil ? "Messages muted" : "Mute messages").font(NeemaFont.manrope(12, .medium)).foregroundColor(c.text)
                     Text(status ?? "Silence message sounds and vibration for a while. Messages still arrive; calls still ring.")
-                        .font(NeemaFont.manrope(12)).foregroundColor(status != nil ? c.gold : teamFaint(c))
+                        .font(NeemaFont.manrope(10)).foregroundColor(status != nil ? c.gold : teamFaint(c))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 FlowLayout(spacing: 8, lineSpacing: 8) {
@@ -343,7 +343,7 @@ struct ProfileBody: View {
     private func permissionCell(_ p: PermissionDef, has: Bool) -> some View {
         HStack(spacing: 8) {
             Circle().fill(has ? c.gold : Palette.stone300).frame(width: 6, height: 6)
-            Text(p.label).font(NeemaFont.manrope(12)).foregroundColor(has ? (c.isDark ? c.gold2 : hasPermText) : teamFaint(c))
+            Text(p.label).font(NeemaFont.manrope(10)).foregroundColor(has ? (c.isDark ? c.gold2 : hasPermText) : teamFaint(c))
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
@@ -365,8 +365,8 @@ struct ProfileBody: View {
                 .padding(.top, 4)
             Button { confirmSignOut = true } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 16, weight: .semibold))
-                    Text("Sign out").font(NeemaFont.manrope(14, .semibold))
+                    Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 14, weight: .semibold))
+                    Text("Sign out").font(NeemaFont.manrope(12, .semibold))
                 }
                 .foregroundColor(c.red)
                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -404,7 +404,7 @@ struct BaseRoleBadge: View {
 
     var body: some View {
         let l = look
-        Text(capitalizeFirst(role)).font(NeemaFont.manrope(12, .semibold)).foregroundColor(l.text).lineLimit(1)
+        Text(capitalizeFirst(role)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(l.text).lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 2)
             .background(Capsule().fill(l.fill))
             .overlay(Capsule().stroke(l.edge))
@@ -419,7 +419,7 @@ struct ProfileSection<Content: View>: View {
 
     var body: some View {
         PanelCard(padding: 20) {
-            Text(title).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).padding(.bottom, 16)
+            Text(title).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).padding(.bottom, 16)
             content()
         }
     }
@@ -436,10 +436,10 @@ struct StatTile: View {
 
     var body: some View {
         PanelCard {
-            Text(label).font(NeemaFont.manrope(12)).foregroundColor(c.muted).lineLimit(2).minimumScaleFactor(0.66)
-            Text(value).font(NeemaFont.manrope(22, .extrabold)).monospacedDigit().foregroundColor(accent ?? c.text)
+            Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.muted).lineLimit(2).minimumScaleFactor(0.66)
+            Text(value).font(NeemaFont.manrope(20, .extrabold)).monospacedDigit().foregroundColor(accent ?? c.text)
                 .lineLimit(1).minimumScaleFactor(0.55).padding(.top, 4)
-            if let h = hint { Text(h).font(NeemaFont.manrope(11)).foregroundColor(c.muted).lineLimit(2) }
+            if let h = hint { Text(h).font(NeemaFont.manrope(9)).foregroundColor(c.muted).lineLimit(2) }
         }
     }
 }
@@ -455,8 +455,8 @@ struct ToggleRow: View {
     var body: some View {
         Toggle(isOn: Binding(get: { on }, set: { _ in onToggle() })) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(NeemaFont.manrope(14, .medium)).foregroundColor(c.text)
-                Text(desc).font(NeemaFont.manrope(12)).foregroundColor(teamFaint(c)).fixedSize(horizontal: false, vertical: true)
+                Text(label).font(NeemaFont.manrope(12, .medium)).foregroundColor(c.text)
+                Text(desc).font(NeemaFont.manrope(10)).foregroundColor(teamFaint(c)).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.trailing, 12)
         }
@@ -477,14 +477,14 @@ struct LinkRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 18, weight: .regular)).foregroundColor(c.textDim).frame(width: 24)
+                Image(systemName: icon).font(.system(size: 16, weight: .regular)).foregroundColor(c.textDim).frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(NeemaFont.manrope(14, .medium)).foregroundColor(c.text)
-                    Text(desc).font(NeemaFont.manrope(12)).foregroundColor(teamFaint(c)).fixedSize(horizontal: false, vertical: true)
+                    Text(label).font(NeemaFont.manrope(12, .medium)).foregroundColor(c.text)
+                    Text(desc).font(NeemaFont.manrope(10)).foregroundColor(teamFaint(c)).fixedSize(horizontal: false, vertical: true)
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if chevron { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundColor(c.muted) }
+                if chevron { Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundColor(c.muted) }
             }
             .padding(.vertical, 8)
             .frame(minHeight: 48)

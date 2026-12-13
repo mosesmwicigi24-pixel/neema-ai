@@ -95,7 +95,7 @@ class NotificationCenter(
                     ke.co.bethanyhouse.neema.core.crash.CrashVault.recordNonFatal(x, "notification-frame"); return@collect
                 }
                 if (isRepeat(n)) return@collect
-                save((listOf(n) + _items.value).take(MAX_ITEMS))
+                save(AlertTray.add(_items.value, n))
                 _incoming.tryEmit(n)
                 // In front, the toast and the bell are the alert: no second,
                 // duplicate one in the tray.
@@ -157,9 +157,10 @@ class NotificationCenter(
         type = e.str("type") ?: "system",
         title = e.str("title") ?: "Neema",
         body = e.str("body") ?: "",
-        convKey = e.str("conversationId") ?: e.str("conv_id") ?: e.str("convId") ?: e.str("wa_id") ?: e.str("waId"),
-        // The frame's own `ts` (AgentNotification.ts) when it carries one, else arrival time.
-        at = ke.co.bethanyhouse.neema.core.util.Fmt.millis(e.str("ts"))?.takeIf { it > 0 } ?: AppClock.now(),
+        convKey = AlertTray.conversationOf(e.str("conversationId"), e.str("conv_id"), e.str("convId")) ?: e.str("wa_id") ?: e.str("waId"),
+        // The frame's own `ts` (seconds, milliseconds or ISO) when it carries one, never
+        // in the future; else arrival time (lib/alertTray.ts newAlert).
+        at = AlertTray.alertTime(e.str("ts"), AppClock.now()),
     )
 
     fun markAllRead() {
@@ -187,7 +188,7 @@ class NotificationCenter(
     companion object {
         private const val REPEAT_WINDOW_MS = 3_000L
         /** The bell keeps the last 60 (Notifications.tsx slices to 60). */
-        const val MAX_ITEMS = 60
+        const val MAX_ITEMS = AlertTray.MAX
 
         private fun summaryLine(n: AppNotification) = if (n.body.isBlank()) n.title else "${n.title} — ${n.body}"
 

@@ -29,6 +29,8 @@ public enum CallWords {
 public func callRowWords(_ c: Call) -> CallRowWords {
     let out = c.direction == "outbound"
     let dir: CallDirIcon = out ? .out : .in
+    // Answered on paper, but the audio never connected (#466): never "Incoming" with talk time.
+    if c.audioFailed { return CallRowWords("Audio failed", .bad, dir) }
     switch c.status {
     case "ringing": return CallRowWords(out ? "Calling…" : "Ringing…", .live, dir)
     case "answered": return CallRowWords("On a call", .live, dir)

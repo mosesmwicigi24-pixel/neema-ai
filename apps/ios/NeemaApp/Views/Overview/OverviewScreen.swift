@@ -29,14 +29,6 @@ struct OverviewBody: View {
     /// How much larger than the design size the user's text is.
     private var fontScale: CGFloat { UIFontMetrics.default.scaledValue(for: 100) / 100 }
 
-    // The web's STAT_COLORS, by accent. By day exactly the web's hexes
-    // (#589b31 #427425 #2a48a2 #bcc13e #4d66b3); by night the theme's lifted hues.
-    private var accentGreen: Color { c.gold }
-    private var accentEmerald: Color { c.gold2 }
-    private var accentBlue: Color { c.blue }
-    private var accentOrange: Color { c.amber }
-    private var accentViolet: Color { c.isDark ? c.indigo : Palette.indigo500 }
-
     var body: some View {
         // "4m ago" in the feed and today's bar follow the clock: re-read every minute on screen.
         TimelineView(.periodic(from: .now, by: 60)) { ctx in
@@ -81,13 +73,13 @@ struct OverviewBody: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Overview").font(NeemaFont.manrope(20, .bold)).foregroundColor(c.text)
-                Text("Real-time metrics and platform performance").font(NeemaFont.manrope(14)).foregroundColor(c.muted)
+                Text("Overview").font(NeemaFont.manrope(18, .bold)).foregroundColor(c.text)
+                Text("Real-time metrics and platform performance").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if ui.statsLoading {
                 ProgressView().progressViewStyle(.circular).scaleEffect(0.6).frame(width: 12, height: 12)
-                Text("Refreshing…").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                Text("Refreshing…").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
             }
         }
     }
@@ -95,12 +87,12 @@ struct OverviewBody: View {
     /// The web's grid-cols-2 sm:grid-cols-3 — one a row when a large font would leave two cards no room for their figures.
     private func statGrid(_ s: Headline, loading: Bool) -> some View {
         let cards: [StatCardData] = [
-            StatCardData(label: "Open Conversations", value: String(s.openConvs), sub: "\(s.humanConvs) with agents", icon: OverviewIcons.chat, accent: accentGreen),
-            StatCardData(label: "Active Agents", value: String(s.activeAgents), sub: "of \(s.totalAgents) total", icon: OverviewIcons.team, accent: accentEmerald),
-            StatCardData(label: "Total Revenue", value: Fmt.currency(s.revenue), sub: "\(s.totalOrders) orders", icon: OverviewIcons.money, accent: accentGreen),
-            StatCardData(label: "Pending Orders", value: String(s.pendingOrders), sub: "Awaiting confirmation", icon: OverviewIcons.box, accent: accentOrange),
-            StatCardData(label: "Neema's conversations", value: String(s.aiConvs), sub: "Fully automated", icon: OverviewIcons.robot, accent: accentBlue),
-            StatCardData(label: "Catalog Items", value: String(s.totalItems), sub: "\(s.inStockItems) in stock", icon: OverviewIcons.box, accent: accentViolet),
+            StatCardData(label: "Open Conversations", value: String(s.openConvs), sub: "\(s.humanConvs) with agents", icon: OverviewIcons.chat, tone: .blue),
+            StatCardData(label: "Active Agents", value: String(s.activeAgents), sub: "of \(s.totalAgents) total", icon: OverviewIcons.team, tone: .grey),
+            StatCardData(label: "Total Revenue", value: Fmt.currency(s.revenue), sub: "\(s.totalOrders) orders", icon: OverviewIcons.money, tone: .coral),
+            StatCardData(label: "Pending Orders", value: String(s.pendingOrders), sub: "Awaiting confirmation", icon: OverviewIcons.box, tone: .yellow),
+            StatCardData(label: "Neema's conversations", value: String(s.aiConvs), sub: "Fully automated", icon: OverviewIcons.robot, tone: .blue),
+            StatCardData(label: "Catalog Items", value: String(s.totalItems), sub: "\(s.inStockItems) in stock", icon: OverviewIcons.box, tone: .grey),
         ]
         let cols = gridColumns(width: inner, max: wide ? 3 : 2, fontScale: fontScale)
         let rows = stride(from: 0, to: cards.count, by: cols).map { Array(cards[$0..<min($0 + cols, cards.count)]) }
@@ -158,50 +150,62 @@ struct OverviewBody: View {
 /// The web's #2c4e18 (totals, today, top-product revenue); the bright moss by night.
 private func strong(_ c: NeemaColors) -> Color { c.isDark ? c.gold2 : Palette.moss800 }
 
+/// One soft card's pale fill and deep ink (the web's cardColor / iconColor).
+struct StatTone {
+    let fill: Color
+    let ink: Color
+    static let blue = StatTone(fill: Color(hex: 0xEFF6FF), ink: Color(hex: 0x1D4ED8))
+    static let grey = StatTone(fill: Color(hex: 0xF2F3F2), ink: Color(hex: 0x565C54))
+    static let coral = StatTone(fill: Color(hex: 0xFFF4EF), ink: Color(hex: 0xB23514))
+    static let yellow = StatTone(fill: Color(hex: 0xFEF9C3), ink: Color(hex: 0x713F12))
+}
+
 struct StatCardData: Identifiable {
     let label: String
     let value: String
     let sub: String
     let icon: String
-    let accent: Color
+    let tone: StatTone
     var id: String { label }
 }
 
-/// The web's StatCard: accent strip, tinted icon tile, value (or a pulsing placeholder).
+/// The web's StatCard (#453): a soft tinted tile, the icon in a white chip at the top right, the figure in the card's ink.
 struct StatCard: View {
     let data: StatCardData
     let loading: Bool
-    @Environment(\.neema) private var c
     @State private var pulse = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(data.accent).frame(height: 2)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        ZStack(alignment: .topTrailing) {
             VStack(alignment: .leading, spacing: 0) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(data.accent.opacity(0.10))
-                    SVGStrokeIcon(d: data.icon, size: 20, width: 1.8).foregroundColor(data.accent)
-                }
-                .frame(width: 36, height: 36)
-                .padding(.bottom, 10)
                 if loading {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(c.bg3)
-                        .frame(width: 56, height: 26).padding(.vertical, 2)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.black.opacity(0.10))
+                        .frame(width: 56, height: 24).padding(.vertical, 2)
                         .opacity(pulse ? 1 : 0.4)
                         .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true } }
                 } else {
                     // The whole figure, always: it shrinks to fit rather than "KES 98,7…".
-                    BigNumber(text: data.value, color: c.text, max: 24)
+                    BigNumber(text: data.value, color: data.tone.ink, max: 17).padding(.trailing, 32)
                 }
-                Text(data.label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(data.accent).lineLimit(2).padding(.top, 2)
-                Text(data.sub).font(NeemaFont.manrope(12)).foregroundColor(c.muted).lineLimit(2).padding(.top, 2)
+                Text(data.label).font(NeemaFont.manrope(10)).foregroundColor(Color(hex: 0x565C54)).lineLimit(2).padding(.top, 6)
+                Text(data.sub).font(NeemaFont.manrope(10)).foregroundColor(Color(hex: 0x646B61)).lineLimit(2).padding(.top, 2)
             }
-            .padding(14)
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.60)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.60))
+                SVGStrokeIcon(d: data.icon, size: 20, width: 1.8).foregroundColor(data.tone.ink)
+            }
+            .frame(width: 32, height: 32)
+            .padding(12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(c.bg2))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(c.hairline))
+        .frame(maxWidth: .infinity, minHeight: 88, maxHeight: .infinity, alignment: .topLeading)
+        .background(shape.fill(data.tone.fill))
+        .clipShape(shape)
+        .overlay(shape.stroke(Color.white.opacity(0.70)))
     }
 }
 
@@ -220,7 +224,7 @@ struct AttributionPanel: View {
     var body: some View {
         PanelCard {
             PanelHeadline(title: { PanelTitle(text: "Where Sales Come From") },
-                        trailing: { Text("\(a.totals.leads) attributed lead\(a.totals.leads == 1 ? "" : "s")").font(NeemaFont.manrope(11)).foregroundColor(c.muted) })
+                        trailing: { Text("\(a.totals.leads) attributed lead\(a.totals.leads == 1 ? "" : "s")").font(NeemaFont.manrope(9)).foregroundColor(c.muted) })
                 .padding(.bottom, 10)
             if wide { table } else { cards }
         }
@@ -230,7 +234,7 @@ struct AttributionPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(Array(["Source", "Post", "Leads", "Orders", "Revenue (KES)"].enumerated()), id: \.offset) { i, h in
-                    Text(h.uppercased()).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.muted)
+                    Text(h.uppercased()).font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.muted)
                         .frame(width: col(i), alignment: i >= 2 ? .trailing : .leading)
                 }
             }
@@ -238,11 +242,11 @@ struct AttributionPanel: View {
             Hairline(color: c.hairline)
             ForEach(Array(a.sources.prefix(8).enumerated()), id: \.offset) { _, r in
                 HStack(spacing: 0) {
-                    Text(OverviewRules.capitalizeWords(r.source)).font(NeemaFont.manrope(12, .medium)).foregroundColor(c.text).frame(width: col(0), alignment: .leading)
+                    Text(OverviewRules.capitalizeWords(r.source)).font(NeemaFont.manrope(10, .medium)).foregroundColor(c.text).frame(width: col(0), alignment: .leading)
                     postText(r).frame(width: col(1), alignment: .leading)
-                    Text(String(r.leads)).font(NeemaFont.manrope(12)).foregroundColor(c.text).frame(width: col(2), alignment: .trailing)
-                    Text(String(r.orders)).font(NeemaFont.manrope(12)).foregroundColor(c.text).frame(width: col(3), alignment: .trailing)
-                    Text(Fmt.currency(r.revenue)).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).frame(width: col(4), alignment: .trailing)
+                    Text(String(r.leads)).font(NeemaFont.manrope(10)).foregroundColor(c.text).frame(width: col(2), alignment: .trailing)
+                    Text(String(r.orders)).font(NeemaFont.manrope(10)).foregroundColor(c.text).frame(width: col(3), alignment: .trailing)
+                    Text(Fmt.currency(r.revenue)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).frame(width: col(4), alignment: .trailing)
                 }
                 .padding(.vertical, 8)
                 Hairline(color: c.hairline.opacity(0.5))
@@ -250,11 +254,11 @@ struct AttributionPanel: View {
             if a.unattributed.orders > 0 {
                 let grey = Palette.slate400
                 HStack(spacing: 0) {
-                    Text("unattributed").font(NeemaFont.manrope(12)).italic().foregroundColor(grey).frame(width: col(0), alignment: .leading)
-                    Text("—").font(NeemaFont.manrope(12)).foregroundColor(grey).frame(width: col(1), alignment: .leading)
-                    Text("—").font(NeemaFont.manrope(12)).foregroundColor(grey).frame(width: col(2), alignment: .trailing)
-                    Text(String(a.unattributed.orders)).font(NeemaFont.manrope(12)).foregroundColor(grey).frame(width: col(3), alignment: .trailing)
-                    Text(Fmt.currency(a.unattributed.revenue)).font(NeemaFont.manrope(12)).foregroundColor(grey).frame(width: col(4), alignment: .trailing)
+                    Text("unattributed").font(NeemaFont.manrope(10)).italic().foregroundColor(grey).frame(width: col(0), alignment: .leading)
+                    Text("—").font(NeemaFont.manrope(10)).foregroundColor(grey).frame(width: col(1), alignment: .leading)
+                    Text("—").font(NeemaFont.manrope(10)).foregroundColor(grey).frame(width: col(2), alignment: .trailing)
+                    Text(String(a.unattributed.orders)).font(NeemaFont.manrope(10)).foregroundColor(grey).frame(width: col(3), alignment: .trailing)
+                    Text(Fmt.currency(a.unattributed.revenue)).font(NeemaFont.manrope(10)).foregroundColor(grey).frame(width: col(4), alignment: .trailing)
                 }
                 .padding(.vertical, 8)
             }
@@ -263,7 +267,7 @@ struct AttributionPanel: View {
 
     private func postText(_ r: AttributionRow) -> some View {
         let mono = (r.postTitle ?? "").isEmpty
-        return Text(r.postTitle ?? r.post ?? "—").font(mono ? NeemaFont.mono(10) : NeemaFont.manrope(10)).foregroundColor(Palette.slate500).lineLimit(1)
+        return Text(r.postTitle ?? r.post ?? "—").font(mono ? NeemaFont.mono(8) : NeemaFont.manrope(8)).foregroundColor(Palette.slate500).lineLimit(1)
     }
 
     private var cards: some View {
@@ -294,11 +298,11 @@ private struct AttributionCard: View {
         let fg = dim ? Palette.slate400 : c.text
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center) {
-                Text(source).font(NeemaFont.manrope(13, dim ? .regular : .semibold)).italic(dim).foregroundColor(fg).frame(maxWidth: .infinity, alignment: .leading)
-                Text(revenue).font(NeemaFont.manrope(13, dim ? .regular : .semibold)).foregroundColor(fg)
+                Text(source).font(NeemaFont.manrope(11, dim ? .regular : .semibold)).italic(dim).foregroundColor(fg).frame(maxWidth: .infinity, alignment: .leading)
+                Text(revenue).font(NeemaFont.manrope(11, dim ? .regular : .semibold)).foregroundColor(fg)
             }
-            Text(post).font(mono ? NeemaFont.mono(11) : NeemaFont.manrope(11)).foregroundColor(dim ? fg : Palette.slate500).lineLimit(1)
-            Text("Leads \(leads)  ·  Orders \(orders)").font(NeemaFont.manrope(11)).foregroundColor(dim ? fg : c.muted).padding(.top, 4)
+            Text(post).font(mono ? NeemaFont.mono(9) : NeemaFont.manrope(9)).foregroundColor(dim ? fg : Palette.slate500).lineLimit(1)
+            Text("Leads \(leads)  ·  Orders \(orders)").font(NeemaFont.manrope(9)).foregroundColor(dim ? fg : c.muted).padding(.top, 4)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -321,8 +325,8 @@ struct RevenueChart: View {
         let restColor = c.isDark ? c.gold.opacity(0.45) : c.bg4
         PanelCard {
             PanelHeadline(title: { PanelTitle(text: "7-Day Revenue (KES)") },
-                        trailing: { Text(Fmt.currency(bars.reduce(0) { $0 + $1.value })).font(NeemaFont.manrope(12, .bold)).foregroundColor(strong(c)).monospacedDigit() })
-            Text(picked.map { "\(bars[$0].label): \(Fmt.currency(bars[$0].value))" } ?? " ").font(NeemaFont.manrope(11)).foregroundColor(c.textDim).padding(.top, 8)
+                        trailing: { Text(Fmt.currency(bars.reduce(0) { $0 + $1.value })).font(NeemaFont.manrope(10, .bold)).foregroundColor(strong(c)).monospacedDigit() })
+            Text(picked.map { "\(bars[$0].label): \(Fmt.currency(bars[$0].value))" } ?? " ").font(NeemaFont.manrope(9)).foregroundColor(c.textDim).padding(.top, 8)
             GeometryReader { g in
                 HStack(alignment: .bottom, spacing: 8) {
                     ForEach(Array(bars.enumerated()), id: \.offset) { i, d in
@@ -344,7 +348,7 @@ struct RevenueChart: View {
             .padding(.top, 4)
             AxisLabels(labels: bars.map { $0.label }, fontSize: 10, weight: { _ in .medium }, color: { i in bars[i].isToday ? strong(c) : c.muted })
             if bars.allSatisfy({ $0.value == 0 }) {
-                Text("No orders in the last 7 days").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                Text("No orders in the last 7 days").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                     .frame(maxWidth: .infinity).padding(.top, 8)
             }
         }
@@ -370,8 +374,8 @@ struct OrderStatusPanel: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     VStack(spacing: 6) {
                         HStack {
-                            Text(item.0).font(NeemaFont.manrope(12, .medium)).foregroundColor(c.textDim).frame(maxWidth: .infinity, alignment: .leading)
-                            Text(String(item.1)).font(NeemaFont.manrope(12, .bold)).foregroundColor(item.3).monospacedDigit()
+                            Text(item.0).font(NeemaFont.manrope(10, .medium)).foregroundColor(c.textDim).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(String(item.1)).font(NeemaFont.manrope(10, .bold)).foregroundColor(item.3).monospacedDigit()
                         }
                         ThinBar(fraction: s.totalOrders > 0 ? Double(item.1) / Double(s.totalOrders) : 0, color: item.2)
                     }
@@ -396,7 +400,7 @@ struct ChannelPanel: View {
         PanelCard {
             PanelTitle(text: "By Channel").padding(.bottom, 14)
             if rows.isEmpty {
-                Text("No channel data yet").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                Text("No channel data yet").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else {
                 VStack(spacing: 14) {
@@ -405,8 +409,8 @@ struct ChannelPanel: View {
                             ChannelTile(channel: r.ch)
                             VStack(spacing: 6) {
                                 // Counts drop under the name when a large font leaves no room beside it.
-                                PanelHeadline(title: { Text(channelStyle(r.ch).label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.gold2) },
-                                            trailing: { Text("\(r.count) · \(r.open) open").font(NeemaFont.manrope(12)).foregroundColor(c.muted).monospacedDigit() })
+                                PanelHeadline(title: { Text(channelStyle(r.ch).label).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2) },
+                                            trailing: { Text("\(r.count) · \(r.open) open").font(NeemaFont.manrope(10)).foregroundColor(c.muted).monospacedDigit() })
                                 ThinBar(fraction: Double(r.count) / Double(total), color: channelStyle(r.ch).color)
                             }
                         }
@@ -428,7 +432,7 @@ struct ActivityPanel: View {
         PanelCard {
             PanelTitle(text: "Recent Activity").padding(.bottom, 8)
             if feed.isEmpty {
-                Text("No activity yet").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                Text("No activity yet").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else {
                 ForEach(Array(feed.enumerated()), id: \.element.id) { i, e in
@@ -437,12 +441,12 @@ struct ActivityPanel: View {
                         ZStack {
                             RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.bg)
                             RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(c.bg3)
-                            Text(e.icon).font(.system(size: 13))
+                            Text(e.icon).font(.system(size: 11))
                         }
                         .frame(width: 28, height: 28)
-                        line(e).font(NeemaFont.manrope(12)).foregroundColor(c.gold2).lineLimit(lines)
+                        line(e).font(NeemaFont.manrope(10)).foregroundColor(c.gold2).lineLimit(lines)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(Fmt.timeAgo(e.at, now: now)).font(NeemaFont.manrope(10)).foregroundColor(c.muted)
+                        Text(Fmt.timeAgo(e.at, now: now)).font(NeemaFont.manrope(8)).foregroundColor(c.muted)
                     }
                     .padding(.vertical, 10)
                 }
@@ -472,20 +476,20 @@ struct TopProductsPanel: View {
                 ForEach(Array(top.enumerated()), id: \.offset) { i, p in
                     HStack(alignment: .center, spacing: 8) {
                         // Rank numbers: the web's #b5da8b is too faint to read, so both themes use the muted text colour.
-                        Text(String(i + 1)).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.muted).frame(width: 16, alignment: .leading)
+                        Text(String(i + 1)).font(NeemaFont.manrope(10, .bold)).foregroundColor(c.muted).frame(width: 16, alignment: .leading)
                         VStack(alignment: .leading, spacing: 4) {
                             if large {
-                                Text(p.name).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).lineLimit(3)
+                                Text(p.name).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).lineLimit(3)
                                 revenue(p)
                             } else {
                                 HStack(spacing: 8) {
-                                    Text(p.name).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(p.name).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                                     revenue(p)
                                 }
                             }
                             ThinBar(fraction: p.revenue / maxRev, color: c.gold)
                         }
-                        Text("×\(OverviewRules.qtyText(p.qty))").font(NeemaFont.manrope(10)).foregroundColor(c.muted).frame(width: 44, alignment: .trailing)
+                        Text("×\(OverviewRules.qtyText(p.qty))").font(NeemaFont.manrope(8)).foregroundColor(c.muted).frame(width: 44, alignment: .trailing)
                     }
                 }
             }
@@ -493,6 +497,6 @@ struct TopProductsPanel: View {
     }
 
     private func revenue(_ p: TopProduct) -> some View {
-        Text(Fmt.currency(p.revenue)).font(NeemaFont.manrope(12, .bold)).foregroundColor(strong(c)).monospacedDigit()
+        Text(Fmt.currency(p.revenue)).font(NeemaFont.manrope(10, .bold)).foregroundColor(strong(c)).monospacedDigit()
     }
 }

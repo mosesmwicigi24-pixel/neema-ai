@@ -25,7 +25,7 @@ struct ReportBadge: View {
     var body: some View {
         let col = colors
         let fg = c.isDark ? col.night : col.text
-        Text(text).font(NeemaFont.manrope(10, .semibold)).foregroundColor(fg).lineLimit(1)
+        Text(text).font(NeemaFont.manrope(8, .semibold)).foregroundColor(fg).lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(c.isDark ? fg.opacity(0.14) : col.bg))
     }
@@ -43,9 +43,9 @@ struct StatBox: View {
         HStack(spacing: 0) {
             Rectangle().fill(accent).frame(width: 4)
             VStack(alignment: .leading, spacing: 0) {
-                Text(label.uppercased()).font(NeemaFont.manrope(10, .semibold)).tracking(0.6).foregroundColor(c.muted).lineLimit(2)
+                Text(label.uppercased()).font(NeemaFont.manrope(8, .semibold)).tracking(0.6).foregroundColor(c.muted).lineLimit(2)
                 BigNumber(text: value, color: c.text).padding(.top, 6)
-                if let s = sub { Text(s).font(NeemaFont.manrope(11)).foregroundColor(c.muted).lineLimit(2) }
+                if let s = sub { Text(s).font(NeemaFont.manrope(9)).foregroundColor(c.muted).lineLimit(2) }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,7 +71,7 @@ struct MiniBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(picked.map { "\(data[$0].label): \(format(data[$0].value))" } ?? " ").font(NeemaFont.manrope(11)).foregroundColor(c.textDim).frame(height: 16)
+            Text(picked.map { "\(data[$0].label): \(format(data[$0].value))" } ?? " ").font(NeemaFont.manrope(9)).foregroundColor(c.textDim).frame(height: 16)
             GeometryReader { g in
                 HStack(alignment: .bottom, spacing: 4) {
                     ForEach(Array(data.enumerated()), id: \.offset) { i, d in
@@ -124,18 +124,18 @@ struct ReportCellView: View {
     var body: some View {
         switch cell {
         case .text(let s):
-            Text(s).font(NeemaFont.manrope(12, bold ? .bold : .regular)).foregroundColor(c.text).lineLimit(lines)
+            Text(s).font(NeemaFont.manrope(10, bold ? .bold : .regular)).foregroundColor(c.text).lineLimit(lines)
         case .badge(let s, let hue):
             ReportBadge(text: s, hue: hue)
         case .role(let s):
-            Text(s).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2)
+            Text(s).font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.gold2)
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(c.goldDim))
                 .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(c.border))
         case .presence(let on):
             HStack(spacing: 4) {
                 Circle().fill(on ? c.gold : Palette.stone300).frame(width: 6, height: 6)
-                Text(on ? "Online" : "Offline").font(NeemaFont.manrope(10, .medium)).foregroundColor(on ? c.gold : c.border2)
+                Text(on ? "Online" : "Offline").font(NeemaFont.manrope(8, .medium)).foregroundColor(on ? c.gold : c.border2)
             }
         }
     }
@@ -155,15 +155,15 @@ struct ReportTableView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(model.header.uppercased()).font(NeemaFont.manrope(11, .bold)).tracking(0.6).foregroundColor(c.textDim)
+            Text(model.header.uppercased()).font(NeemaFont.manrope(9, .bold)).tracking(0.6).foregroundColor(c.textDim)
                 .padding(.horizontal, 16).padding(.vertical, 12)
             Hairline(color: c.bg3)
             if model.rows.isEmpty {
-                Text(emptyText).font(NeemaFont.manrope(12)).foregroundColor(c.muted).frame(maxWidth: .infinity).padding(.vertical, 32)
+                Text(emptyText).font(NeemaFont.manrope(10)).foregroundColor(c.muted).frame(maxWidth: .infinity).padding(.vertical, 32)
             } else if wide {
                 HStack(spacing: 0) {
                     ForEach(Array(model.cols.enumerated()), id: \.offset) { _, col in
-                        Text(col.uppercased()).font(NeemaFont.manrope(10, .bold)).tracking(0.6).foregroundColor(c.muted).lineLimit(1)
+                        Text(col.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(0.6).foregroundColor(c.muted).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -210,7 +210,7 @@ struct ReportTableView: View {
                     ForEach(pair, id: \.offset) { j, cell in
                         VStack(alignment: .leading, spacing: 3) {
                             Text((j + 1 < model.cols.count ? model.cols[j + 1] : "").uppercased())
-                                .font(NeemaFont.manrope(9, .bold)).tracking(0.5).foregroundColor(c.muted).lineLimit(1)
+                                .font(NeemaFont.manrope(8, .bold)).tracking(0.5).foregroundColor(c.muted).lineLimit(1)
                             ReportCellView(cell: cell, lines: 2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

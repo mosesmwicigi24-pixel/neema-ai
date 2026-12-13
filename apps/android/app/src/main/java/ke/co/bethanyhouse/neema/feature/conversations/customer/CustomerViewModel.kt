@@ -440,7 +440,8 @@ class CustomerViewModel(
         name = conversation.name,
         // As the server does (crm.py phone_display): a web visitor's `web_<hash>` key is not a phone.
         phone = conversation.waId?.takeUnless { isWebVisitor(it) },
-        leadStage = "new",
+        // The thread row's stage, so a failed read never shows a known customer as New (#407).
+        leadStage = conversation.leadStage?.trim()?.ifEmpty { null } ?: "new",
         channels = listOf(
             CustomerChannel(
                 channel = conversation.channel.ifEmpty { "whatsapp" },

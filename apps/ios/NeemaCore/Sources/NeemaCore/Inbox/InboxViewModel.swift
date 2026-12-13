@@ -495,6 +495,28 @@ public final class InboxViewModel {
     public func setTag(_ tag: String?) { clearPicks(); setFilters { var f = $0; f.tag = tag; return f } }
     public func toggleFilters() { mutList { $0.showFilters.toggle() } }
 
+    /// A Sunrise queue: Chats, Repeat and Action filter the list; Pending and
+    /// Paid open the payment desk in its place. Another queue (or Chats again)
+    /// starts clean — no handler, tag, channel, search or selection.
+    public func chooseQueue(_ queue: String) {
+        let f = inbox.value.filters
+        let desk = queue == "pending" || queue == "paid"
+        let target = desk ? "all" : queue
+        let fresh = desk || queue == "all" || target != Sunrise.queueOf(f) || !list.value.desk.isEmpty
+        if fresh {
+            searchJob?.cancel()
+            mutList { $0.search = ""; $0.showFilters = false; $0.selectMode = false; $0.selected = [] }
+        }
+        mutList { $0.desk = desk ? queue : "" }
+        setFilters { fresh ? Sunrise.chooseQueue(InboxQuery(), target) : Sunrise.chooseQueue($0, target) }
+    }
+
+    /// The handler segmented control (Neema / Me / Team / Wait); a second tap clears it.
+    public func setHandler(_ handler: String) { clearPicks(); setFilters { Sunrise.chooseHandler($0, handler) } }
+
+    /// More filters' Human / Paused / All: a mode instead of a handler.
+    public func setExtraMode(_ m: String) { clearPicks(); setFilters { var f = $0; f.owner = "all"; f.mode = m; return f } }
+
     /// Search waits for a pause in typing so every keystroke is not a query.
     public func setSearch(_ q: String) {
         mutList { $0.search = q; $0.selected = [] }
@@ -770,6 +792,41 @@ public final class InboxViewModel {
         host.composerPrefill.value = nil
         useAsReply(p.text)
     }
+
+    /// A private reply's "Open Messenger thread": that conversation, revealed in the list and opened.
+    public func openMessenger(_ id: String) {
+        launch { [weak self] in
+            guard let self = self else { return }
+            do {
+                let row: Conversation
+                if let hit = self.inbox.value.cache[id] { row = hit } else { row = Inbox.normalized(try await self.inboxApi.get(id: id)) }
+                guard row.channel == "messenger" else { throw CancellationError() }
+                if self.inbox.value.cache[id] == nil { self.reveal([row]) }
+                self.select(id)
+            } catch {
+                self.toast("Could not open the Messenger conversation.", .error)
+            }
+        }
+    }
+
+    /// The thread on the platform itself (the comment, the Instagram post, the Page inbox).
+    public func openOnPlatform(_ id: String, open: @escaping (URL) -> Void) {
+        launch { [weak self] in
+            guard let self = self else { return }
+            let link: String?
+            do { link = try await self.inboxApi.directLink(id: id) } catch {
+                self.toast("Could not open it on the platform. Please try again.", .error); return
+            }
+            if let l = link, l.hasPrefix("https://"), let url = URL(string: l) { open(url) }
+            else { self.toast("There is no direct link for this conversation.", .warning) }
+        }
+    }
+
+    /// The header's lead score and verified money (crm.py conversation_glance).
+    public func glance(_ id: String) async throws -> CustomerGlance? { try await inboxApi.glance(id: id) }
+
+    /// A picture of a post that works now (the stored one is a Meta link that expires).
+    public func postMedia(_ postId: String, channel: String?) async -> PostMedia? { try? await inboxApi.postMedia(postId: postId, channel: channel) }
 
     /// Jump to the same person's conversation on another channel.
     public func openIdentity(channel: String, externalId: String) {
@@ -1056,6 +1113,19 @@ public final class InboxViewModel {
         case "new_message", "message":
             guard let msg = Inbox.wsMessage(of: e) else { return }
             setMsgs(active) { Inbox.appendWs($0, msg) }
+        // A verified edit of our Facebook reply (services/facebook_reply_edits): the
+        // bubble takes the new words; its old translation no longer applies.
+        case "message_edited":
+            guard let id = e["id"]?.content, case .string(let text)? = e["text"] else { return }
+            if !(thread.value.messages[active] ?? []).contains(where: { $0.id == id }) { return }
+            setMsgs(active) { existing in
+                existing.map { x in
+                    guard x.id == id else { return x }
+                    var m = x
+                    m.text = text; m.translation = nil; m.translatedFrom = nil
+                    return m
+                }
+            }
         case "translations":
             guard let items = e["items"]?.arrayValue?.compactMap({ $0.objectValue }) else { return }
             var byId: [String: [String: JSONValue]] = [:]
@@ -1984,6 +2054,7 @@ public final class InboxViewModel {
         var m = InboxMemory()
         m.activeId = t.activeId; m.threadOpen = t.threadOpen
         m.tab = f.tab; m.channel = f.channel; m.mode = f.mode; m.tag = f.tag; m.search = l.search; m.q = f.q; m.showFilters = l.showFilters
+        m.owner = f.owner; m.queue = f.queue; m.desk = l.desk
         m.composers = composers; m.txMode = live.txMode; m.notes = notes
         m.dialog = (d.transfer && !t.activeId.isEmpty) ? "transfer" : nil
         m.outbox = outbox
@@ -2017,7 +2088,7 @@ public final class InboxViewModel {
         // The search box as typed runs as the query (its pause may not have passed before the app died).
         var f = m.filters
         f.q = m.search
-        mutList { $0.search = m.search; $0.showFilters = m.showFilters }
+        mutList { $0.search = m.search; $0.showFilters = m.showFilters; $0.desk = m.desk }
         if f != inbox.value.filters {
             mutInbox { s in s.filters = f; s.orderKey = Inbox.filterKey(of: f); s.orderIds = [] }
         }

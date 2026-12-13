@@ -182,6 +182,8 @@ data class LeadBoard(
     val pipelineValue: Double,
     /** The header's "Won". */
     val wonValue: Double,
+    /** Every lead carries its money (the viewer may see orders) — else the header leaves the sums out. */
+    val moneyVisible: Boolean = true,
 )
 
 private fun stageKey(s: String?): String = s.orEmpty().trim().lowercase(Locale.ROOT)
@@ -200,8 +202,8 @@ fun buildBoard(leads: List<Lead>, filtered: List<Lead>, stages: List<LeadStage>)
         val k = stageKey(l.leadStage)
         count[k] = (count[k] ?: 0) + 1
         val raw = l.leadStage.lowercase()
-        if (raw != "lost" && raw != "won") pipeline += l.totalSpent
-        if (l.leadStage.equals("won", ignoreCase = true)) won += l.totalSpent
+        if (raw != "lost" && raw != "won") pipeline += l.totalSpent ?: 0.0
+        if (l.leadStage.equals("won", ignoreCase = true)) won += l.totalSpent ?: 0.0
     }
     val byStage = HashMap<String, MutableList<Lead>>()
     for (l in filtered) byStage.getOrPut(stageKey(l.leadStage)) { ArrayList() }.add(l)
@@ -209,9 +211,10 @@ fun buildBoard(leads: List<Lead>, filtered: List<Lead>, stages: List<LeadStage>)
     return LeadBoard(
         counts = stages.associate { s -> s.id to (count[stageKey(s.id)] ?: 0) },
         columns = columns,
-        columnValue = columns.mapValues { (_, col) -> col.sumOf { it.totalSpent } },
+        columnValue = columns.mapValues { (_, col) -> col.sumOf { it.totalSpent ?: 0.0 } },
         pipelineValue = pipeline,
         wonValue = won,
+        moneyVisible = leads.isNotEmpty() && leads.all { it.totalSpent != null },
     )
 }
 

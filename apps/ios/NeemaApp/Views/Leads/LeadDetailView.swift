@@ -80,11 +80,11 @@ struct LeadDetailView: View {
         HStack(alignment: .top, spacing: 12) {
             AvatarView(name: Fmt.displayName(lead.name, lead.handle), size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text)
-                Text(Fmt.formatPhone(lead.handle).unbroken).font(NeemaFont.mono(12)).foregroundColor(c.textDim)
-                if !extra.isEmpty { Text(extra).font(NeemaFont.manrope(11)).foregroundColor(c.muted) }
+                Text(name).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
+                Text(Fmt.formatPhone(lead.handle).unbroken).font(NeemaFont.mono(10)).foregroundColor(c.textDim)
+                if !extra.isEmpty { Text(extra).font(NeemaFont.manrope(9)).foregroundColor(c.muted) }
                 Button(action: onOpenChat) {
-                    Text("Open chat →").font(NeemaFont.manrope(13, .semibold)).foregroundColor(c.gold2).frame(minHeight: 44)
+                    Text("Open chat →").font(NeemaFont.manrope(11, .semibold)).foregroundColor(c.gold2).frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
             }
@@ -92,7 +92,7 @@ struct LeadDetailView: View {
             .padding(.top, 2)
             // A plain ✕ as on the web, in a 44pt touch target that VoiceOver names.
             Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 18, weight: .medium)).foregroundColor(c.isDark ? c.muted : Palette.stone400)
+                Image(systemName: "xmark").font(.system(size: 16, weight: .medium)).foregroundColor(c.isDark ? c.muted : Palette.stone400)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -124,7 +124,7 @@ struct LeadDetailView: View {
 
     private var tagsField: some View {
         TextField("church, wholesale, repeat-buyer", text: tagsBinding)
-            .font(NeemaFont.manrope(14)).foregroundColor(c.text)
+            .font(NeemaFont.manrope(12)).foregroundColor(c.text)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .focused($focus, equals: .tags)
             .disabled(saving)
@@ -135,7 +135,7 @@ struct LeadDetailView: View {
 
     private var notesField: some View {
         TextField("Internal notes about this lead…", text: notesBinding, axis: .vertical)
-            .font(NeemaFont.manrope(14)).foregroundColor(c.text).lineLimit(3...8)
+            .font(NeemaFont.manrope(12)).foregroundColor(c.text).lineLimit(3...8)
             .focused($focus, equals: .notes)
             .disabled(saving)
             .padding(.horizontal, 12).padding(.vertical, 10)
@@ -148,13 +148,14 @@ struct LeadDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 stat("Orders", String(lead.totalOrders))
-                stat("Total spent", leadMoney(lead.totalSpent))
+                // No money for a viewer without order access (#441).
+                if let spent = lead.totalSpent { stat("Total spent", leadMoney(spent)) }
             }
             HStack(spacing: 12) {
                 stat("Lead score", "\(lead.leadScore)/100")
                 stat("Channels", String(lead.channels.count))
             }
-            if !facts.isEmpty { Text(facts).font(NeemaFont.manrope(11)).foregroundColor(c.textMid) }
+            if !facts.isEmpty { Text(facts).font(NeemaFont.manrope(9)).foregroundColor(c.textMid) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -164,8 +165,8 @@ struct LeadDetailView: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
-            Text(value).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text).monospacedDigit()
+            Text(label).font(NeemaFont.manrope(8)).foregroundColor(c.textDim)
+            Text(value).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -185,7 +186,7 @@ private struct StageChip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(stage.label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(fg)
+            Text(stage.label).font(NeemaFont.manrope(10, .semibold)).foregroundColor(fg)
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? look.bgC(c.isDark) : c.bg2))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(border))
@@ -204,6 +205,6 @@ struct LeadFieldLabel: View {
     @Environment(\.neema) private var c
 
     var body: some View {
-        Text(text.uppercased()).font(NeemaFont.manrope(12, .semibold)).tracking(0.6).foregroundColor(c.textDim).padding(.bottom, 6)
+        Text(text.uppercased()).font(NeemaFont.manrope(10, .semibold)).tracking(0.6).foregroundColor(c.textDim).padding(.bottom, 6)
     }
 }

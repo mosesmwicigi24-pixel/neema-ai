@@ -422,16 +422,16 @@ object ChannelColors {
 }
 
 private val NeemaType = Typography(
-    headlineSmall = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp),
-    titleLarge = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.Bold, fontSize = 20.sp),
-    titleMedium = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.Bold, fontSize = 16.sp),
-    titleSmall = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
-    bodyLarge = TextStyle(fontFamily = NeemaFont, fontSize = 15.sp, lineHeight = 21.sp),
-    bodyMedium = TextStyle(fontFamily = NeemaFont, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = NeemaFont, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
-    labelMedium = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
-    labelSmall = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+    headlineSmall = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp),
+    titleLarge = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.Bold, fontSize = 18.sp),
+    titleMedium = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.Bold, fontSize = 14.sp),
+    titleSmall = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+    bodyLarge = TextStyle(fontFamily = NeemaFont, fontSize = 13.sp, lineHeight = 19.sp),
+    bodyMedium = TextStyle(fontFamily = NeemaFont, fontSize = 12.sp, lineHeight = 18.sp),
+    bodySmall = TextStyle(fontFamily = NeemaFont, fontSize = 10.sp, lineHeight = 14.sp),
+    labelLarge = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+    labelMedium = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
+    labelSmall = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 9.sp),
     // The M3 styles the theme doesn't restate still get the family.
     displayLarge = Typography().displayLarge.copy(fontFamily = NeemaFont),
     displayMedium = Typography().displayMedium.copy(fontFamily = NeemaFont),

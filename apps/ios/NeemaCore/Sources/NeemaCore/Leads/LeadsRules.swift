@@ -66,8 +66,12 @@ public struct LeadBoard: Equatable, Sendable {
     public let pipelineValue: Double
     /// The header's "Won".
     public let wonValue: Double
-    public init(counts: [String: Int], columns: [String: [Lead]], columnValue: [String: Double], pipelineValue: Double, wonValue: Double) {
+    /// Every lead carries its money (the viewer may see orders) — else the header leaves the sums out (#441).
+    public let moneyVisible: Bool
+    public init(counts: [String: Int], columns: [String: [Lead]], columnValue: [String: Double], pipelineValue: Double, wonValue: Double,
+                moneyVisible: Bool = true) {
         self.counts = counts; self.columns = columns; self.columnValue = columnValue; self.pipelineValue = pipelineValue; self.wonValue = wonValue
+        self.moneyVisible = moneyVisible
     }
 }
 
@@ -164,8 +168,8 @@ public enum LeadsRules {
         for l in leads {
             count[stageKey(l.leadStage), default: 0] += 1
             let raw = l.leadStage.lowercased()
-            if raw != "lost" && raw != "won" { pipeline += l.totalSpent }
-            if l.leadStage.caseInsensitiveCompare("won") == .orderedSame { won += l.totalSpent }
+            if raw != "lost" && raw != "won" { pipeline += l.totalSpent ?? 0 }
+            if l.leadStage.caseInsensitiveCompare("won") == .orderedSame { won += l.totalSpent ?? 0 }
         }
         var byStage: [String: [Lead]] = [:]
         for l in filtered { byStage[stageKey(l.leadStage), default: []].append(l) }
@@ -176,8 +180,9 @@ public enum LeadsRules {
             let col = byStage[stageKey(s.id)] ?? []
             columns[s.id] = col
             counts[s.id] = count[stageKey(s.id)] ?? 0
-            value[s.id] = col.reduce(0) { $0 + $1.totalSpent }
+            value[s.id] = col.reduce(0) { $0 + ($1.totalSpent ?? 0) }
         }
-        return LeadBoard(counts: counts, columns: columns, columnValue: value, pipelineValue: pipeline, wonValue: won)
+        return LeadBoard(counts: counts, columns: columns, columnValue: value, pipelineValue: pipeline, wonValue: won,
+                         moneyVisible: !leads.isEmpty && leads.allSatisfy { $0.totalSpent != nil })
     }
 }

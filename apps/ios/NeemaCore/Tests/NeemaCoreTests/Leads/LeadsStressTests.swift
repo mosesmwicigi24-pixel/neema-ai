@@ -30,11 +30,11 @@ final class LeadsStressTests: LeadsTestCase {
             // LeadsView: leads.filter(l => l.lead_stage === stage.id), once per pill and once per column.
             XCTAssertEqual(board.counts[s.id], leads.filter { s.matches($0.leadStage) }.count, s.id)
             XCTAssertEqual(board.columns[s.id]!.map { $0.id }, filtered.filter { s.matches($0.leadStage) }.map { $0.id }, s.id)
-            XCTAssertEqual(board.columnValue[s.id]!, filtered.filter { s.matches($0.leadStage) }.reduce(0) { $0 + $1.totalSpent }, accuracy: 0.001, s.id)
+            XCTAssertEqual(board.columnValue[s.id]!, filtered.filter { s.matches($0.leadStage) }.reduce(0) { $0 + ($1.totalSpent ?? 0) }, accuracy: 0.001, s.id)
         }
         XCTAssertEqual(board.columns.values.reduce(0) { $0 + $1.count }, 500, "every lead lands in exactly one column")
-        XCTAssertEqual(board.pipelineValue, leads.filter { !["lost", "won"].contains($0.leadStage.lowercased()) }.reduce(0) { $0 + $1.totalSpent }, accuracy: 0.001)
-        XCTAssertEqual(board.wonValue, leads.filter { $0.leadStage.lowercased() == "won" }.reduce(0) { $0 + $1.totalSpent }, accuracy: 0.001)
+        XCTAssertEqual(board.pipelineValue, leads.filter { !["lost", "won"].contains($0.leadStage.lowercased()) }.reduce(0) { $0 + ($1.totalSpent ?? 0) }, accuracy: 0.001)
+        XCTAssertEqual(board.wonValue, leads.filter { $0.leadStage.lowercased() == "won" }.reduce(0) { $0 + ($1.totalSpent ?? 0) }, accuracy: 0.001)
         // A search narrows the columns but not the pills' counts.
         let narrow = LeadsRules.buildBoard(leads, filtered: LeadsRules.filterLeads(leads, filterStage: "all", search: "bishop"), stages: stages)
         XCTAssertEqual(board.counts, narrow.counts)
