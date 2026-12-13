@@ -49,7 +49,7 @@ final class PaymentsModel: ObservableObject {
     private var busy = false
     private var lastKey: String?
     private var cancellables: Set<AnyCancellable> = []
-    private var fgSub: Subscription?
+    private var fgSub: NeemaCore.Subscription?
 
     private init(app: AppModel) {
         self.app = app
@@ -158,7 +158,7 @@ final class JourneyModel: ObservableObject {
     private let conversationId: String
     private let foreground: Watched<Bool>
     private var loop: Task<Void, Never>?
-    private var fgSub: Subscription?
+    private var fgSub: NeemaCore.Subscription?
     private var shown = false
 
     init(api: NeemaApi, conversationId: String, foreground: Watched<Bool>) {
