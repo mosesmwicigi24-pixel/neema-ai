@@ -79,7 +79,7 @@ public enum Notifier {
 public final class AgentNotifications {
     nonisolated public static let REPEAT_WINDOW_MS: Int64 = 3_000
     /// The bell keeps the last 60 (Notifications.tsx slices to 60).
-    nonisolated public static let MAX_ITEMS = 60
+    nonisolated public static let MAX_ITEMS = AlertTray.MAX
     nonisolated static let STORE_KEY = "neema_notifications.items"
 
     private let events: Signal<JSONValue>
@@ -143,7 +143,7 @@ public final class AgentNotifications {
         if e.str("event") != "notification" { return }
         let n = fromFrame(e)
         if isRepeat(n) { return }
-        save(Array(([n] + items.value).prefix(Self.MAX_ITEMS)))
+        save(AlertTray.add(items.value, n))
         incoming.emit(n)
         // In front, the toast and the bell are the alert: no second, duplicate one in the tray.
         if foreground?.value != true, let a = Self.alertFor(n, prefs: appPrefs.raw) { raise(a) }
@@ -195,9 +195,10 @@ public final class AgentNotifications {
             type: e.str("type") ?? "system",
             title: e.str("title") ?? "Neema",
             body: e.str("body") ?? "",
-            convKey: e.str("conversationId") ?? e.str("conv_id") ?? e.str("convId") ?? e.str("wa_id") ?? e.str("waId"),
-            // The frame's own `ts` (AgentNotification.ts) when it carries one, else arrival time.
-            at: Fmt.millis(e.str("ts")).flatMap { $0 > 0 ? $0 : nil } ?? AppClock.now()
+            convKey: AlertTray.conversationOf(e.str("conversationId"), e.str("conv_id"), e.str("convId")) ?? e.str("wa_id") ?? e.str("waId"),
+            // The frame's own `ts` (seconds, milliseconds or ISO) when it carries one, never in
+            // the future; else arrival time (lib/alertTray.ts newAlert).
+            at: AlertTray.alertTime(e.str("ts"), now: AppClock.now())
         )
     }
 

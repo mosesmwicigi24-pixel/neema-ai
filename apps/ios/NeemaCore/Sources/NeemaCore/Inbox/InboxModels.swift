@@ -216,9 +216,11 @@ public struct RowGroup: Equatable, Hashable, Sendable, Identifiable {
     public let siblings: [Conversation]
     public let unread: Int
     public let lastAt: String?
+    /// The stage saved on this person's linked channels (customerFacts withLeadStage), for a thread with none.
+    public var sharedStage: String? = nil
     public var id: String { key }
-    public init(key: String, rep: Conversation, siblings: [Conversation], unread: Int, lastAt: String?) {
-        self.key = key; self.rep = rep; self.siblings = siblings; self.unread = unread; self.lastAt = lastAt
+    public init(key: String, rep: Conversation, siblings: [Conversation], unread: Int, lastAt: String?, sharedStage: String? = nil) {
+        self.key = key; self.rep = rep; self.siblings = siblings; self.unread = unread; self.lastAt = lastAt; self.sharedStage = sharedStage
     }
 }
 
@@ -244,7 +246,7 @@ public enum Inbox {
     public static let MEMORY_KEY = "inbox_memory_v1"
 
     public static func filterKey(of f: InboxQuery) -> String {
-        [f.tab, f.channel, f.mode, f.tag ?? "", f.q.trimmingCharacters(in: .whitespacesAndNewlines)].joined(separator: "\u{1}")
+        [f.owner, f.queue, f.tab, f.channel, f.mode, f.tag ?? "", f.q.trimmingCharacters(in: .whitespacesAndNewlines)].joined(separator: "\u{1}")
     }
 
     public static let DEFAULT_KEY = filterKey(of: InboxQuery())
@@ -520,6 +522,8 @@ public final class InboxApi {
     public func page(_ q: InboxQuery, limit: Int, cursor: String? = nil) async throws -> ConversationPage {
         var params: [(String, String)] = [("limit", String(limit))]
         if let c = cursor { params.append(("cursor", c)) }
+        if q.queue != "all" { params.append(("queue", q.queue)) }
+        if q.owner != "all" { params.append(("owner", q.owner)) }
         if q.tab != "all" { params.append(("tab", q.tab)) }
         if q.channel != "all" { params.append(("channel", q.channel)) }
         if q.mode != "all" { params.append(("mode", q.mode)) }

@@ -57,19 +57,26 @@ extension MultipartBody {
 
 /// The inbox's server-side filters. Mirrors GET /admin/conversations.
 public struct InboxQuery: Equatable, Sendable {
-    /// "all" | "unread" | "read" | "human" | "yours"
+    /// "all" | "returning" | "unread" | "read" | "human" | "yours"
     public var tab: String
     public var channel: String
     public var mode: String
     public var tag: String?
     public var q: String
+    /// Who handles it (Sunrise inbox): "all" | "human" | "yours" | "team" | "waiting"
+    public var owner: String
+    /// The work queue: "all" | "needs" | "due" | "attention"
+    public var queue: String
 
-    public init(tab: String = "all", channel: String = "all", mode: String = "all", tag: String? = nil, q: String = "") {
+    public init(tab: String = "all", channel: String = "all", mode: String = "all", tag: String? = nil, q: String = "",
+                owner: String = "all", queue: String = "all") {
         self.tab = tab
         self.channel = channel
         self.mode = mode
         self.tag = tag
         self.q = q
+        self.owner = owner
+        self.queue = queue
     }
 }
 
@@ -217,6 +224,8 @@ public final class NeemaApi {
             let qs = query([
                 ("limit", String(limit)),
                 ("cursor", cursor),
+                ("queue", q.queue == "all" ? nil : q.queue),
+                ("owner", q.owner == "all" ? nil : q.owner),
                 ("tab", q.tab == "all" ? nil : q.tab),
                 ("channel", q.channel == "all" ? nil : q.channel),
                 ("mode", q.mode == "all" ? nil : q.mode),

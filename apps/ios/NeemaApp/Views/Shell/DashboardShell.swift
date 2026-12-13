@@ -91,7 +91,9 @@ struct MobileShell: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
-                if !app.immersive { MobileHeader() }
+                // The inbox and the call log wear the Sunrise header (MobileNav.tsx `workspace`).
+                if !app.immersive && (app.view == .conversations || app.view == .calls) { SunriseHeader(calls: app.view == .calls) }
+                else if !app.immersive { MobileHeader() }
                 ConnectivityBanner()
                 // A minimised call / "allowed calls" sits here, above the view: nothing of the view is covered.
                 CallBar()
@@ -103,7 +105,10 @@ struct MobileShell: View {
                     // The microphone prompt: always here, wherever the card is.
                     CallMicHost()
                 }
-                if !app.immersive { MobileBottomNav() }
+                if !app.immersive && (app.view == .conversations || app.view == .calls) {
+                    // Reading the inbox downwards, the dock steps aside (#450).
+                    if !app.inboxReading { SunriseDock() }
+                } else if !app.immersive { MobileBottomNav() }
             }
             // Clear of the bottom nav (or, in an immersive thread, of the composer).
             if let t = app.toast {
@@ -443,7 +448,7 @@ private struct CallDockBody<Content: View>: View {
 
 // ── The sidebar ───────────────────────────────────────────────────────────────
 
-/// components/ui/Sidebar.tsx: navy rail, "Neema AI · Admin Portal", the
+/// components/ui/Sidebar.tsx: navy rail, "Neema Agentic · Admin Portal", the
 /// bell, amber active pill with badges, and the account menu in the footer.
 /// `collapsed` shows the 60 pt icon rail (docked only; the phone drawer is
 /// always expanded). Sizes are the web's, in points.
@@ -497,7 +502,7 @@ struct SidebarView: View {
                 NeemaLogo()
                 VStack(alignment: .leading, spacing: 2) {
                     // The wordmark is a logo: it grows with the text size only to 130%.
-                    Text("Neema AI").font(NeemaFont.capped(13, .semibold, maxScale: 1.3)).foregroundColor(Brand.textLight).lineLimit(1)
+                    Text("Neema Agentic").font(NeemaFont.capped(13, .semibold, maxScale: 1.3)).foregroundColor(Brand.textLight).lineLimit(1)
                     Text("ADMIN PORTAL").font(NeemaFont.capped(10, .medium, maxScale: 1.3)).tracking(0.8).foregroundColor(Brand.textMuted).lineLimit(1).fixedSize()
                 }
                 .padding(.leading, 6)
