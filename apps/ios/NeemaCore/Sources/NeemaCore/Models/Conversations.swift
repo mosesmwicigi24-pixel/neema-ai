@@ -236,13 +236,34 @@ public struct ActivityEvent: Identifiable, Equatable, Hashable, Sendable, Decoda
     public var label: String
     public var detail: String?
     public var at: String?
+    // ── The customer journey (#439–#469, lib/api.ts ApiActivityEvent) ──
+    /// The chat this event happened in, when it is another of the person's chats.
+    public var sourceConversationId: String? = nil
+    /// A verified website enquiry's Hub customer (a safe whole id ≥ 1, else nil).
+    public var hubCustomerId: Int64? = nil
+    /// A Hub order of that customer.
+    public var hubOrderId: Int64? = nil
+    public var hubOrderNumber: String? = nil
+    /// "neema" when Neema did it.
+    public var actor: String? = nil
+    /// "customer" (what happened to them) or "technical" (how Neema got there).
+    public var level: String? = nil
+    /// A folded row: how many repeated steps it stands for.
+    public var count: Int? = nil
     public init(id: String, kind: String, label: String, detail: String? = nil, at: String? = nil) {
         self.id = id; self.kind = kind; self.label = label; self.detail = detail; self.at = at
     }
-    enum K: String, CodingKey { case id, kind, label, detail, at }
+    enum K: String, CodingKey { case id, kind, label, detail, at, source_conversation_id, hub_customer_id, hub_order_id, hub_order_number, actor, level, count }
     public init(from decoder: Decoder) throws {
         let c = try decoder.lenient(K.self)
         self.init(id: c.string(.id, default: ""), kind: c.string(.kind, default: ""), label: c.string(.label, default: ""), detail: c.string(.detail), at: c.string(.at))
+        sourceConversationId = c.string(.source_conversation_id)
+        hubCustomerId = HubId.read(c.value(.hub_customer_id))
+        hubOrderId = HubId.read(c.value(.hub_order_id))
+        hubOrderNumber = c.string(.hub_order_number)
+        actor = c.string(.actor)
+        level = c.string(.level)
+        count = c.int(.count)
     }
 }
 

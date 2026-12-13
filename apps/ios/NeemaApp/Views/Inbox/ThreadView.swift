@@ -139,6 +139,8 @@ struct ThreadPaneView: View {
                     }
                 }
                 Hairline(color: hairline(c))
+                // Read-only Hub payment evidence for this chat (#439/#446): a report or a confirmed order.
+                ThreadPaymentsView(conversation: conv)
                 ThreadMessagesView(
                     convId: conv.id, channel: conv.channel,
                     messages: thread.messages[conv.id] ?? [],

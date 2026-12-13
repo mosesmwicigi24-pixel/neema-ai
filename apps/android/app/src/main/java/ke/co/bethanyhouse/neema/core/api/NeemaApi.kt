@@ -199,6 +199,14 @@ class NeemaApi(val http: NeemaHttp) {
         suspend fun activity(id: String): List<ActivityEvent> =
             http.get<ActivityResponse>("/admin/conversations/$id/activity").events
 
+        /** The customer journey's ledger: `level=customer`, with whether orders may be shown (#439/#441). */
+        suspend fun journey(id: String): ActivityResponse =
+            http.get("/admin/conversations/$id/activity?level=customer")
+
+        /** Read-only Hub payment evidence for the review desk and the thread strip (#433–#446). */
+        suspend fun paymentReview(verify: Boolean, before: Long? = null): PaymentReviewPage =
+            http.get("/admin/conversations/payment-review${query("verify" to verify.toString(), "before" to before?.takeIf { it != 0L }?.toString())}")
+
         /** One page of the merged message + system-event timeline (newest 50 by default). */
         suspend fun messages(id: String, before: String? = null, limit: Int? = null): List<Message> =
             http.get("/admin/conversations/$id/messages${query("before" to before, "limit" to limit?.toString())}")

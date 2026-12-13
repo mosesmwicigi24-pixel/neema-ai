@@ -43,11 +43,11 @@ class LeadsStressTest {
             // LeadsView: leads.filter(l => l.lead_stage === stage.id), once per pill and once per column.
             assertEquals(s.id, leads.count { s.matches(it.leadStage) }, board.counts[s.id])
             assertEquals(s.id, filtered.filter { s.matches(it.leadStage) }.map { it.id }, board.columns.getValue(s.id).map { it.id })
-            assertEquals(s.id, filtered.filter { s.matches(it.leadStage) }.sumOf { it.totalSpent }, board.columnValue.getValue(s.id), 0.001)
+            assertEquals(s.id, filtered.filter { s.matches(it.leadStage) }.sumOf { it.totalSpent ?: 0.0 }, board.columnValue.getValue(s.id), 0.001)
         }
         assertEquals("every lead lands in exactly one column", 500, board.columns.values.sumOf { it.size })
-        assertEquals(leads.filter { it.leadStage.lowercase() !in setOf("lost", "won") }.sumOf { it.totalSpent }, board.pipelineValue, 0.001)
-        assertEquals(leads.filter { it.leadStage.equals("won", true) }.sumOf { it.totalSpent }, board.wonValue, 0.001)
+        assertEquals(leads.filter { it.leadStage.lowercase() !in setOf("lost", "won") }.sumOf { it.totalSpent ?: 0.0 }, board.pipelineValue, 0.001)
+        assertEquals(leads.filter { it.leadStage.equals("won", true) }.sumOf { it.totalSpent ?: 0.0 }, board.wonValue, 0.001)
         // A search narrows the columns but not the pills' counts.
         val narrow = buildBoard(leads, filterLeads(leads, "all", "bishop"), stages)
         assertEquals(board.counts, narrow.counts)

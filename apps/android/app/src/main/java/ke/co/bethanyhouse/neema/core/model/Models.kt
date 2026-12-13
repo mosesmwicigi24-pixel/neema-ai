@@ -165,6 +165,20 @@ data class ActivityEvent(
     val label: String,
     val detail: String? = null,
     val at: String? = null,
+    // ── The customer journey (#439–#469, lib/api.ts ApiActivityEvent) ──
+    /** The chat this event happened in, when it is another of the person's chats. */
+    @SerialName("source_conversation_id") val sourceConversationId: String? = null,
+    /** A verified website enquiry's Hub customer. */
+    @Serializable(with = HubIdSerializer::class) @SerialName("hub_customer_id") val hubCustomerId: Long? = null,
+    /** A Hub order of that customer. */
+    @Serializable(with = HubIdSerializer::class) @SerialName("hub_order_id") val hubOrderId: Long? = null,
+    @SerialName("hub_order_number") val hubOrderNumber: String? = null,
+    /** "neema" when Neema did it. */
+    val actor: String? = null,
+    /** "customer" (what happened to them) or "technical" (how Neema got there). */
+    val level: String? = null,
+    /** A folded row: how many repeated steps it stands for. */
+    val count: Int? = null,
 )
 
 @Serializable
@@ -870,7 +884,11 @@ data class Attribution(
 @Serializable data class VideoUrlResponse(@SerialName("video_url") val videoUrl: String = "")
 @Serializable data class DealsResponse(val deals: List<Deal> = emptyList())
 @Serializable data class ActionsResponse(val actions: List<PlannedAction> = emptyList())
-@Serializable data class ActivityResponse(val events: List<ActivityEvent> = emptyList())
+@Serializable data class ActivityResponse(
+    val events: List<ActivityEvent> = emptyList(),
+    /** Whether the viewer may see orders in this ledger (#441). Absent on older API builds. */
+    @SerialName("orders_visible") val ordersVisible: Boolean? = null,
+)
 @Serializable data class DirectivesResponse(val directives: String = "", @SerialName("max_chars") val maxChars: Int = 0)
 @Serializable data class StagesResponse(val stages: List<String> = emptyList())
 @Serializable data class OfferPutResponse(val ok: Boolean = true, val campaign: Campaign? = null, val running: Boolean = false, val says: String = "")

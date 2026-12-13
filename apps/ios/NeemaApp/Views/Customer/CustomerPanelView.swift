@@ -6,20 +6,25 @@ import NeemaCore
 /// thread's row, `onClose`, `onOpenIdentity` (jump to this person's thread on
 /// another channel), `onNameChange` (the inbox patches its rows), and `hideHeader`
 /// when a sheet shows its own header. The panel scrolls on its own; the
-/// made-to-order card and Quick Actions stay pinned under the scroll, as on the web.
+/// made-to-order card stays pinned under the scroll, as on the web (Quick Actions
+/// left the panel in #459). Beside the thread, `onActivity` puts the Activity
+/// toggle in the Profile heading (#455).
 struct CustomerPanelView: View {
     let conversation: Conversation
     let onClose: () -> Void
     let onOpenIdentity: (String, String) -> Void
     let onNameChange: (String, String) -> Void
     var hideHeader: Bool = false
+    var onActivity: (() -> Void)? = nil
+    var activityOpen: Bool = false
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
 
     var body: some View {
         if let screen = app.inboxScreen {
             CustomerPanelBody(model: screen.customer(for: conversation), conversation: conversation, onClose: onClose,
-                              onOpenIdentity: onOpenIdentity, onNameChange: onNameChange, hideHeader: hideHeader)
+                              onOpenIdentity: onOpenIdentity, onNameChange: onNameChange, hideHeader: hideHeader,
+                              onActivity: onActivity, activityOpen: activityOpen)
                 .id(conversation.id)
         } else {
             Color.clear
@@ -37,6 +42,8 @@ private struct CustomerPanelBody: View {
     let onOpenIdentity: (String, String) -> Void
     let onNameChange: (String, String) -> Void
     let hideHeader: Bool
+    let onActivity: (() -> Void)?
+    let activityOpen: Bool
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
 
@@ -49,11 +56,13 @@ private struct CustomerPanelBody: View {
         // PUT /settings/pipeline-stages admits, so nobody gets an editor that 403s.
         let isAdmin = InboxPerms.canEditPipelineStages(agent: app.currentAgent)
         VStack(spacing: 0) {
-            if !hideHeader { PanelHeader(onClose: onClose) }
+            if !hideHeader { PanelHeader(onClose: onClose, onActivity: onActivity, activityOpen: activityOpen) }
             if ui.loading && ui.profile == nil {
                 ProgressView().tint(c.gold).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let p = ui.profile {
-                let ctx = PanelCtx.make(profile: p, allOrders: app.inboxHost.orders.value, waId: conversation.waId, customStages: ui.customStages, isAdmin: isAdmin)
+                let ctx = PanelCtx.make(profile: p, allOrders: app.inboxHost.orders.value, waId: conversation.waId, customStages: ui.customStages, isAdmin: isAdmin,
+                                        // Orders, money and Hub history only with conversation AND order access (#441).
+                                        canSeeOrders: app.can(Perms.VIEW_CONVERSATIONS) && app.can(Perms.VIEW_ORDERS))
                 GeometryReader { g in
                     // The web pins the made-to-order card and Quick Actions under the scroll. On a short pane
                     // that pair would leave almost no room to scroll, so there the card rides at the top instead.
@@ -77,7 +86,8 @@ private struct CustomerPanelBody: View {
                                     switch ui.tab {
                                     case .profile: ProfileTab(model: model, ctx: ctx, onNameChange: onNameChange, onOpenIdentity: onOpenIdentity)
                                     case .insights: InsightsTab(ctx: ctx)
-                                    case .activity: ActivityTab(ctx: ctx)
+                                    // The journey lives in the Activity panel beside the thread (#455/#459).
+                                    case .activity: EmptyView()
                                     }
                                 }
                                 .padding(16)
@@ -92,7 +102,6 @@ private struct CustomerPanelBody: View {
                             try? await Task.sleep(nanoseconds: 600_000_000)
                         }
                         if pinEnquiry { EnquiryCard(model: model, canProduce: true, inline: false) }
-                        QuickActions(model: model, ctx: ctx)
                     }
                 }
             }
@@ -107,14 +116,31 @@ private struct CustomerPanelBody: View {
     }
 }
 
+/// The profile column's heading (#455): "Profile", the Activity toggle, and collapse.
 private struct PanelHeader: View {
     let onClose: () -> Void
+    let onActivity: (() -> Void)?
+    let activityOpen: Bool
     @Environment(\.neema) private var c
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("CUSTOMER").font(NeemaFont.manrope(12, .bold)).tracking(1.5).foregroundColor(c.text)
+            HStack(spacing: 6) {
+                Image(systemName: "person").font(.system(size: 13)).foregroundColor(SunriseInk.ink(c.isDark))
+                Text("Profile").font(NeemaFont.manrope(13, .bold)).foregroundColor(SunriseInk.ink(c.isDark)).accessibilityAddTraits(.isHeader)
                 Spacer()
+                if let onActivity = onActivity {
+                    Button(action: onActivity) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "waveform.path.ecg").font(.system(size: 12))
+                            Text("Activity").font(NeemaFont.manrope(11, .semibold))
+                        }
+                        .foregroundColor(SunriseInk.teal(c.isDark))
+                        .padding(.horizontal, 8).frame(minHeight: 36)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(activityOpen ? SunriseInk.subtle(c.isDark) : Color.clear))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(activityOpen ? "Close activity" : "Open activity")
+                }
                 Button(action: onClose) { Image(systemName: "chevron.right").foregroundColor(c.muted).frame(width: 44, height: 44) }
                     .accessibilityLabel("Collapse sidebar")
             }
@@ -356,7 +382,8 @@ private struct QuickStats: View {
     @Environment(\.neema) private var c
     var body: some View {
         let convs = max(1, ctx.profile.channels.reduce(0) { $0 + $1.conversationCount })
-        let cells: [(String, String)] = [("Orders", String(ctx.orderCount)), ("Spent", Fmt.currency(ctx.totalSpent)), ("Convs", String(convs))]
+        // Without order access only the conversation count is shown (#441).
+        let cells: [(String, String)] = (ctx.showOrders ? [("Orders", String(ctx.orderCount)), ("Spent", Fmt.currency(ctx.totalSpent))] : []) + [("Convs", String(convs))]
         HStack(spacing: 0) {
             ForEach(Array(cells.enumerated()), id: \.offset) { i, cell in
                 VStack(spacing: 2) {
@@ -365,7 +392,7 @@ private struct QuickStats: View {
                 }
                 .padding(.horizontal, 8).padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
-                if i < 2 { Rectangle().fill(c.hairline).frame(width: 1) }
+                if i < cells.count - 1 { Rectangle().fill(c.hairline).frame(width: 1) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -380,7 +407,8 @@ private struct TabsBar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(CustomerTab.allCases, id: \.self) { t in
+                // Profile and Insights: Activity has its own panel beside the conversation.
+                ForEach(CustomerTab.allCases.filter { $0 != .activity }, id: \.self) { t in
                     let on = t == active
                     Button { onSelect(t) } label: {
                         VStack(spacing: 0) {
@@ -447,35 +475,6 @@ private struct EnquiryCard: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .background(c.bg2)
                 if inline { CrmHairline() }
-            }
-        }
-    }
-}
-
-private struct QuickActions: View {
-    @ObservedObject var model: CustomerPanelModel
-    let ctx: PanelCtx
-    @Environment(\.neema) private var c
-    var body: some View {
-        if ctx.canEdit {
-            // A stage move in flight: an impatient second tap on Advance must not skip a stage.
-            let busy = model.ui.stageBusy
-            VStack(spacing: 0) {
-                CrmHairline()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("QUICK ACTIONS").font(NeemaFont.manrope(10, .bold)).tracking(1.2).foregroundColor(c.textMid).padding(.bottom, 2)
-                    HStack(spacing: 6) {
-                        TintButton(text: "✓ Mark Won", color: Palette.emerald700.themed(c.isDark), enabled: !busy) { model.vm.setStage("won") }
-                        TintButton(text: "✕ Mark Lost", color: Palette.red600.themed(c.isDark), enabled: !busy) { model.vm.setStage("lost") }
-                    }
-                    NeutralButton(text: "→ Advance Stage", enabled: !busy) {
-                        // Next along the forward path (custom stages included); Lost re-opens at Won, as on the web.
-                        let next = Crm.nextStage(ctx.stage, customs: ctx.customStages)
-                        if next != ctx.stage { model.vm.setStage(next) }
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(c.bg2)
             }
         }
     }

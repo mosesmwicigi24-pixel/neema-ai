@@ -146,7 +146,8 @@ fun LeadsScreen(dash: DashboardViewModel) {
                     Text("Leads Pipeline", fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = c.text)
                     Text(
                         if (unknown) (if (loadError != null) "Not loaded" else "Loading…")
-                        else "${leads.size} leads · Pipeline ${money(pipelineValue)} · Won ${money(wonValue)}",
+                        else if (board.moneyVisible) "${leads.size} leads · Pipeline ${money(pipelineValue)} · Won ${money(wonValue)}"
+                        else "${leads.size} leads",
                         fontSize = 14.sp, color = c.textDim, style = Tabular, modifier = Modifier.padding(top = 2.dp),
                     )
                 }
@@ -402,8 +403,9 @@ private fun LeadCard(
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 lead.channels.take(3).forEach { ChannelIcon(it) }
             }
-            if (lead.totalSpent > 0) {
-                Text(money(lead.totalSpent), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2, style = Tabular, maxLines = 1)
+            val spent = lead.totalSpent
+            if (spent != null && spent > 0) {
+                Text(money(spent), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2, style = Tabular, maxLines = 1)
             }
         }
 
@@ -563,10 +565,13 @@ internal fun LeadDetail(
         ) {
             listOf(
                 "Orders" to lead.totalOrders.toString(),
-                "Total spent" to money(lead.totalSpent),
+            ).plus(
+                // No money for a viewer without order access (#441).
+                lead.totalSpent?.let { listOf("Total spent" to money(it)) } ?: emptyList(),
+            ).plus(listOf(
                 "Lead score" to "${lead.leadScore}/100",
                 "Channels" to lead.channels.size.toString(),
-            ).chunked(2).forEach { pair ->
+            )).chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { (label, value) ->
                         Column(Modifier.weight(1f)) {

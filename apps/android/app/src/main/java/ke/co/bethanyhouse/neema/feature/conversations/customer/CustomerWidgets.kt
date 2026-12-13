@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import ke.co.bethanyhouse.neema.core.ui.theme.Neema
 import ke.co.bethanyhouse.neema.core.ui.theme.NeemaFont
 import ke.co.bethanyhouse.neema.core.ui.theme.Palette
@@ -178,7 +180,34 @@ fun ChannelBadge(channel: String, size: Dp = 20.dp) {
 
 /** A titled block in the tab body (the web's <Section>). */
 @Composable
-fun CrmSection(title: String, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun CrmSection(
+    title: String,
+    action: (@Composable () -> Unit)? = null,
+    /** A card with an icon tile (#459's Profile and Insights cards); null keeps the plain caps heading. */
+    cardIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (cardIcon != null) {
+        val dark = Neema.colors.isDark
+        val line = if (dark) Color(0xFF314359) else Color(0xFFE4EBE6)
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (dark) Color(0xFF101B30) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp)).padding(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(if (dark) Color(0xFF1B3740) else Color(0xFFEAF4EF)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(cardIcon, null, tint = if (dark) Color(0xFF75E5BD) else Color(0xFF007761), modifier = Modifier.size(15.dp)) }
+                Spacer(Modifier.width(8.dp))
+                Text(title, modifier = Modifier.weight(1f).semantics { heading() }, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    color = if (dark) Color(0xFFF3FAF6) else Color(0xFF18332B))
+                action?.invoke()
+            }
+            content()
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(

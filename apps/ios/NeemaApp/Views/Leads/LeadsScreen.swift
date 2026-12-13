@@ -187,6 +187,8 @@ struct LeadsBody: View {
 
     private func subtitle(board: LeadBoard, unknown: Bool) -> String {
         if unknown { return ui.loadError != nil ? "Not loaded" : "Loading…" }
+        // Without order access the server sends no money: no sums (#441).
+        guard board.moneyVisible else { return "\(ui.leads.count) leads" }
         return "\(ui.leads.count) leads · Pipeline \(leadMoney(board.pipelineValue)) · Won \(leadMoney(board.wonValue))"
     }
 
@@ -454,8 +456,8 @@ struct LeadCard: View {
             HStack(spacing: 4) {
                 ForEach(Array(lead.channels.prefix(3).enumerated()), id: \.offset) { _, ch in LeadChannelIcon(channel: ch) }
                 Spacer(minLength: 0)
-                if lead.totalSpent > 0 {
-                    Text(leadMoney(lead.totalSpent)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2).monospacedDigit().lineLimit(1)
+                if let spent = lead.totalSpent, spent > 0 {
+                    Text(leadMoney(spent)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2).monospacedDigit().lineLimit(1)
                 }
             }
             .padding(.top, 8)

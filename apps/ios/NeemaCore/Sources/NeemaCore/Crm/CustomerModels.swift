@@ -190,6 +190,17 @@ public struct CustomerProfile: Equatable, Hashable, Sendable, Decodable {
     public var countryIso: String?
     public var country: String?
     public var flagUrl: String?
+    // ── Order visibility and the shop's purchase history (#407, #441) ──
+    /// False when the server withholds orders from this viewer; nil on older builds.
+    public var ordersVisible: Bool? = nil
+    public var paidOrders: Int? = nil
+    public var paidSpent: Double? = nil
+    public var unpaidOrders: Int? = nil
+    public var unpaidSpent: Double? = nil
+    public var ordersListed: Int? = nil
+    public var purchaseHistory: PurchaseHistory? = nil
+    /// Fields a colleague confirmed in this panel; Neema does not overwrite them.
+    public var staffConfirmed: [String] = []
 
     public init(id: String = "", waId: String? = nil, name: String? = nil, nameConfirmed: Bool = false, email: String? = nil, phone: String? = nil,
                 location: String? = nil, age: Int? = nil, tags: [String] = [], leadStage: String = "new", leadStageSource: String? = nil,
@@ -218,6 +229,7 @@ public struct CustomerProfile: Equatable, Hashable, Sendable, Decodable {
         case ad_ref, role, organization, orders, orders_source, hub_linked, hub_customer_id, hub_customer_name, lead_score, phone_verified, cart_items
         case lead_score_breakdown, parish, channels, merged_ids, person_id, linked_identities, total_orders, total_spent, avg_order_value
         case tier, tier_label, buying_rhythm, last_order_at, last_seen_at, first_seen_at, notes, created_at, country_iso, country, flag_url
+        case orders_visible, paid_orders, paid_spent, unpaid_orders, unpaid_spent, orders_listed, purchase_history, staff_confirmed
     }
 
     public init(from decoder: Decoder) throws {
@@ -237,6 +249,65 @@ public struct CustomerProfile: Equatable, Hashable, Sendable, Decodable {
             lastSeenAt: c.string(.last_seen_at), firstSeenAt: c.string(.first_seen_at), notes: c.string(.notes), createdAt: c.string(.created_at),
             countryIso: c.string(.country_iso), country: c.string(.country), flagUrl: c.string(.flag_url)
         )
+        ordersVisible = c.bool(.orders_visible)
+        paidOrders = c.int(.paid_orders)
+        paidSpent = c.double(.paid_spent)
+        unpaidOrders = c.int(.unpaid_orders)
+        unpaidSpent = c.double(.unpaid_spent)
+        ordersListed = c.int(.orders_listed)
+        purchaseHistory = c.object(.purchase_history)
+        staffConfirmed = c.stringList(.staff_confirmed)
+    }
+}
+
+/// Money per currency from the shop's record — never added across currencies.
+public struct CurrencyMoney: Equatable, Hashable, Sendable, Decodable {
+    public var currency: String
+    public var amount: Double?
+    public var orders: Int
+    /// Part-paid orders whose balance the shop's record does not state (open only).
+    public var balanceUnknownOrders: Int?
+    public var balanceUnknownOrderTotal: Double?
+    public init(currency: String = "", amount: Double? = nil, orders: Int = 0, balanceUnknownOrders: Int? = nil, balanceUnknownOrderTotal: Double? = nil) {
+        self.currency = currency; self.amount = amount; self.orders = orders
+        self.balanceUnknownOrders = balanceUnknownOrders; self.balanceUnknownOrderTotal = balanceUnknownOrderTotal
+    }
+    enum K: String, CodingKey { case currency, amount, orders, balance_unknown_orders, balance_unknown_order_total }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.lenient(K.self)
+        self.init(currency: c.string(.currency, default: ""), amount: c.double(.amount), orders: c.int(.orders, default: 0),
+                  balanceUnknownOrders: c.int(.balance_unknown_orders), balanceUnknownOrderTotal: c.double(.balance_unknown_order_total))
+    }
+}
+
+/// How sure the purchase figures are (services/purchase_history, #407): the shop's
+/// record answered with orders ("ok"), with none ("none"), or could not be read
+/// ("unavailable" — then only orders placed through Neema are listed).
+public struct PurchaseHistory: Equatable, Hashable, Sendable, Decodable {
+    public var status: String
+    public var why: String?
+    public var partial: Bool
+    public var truncated: Bool
+    public var completeLookup: Bool
+    /// "hub" | "neema_only"
+    public var source: String?
+    public var collected: [CurrencyMoney]
+    public var open: [CurrencyMoney]
+    /// Numbers this history was read under that are not proven to be the customer's.
+    public var unverifiedNumbers: Int
+    public var cancelledOrders: Int
+    public init(status: String = "ok", why: String? = nil, partial: Bool = false, truncated: Bool = false, completeLookup: Bool = false,
+                source: String? = nil, collected: [CurrencyMoney] = [], open: [CurrencyMoney] = [], unverifiedNumbers: Int = 0, cancelledOrders: Int = 0) {
+        self.status = status; self.why = why; self.partial = partial; self.truncated = truncated; self.completeLookup = completeLookup
+        self.source = source; self.collected = collected; self.open = open; self.unverifiedNumbers = unverifiedNumbers; self.cancelledOrders = cancelledOrders
+    }
+    enum K: String, CodingKey { case status, why, partial, truncated, complete_lookup, source, collected, open, unverified_numbers, cancelled_orders }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.lenient(K.self)
+        self.init(status: c.string(.status, default: "ok"), why: c.string(.why), partial: c.bool(.partial, default: false),
+                  truncated: c.bool(.truncated, default: false), completeLookup: c.bool(.complete_lookup, default: false), source: c.string(.source),
+                  collected: c.list(.collected), open: c.list(.open), unverifiedNumbers: c.int(.unverified_numbers, default: 0),
+                  cancelledOrders: c.int(.cancelled_orders, default: 0))
     }
 }
 
