@@ -168,6 +168,8 @@ data class RowGroup(
     val siblings: List<Conversation>,
     val unread: Int,
     val lastAt: String?,
+    /** The stage saved on this person's linked channels (customerFacts withLeadStage), for a thread with none. */
+    val sharedStage: String? = null,
 )
 
 /** A photo in an album / the viewer. */
@@ -187,7 +189,7 @@ internal const val SNAP_KEY = "inbox_v2"
 internal const val MEMORY_KEY = "inbox_memory_v1"
 
 internal fun filterKeyOf(f: InboxQuery): String =
-    listOf(f.tab, f.channel, f.mode, f.tag ?: "", f.q.trim()).joinToString("\u0001")
+    listOf(f.owner, f.queue, f.tab, f.channel, f.mode, f.tag ?: "", f.q.trim()).joinToString("\u0001")
 
 internal val DEFAULT_KEY = filterKeyOf(InboxQuery())
 
@@ -426,6 +428,8 @@ class InboxApi(private val http: NeemaHttp) {
         val params = listOfNotNull(
             "limit" to limit.toString(),
             cursor?.let { "cursor" to it },
+            q.queue.takeIf { it != "all" }?.let { "queue" to it },
+            q.owner.takeIf { it != "all" }?.let { "owner" to it },
             q.tab.takeIf { it != "all" }?.let { "tab" to it },
             q.channel.takeIf { it != "all" }?.let { "channel" to it },
             q.mode.takeIf { it != "all" }?.let { "mode" to it },

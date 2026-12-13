@@ -33,6 +33,8 @@ public struct ListUi: Equatable, Sendable {
     public var selectMode: Bool = false
     public var selected: Set<String> = []
     public var bulkBusy: Bool = false
+    /// The Pending / Paid queue open in place of the chat list ("" = the chats).
+    public var desk: String = ""
     public init() {}
 }
 
@@ -226,19 +228,7 @@ extension Inbox {
         for id in s.orderIds {
             if !seen.insert(id).inserted { continue }
             guard let c = s.cache[id] else { continue }
-            var ok = (f.channel == "all" || c.channel == f.channel) &&
-                (f.tag == nil || c.tags.contains(f.tag!)) &&
-                (f.mode == "all" || c.interceptMode == f.mode)
-            if ok {
-                switch f.tab {
-                case "unread": ok = c.unread > 0
-                case "read": ok = c.unread <= 0
-                case "human": ok = c.interceptMode == "human"
-                // "Yours" — held by a human AND that human is me.
-                case "yours": ok = c.interceptMode == "human" && c.assignedAgentId == me
-                default: break
-                }
-            }
+            let ok = Sunrise.matches(c, f, me: me, summary: s.summary)
             if ok { filtered.append(c) }
         }
         // A stable sort, newest first (Swift's sort is not guaranteed stable, so the index breaks ties).
@@ -266,6 +256,11 @@ extension Inbox {
         }
         let chan = CHAN_ORDER
         func rank(_ ch: String) -> Int { chan.firstIndex(of: ch) ?? 99 }
+        // Linked records' stages, over every loaded thread of the people on screen.
+        var stageRows: [String: [Conversation]] = [:]
+        if !repByPerson.isEmpty {
+            for c in s.cache.values { if let pid = c.personId, repByPerson[pid] != nil { stageRows[pid, default: []].append(c) } }
+        }
         return order.map { rep in
             let l = siblings[rep.id] ?? [rep]
             let sibs = l.count == 1 ? l : l.enumerated().sorted { a, b in
@@ -277,7 +272,12 @@ extension Inbox {
                 rep: rep,
                 siblings: sibs,
                 unread: sibs.reduce(0) { $0 + $1.unread },
-                lastAt: sibs.compactMap { $0.lastMessageAt }.max { rowMillis($0) < rowMillis($1) }
+                lastAt: sibs.compactMap { $0.lastMessageAt }.max { rowMillis($0) < rowMillis($1) },
+                sharedStage: rep.personId.flatMap { pid -> String? in
+                    var bare = rep
+                    bare.leadStage = nil
+                    return CustomerFacts.withLeadStage(bare, stageRows[pid] ?? []).leadStage
+                }
             )
         }
     }

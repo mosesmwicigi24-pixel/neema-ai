@@ -88,6 +88,7 @@ fun DashboardShell(
     val session by dash.session.collectAsStateWithLifecycle()
     val dark by dash.dark.collectAsStateWithLifecycle()
     val immersive by dash.immersive.collectAsStateWithLifecycle()
+    val inboxReading by dash.inboxReading.collectAsStateWithLifecycle()
     val notifications by dash.container.notifications.items.collectAsStateWithLifecycle()
     val connected by dash.container.socket.connected.collectAsStateWithLifecycle()
     val online by dash.online.collectAsStateWithLifecycle()
@@ -211,14 +212,24 @@ fun DashboardShell(
     val content = @Composable {
         Scaffold(
             topBar = {
-                if (!wide && !immersive) MobileHeader(
+                // The inbox and the call log wear the Sunrise header (MobileNav.tsx `workspace`).
+                if (!wide && !immersive && (view == ViewId.Conversations || view == ViewId.Calls)) SunriseHeader(
+                    calls = view == ViewId.Calls, live = summary?.human, connected = connected || !online, dark = dark, bell = unreadBell,
+                    onMenu = { scope.launch { drawer.open() } },
+                    onBell = { showBell = true }, onTheme = { dash.setDark(!dark) },
+                )
+                else if (!wide && !immersive) MobileHeader(
                     title = view.label, connected = connected || !online, dark = dark, bell = unreadBell,
                     onMenu = { scope.launch { drawer.open() } },
                     onBell = { showBell = true }, onTheme = { dash.setDark(!dark) },
                 )
             },
             bottomBar = {
-                if (!wide && !immersive) MobileBottomNav(items.take(4), view, moreActive = items.drop(4).any { it.id == view },
+                val workspace = view == ViewId.Conversations || view == ViewId.Calls
+                // Reading the inbox downwards, the dock steps aside (#450).
+                if (!wide && !immersive && workspace && !inboxReading) SunriseDock(items.take(4), view, moreActive = items.drop(4).any { it.id == view },
+                    dark = dark, onSelect = dash::navigate, onMore = { scope.launch { drawer.open() } })
+                else if (!wide && !immersive && !workspace) MobileBottomNav(items.take(4), view, moreActive = items.drop(4).any { it.id == view },
                     onSelect = dash::navigate, onMore = { scope.launch { drawer.open() } })
             },
             containerColor = MaterialTheme.colorScheme.background,

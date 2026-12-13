@@ -91,24 +91,21 @@ fun iconFor(v: ViewId): ImageVector = when (v) {
 }
 
 /**
- * The amber chat-bubble mark. The sidebar's is 32dp with 10dp corners and an
- * amber glow; the mobile header's (MobileNav.tsx) is 28dp, 8dp corners, flat.
+ * The Neema Agentic mark: the sidebar's is 32dp with 10dp corners, the
+ * mobile header's (MobileNav.tsx) 28dp with 8dp corners.
  */
 @Composable
-fun NeemaLogo(size: Dp = 32.dp, corner: Dp = 10.dp, glow: Boolean = true) {
-    val shape = RoundedCornerShape(corner)
-    Box(
-        Modifier.size(size)
-            .then(if (glow) Modifier.shadow(6.dp, shape, ambientColor = Brand.Amber, spotColor = Brand.Amber) else Modifier)
-            .clip(shape).background(Brand.Amber),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(WebIcons.Logo, null, tint = Color.White, modifier = Modifier.size(size * 0.5f))
-    }
+fun NeemaLogo(size: Dp = 32.dp, corner: Dp = 10.dp, @Suppress("UNUSED_PARAMETER") glow: Boolean = true) {
+    // The Neema Agentic mark (public/neema-agentic-icon.png, #452).
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(ke.co.bethanyhouse.neema.R.drawable.neema_agentic_icon), null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.size(size).clip(RoundedCornerShape(corner)),
+    )
 }
 
 /**
- * components/ui/Sidebar.tsx: navy rail, "Neema AI · Admin Portal", the bell,
+ * components/ui/Sidebar.tsx: navy rail, "Neema Agentic · Admin Portal", the bell,
  * amber active pill with badges, and the account menu in the footer.
  * [collapsed] shows the 60dp icon rail; [onToggleCollapse] null hides the toggle
  * (the phone drawer is always expanded). Sizes are the web's, in dp.
@@ -176,7 +173,7 @@ fun NeemaSidebar(
                     // The wordmark is a logo: it grows with the font size only to 130%.
                     val mark = 13.sp.scaledAtMost(1.3f)
                     val tag = 10.sp.scaledAtMost(1.3f)
-                    Text("Neema AI", color = Brand.TextLight, fontWeight = FontWeight.SemiBold, fontSize = mark, lineHeight = mark * 1.25f, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Neema Agentic", color = Brand.TextLight, fontWeight = FontWeight.SemiBold, fontSize = mark, lineHeight = mark * 1.25f, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // Like the web's (no overflow: hidden), the tag may run into the bell's empty margin rather than be cut.
                     Text("ADMIN PORTAL", color = Brand.TextMuted, fontWeight = FontWeight.Medium, fontSize = tag, lineHeight = tag * 1.4f, letterSpacing = 0.8.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.padding(top = 2.dp))
                 }

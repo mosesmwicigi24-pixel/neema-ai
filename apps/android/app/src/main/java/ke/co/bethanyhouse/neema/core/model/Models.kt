@@ -30,6 +30,10 @@ data class Conversation(
     /** "ai" | "human" | "paused" */
     @SerialName("intercept_mode") val interceptMode: String = "ai",
     @SerialName("lead_stage") val leadStage: String? = null,
+    /** A follow-up Neema planned is due now (the Action queue). */
+    @SerialName("follow_up_due") val followUpDue: Boolean = false,
+    /** What they last said about buying: needs_time, comparing, consulting, paid_claim, … */
+    @SerialName("customer_state") val customerState: String? = null,
     @SerialName("assigned_agent_id") val assignedAgentId: String? = null,
     @SerialName("assigned_agent_name") val assignedAgentName: String? = null,
     /** An open "please hand this chat over" ask (services/handover.py). */
@@ -87,7 +91,18 @@ data class InboxSummary(
     @SerialName("unread_chats") val unreadChats: Map<String, Int>? = null,
     @Serializable(with = LenientStringListSerializer::class)
     val tags: List<String> = emptyList(),
+    /** The Sunrise queues' counts (null from an older server; returning null without order access). */
+    val returning: Int? = null,
+    val total: Int? = null,
+    val needs: Int? = null,
+    val due: Int? = null,
+    val attention: Int? = null,
+    val owners: InboxOwners? = null,
 )
+
+/** Human-held chats by who holds them (summary `owners`). */
+@Serializable
+data class InboxOwners(val human: Int = 0, val yours: Int = 0, val team: Int = 0)
 
 @Serializable
 data class CommentContext(

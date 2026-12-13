@@ -184,6 +184,12 @@ class DashboardViewModel(
     val immersive = MutableStateFlow(false)
 
     /**
+     * The phone inbox is being read downwards: its bands have folded away and
+     * the bottom navigation steps aside too, so the chats get the room (#450).
+     */
+    val inboxReading = MutableStateFlow(false)
+
+    /**
      * Hardware-keyboard shortcuts (core/ui/Shortcuts.kt), caught by the
      * activity whatever has focus: the shell takes the view and sidebar ones,
      * the inbox the conversation and search ones.

@@ -31,6 +31,8 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
@@ -71,14 +73,19 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** The web's STAT_COLORS, by accent. */
-// By day exactly the web's hexes (#589b31 #427425 #2a48a2 #bcc13e #4d66b3);
-// by night the theme's lifted hues, so no accent sinks into the navy.
-private val AccentGreen @Composable get() = Neema.colors.gold
+/**
+ * The web's soft Analytics cards (#453): each card has its own pale fill and a
+ * deep ink for its icon and figure — the same in light and dark, as on the web.
+ */
+private class CardTone(val fill: Color, val ink: Color)
+private val ToneBlue = CardTone(Color(0xFFEFF6FF), Color(0xFF1D4ED8))
+private val ToneGrey = CardTone(Color(0xFFF2F3F2), Color(0xFF565C54))
+private val ToneCoral = CardTone(Color(0xFFFFF4EF), Color(0xFFB23514))
+private val ToneYellow = CardTone(Color(0xFFFEF9C3), Color(0xFF713F12))
+private val CardLabel = Color(0xFF565C54)
+private val CardSub = Color(0xFF646B61)
+/** Today's bar in the 7-day chart keeps the old emerald accent. */
 private val AccentEmerald @Composable get() = Neema.colors.gold2
-private val AccentBlue @Composable get() = Neema.colors.blue
-private val AccentOrange @Composable get() = Neema.colors.amber
-private val AccentViolet @Composable get() = if (Neema.colors.isDark) Neema.colors.indigo else Palette.Indigo500
 
 /** Port of components/views/OverviewView.tsx — the Analytics screen. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,12 +156,12 @@ fun OverviewScreen(
 
                 // ── Stat grid ────────────────────────────────────────────
                 val cards = listOf<@Composable (Modifier) -> Unit>(
-                    { StatCard("Open Conversations", stats.openConvs.toString(), "${stats.humanConvs} with agents", OverviewIcons.Chat, AccentGreen, cardsLoading, it) },
-                    { StatCard("Active Agents", stats.activeAgents.toString(), "of ${stats.totalAgents} total", OverviewIcons.Team, AccentEmerald, cardsLoading, it) },
-                    { StatCard("Total Revenue", Fmt.currency(stats.revenue), "${stats.totalOrders} orders", OverviewIcons.Money, AccentGreen, cardsLoading, it) },
-                    { StatCard("Pending Orders", stats.pendingOrders.toString(), "Awaiting confirmation", OverviewIcons.Box, AccentOrange, cardsLoading, it) },
-                    { StatCard("Neema's conversations", stats.aiConvs.toString(), "Fully automated", OverviewIcons.Robot, AccentBlue, cardsLoading, it) },
-                    { StatCard("Catalog Items", stats.totalItems.toString(), "${stats.inStockItems} in stock", OverviewIcons.Box, AccentViolet, cardsLoading, it) },
+                    { StatCard("Open Conversations", stats.openConvs.toString(), "${stats.humanConvs} with agents", OverviewIcons.Chat, ToneBlue, cardsLoading, it) },
+                    { StatCard("Active Agents", stats.activeAgents.toString(), "of ${stats.totalAgents} total", OverviewIcons.Team, ToneGrey, cardsLoading, it) },
+                    { StatCard("Total Revenue", Fmt.currency(stats.revenue), "${stats.totalOrders} orders", OverviewIcons.Money, ToneCoral, cardsLoading, it) },
+                    { StatCard("Pending Orders", stats.pendingOrders.toString(), "Awaiting confirmation", OverviewIcons.Box, ToneYellow, cardsLoading, it) },
+                    { StatCard("Neema's conversations", stats.aiConvs.toString(), "Fully automated", OverviewIcons.Robot, ToneBlue, cardsLoading, it) },
+                    { StatCard("Catalog Items", stats.totalItems.toString(), "${stats.inStockItems} in stock", OverviewIcons.Box, ToneGrey, cardsLoading, it) },
                 )
                 // The web's grid-cols-2 sm:grid-cols-3 — one a row when a large
                 // font would leave two cards no room for their figures.
@@ -312,29 +319,31 @@ private fun ThinBar(fraction: Float, color: Color, modifier: Modifier = Modifier
     }
 }
 
-/** The web's StatCard: accent strip, tinted icon tile, value (or a pulsing placeholder). */
+/** The web's StatCard (#453): a soft tinted tile, the icon in a white chip at the top right, the figure in the card's ink. */
 @Composable
-private fun StatCard(label: String, value: String, sub: String, icon: ImageVector, accent: Color, loading: Boolean, modifier: Modifier) {
-    val c = Neema.colors
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(c.bg2).border(1.dp, c.hairline, RoundedCornerShape(12.dp))) {
-        Box(Modifier.fillMaxWidth().height(2.dp).background(accent))
-        Column(Modifier.padding(14.dp)) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = accent, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.height(10.dp))
+private fun StatCard(label: String, value: String, sub: String, icon: ImageVector, tone: CardTone, loading: Boolean, modifier: Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(modifier.heightIn(min = 88.dp).clip(shape).background(tone.fill).border(1.dp, Color.White.copy(alpha = 0.70f), shape)) {
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(12.dp).size(32.dp).clip(RoundedCornerShape(12.dp))
+                .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.60f))))
+                .border(1.dp, Color.White.copy(alpha = 0.60f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = tone.ink, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             if (loading) {
                 val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
                     0.4f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "pulse",
                 )
-                Box(Modifier.padding(vertical = 2.dp).size(56.dp, 26.dp).alpha(pulse).clip(RoundedCornerShape(4.dp)).background(c.bg3))
+                Box(Modifier.padding(vertical = 2.dp).size(56.dp, 24.dp).alpha(pulse).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.10f)))
             } else {
                 // The whole figure, always: it shrinks to fit rather than "KES 98,7…".
-                BigNumber(value, c.text, max = 24.sp)
+                Box(Modifier.padding(end = 32.dp)) { BigNumber(value, tone.ink, max = 19.sp) }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
-            Text(sub, fontSize = 12.sp, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(label, fontSize = 12.sp, color = CardLabel, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(sub, fontSize = 12.sp, color = CardSub, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }

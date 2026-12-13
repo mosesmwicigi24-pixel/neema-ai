@@ -87,6 +87,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
     val composer by vm.composer.collectAsStateWithLifecycle()
     val dialogs by vm.dialogs.collectAsStateWithLifecycle()
     val perms = rememberInboxPerms(dash)
+    val canSeePayments = remember(perms) { canSeePaymentsOf(dash) }
 
     // Phone-shaped windows run the thread edge to edge under the status bar;
     // tablet windows keep the shell's frame (sidebar / rail) around it.
@@ -207,10 +208,10 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
     // Text reads in the theme's ink wherever it sits (the shell's Scaffold does the same).
     CompositionLocalProvider(LocalContentColor provides Neema.colors.text) { if (!wide) {
         if (phoneThread) threadPane(Modifier.fillMaxSize())
-        else ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.fillMaxSize(), listState, searchFocus)
+        else ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.fillMaxSize(), listState, searchFocus, canSeePayments)
     } else Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
-            ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.width(panes.listWidth.dp).fillMaxHeight(), listState, searchFocus)
+            ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.width(panes.listWidth.dp).fillMaxHeight(), listState, searchFocus, canSeePayments)
             VerticalDivider(color = hairline())
             threadPane(Modifier.weight(1f).fillMaxHeight())
             // The activity log's rail and the customer panel dock only while the
@@ -352,6 +353,11 @@ private fun rememberInboxPerms(dash: DashboardViewModel): InboxPerms {
     val session by dash.session.collectAsStateWithLifecycle()
     return remember(me, agents, session) { inboxPermsOf(dash) }
 }
+
+/** Inbox AND order access (page.tsx canSeePayments): Repeat, Pending and Paid. */
+internal fun canSeePaymentsOf(dash: DashboardViewModel): Boolean = dash.currentAgent?.let {
+    ke.co.bethanyhouse.neema.core.perm.Perms.hasAll(it, listOf(ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_CONVERSATIONS, ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_ORDERS))
+} == true
 
 internal fun inboxPermsOf(dash: DashboardViewModel): InboxPerms {
     val a = dash.currentAgent
