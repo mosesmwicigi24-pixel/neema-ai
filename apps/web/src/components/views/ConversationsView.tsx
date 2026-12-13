@@ -41,7 +41,7 @@ import { CALL_ICON_PATH } from "@/lib/callStatus";
 import { TemplateBubble } from "./TemplateBubble";
 import { templateSummary, templatePreview, viewForRow, outreachBadge, CUSTOMER_STATE_WORD } from "@/lib/messageKinds";
 import { mergeThread, retireOptimistic } from "@/lib/thread";
-import { reopenThread } from "@/lib/thread";
+import { commitOlderPage, pagingBoundary, reopenThread } from "@/lib/thread";
 import { LatestRead, ThreadEpochs } from "@/lib/inboxLists";
 import { CallCard } from "@/components/views/CallCard";
 import { VoiceNoteText } from "@/components/ui/VoiceNoteText";
@@ -1350,11 +1350,17 @@ export function ConversationsView({
     // quiet refresh, an older page, the read after a send. Each compares the
     // thread's epoch from before its request with the one it finds on return;
     // a snapshot taken before the clear can no longer refill the thread.
+    // Rows an older-page read put in each thread. A first-page read that is
+    // deciding what arrived while it was away must not count these: they are
+    // history, and an older page landing mid-read is not a live message.
+    const olderRows = useRef(new Map<string, Set<string>>());
     const threadEpochs = useRef<ThreadEpochs | null>(null);
     threadEpochs.current ??= new ThreadEpochs();
     const epochOf = useCallback((id: string) => threadEpochs.current!.of(id), []);
     const historyCleared = useCallback((id: string) => {
         threadEpochs.current!.bump(id);
+        olderRows.current.delete(id);
+        messagesRef.current = { ...messagesRef.current, [id]: [] };
         if (openConvRef.current === id) {
             firstPage.current!.cancel();
             setThreadLoading(false);
@@ -1391,10 +1397,18 @@ export function ConversationsView({
                 // A quiet refresh merges so already-loaded older pages survive.
                 // An open keeps a send in flight and whatever arrived since the
                 // read began; older pages only where they join the new page.
-                const fold = (held: Message[]) => reopenThread(held, msgs, THREAD_PAGE,
-                    { startIds, hadMore: threadHasMoreRef.current[convId] });
+                const fold = (held: Message[]) => reopenThread(held, msgs, THREAD_PAGE, {
+                    startIds, hadMore: threadHasMoreRef.current[convId],
+                    olderIds: olderRows.current.get(convId),
+                });
                 const now = messagesRef.current[convId] ?? [];
                 const folded = silent ? null : fold(now);
+                // Held at once, ahead of the render: an older page landing
+                // next must judge its boundary against this, not the last paint.
+                if (folded) {
+                    messagesRef.current = { ...messagesRef.current, [convId]: folded.rows };
+                    threadHasMoreRef.current = { ...threadHasMoreRef.current, [convId]: folded.hasMore };
+                }
                 setMessages((m) => ({
                     ...m,
                     [convId]: silent ? mergeThread(m[convId] ?? [], msgs)
@@ -1435,9 +1449,7 @@ export function ConversationsView({
         const convId = activeConvId;
         if (!convId || loadingOlder || !threadHasMore[convId]) return;
         const list = messages[convId] ?? [];
-        const oldest = list.find(
-            (m) => m.type !== "system_event" && !String(m.id).startsWith("optimistic-"),
-        );
+        const oldest = pagingBoundary(list);
         if (!oldest?.created_at) return;
         setLoadingOlder(true);
         holdAutoScroll.current = true;
@@ -1451,12 +1463,23 @@ export function ConversationsView({
             });
             // The history was cleared while this page was on its way.
             if (epoch !== epochOf(convId)) { holdAutoScroll.current = false; return; }
-            setThreadHasMore((sMap) => ({
-                ...sMap,
-                [convId]: older.filter((x) => x.type !== "system_event").length >= THREAD_PAGE,
-            }));
+            // The page was asked beneath `oldest`. If a first-page read has
+            // since replaced what is held, that is no longer the boundary:
+            // the page is dropped, and scrolling pages from the new one.
+            const boundaryId = String(oldest.id);
+            const done = commitOlderPage(messagesRef.current[convId] ?? [], older, boundaryId, THREAD_PAGE);
+            if (!done) { holdAutoScroll.current = false; return; }
+            const paged = olderRows.current.get(convId) ?? new Set<string>();
+            for (const x of older) paged.add(String(x.id));
+            olderRows.current.set(convId, paged);
+            messagesRef.current = { ...messagesRef.current, [convId]: done.rows };
+            threadHasMoreRef.current = { ...threadHasMoreRef.current, [convId]: done.hasMore };
+            setThreadHasMore((sMap) => ({ ...sMap, [convId]: done.hasMore }));
             if (older.length) {
-                setMessages((m) => ({ ...m, [convId]: mergeThread(m[convId] ?? [], older) }));
+                setMessages((m) => ({
+                    ...m,
+                    [convId]: commitOlderPage(m[convId] ?? [], older, boundaryId, THREAD_PAGE)?.rows ?? m[convId] ?? [],
+                }));
                 requestAnimationFrame(() => {
                     const el2 = threadScrollRef.current;
                     if (el2) el2.scrollTop = el2.scrollHeight - prevH + prevTop;

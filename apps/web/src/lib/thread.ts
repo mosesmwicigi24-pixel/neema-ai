@@ -63,7 +63,10 @@ export function mergeThread<T extends ThreadRow>(existing: T[], incoming: T[]): 
  *
  * `startIds` are the rows held when the read STARTED. Anything held now that
  * was not there then arrived meanwhile (a live message, a send) and is always
- * kept: the server's snapshot was taken before it.
+ * kept: the server's snapshot was taken before it. `olderIds` are rows an
+ * older-page read put there: those are history, not arrivals, and are kept
+ * only on the same terms as any other older row (Codex, 2026-12-13: an older
+ * page landing during the read was carried across a disjoint reset).
  *
  * A page shorter than `pageSize` is the WHOLE thread as the server held it,
  * so it replaces what was held at the start (a history cleared meanwhile
@@ -75,7 +78,7 @@ export function mergeThread<T extends ThreadRow>(existing: T[], incoming: T[]): 
  */
 export function reopenThread<T extends ThreadRow & { type?: string }>(
     held: T[], firstPage: T[], pageSize: number,
-    opts: { startIds?: Iterable<string>; hadMore?: boolean } = {},
+    opts: { startIds?: Iterable<string>; hadMore?: boolean; olderIds?: { has(id: string): boolean } } = {},
 ): { rows: T[]; hasMore: boolean } {
     const real = (m: T) => m.type !== "system_event" && !isOptimistic(m);
     const full = firstPage.filter((m) => m.type !== "system_event").length >= pageSize;
@@ -83,10 +86,11 @@ export function reopenThread<T extends ThreadRow & { type?: string }>(
     const start = opts.startIds ? new Set([...opts.startIds].map(String)) : null;
     const atStart = (m: T) => !start || start.has(String(m.id));
     // A send still on its way, and whatever arrived after the read began.
-    const since = held.filter((m) => isOptimistic(m) || !atStart(m));
+    const paged = (m: T) => Boolean(opts.olderIds?.has(String(m.id)));
+    const since = held.filter((m) => isOptimistic(m) || (!atStart(m) && !paged(m)));
     if (!full) return { rows: mergeThread(since, firstPage), hasMore: false };
 
-    const known = held.filter((m) => real(m) && atStart(m));
+    const known = held.filter((m) => real(m) && (atStart(m) || paged(m)));
     const knownIds = new Set(known.map((m) => String(m.id)));
     const at = (m: T) => m.created_at || "";
     const newestKnown = known.reduce((x, m) => (at(m) > x ? at(m) : x), "");
@@ -99,4 +103,28 @@ export function reopenThread<T extends ThreadRow & { type?: string }>(
     // Beneath the page's own oldest row lies at least what a full page implies;
     // beneath older rows already loaded, what their own read last said.
     return { rows: mergeThread(held, firstPage), hasMore: below ? opts.hadMore ?? true : true };
+}
+
+/** The row older pages are fetched beneath: the oldest saved message held. */
+export function pagingBoundary<T extends ThreadRow & { type?: string }>(rows: T[]): T | undefined {
+    return rows.find((m) => m.type !== "system_event" && !isOptimistic(m));
+}
+
+/**
+ * An older page arriving for the boundary it was asked beneath.
+ *
+ * It is put on screen only if that row is STILL the oldest held: a first-page
+ * reset meanwhile (the chat had grown past what was held) moved the boundary,
+ * and a page from beneath the old one would leave a hole above it and say
+ * there is nothing older. Null means: drop the page, change nothing.
+ */
+export function commitOlderPage<T extends ThreadRow & { type?: string }>(
+    held: T[], older: T[], boundaryId: string, pageSize: number,
+): { rows: T[]; hasMore: boolean } | null {
+    const boundary = pagingBoundary(held);
+    if (!boundary || String(boundary.id) !== String(boundaryId)) return null;
+    return {
+        rows: older.length ? mergeThread(held, older) : held,
+        hasMore: older.filter((m) => m.type !== "system_event").length >= pageSize,
+    };
 }
