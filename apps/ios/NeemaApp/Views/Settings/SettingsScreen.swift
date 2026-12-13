@@ -74,6 +74,7 @@ struct SettingsBody: View {
                 // WhatsApp's own calling settings are the number's: admins only (manage_settings).
                 if app.can(Perms.MANAGE_SETTINGS) {
                     WhatsAppCallingCard(m: vm.calling, u: model.calling)
+                    CallAudioReportsCard()
                     CrashReportsCard()
                 }
                 DangerZoneCard { vm.dangerAction() }

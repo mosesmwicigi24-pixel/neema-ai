@@ -362,6 +362,12 @@ class NeemaApi(val http: NeemaHttp) {
         suspend fun diagnostics(callId: String, body: JsonObject): DiagnosticsResponse =
             http.post("/admin/calls/${enc(callId)}/diagnostics", body)
         suspend fun callback(callId: String): OkResponse = http.post("/admin/calls/${enc(callId)}/callback", JsonObject(emptyMap()))
+        /** GET /admin/calls-diagnostics: the devices' reports of calls whose audio never connected (admins). */
+        suspend fun audioReports(limit: Int = 30): ke.co.bethanyhouse.neema.feature.calls.CallAudioReports =
+            http.get("/admin/calls-diagnostics?limit=$limit")
+        /** POST /admin/calls/{id}/conversation: the chat for a call whose customer is only a WhatsApp account ID. */
+        suspend fun openConversation(callId: String): ke.co.bethanyhouse.neema.feature.calls.CallConversation =
+            http.post("/admin/calls/${enc(callId)}/conversation", JsonObject(emptyMap()))
         suspend fun connect(to: String, sdp: String, name: String? = null): ConnectResponse =
             http.post("/admin/calls/connect", buildJsonObject { put("to", to); put("sdp", sdp); if (name != null) put("name", name) })
         /** Sends the customer WhatsApp's call-permission request; their answer arrives as `call_permission`. */

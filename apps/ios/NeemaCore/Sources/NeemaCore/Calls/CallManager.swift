@@ -620,8 +620,15 @@ public final class CallManager {
             guard let id = evt.str("call_id") else { return }
             let cur = state.value
             if cur.waiting?.callId == id { update { $0.waiting = nil } }
-            if cur.callId == id && cur.live {
-                finish(outcomeOf(evt.str("outcome"), cur, agent: evt.str("agent_name"), agentId: evt.str("agent_id")),
+            let outcome = evt.str("outcome")
+            // WhatsApp logged a pickup and a hang-up while this device was still
+            // connecting: the audio never formed — "Audio failed", not a completed
+            // call (#466). The report lets the server log it so; WhatsApp already ended it.
+            if cur.callId == id && cur.live && cur.phase == .connecting && liveSince == nil && peer != nil
+                && (outcome == "completed" || outcome == "ended") {
+                endedBeforeAudio(id, cur)
+            } else if cur.callId == id && cur.live {
+                finish(outcomeOf(outcome, cur, agent: evt.str("agent_name"), agentId: evt.str("agent_id")),
                        serverSeconds: evt.str("duration").flatMap { Int($0) })
             }
             // A no_answer corrected to rejected a moment later: the latest word wins.
@@ -1792,6 +1799,21 @@ public final class CallManager {
             finish(.failed(reason: Self.AUDIO_NOT_CONNECTED))
         }
         if let id = id, id != "pending" { terminateSoon(id) }
+    }
+
+    /// The call ended before its audio connected: failed on the card, and the
+    /// device's report (stage `ended_before_audio`, `audio_setup_failed`) so the
+    /// server logs it "Audio failed" rather than as a completed call.
+    private func endedBeforeAudio(_ id: String, _ s: CallUiState) {
+        let body = JSONValue.object([
+            "stage": .string("ended_before_audio"),
+            "client": .string("ios"),
+            "direction": .string(s.outbound ? "outbound" : "inbound"),
+            "platform": .string(s.messenger ? "iOS · Messenger call" : "iOS · WhatsApp call"),
+            "audio_setup_failed": .bool(true),
+        ])
+        finish(.failed(reason: Self.AUDIO_NOT_CONNECTED))
+        Task { @MainActor [weak self] in try? await self?.api.diagnostics(id, body: body) }
     }
 
     /// Answered (or the customer picked up), but the audio must arrive: never sit on "Connecting…" forever.

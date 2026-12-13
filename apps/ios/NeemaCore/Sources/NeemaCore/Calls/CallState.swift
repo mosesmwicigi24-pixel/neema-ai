@@ -161,7 +161,7 @@ public struct CallUiState: Equatable, Sendable {
     public var app: String { channelLabel(channel) }
     /// Their number to show under the name (never a PSID).
     public var number: String? {
-        guard let f = from, !f.isEmpty, !messenger else { return nil }
+        guard let f = from, !f.isEmpty, !messenger, !isWhatsAppAccountId(f) else { return nil }
         return f
     }
     /// Ringing, placing, connecting or on a call — anything but idle and the wrap-up.
@@ -170,6 +170,7 @@ public struct CallUiState: Equatable, Sendable {
     public var who: String {
         if let n = name?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty { return n }
         if messenger { return CallWords.MESSENGER_CALLER }
+        if isWhatsAppAccountId(from) { return "WhatsApp caller" }
         if let n = number { return "+\(n)" }
         return "Unknown caller"
     }
@@ -178,6 +179,8 @@ public struct CallUiState: Equatable, Sendable {
     public var chatKey: String? {
         let conv = conversationId.flatMap { $0.isEmpty ? nil : $0 }
         let f = from.flatMap { $0.isEmpty ? nil : $0 }
+        // A WhatsApp account ID (no phone number) opens by its conversation when the call carries one.
+        if !messenger && isWhatsAppAccountId(f) { return conv ?? f }
         return messenger ? (conv ?? f) : (f ?? conv)
     }
     /// A headset or Bluetooth is there: the audio button opens a list instead of toggling the speaker.

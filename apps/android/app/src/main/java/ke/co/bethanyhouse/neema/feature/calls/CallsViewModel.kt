@@ -85,9 +85,58 @@ class CallsViewModel(private val dash: DashboardViewModel) : ViewModel(), SavesU
      * A call back goes out on the call's own app — Messenger only while it can
      * call (the server's switch), WhatsApp whenever there is a number.
      */
-    fun canCallBack(c: Call): Boolean =
-        if (channelOf(c.channel) == MESSENGER) !c.externalId.isNullOrEmpty() && channels.value?.messenger?.outbound == true
-        else !c.waId.isNullOrEmpty()
+    fun canCallBack(c: Call): Boolean = canCallBackOn(c, channels.value?.messenger?.outbound == true)
+
+    /** The "Call {who}?" confirmation a call back asks first (CallsView.tsx callbackDialog). */
+    val confirm = MutableStateFlow<Call?>(null)
+
+    /** The last call back placed from here: its missed call, and the attempt it had before (to see a new one land). */
+    data class LastCallback(val originalId: String, val previousAttempt: String?)
+    val lastCallback = MutableStateFlow<LastCallback?>(null)
+
+    /** Tablet: the recent answered callback the agent closed (it stays closed until its row is tapped). */
+    val dismissedCallback = MutableStateFlow<String?>(null)
+
+    fun askCallBack(c: Call) {
+        if (!canCallBack(c) || dash.container.calls.state.value.live) return
+        confirm.value = c
+    }
+
+    /** "Call back" in the confirmation: remember what it returns, then place the call. */
+    fun confirmCallBack(callbacks: Map<String, CallBack>) {
+        val c = confirm.value ?: return
+        confirm.value = null
+        if (dash.container.calls.state.value.live) return
+        lastCallback.value = LastCallback(c.callId, callbacks[c.callId]?.attempt?.callId)
+        callBack(c)
+    }
+
+    /**
+     * Back to the customer's chat — the row's thread when it has one, else the
+     * number; a WhatsApp account ID with no thread yet asks the server for one
+     * (POST /calls/{id}/conversation). [prefill] goes in the reply box, never sent.
+     */
+    fun openChat(c: Call, prefill: String? = null) {
+        val handle = callBackHandle(c)
+        if (handle.isEmpty() && c.conversationId.isNullOrEmpty()) return
+        viewModelScope.launch {
+            var conversationId = c.conversationId?.takeIf { it.isNotEmpty() }
+            if (conversationId == null && isWhatsAppAccountId(handle)) {
+                conversationId = try {
+                    api.calls.openConversation(c.callId).conversationId.takeIf { it.isNotEmpty() }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    dash.toast("Couldn’t open the customer’s chat", ToastType.Error); return@launch
+                }
+            }
+            if (prefill != null && conversationId != null) dash.composerPrefill.value = conversationId to prefill
+            // Messenger and account IDs open by their thread; a number opens by itself (the inbox matches it).
+            val key = if (channelOf(c.channel) == MESSENGER || isWhatsAppAccountId(handle) || handle.isEmpty())
+                conversationId ?: handle else handle
+            dash.openConversationFor(key)
+        }
+    }
 
     /** Follow-ups being marked done (their button waits; a second tap sends nothing). */
     private val _doneBusy = MutableStateFlow<Set<String>>(emptySet())
@@ -197,7 +246,7 @@ class CallsViewModel(private val dash: DashboardViewModel) : ViewModel(), SavesU
     /** The row's call button / "Call back": a call to them now on the call's own app (the call screen says the rest). */
     fun callBack(c: Call) {
         if (!canCallBack(c)) return
-        val handle = callHandle(c).takeIf { it.isNotEmpty() } ?: return
+        val handle = callBackHandle(c).removePrefix("+").takeIf { it.isNotEmpty() } ?: return
         viewModelScope.launch {
             val err = dash.container.calls.initiateCall(handle, c.name, c.conversationId, channelOf(c.channel)).exceptionOrNull() ?: return@launch
             if ((err as? CallManager.CallError)?.shown == true) return@launch
@@ -298,6 +347,9 @@ class CallsViewModel(private val dash: DashboardViewModel) : ViewModel(), SavesU
         loadTranscript(cur.callId)
     }
 
+    /** The details load their call's recording notes as they open (CallsView.tsx CallTranscript mounts). */
+    fun openTranscript(callId: String) { if (_transcript.value?.callId != callId) toggleTranscript(callId) }
+
     fun toggleTranscript(callId: String) {
         if (_transcript.value?.callId == callId) {
             transcriptPoll?.cancel(); _transcript.value = null
@@ -315,8 +367,8 @@ class CallsViewModel(private val dash: DashboardViewModel) : ViewModel(), SavesU
                 delay(TRANSCRIPT_POLL_MS)
                 val cur = _transcript.value ?: break
                 if (cur.callId != callId) break
-                val st = cur.data?.status
-                if ((st == "pending" || st == "processing") && life.active) fetchTranscript(callId)
+                val st = cur.data?.let(::transcriptState)
+                if ((st == "queued" || st == "processing") && life.active) fetchTranscript(callId)
             }
         }
     }
@@ -359,8 +411,8 @@ class CallsViewModel(private val dash: DashboardViewModel) : ViewModel(), SavesU
                 if (e is ApiException && e.status == 0) {
                     // No answer: the job may have started anyway. Show the truth.
                     fetchTranscript(id)
-                    val st = _transcript.value?.takeIf { it.callId == id }?.data?.status
-                    if (st == "pending" || st == "processing") return@launch
+                    val st = _transcript.value?.takeIf { it.callId == id }?.data?.let(::transcriptState)
+                    if (st == "queued" || st == "processing") return@launch
                 }
                 // routers/admin.py calls_transcribe raises 409 for two reasons; the
                 // web shows the WHISPER copy for both, which misleads when the call
