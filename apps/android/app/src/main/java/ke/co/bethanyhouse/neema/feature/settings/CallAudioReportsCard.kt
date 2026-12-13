@@ -145,7 +145,7 @@ internal fun CallAudioReportsCard(dash: DashboardViewModel) {
                         Column(
                             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) "Hide report" else "Show report") {
                                 open = if (expanded) null else i
-                            }.heightIn(min = 44.dp).padding(vertical = 8.dp),
+                            }.heightIn(min = 48.dp).padding(vertical = 8.dp),
                         ) {
                             Text(
                                 "${audioStage(r.stage)} · ${r.at?.let(Fmt::dateTime).orEmpty()}",

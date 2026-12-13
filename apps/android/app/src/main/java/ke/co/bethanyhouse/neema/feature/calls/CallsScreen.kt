@@ -478,7 +478,7 @@ private fun OtherCalls(g: DayGroup, wide: Boolean, row: @Composable (Call, Boole
     Column {
         Row(
             Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide other calls" else "Show other calls") { open = !open }
-                .heightIn(min = 36.dp).padding(vertical = 5.dp),
+                .heightIn(min = 48.dp).padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CallGlyphIcon(CallGlyph.Chevron, Modifier.rotate(if (open) 90f else 0f))
@@ -809,7 +809,7 @@ private fun CallDetail(
             val busy = c.callId in doneBusy
             Text(
                 if (busy) "Saving…" else "Mark follow-up done", color = k.accent, fontSize = 12.sp, textDecoration = TextDecoration.Underline,
-                modifier = Modifier.clickable(enabled = !busy, role = Role.Button) { vm.markFollowUpDone(c) }.heightIn(min = 38.dp)
+                modifier = Modifier.clickable(enabled = !busy, role = Role.Button) { vm.markFollowUpDone(c) }.heightIn(min = 48.dp)
                     .wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
             )
         }
@@ -923,7 +923,7 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
         data.transcript?.takeIf { it.isNotEmpty() }?.let { text ->
             Column {
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.toggleFull() }.heightIn(min = 34.dp),
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.toggleFull() }.heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -963,7 +963,7 @@ private fun Notes(t: TranscriptUi, c: Call, vm: CallsViewModel, canChat: Boolean
                     Text(followUp, color = k.sub, fontSize = 13.sp, lineHeight = 19.sp)
                     if (canChat) {
                         Row(
-                            Modifier.clickable(role = Role.Button) { vm.openChat(c, followUp) }.heightIn(min = 34.dp),
+                            Modifier.clickable(role = Role.Button) { vm.openChat(c, followUp) }.heightIn(min = 48.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             CallGlyphIcon(CallGlyph.Reply)
@@ -1023,7 +1023,7 @@ private fun CustomerSection(dash: DashboardViewModel, vm: CallsViewModel, c: Cal
         Box(Modifier.fillMaxWidth().height(1.dp).background(k.line))
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Hide customer" else "Show customer") { open = !open }
-                .heightIn(min = 40.dp).padding(vertical = if (wide) 8.dp else 14.dp),
+                .heightIn(min = 48.dp).padding(vertical = if (wide) 8.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (wide) Text("CUSTOMER", color = k.sub, fontSize = 11.sp, modifier = Modifier.weight(1f))
