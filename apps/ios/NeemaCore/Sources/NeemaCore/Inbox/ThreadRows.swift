@@ -10,13 +10,15 @@ public enum ThreadRow: Equatable, Hashable, Sendable, Identifiable {
     /// A WhatsApp call where it happened: the pill, and its summary card when there is one.
     case call(ThreadMsg)
     case note(ThreadMsg)
+    /// Something that HAPPENED in the chat (a number change, a call-permission tap, a photo album notice): a centred line.
+    case kind(ThreadMsg, KindView)
     case bubble(ThreadMsg, album: [ThreadMsg]?)
 
     public var key: String {
         switch self {
         case .newDivider: return "new-divider"
         case .postHead(_, let key): return key
-        case .escalated(let m, _), .flag(let m), .pill(let m), .call(let m), .note(let m), .bubble(let m, _): return m.id
+        case .escalated(let m, _), .flag(let m), .pill(let m), .call(let m), .note(let m), .kind(let m, _), .bubble(let m, _): return m.id
         }
     }
 
@@ -68,7 +70,8 @@ public enum ThreadRows {
             run = []
         }
         for m in sorted {
-            let isImg = !m.isSystem && !m.isNote && m.mediaType == "image" && m.mediaUrl != nil
+            // A sticker is never part of a photo album.
+            let isImg = !m.isSystem && !m.isNote && m.mediaType == "image" && m.mediaUrl != nil && m.meta?.kind != "sticker"
             if isImg, run.last.map({ $0.direction == m.direction && $0.sender == m.sender }) ?? true {
                 run.append(m)
             } else {
@@ -110,6 +113,8 @@ public enum ThreadRows {
                 }
             } else if msg.isNote {
                 row = .note(msg)
+            } else if let meta = msg.meta, let v = MessageKinds.viewForRow(text: msg.text, mediaType: msg.mediaType, meta: meta, direction: msg.direction), v.centred {
+                row = .kind(msg, v)
             } else {
                 row = .bubble(msg, album: album?.items)
             }

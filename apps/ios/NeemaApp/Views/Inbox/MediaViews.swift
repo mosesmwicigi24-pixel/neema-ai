@@ -355,38 +355,35 @@ struct DocumentTile: View {
 }
 
 /// WhatsApp-style album: ≥2 consecutive photos from one side in one collage bubble.
+/// The collage shapes are the owner's (NeemaCore `Album.layout`): a pair, one tall
+/// with two stacked, a staggered mosaic. Every tile is its own photo.
 struct AlbumGrid: View {
     let items: [AlbumItem]
     let onOpen: (Int) -> Void
 
     var body: some View {
-        let n = items.count
-        let shown = Array(items.prefix(4))
-        let extra = n - 4
-        VStack(spacing: 4) {
-            if n == 3 {
-                // 3 photos: the big one on top.
-                AlbumCell(item: shown[0], index: 0, more: false, extra: extra, height: 160, onOpen: onOpen)
-                HStack(spacing: 4) {
-                    ForEach(1..<3, id: \.self) { j in AlbumCell(item: shown[j], index: j, more: false, extra: extra, height: 128, onOpen: onOpen) }
-                }
-            } else {
-                ForEach(Array(stride(from: 0, to: shown.count, by: 2)), id: \.self) { i in
-                    HStack(spacing: 4) {
-                        ForEach(i..<min(i + 2, shown.count), id: \.self) { j in
-                            AlbumCell(item: shown[j], index: j, more: j == 3 && extra > 0, extra: extra, height: 128, onOpen: onOpen)
-                        }
-                    }
-                }
+        let layout = Album.layout(items.count)
+        let gap: CGFloat = 4
+        let row = CGFloat(Album.rowHeight)
+        let width: CGFloat = 256
+        let col = (width - gap) / 2
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(layout.cells.enumerated()), id: \.element.index) { tile, cell in
+                AlbumCell(item: items[cell.index], index: cell.index, count: items.count,
+                          more: tile == layout.cells.count - 1 && layout.extra > 0, extra: layout.extra,
+                          height: row * CGFloat(cell.rowSpan) + gap * CGFloat(cell.rowSpan - 1), onOpen: onOpen)
+                    .frame(width: cell.column == 0 ? width : col)
+                    .offset(x: cell.column == 2 ? col + gap : 0, y: (row + gap) * CGFloat(cell.rowFrom - 1))
             }
         }
-        .frame(width: 256)
+        .frame(width: width, height: row * CGFloat(layout.rows) + gap * CGFloat(max(layout.rows - 1, 0)), alignment: .topLeading)
     }
 }
 
 private struct AlbumCell: View {
     let item: AlbumItem
     let index: Int
+    var count: Int = 0
     let more: Bool
     let extra: Int
     let height: CGFloat
@@ -411,7 +408,7 @@ private struct AlbumCell: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { onOpen(index) }
-        .accessibilityLabel(item.caption ?? "photo \(index + 1)")
+        .accessibilityLabel(count > 0 ? "Open photo \(index + 1) of \(count)" : (item.caption ?? "photo \(index + 1)"))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -426,18 +423,35 @@ struct CommentContextCard: View {
     let heading: String?
     let onView: (Viewer) -> Void
     let fetchVideo: (String, String?) async -> String?
+    var fetchPostMedia: (String, String?) async -> PostMedia? = { _, _ in nil }
     @Environment(\.neema) private var c
     @Environment(\.openURL) private var openURL
     @State private var loading = false
     @State private var thumbOk = true
+    // The picture stored with the comment is a signed Meta link, and it expires
+    // (owner, 2026-12-04): when there is none, or the stored one no longer loads,
+    // the post is read again for one that works now — once per card.
+    @State private var fresh: PostMedia?
+    @State private var refetch = "idle"
+
+    private func refreshPicture() {
+        guard let postId = ctx.postId, !postId.isEmpty, refetch == "idle" else { return }
+        refetch = "loading"
+        Task { @MainActor in
+            fresh = await PostMediaCache.shared.get(postId, channel: channel, fetch: fetchPostMedia)
+            if fresh != nil { thumbOk = true }
+            refetch = "done"
+        }
+    }
 
     var body: some View {
         let title = (ctx.title ?? "").trimmingCharacters(in: .whitespaces)
-        let permalink = ctx.permalink ?? ""
-        let thumb = ctx.thumb ?? ""
+        let permalink = ctx.permalink ?? fresh?.permalink ?? ""
+        let thumb = fresh?.thumb ?? ctx.thumb ?? ""
         let postId = ctx.postId ?? ""
+        let mediaType = ctx.mediaType ?? fresh?.mediaType
         // Unknown media_type (old rows) → still try to play; the endpoint 404s for a photo.
-        let maybeVideo = ctx.hasVideo == true || ctx.mediaType == "video" || ctx.mediaType == nil
+        let maybeVideo = ctx.hasVideo == true || fresh?.hasVideo == true || mediaType == "video" || mediaType == nil
         let dark = inbound && c.isDark
         let open = {
             guard !loading else { return }
@@ -461,7 +475,9 @@ struct CommentContextCard: View {
             Spacer().frame(height: 6)
             if !thumb.isEmpty && thumbOk {
                 ZStack {
-                    RemoteImage(url: thumb) { thumbOk = false }
+                    // The stored link has expired: fetch a fresh one once. A fresh
+                    // one that fails too is a post with no picture.
+                    RemoteImage(url: thumb) { thumbOk = false; if fresh == nil { refreshPicture() } }
                     Color.black.opacity(0.2)
                     PlayBadge(loading: loading, video: maybeVideo)
                 }
@@ -470,13 +486,18 @@ struct CommentContextCard: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: open)
                 .accessibilityLabel(maybeVideo ? "Play" : "View")
+            } else if refetch == "loading" {
+                ZStack { Color.black.opacity(0.05); ProgressView().tint(Palette.moss700) }
+                    .frame(maxWidth: 260).aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityLabel("Loading the post's picture")
             } else if !postId.isEmpty && maybeVideo {
+                // No picture to show, but a reel can still be played here.
                 Button(action: open) {
-                    HStack(spacing: 4) {
-                        if loading { ProgressView().scaleEffect(0.6) } else { Image(systemName: "play.fill").font(.system(size: 12)) }
-                        Text("Play reel").font(NeemaFont.manrope(11))
-                    }
-                    .padding(.horizontal, 4).padding(.vertical, 6)
+                    Text(loading ? "Opening…" : "▶ Play the video here").font(NeemaFont.manrope(11, .medium))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(inbound ? (dark ? Color.clear : Color.white) : Color.white.opacity(0.2)))
+                        .overlay(Capsule().stroke(inbound ? (dark ? c.border : Palette.sageRing) : Color.clear))
                 }
                 .foregroundColor(inbound ? inboundTint(c) : .white)
             }
@@ -492,6 +513,8 @@ struct CommentContextCard: View {
             }
         }
         .padding(8)
+        // No picture came with the comment at all: ask for one straight away.
+        .onAppear { if (ctx.thumb ?? "").isEmpty { refreshPicture() } }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(dark ? Palette.moss600.opacity(0.10) : inbound ? Palette.leaf : Color.white.opacity(0.15)))
         .roundedBorder(dark ? c.border : inbound ? Palette.sageRing : Color.white.opacity(0.2), radius: 8)
     }
@@ -505,6 +528,15 @@ struct ViewerScreen: View {
     let onClose: () -> Void
     let onVideoError: (String?) -> Void
     @State private var page = 0
+    @State private var grow: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 180 ms ease-out from 0.82 to full size with a fade (the web's `album-zoom`).
+    private func zoomIn() {
+        guard !reduceMotion else { grow = 1; return }
+        grow = 0.82
+        withAnimation(.easeOut(duration: 0.18)) { grow = 1 }
+    }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -520,7 +552,11 @@ struct ViewerScreen: View {
                 TabView(selection: $page) {
                     ForEach(Array(items.enumerated()), id: \.offset) { i, it in
                         VStack {
+                            // Each photo grows into the space as it opens, and as Next /
+                            // Previous brings the following one in. Still with Reduce Motion.
                             ZoomableImage(url: it.src, onBackdrop: onClose)
+                                .scaleEffect(page == i ? grow : 1)
+                                .opacity(page == i ? Double((grow - 0.82) / 0.18) : 1)
                             if let cap = it.caption {
                                 Text(cap).font(NeemaFont.manrope(14)).foregroundColor(Color.white.opacity(0.9)).multilineTextAlignment(.center).padding(16)
                             }
@@ -529,17 +565,41 @@ struct ViewerScreen: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .onAppear { page = min(max(start, 0), max(items.count - 1, 0)) }
+                .padding(.bottom, items.count > 1 ? 72 : 0)
+                .onAppear { page = min(max(start, 0), max(items.count - 1, 0)); zoomIn() }
+                .onChange(of: page) { _ in zoomIn() }
+                if items.count > 1 {
+                    // The set, small, so any photo is one tap away without closing.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(Array(items.enumerated()), id: \.offset) { n, it in
+                                RemoteImage(url: it.src)
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(n == page ? Color.white : Color.clear, lineWidth: 2))
+                                    .opacity(n == page ? 1 : 0.6)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { page = n }
+                                    .accessibilityLabel("Photo \(n + 1)")
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityAddTraits(n == page ? .isSelected : [])
+                            }
+                        }
+                        .padding(.horizontal, 4)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 12)
+                }
                 Text("\(page + 1) / \(items.count)").font(NeemaFont.manrope(14)).foregroundColor(Color.white.opacity(0.7))
                     .frame(maxWidth: .infinity).padding(.top, 16)
                 if items.count > 1 {
                     HStack {
-                        Button { withAnimation { page = (page + items.count - 1) % items.count } } label: {
+                        Button { withAnimation { page = Album.step(page, count: items.count, by: -1) } } label: {
                             Image(systemName: "chevron.left").font(.system(size: 28)).foregroundColor(Color.white.opacity(0.8)).frame(width: 56, height: 56)
                         }
                         .accessibilityLabel("Previous")
                         Spacer()
-                        Button { withAnimation { page = (page + 1) % items.count } } label: {
+                        Button { withAnimation { page = Album.step(page, count: items.count, by: 1) } } label: {
                             Image(systemName: "chevron.right").font(.system(size: 28)).foregroundColor(Color.white.opacity(0.8)).frame(width: 56, height: 56)
                         }
                         .accessibilityLabel("Next")
@@ -618,5 +678,22 @@ struct VideoPlayerView: View {
         .onReceive(player?.currentItem?.publisher(for: \.status).eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { s in
             if s == .failed { onError() }
         }
+    }
+}
+
+/// One read per post however many of its comments are on screen; a failure is not remembered.
+@MainActor
+final class PostMediaCache {
+    static let shared = PostMediaCache()
+    private var hits: [String: Task<PostMedia?, Never>] = [:]
+
+    func get(_ postId: String, channel: String?, fetch: @escaping (String, String?) async -> PostMedia?) async -> PostMedia? {
+        let key = "\(channel ?? "facebook"):\(postId)"
+        if let t = hits[key] { return await t.value }
+        let t = Task { await fetch(postId, channel) }
+        hits[key] = t
+        let got = await t.value
+        if got == nil { hits[key] = nil }
+        return got
     }
 }

@@ -91,6 +91,10 @@ public struct ThreadMsg: Identifiable, Equatable, Hashable, Sendable, Codable {
     public var replyTo: QuotedRef?
     /// A call event's row (`event_kind: "call"`), read leniently (nil when absent or unreadable — the pill still shows).
     public var call: Call?
+    /// What a non-plain message IS (location, contact, reaction, unsupported, an outreach stamp …).
+    public var meta: MessageMeta?
+    /// A Facebook comment's private Messenger reply.
+    public var privateReply: PrivateReply?
     /// This device's own bubble on its way: "sending" (not yet confirmed) or "failed".
     public var sendState: String?
     /// Why a failed bubble didn't go, for the line under it.
@@ -103,19 +107,21 @@ public struct ThreadMsg: Identifiable, Equatable, Hashable, Sendable, Codable {
                 agentName: String? = nil, eventKind: String? = nil, eventReason: String? = nil, mediaType: String? = nil,
                 mediaId: String? = nil, mediaUrl: String? = nil, mediaCaption: String? = nil, mimeType: String? = nil,
                 filename: String? = nil, commentContext: PostContext? = nil, replyTo: QuotedRef? = nil, call: Call? = nil,
-                sendState: String? = nil, sendError: String? = nil) {
+                sendState: String? = nil, sendError: String? = nil, meta: MessageMeta? = nil, privateReply: PrivateReply? = nil) {
         self.id = id; self.type = type; self.direction = direction; self.sender = sender; self.text = text
         self.createdAt = createdAt; self.isNote = isNote; self.translation = translation; self.translatedFrom = translatedFrom
         self.agentName = agentName; self.eventKind = eventKind; self.eventReason = eventReason; self.mediaType = mediaType
         self.mediaId = mediaId; self.mediaUrl = mediaUrl; self.mediaCaption = mediaCaption; self.mimeType = mimeType
         self.filename = filename; self.commentContext = commentContext; self.replyTo = replyTo; self.call = call
         self.sendState = sendState; self.sendError = sendError
+        self.meta = meta; self.privateReply = privateReply
         self.millis = Fmt.millis(createdAt) ?? 0
     }
 
     enum K: String, CodingKey {
         case id, type, direction, sender, text, created_at, isNote, translation, translated_from, agent_name, event_kind, event_reason
         case media_type, media_id, media_url, media_caption, mime_type, filename, comment_context, reply_to, call
+        case meta, private_reply
     }
 
     public init(from decoder: Decoder) throws {
@@ -127,7 +133,8 @@ public struct ThreadMsg: Identifiable, Equatable, Hashable, Sendable, Codable {
             agentName: c.string(.agent_name), eventKind: c.string(.event_kind), eventReason: c.string(.event_reason),
             mediaType: c.string(.media_type), mediaId: c.string(.media_id), mediaUrl: c.string(.media_url), mediaCaption: c.string(.media_caption),
             mimeType: c.string(.mime_type), filename: c.string(.filename),
-            commentContext: PostContext(raw: c.value(.comment_context)), replyTo: c.object(.reply_to), call: c.object(.call)
+            commentContext: PostContext(raw: c.value(.comment_context)), replyTo: c.object(.reply_to), call: c.object(.call),
+            meta: MessageMeta(raw: c.value(.meta)), privateReply: PrivateReply(raw: c.value(.private_reply))
         )
     }
 
@@ -534,6 +541,23 @@ public final class InboxApi {
         let el = parse(try await http.raw("GET", "/admin/conversations?\(qs)"))
         guard let page = Inbox.page(of: el) else { throw ApiError(status: 200, method: "GET", path: "(inbox page)", body: el.text, malformed: true) }
         return page
+    }
+
+    /// GET /admin/conversations/{id}/glance (crm.py conversation_glance): nil when there is no profile to read.
+    public func glance(id: String) async throws -> CustomerGlance? {
+        CustomerGlance(raw: parse(try await http.raw("GET", "/admin/conversations/\(id)/glance")))
+    }
+
+    /// GET /admin/post-media/{post_id}?channel= — a picture of the post that works NOW
+    /// (the one stored with the comment is a signed Meta link that expires). nil: no picture.
+    public func postMedia(postId: String, channel: String?) async throws -> PostMedia? {
+        let ch = channel == "instagram" ? "instagram" : "facebook"
+        return PostMedia(raw: parse(try await http.raw("GET", "/admin/post-media/\(enc(postId))?channel=\(ch)")))
+    }
+
+    /// GET /admin/conversations/{id}/direct-link: the thread on the platform itself (nil/"" when there is none).
+    public func directLink(id: String) async throws -> String? {
+        Inbox.nonEmpty(parse(try await http.raw("GET", "/admin/conversations/\(id)/direct-link"))["url"]?.content)
     }
 
     /// GET /admin/conversations/{id}: one row, the list's shape.

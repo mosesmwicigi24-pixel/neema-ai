@@ -836,6 +836,39 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         dash.openConvKey.value = null
     }
 
+    /** A private reply's "Open Messenger thread": that conversation, revealed in the list and opened. */
+    fun openMessenger(id: String) {
+        viewModelScope.launch {
+            try {
+                val thread = _inbox.value.cache[id] ?: inboxApi.get(id).normalized()
+                if (thread.channel != "messenger") throw IllegalStateException("Unexpected conversation channel")
+                if (id !in _inbox.value.cache) reveal(listOf(thread))
+                select(id)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                dash.toast("Could not open the Messenger conversation.", ToastType.Error)
+            }
+        }
+    }
+
+    /** The thread on the platform itself (the comment, the Instagram post, the Page inbox). */
+    fun openOnPlatform(id: String, open: (String) -> Unit) {
+        viewModelScope.launch {
+            val url = try { inboxApi.directLink(id) } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                dash.toast("Could not open it on the platform. Please try again.", ToastType.Error); return@launch
+            }
+            if (url.isNullOrBlank() || !url.startsWith("https://")) dash.toast("There is no direct link for this conversation.", ToastType.Warning)
+            else open(url)
+        }
+    }
+
+    /** The header's lead score and verified money (crm.py conversation_glance). */
+    internal suspend fun glance(id: String): CustomerGlance? = inboxApi.glance(id)
+
+    /** A picture of a post that works now (the stored one is a Meta link that expires). */
+    suspend fun postMedia(postId: String, channel: String?): PostMedia = inboxApi.postMedia(postId, channel)
+
     /** Jump to the same person's conversation on another channel. */
     fun openIdentity(channel: String, externalId: String) {
         fun matches(c: Conversation) = c.channel == channel && (c.externalId == externalId || c.waId == externalId)
@@ -1123,6 +1156,16 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
             "new_message", "message" -> {
                 val msg = wsMessageOf(e) ?: return
                 setMsgs(active) { existing -> appendWs(existing, msg) }
+            }
+            // A verified edit of our Facebook reply (services/facebook_reply_edits): the
+            // bubble takes the new words; its old translation no longer applies.
+            "message_edited" -> {
+                val id = e.s("id") ?: return
+                val text = (e["text"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: return
+                if (_thread.value.messages[active].orEmpty().none { it.id == id }) return
+                setMsgs(active) { existing ->
+                    existing.map { x -> if (x.id == id) x.copy(text = text, translation = null, translatedFrom = null) else x }
+                }
             }
             "translations" -> {
                 val items = (e["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: return
