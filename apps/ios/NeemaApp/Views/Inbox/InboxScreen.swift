@@ -60,8 +60,18 @@ struct InboxBody: View {
     private var phoneThread: Bool { !wide && model.thread.threadOpen && active != nil }
 
     var body: some View {
+        // The Pending / Paid queues: the read-only payment review desk (#433–#446).
+        PaymentDeskProvider(payments: PaymentsModel.shared(app), channel: model.inbox.filters.channel, onOpen: { id, profile in
+            vm.select(id)
+            if profile { if !wide || !roomy { customerSheet = true } else { customerOpen = true } }
+        }) {
+            inboxBody
+        }
+    }
+
+    private var inboxBody: some View {
         let perms = app.inboxPerms
-        ZStack {
+        return ZStack {
             if !wide {
                 if phoneThread, let a = active {
                     threadPane(a, perms)

@@ -295,3 +295,31 @@ private fun RowButton(icon: ImageVector, text: String, description: String? = nu
         Text(text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
     }
 }
+
+/**
+ * The inbox's Pending / Paid slot (`LocalPaymentDesk`): the tab counts, the
+ * "Payment reported" chats and this desk as the queue's content. Null for a
+ * viewer without conversation AND order access, so those queues stay hidden.
+ * While the inbox is on screen it keeps the evidence fresh (180 s; 30 s with
+ * the desk open), as `usePayments` does under the web's inbox.
+ */
+@Composable
+fun rememberPaymentDesk(
+    dash: DashboardViewModel,
+    channel: String,
+    onOpen: (conversationId: String, profile: Boolean) -> Unit,
+): ke.co.bethanyhouse.neema.feature.conversations.PaymentDesk? {
+    val payments = rememberPayments(dash)
+    val pay by payments.state.collectAsState()
+    val open by rememberUpdatedState(onOpen)
+    if (!pay.allowed) return null
+    return remember(pay, channel) {
+        ke.co.bethanyhouse.neema.feature.conversations.PaymentDesk(
+            pending = pay.pendingCount,
+            paid = pay.paidCount,
+            paidMore = pay.more,
+            claims = pay.pending.map { it.conversationId }.toSet(),
+            content = { paid, modifier -> PaymentReviewDesk(dash, paid, { id, profile -> open(id, profile) }, modifier, channel) },
+        )
+    }
+}

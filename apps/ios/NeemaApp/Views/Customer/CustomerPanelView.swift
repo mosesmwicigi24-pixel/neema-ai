@@ -125,8 +125,8 @@ private struct PanelHeader: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "person").font(.system(size: 13)).foregroundColor(Sunrise.ink(c.isDark))
-                Text("Profile").font(NeemaFont.manrope(13, .bold)).foregroundColor(Sunrise.ink(c.isDark)).accessibilityAddTraits(.isHeader)
+                Image(systemName: "person").font(.system(size: 13)).foregroundColor(SunriseInk.ink(c.isDark))
+                Text("Profile").font(NeemaFont.manrope(13, .bold)).foregroundColor(SunriseInk.ink(c.isDark)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let onActivity = onActivity {
                     Button(action: onActivity) {
@@ -134,9 +134,9 @@ private struct PanelHeader: View {
                             Image(systemName: "waveform.path.ecg").font(.system(size: 12))
                             Text("Activity").font(NeemaFont.manrope(11, .semibold))
                         }
-                        .foregroundColor(Sunrise.teal(c.isDark))
+                        .foregroundColor(SunriseInk.teal(c.isDark))
                         .padding(.horizontal, 8).frame(minHeight: 36)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(activityOpen ? Sunrise.subtle(c.isDark) : Color.clear))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(activityOpen ? SunriseInk.subtle(c.isDark) : Color.clear))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(activityOpen ? "Close activity" : "Open activity")

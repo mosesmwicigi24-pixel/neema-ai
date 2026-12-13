@@ -422,7 +422,7 @@ struct CardSection<Content: View>: View {
                 Image(systemName: icon).font(.system(size: 13)).foregroundColor(dark ? Color(hex: 0x75E5BD) : Color(hex: 0x007761))
                     .frame(width: 28, height: 28)
                     .background(RoundedRectangle(cornerRadius: 8).fill(dark ? Color(hex: 0x1B3740) : Color(hex: 0xEAF4EF)))
-                Text(title).font(NeemaFont.manrope(11, .bold)).foregroundColor(Sunrise.ink(dark)).accessibilityAddTraits(.isHeader)
+                Text(title).font(NeemaFont.manrope(11, .bold)).foregroundColor(SunriseInk.ink(dark)).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
             }
             .padding(.bottom, 12)
@@ -430,8 +430,8 @@ struct CardSection<Content: View>: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Sunrise.paper(dark)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Sunrise.line(dark), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 12).fill(SunriseInk.paper(dark)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SunriseInk.line(dark), lineWidth: 1))
         .padding(.bottom, 12)
     }
 }
@@ -444,11 +444,11 @@ struct InsightRowsView: View {
         let dark = c.isDark
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                if i > 0 { Rectangle().fill(Sunrise.line(dark)).frame(height: 1) }
+                if i > 0 { Rectangle().fill(SunriseInk.line(dark)).frame(height: 1) }
                 HStack(alignment: .top, spacing: 8) {
-                    Text(row.label).font(NeemaFont.manrope(11)).foregroundColor(Sunrise.mutedInk(dark))
+                    Text(row.label).font(NeemaFont.manrope(11)).foregroundColor(SunriseInk.mutedInk(dark))
                         .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(2)
-                    Text(row.value).font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(Sunrise.ink(dark))
+                    Text(row.value).font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(SunriseInk.ink(dark))
                         .multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing).layoutPriority(3)
                 }
                 .padding(.top, i == 0 ? 0 : 10).padding(.bottom, i == rows.count - 1 ? 0 : 10)
@@ -502,13 +502,13 @@ struct InsightsTab: View {
                     CardSection("Top Products", icon: "shippingbox") {
                         let top = topProducts()
                         ForEach(Array(top.enumerated()), id: \.offset) { idx, item in
-                            if idx > 0 { Rectangle().fill(Sunrise.line(dark)).frame(height: 1) }
+                            if idx > 0 { Rectangle().fill(SunriseInk.line(dark)).frame(height: 1) }
                             HStack(alignment: .top) {
-                                Text(item.name).font(NeemaFont.manrope(12)).foregroundColor(Sunrise.ink(dark)).padding(.trailing, 12)
+                                Text(item.name).font(NeemaFont.manrope(12)).foregroundColor(SunriseInk.ink(dark)).padding(.trailing, 12)
                                 Spacer(minLength: 0)
                                 VStack(alignment: .trailing, spacing: 1) {
-                                    Text(Fmt.currency(item.total)).font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(Sunrise.ink(dark))
-                                    Text("×\(Fmt.number(item.qty))").font(NeemaFont.manrope(11)).foregroundColor(Sunrise.mutedInk(dark))
+                                    Text(Fmt.currency(item.total)).font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(SunriseInk.ink(dark))
+                                    Text("×\(Fmt.number(item.qty))").font(NeemaFont.manrope(11)).foregroundColor(SunriseInk.mutedInk(dark))
                                 }
                             }
                             .padding(.top, idx == 0 ? 0 : 10).padding(.bottom, idx == top.count - 1 ? 0 : 10)
@@ -521,9 +521,9 @@ struct InsightsTab: View {
                         ForEach(Array(p.leadScoreBreakdown.enumerated()), id: \.offset) { i, row in
                             VStack(spacing: 6) {
                                 HStack {
-                                    Text(row.label).font(NeemaFont.manrope(11)).foregroundColor(Sunrise.mutedInk(dark))
+                                    Text(row.label).font(NeemaFont.manrope(11)).foregroundColor(SunriseInk.mutedInk(dark))
                                     Spacer()
-                                    Text("\(Fmt.number(row.pts))/\(Fmt.number(row.max))").font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(Sunrise.ink(dark))
+                                    Text("\(Fmt.number(row.pts))/\(Fmt.number(row.max))").font(NeemaFont.manrope(12, .semibold)).monospacedDigit().foregroundColor(SunriseInk.ink(dark))
                                 }
                                 ProgressBar(fraction: row.max != 0 ? row.pts / row.max : 0, color: dark ? Color(hex: 0x53D8AE) : Color(hex: 0x168467)).frame(height: 6)
                             }

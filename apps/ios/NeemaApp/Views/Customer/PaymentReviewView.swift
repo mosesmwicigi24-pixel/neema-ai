@@ -62,7 +62,7 @@ private struct PaymentReviewDeskBody: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    Text(caption(pay, count: rows.count)).font(NeemaFont.manrope(10, .medium)).foregroundColor(Sunrise.mutedInk(dark))
+                    Text(caption(pay, count: rows.count)).font(NeemaFont.manrope(10, .medium)).foregroundColor(SunriseInk.mutedInk(dark))
                         .padding(.vertical, 5)
                     Spacer(minLength: 4)
                     Button { sort = sort.next(paid: paid) } label: {
@@ -70,12 +70,12 @@ private struct PaymentReviewDeskBody: View {
                             Image(systemName: "arrow.up.arrow.down").font(.system(size: 12))
                             Text(sort.label).font(NeemaFont.manrope(10, .semibold))
                         }
-                        .foregroundColor(Sunrise.teal(dark)).frame(minHeight: 36)
+                        .foregroundColor(SunriseInk.teal(dark)).frame(minHeight: 36)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Changes the order")
                     Button { if searching { search = ""; searching = false } else { searching = true } } label: {
-                        Image(systemName: "magnifyingglass").foregroundColor(Sunrise.teal(dark)).frame(width: 40, height: 40)
+                        Image(systemName: "magnifyingglass").foregroundColor(SunriseInk.teal(dark)).frame(width: 40, height: 40)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Search name or order")
@@ -87,7 +87,7 @@ private struct PaymentReviewDeskBody: View {
                 if pay.more || (!pay.loading && (pay.incomplete || pay.error)) {
                     HStack(spacing: 14) {
                         if !pay.loading && (pay.incomplete || pay.error) {
-                            Text(warning(pay)).font(NeemaFont.manrope(10)).foregroundColor(Sunrise.mutedInk(dark))
+                            Text(warning(pay)).font(NeemaFont.manrope(10)).foregroundColor(SunriseInk.mutedInk(dark))
                             JourneyLinkButton(text: (pay.unchecked ?? 0) > 0 ? "Refresh" : "Retry") { payments.refresh() }
                         }
                         if pay.more {
@@ -96,7 +96,7 @@ private struct PaymentReviewDeskBody: View {
                                     Image(systemName: "clock.arrow.circlepath").font(.system(size: 12))
                                     Text("Check older Hub orders").font(NeemaFont.manrope(10, .semibold))
                                 }
-                                .foregroundColor(Sunrise.teal(dark)).frame(minHeight: 36)
+                                .foregroundColor(SunriseInk.teal(dark)).frame(minHeight: 36)
                             }
                             .buttonStyle(.plain)
                             .disabled(pay.loading)
@@ -107,19 +107,19 @@ private struct PaymentReviewDeskBody: View {
                 }
                 if rows.isEmpty && !pay.more && !pay.incomplete && !pay.loading && !pay.error {
                     Text("No matching \(paid ? "staff-confirmed payments" : "payment claims").")
-                        .font(NeemaFont.manrope(10, .medium)).foregroundColor(Sunrise.mutedInk(dark))
+                        .font(NeemaFont.manrope(10, .medium)).foregroundColor(SunriseInk.mutedInk(dark))
                         .frame(maxWidth: .infinity).padding(.vertical, 25)
                 }
                 ForEach(rows, id: \.self) { PaymentRowView(row: $0, onOpen: onOpen, onOpenURL: openHref) }
                 if !paid && !closed.isEmpty {
-                    Rectangle().fill(Sunrise.line(dark)).frame(height: 1)
+                    Rectangle().fill(SunriseInk.line(dark)).frame(height: 1)
                     DisclosureLine(text: "Cancelled and refunded reports (\(closed.count))", open: closedOpen) { closedOpen.toggle() }
                     if closedOpen { ForEach(closed, id: \.self) { PaymentRowView(row: $0, onOpen: onOpen, onOpenURL: openHref) } }
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 18)
         }
-        .background(Sunrise.paper(dark))
+        .background(SunriseInk.paper(dark))
         .watchingPayments(payments, desk: true)
     }
 
@@ -149,7 +149,7 @@ private struct DisclosureLine: View {
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).rotationEffect(.degrees(open ? 0 : -90))
                 Text(text).font(NeemaFont.manrope(10, .semibold))
             }
-            .foregroundColor(Sunrise.teal(c.isDark)).frame(minHeight: 44)
+            .foregroundColor(SunriseInk.teal(c.isDark)).frame(minHeight: 44)
         }
         .buttonStyle(.plain)
     }
@@ -183,7 +183,7 @@ private struct RowAction: View {
                 Image(systemName: icon).font(.system(size: 13))
                 Text(text).font(NeemaFont.manrope(10, .semibold))
             }
-            .foregroundColor(Sunrise.teal(c.isDark)).frame(minHeight: 40).padding(.horizontal, 4)
+            .foregroundColor(SunriseInk.teal(c.isDark)).frame(minHeight: 40).padding(.horizontal, 4)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label ?? text)
@@ -207,7 +207,7 @@ private struct PaymentRowView: View {
         let closed = InboxEvidence.closedReport(row)
         let reported = row.reports?.first?.at ?? row.at
         VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(Sunrise.line(dark)).frame(height: 1)
+            Rectangle().fill(SunriseInk.line(dark)).frame(height: 1)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 11) {
                     ZStack(alignment: .bottomTrailing) {
@@ -215,16 +215,16 @@ private struct PaymentRowView: View {
                         ChannelBadge(channel: row.channel, size: 14)
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(name).font(NeemaFont.manrope(12.5, .bold)).foregroundColor(Sunrise.ink(dark))
+                        Text(name).font(NeemaFont.manrope(12.5, .bold)).foregroundColor(SunriseInk.ink(dark))
                         HStack(spacing: 8) {
                             if let iso = row.countryIso?.trimmingCharacters(in: .whitespaces).uppercased(), iso.count == 2, iso.allSatisfy({ $0.isLetter }) {
-                                Text(Fmt.flagEmoji(iso) + " " + Fmt.countryName(iso)).font(NeemaFont.manrope(9.5)).foregroundColor(Sunrise.mutedInk(dark))
+                                Text(Fmt.flagEmoji(iso) + " " + Fmt.countryName(iso)).font(NeemaFont.manrope(9.5)).foregroundColor(SunriseInk.mutedInk(dark))
                             }
                             HStack(spacing: 5) {
                                 Image(systemName: "calendar").font(.system(size: 11))
                                 Text(deskStamp(reported)).font(NeemaFont.manrope(9.5)).monospacedDigit()
                             }
-                            .foregroundColor(Sunrise.mutedInk(dark))
+                            .foregroundColor(SunriseInk.mutedInk(dark))
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel((!(row.reports ?? []).isEmpty || !paid ? "Reported " : "Confirmed ") + deskStamp(reported))
                         }
@@ -234,39 +234,39 @@ private struct PaymentRowView: View {
                 }
                 line(paid ? "doc.text" : ref != nil ? "shippingbox" : "magnifyingglass") {
                     if ref != nil { HubOrderLinkView(row: row, onOpenURL: onOpenURL) }
-                    else { Text("Which order was paid?").font(NeemaFont.manrope(10.5, .bold)).foregroundColor(Sunrise.ink(dark)) }
+                    else { Text("Which order was paid?").font(NeemaFont.manrope(10.5, .bold)).foregroundColor(SunriseInk.ink(dark)) }
                     if !(row.amount ?? "").isEmpty && (!paid || row.confirmedAmount != nil) {
-                        Text("Total " + InboxEvidence.amount(row.currency, row.amount)).font(NeemaFont.manrope(10)).foregroundColor(Sunrise.mutedInk(dark))
+                        Text("Total " + InboxEvidence.amount(row.currency, row.amount)).font(NeemaFont.manrope(10)).foregroundColor(SunriseInk.mutedInk(dark))
                     }
                     if ref == nil {
                         Text((row.suggestions ?? []).isEmpty ? "No matching order found." : "Check the receipt before linking.")
-                            .font(NeemaFont.manrope(10)).foregroundColor(Sunrise.mutedInk(dark))
+                            .font(NeemaFont.manrope(10)).foregroundColor(SunriseInk.mutedInk(dark))
                     }
                 }
                 if let q = row.quote, !q.isEmpty {
-                    line("bubble.left") { Text(q).font(NeemaFont.manrope(10.5)).lineSpacing(3).foregroundColor(Sunrise.ink(dark)) }
+                    line("bubble.left") { Text(q).font(NeemaFont.manrope(10.5)).lineSpacing(3).foregroundColor(SunriseInk.ink(dark)) }
                 }
                 if paid || partial {
                     line("wallet.pass") {
                         Text(InboxEvidence.amount(row.currency, partial ? row.confirmedAmount : (row.confirmedAmount ?? row.amount)) + " confirmed")
-                            .font(NeemaFont.manrope(10.5, .bold)).foregroundColor(Sunrise.ink(dark))
+                            .font(NeemaFont.manrope(10.5, .bold)).foregroundColor(SunriseInk.ink(dark))
                         let methods = (row.methods ?? []).joined(separator: " + ")
                         let when = partial ? row.confirmedAt.map(deskStamp) : deskStamp(row.at)
                         let text = [methods.isEmpty ? nil : methods, when].compactMap { $0 }.joined(separator: " · ")
-                        if !text.isEmpty { Text(text).font(NeemaFont.manrope(10)).foregroundColor(Sunrise.mutedInk(dark)) }
+                        if !text.isEmpty { Text(text).font(NeemaFont.manrope(10)).foregroundColor(SunriseInk.mutedInk(dark)) }
                         if partial, let b = row.balance, !b.isEmpty {
-                            Text("Balance " + InboxEvidence.amount(row.currency, b)).font(NeemaFont.manrope(10.5, .bold)).foregroundColor(Sunrise.ink(dark))
+                            Text("Balance " + InboxEvidence.amount(row.currency, b)).font(NeemaFont.manrope(10.5, .bold)).foregroundColor(SunriseInk.ink(dark))
                         }
                     }
                 }
                 HStack(spacing: 6) {
-                    Text("Hub status").font(NeemaFont.manrope(9.5, .semibold)).foregroundColor(Sunrise.mutedInk(dark))
+                    Text("Hub status").font(NeemaFont.manrope(9.5, .semibold)).foregroundColor(SunriseInk.mutedInk(dark))
                     if paid {
-                        StateChip(icon: "checkmark.seal", text: InboxEvidence.hubStatus(row), fg: Sunrise.teal(dark), bg: Sunrise.teal(dark).opacity(0.1))
+                        StateChip(icon: "checkmark.seal", text: InboxEvidence.hubStatus(row), fg: SunriseInk.teal(dark), bg: SunriseInk.teal(dark).opacity(0.1))
                     } else if closed {
-                        StateChip(icon: "clock", text: InboxEvidence.hubStatus(row), fg: Sunrise.mutedInk(dark), bg: Sunrise.subtle(dark))
+                        StateChip(icon: "clock", text: InboxEvidence.hubStatus(row), fg: SunriseInk.mutedInk(dark), bg: SunriseInk.subtle(dark))
                     } else {
-                        StateChip(icon: ref != nil ? "clock" : "link", text: InboxEvidence.hubStatus(row), fg: Sunrise.amber(dark), bg: Sunrise.peach(dark))
+                        StateChip(icon: ref != nil ? "clock" : "link", text: InboxEvidence.hubStatus(row), fg: SunriseInk.amber(dark), bg: SunriseInk.peach(dark))
                     }
                     if let f = row.fulfillment, !f.isEmpty, !closed {
                         StateChip(icon: "shippingbox", text: f, fg: dark ? Color(hex: 0xBBD5FF) : Color(hex: 0x3059A1), bg: dark ? Color(hex: 0x20375A) : Color(hex: 0xECF2FF))
@@ -278,12 +278,12 @@ private struct PaymentRowView: View {
                     if reportsOpen {
                         ForEach(reports, id: \.self) { report in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(deskStamp(report.at)).font(NeemaFont.manrope(10)).foregroundColor(Sunrise.mutedInk(dark))
-                                if let q = report.quote { Text(q).font(NeemaFont.manrope(10.5)).foregroundColor(Sunrise.ink(dark)) }
+                                Text(deskStamp(report.at)).font(NeemaFont.manrope(10)).foregroundColor(SunriseInk.mutedInk(dark))
+                                if let q = report.quote { Text(q).font(NeemaFont.manrope(10.5)).foregroundColor(SunriseInk.ink(dark)) }
                                 RowAction(icon: "bubble.left", text: "Open report chat") { onOpen(report.conversationId, false) }
                             }
                             .padding(.leading, 12)
-                            .overlay(Rectangle().fill(Sunrise.line(dark)).frame(width: 2), alignment: .leading)
+                            .overlay(Rectangle().fill(SunriseInk.line(dark)).frame(width: 2), alignment: .leading)
                         }
                     }
                 }
@@ -296,9 +296,35 @@ private struct PaymentRowView: View {
 
     private func line<Content: View>(_ icon: String, @ViewBuilder _ content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: 9) {
-            Image(systemName: icon).font(.system(size: 13)).foregroundColor(Sunrise.teal(c.isDark)).frame(width: 16).padding(.top, 2)
+            Image(systemName: icon).font(.system(size: 13)).foregroundColor(SunriseInk.teal(c.isDark)).frame(width: 16).padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) { content() }
             Spacer(minLength: 0)
         }
+    }
+}
+
+/// The inbox's Pending / Paid slot (`\.paymentDesk`): the tab counts, the "Payment
+/// reported" chats and this desk as the queue's content. Nil for a viewer without
+/// conversation AND order access, so those queues stay hidden. While the inbox is
+/// on screen it keeps the evidence fresh (180 s; 30 s with the desk open), as
+/// `usePayments` does under the web's inbox.
+struct PaymentDeskProvider<Content: View>: View {
+    @ObservedObject var payments: PaymentsModel
+    let channel: String
+    let onOpen: (_ conversationId: String, _ profile: Bool) -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let pay = payments.state
+        let channel = self.channel
+        let onOpen = self.onOpen
+        let desk: PaymentDesk? = pay.allowed
+            ? PaymentDesk(pending: pay.pendingCount, paid: pay.paidCount, paidMore: pay.more,
+                          claims: Set(pay.pending.map(\.conversationId)),
+                          content: { paid in AnyView(PaymentReviewDesk(paid: paid, onOpen: onOpen, channel: channel)) })
+            : nil
+        content()
+            .environment(\.paymentDesk, desk)
+            .watchingPayments(payments)
     }
 }

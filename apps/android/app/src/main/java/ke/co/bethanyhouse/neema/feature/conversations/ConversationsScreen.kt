@@ -52,6 +52,7 @@ import ke.co.bethanyhouse.neema.core.util.Fmt
 import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerPanel
 import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerJourney
 import ke.co.bethanyhouse.neema.feature.conversations.customer.ThreadPayments
+import ke.co.bethanyhouse.neema.feature.conversations.customer.rememberPaymentDesk
 import kotlinx.coroutines.launch
 import ke.co.bethanyhouse.neema.core.ui.theme.Palette
 
@@ -205,8 +206,13 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         }
     }
 
+    // The Pending / Paid queues: the read-only payment review desk (#433–#446).
+    val paymentDesk = rememberPaymentDesk(dash, inbox.filters.channel) { id, profile ->
+        vm.select(id)
+        if (profile) { if (!wide || !roomy) customerSheet = true else customerOpen = true }
+    }
     // Text reads in the theme's ink wherever it sits (the shell's Scaffold does the same).
-    CompositionLocalProvider(LocalContentColor provides Neema.colors.text) { if (!wide) {
+    CompositionLocalProvider(LocalContentColor provides Neema.colors.text, LocalPaymentDesk provides paymentDesk) { if (!wide) {
         if (phoneThread) threadPane(Modifier.fillMaxSize())
         else ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.fillMaxSize(), listState, searchFocus, canSeePayments)
     } else Box(Modifier.fillMaxSize()) {
