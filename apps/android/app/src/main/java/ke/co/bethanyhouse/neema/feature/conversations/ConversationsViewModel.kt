@@ -85,6 +85,8 @@ data class ListUi(
     val selectMode: Boolean = false,
     val selected: Set<String> = emptySet(),
     val bulkBusy: Boolean = false,
+    /** The Pending / Paid queue open in place of the chat list ("" = the chats). */
+    val desk: String = "",
 )
 
 data class ThreadUi(
@@ -531,6 +533,30 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     fun setMode(m: String) = setFilters { it.copy(mode = m) }
     fun setTag(tag: String?) { clearPicks(); setFilters { it.copy(tag = tag) } }
     fun toggleFilters() = _list.update { it.copy(showFilters = !it.showFilters) }
+
+    /**
+     * A Sunrise queue: Chats, Repeat and Action filter the list; Pending and
+     * Paid open the payment desk in its place. Another queue (or Chats again)
+     * starts clean — no handler, tag, channel, search or selection.
+     */
+    fun chooseQueue(queue: String) {
+        val f = _inbox.value.filters
+        val desk = queue == "pending" || queue == "paid"
+        val target = if (desk) "all" else queue
+        val fresh = desk || queue == "all" || target != Sunrise.queueOf(f) || _list.value.desk.isNotEmpty()
+        if (fresh) {
+            searchJob?.cancel()
+            _list.update { it.copy(search = "", showFilters = false, selectMode = false, selected = emptySet()) }
+        }
+        _list.update { it.copy(desk = if (desk) queue else "") }
+        setFilters { if (fresh) Sunrise.chooseQueue(InboxQuery(), target) else Sunrise.chooseQueue(it, target) }
+    }
+
+    /** The handler segmented control (Neema / Me / Team / Wait); a second tap clears it. */
+    fun setHandler(handler: String) { clearPicks(); setFilters { Sunrise.chooseHandler(it, handler) } }
+
+    /** More filters' Human / Paused / All: a mode instead of a handler. */
+    fun setExtraMode(m: String) { clearPicks(); setFilters { it.copy(owner = "all", mode = m) } }
 
     /** Search waits for a pause in typing so every keystroke is not a query. */
     fun setSearch(q: String) {
@@ -2105,6 +2131,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         return InboxMemory(
             activeId = t.activeId, threadOpen = t.threadOpen,
             tab = f.tab, channel = f.channel, mode = f.mode, tag = f.tag, search = l.search, q = f.q, showFilters = l.showFilters,
+            owner = f.owner, queue = f.queue, desk = l.desk,
             composers = composers, txMode = live.txMode, notes = notes,
             dialog = if (d.transfer && t.activeId.isNotEmpty()) "transfer" else null,
             outbox = outbox,
@@ -2145,7 +2172,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     private fun restoreFilters(m: InboxMemory) {
         // The search box as typed runs as the query (its pause may not have passed before the app died).
         val f = m.filters.copy(q = m.search)
-        _list.update { it.copy(search = m.search, showFilters = m.showFilters) }
+        _list.update { it.copy(search = m.search, showFilters = m.showFilters, desk = m.desk) }
         if (f != _inbox.value.filters) _inbox.update { it.copy(filters = f, orderKey = filterKeyOf(f), orderIds = emptyList()) }
     }
 
@@ -2303,17 +2330,7 @@ internal fun groupRows(s: InboxUi, me: String?): List<RowGroup> {
     for (id in s.orderIds) {
         if (!seen.add(id)) continue
         val c = s.cache[id] ?: continue
-        val ok = (f.channel == "all" || c.channel == f.channel) &&
-            (f.tag == null || f.tag in c.tags) &&
-            (f.mode == "all" || c.interceptMode == f.mode) &&
-            when (f.tab) {
-                "unread" -> c.unread > 0
-                "read" -> c.unread <= 0
-                "human" -> c.interceptMode == "human"
-                // "Yours" — held by a human AND that human is me.
-                "yours" -> c.interceptMode == "human" && c.assignedAgentId == me
-                else -> true
-            }
+        val ok = Sunrise.matches(c, f, me, s.summary)
         if (ok) filtered += c
     }
     val sorted = filtered.sortedByDescending { rowMillis(it.lastMessageAt ?: it.createdAt) }
@@ -2331,6 +2348,9 @@ internal fun groupRows(s: InboxUi, me: String?): List<RowGroup> {
         else siblings.getValue(rep.id) += c
     }
     val chan = ConversationsViewModel.CHAN_ORDER
+    // Linked records' stages, over every loaded thread of the people on screen.
+    val people = repByPerson.keys
+    val stageRows = if (people.isEmpty()) emptyMap() else s.cache.values.filter { it.personId in people }.groupBy { it.personId!! }
     return order.map { rep ->
         val sibs = siblings.getValue(rep.id).let { l -> if (l.size == 1) l else l.sortedBy { chan.indexOf(it.channel).let { i -> if (i < 0) 99 else i } } }
         RowGroup(
@@ -2339,6 +2359,9 @@ internal fun groupRows(s: InboxUi, me: String?): List<RowGroup> {
             siblings = sibs,
             unread = sibs.sumOf { it.unread },
             lastAt = sibs.mapNotNull { it.lastMessageAt }.maxByOrNull { rowMillis(it) },
+            sharedStage = rep.personId?.let { pid ->
+                CustomerFacts.withLeadStage(rep.copy(leadStage = null), stageRows[pid].orEmpty()).leadStage
+            },
         )
     }
 }

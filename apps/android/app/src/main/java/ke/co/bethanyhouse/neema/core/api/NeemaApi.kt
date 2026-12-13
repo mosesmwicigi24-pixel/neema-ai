@@ -83,12 +83,16 @@ class UploadFile private constructor(
 
 /** The inbox's server-side filters. Mirrors GET /admin/conversations. */
 data class InboxQuery(
-    /** "all" | "unread" | "read" | "human" | "yours" */
+    /** "all" | "returning" | "unread" | "read" | "human" | "yours" */
     val tab: String = "all",
     val channel: String = "all",
     val mode: String = "all",
     val tag: String? = null,
     val q: String = "",
+    /** Who handles it (Sunrise inbox): "all" | "human" | "yours" | "team" | "waiting" */
+    val owner: String = "all",
+    /** The work queue: "all" | "needs" | "due" | "attention" */
+    val queue: String = "all",
 )
 
 /**
@@ -177,6 +181,8 @@ class NeemaApi(val http: NeemaHttp) {
             val qs = query(
                 "limit" to limit.toString(),
                 "cursor" to cursor,
+                "queue" to q.queue.takeIf { it != "all" },
+                "owner" to q.owner.takeIf { it != "all" },
                 "tab" to q.tab.takeIf { it != "all" },
                 "channel" to q.channel.takeIf { it != "all" },
                 "mode" to q.mode.takeIf { it != "all" },
