@@ -36,12 +36,20 @@ final class NeemaUITests: XCTestCase {
     private func signIn(password: String = "neema", file: StaticString = #filePath, line: UInt = #line) {
         let email = app.textFields["login.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 15), "the sign-in form did not appear", file: file, line: line)
-        email.tap()
-        email.typeText("moses@bethanyhouse.co.ke")
-        let pw = app.secureTextFields["login.password"]
-        pw.tap()
-        pw.typeText(password)
+        type("moses@bethanyhouse.co.ke", into: email)
+        type(password, into: app.secureTextFields["login.password"])
         app.buttons["login.submit"].tap()
+    }
+
+    /// Typing only once the field holds the keyboard: on a busy simulator a single tap can land
+    /// before the field takes focus ("Neither element nor any descendant has keyboard focus").
+    private func type(_ text: String, into field: XCUIElement) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for _ in 0..<3 {
+            field.tap()
+            if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 3) == .completed { break }
+        }
+        field.typeText(text)
     }
 
     private func signedIn(file: StaticString = #filePath, line: UInt = #line) {
