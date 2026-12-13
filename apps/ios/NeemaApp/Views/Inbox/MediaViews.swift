@@ -581,7 +581,8 @@ struct ViewerScreen: View {
                                     .contentShape(Rectangle())
                                     .onTapGesture { page = n }
                                     .accessibilityLabel("Photo \(n + 1)")
-                                    .accessibilityAddTraits(n == page ? [.isButton, .isSelected] : .isButton)
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityAddTraits(n == page ? .isSelected : [])
                             }
                         }
                         .padding(.horizontal, 4)

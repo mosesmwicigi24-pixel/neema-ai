@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -63,7 +64,7 @@ internal fun MessageKindCard(view: KindView, inbound: Boolean) {
     val uri = LocalUriHandler.current
     Column(Modifier.widthIn(min = 180.dp, max = 320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Text(view.icon, fontSize = 16.sp, lineHeight = 20.sp, modifier = Modifier.semantics { contentDescription = "" })
+            Text(view.icon, fontSize = 16.sp, lineHeight = 20.sp, modifier = Modifier.clearAndSetSemantics { })
             Spacer(Modifier.width(8.dp))
             Text(view.title, fontSize = 12.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = titleInk)
         }
@@ -95,7 +96,7 @@ internal fun MessageKindPill(view: KindView, at: String?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f), color = rule)
         FlowRowCompat(
-            Modifier.padding(horizontal = 8.dp).fillMaxWidth(0.88f).wrapContentWidth().clip(RoundedCornerShape(50)).background(look.bg)
+            Modifier.padding(horizontal = 8.dp).widthIn(max = 340.dp).clip(RoundedCornerShape(50)).background(look.bg)
                 .border(1.dp, look.border, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp),
             spacing = 6.dp,
         ) {
