@@ -24,7 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,6 +51,9 @@ import ke.co.bethanyhouse.neema.core.ui.components.Avatar
 import ke.co.bethanyhouse.neema.core.ui.theme.Neema
 import ke.co.bethanyhouse.neema.core.util.Fmt
 import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerPanel
+import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerJourney
+import ke.co.bethanyhouse.neema.feature.conversations.customer.ThreadPayments
+import ke.co.bethanyhouse.neema.feature.conversations.customer.rememberPaymentDesk
 import kotlinx.coroutines.launch
 import ke.co.bethanyhouse.neema.core.ui.theme.Palette
 
@@ -85,6 +89,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
     val composer by vm.composer.collectAsStateWithLifecycle()
     val dialogs by vm.dialogs.collectAsStateWithLifecycle()
     val perms = rememberInboxPerms(dash)
+    val canSeePayments = remember(perms) { canSeePaymentsOf(dash) }
 
     // Phone-shaped windows run the thread edge to edge under the status bar;
     // tablet windows keep the shell's frame (sidebar / rail) around it.
@@ -183,9 +188,9 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         if (active == null) {
             Box(mod.background(if (Neema.colors.isDark) Neema.colors.bg else Palette.Slate50), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("💬", fontSize = 36.sp)
+                    Text("💬", fontSize = 34.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("Select a conversation", fontSize = 14.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.SagePale)
+                    Text("Select a conversation", fontSize = 12.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.SagePale)
                 }
             }
         } else {
@@ -202,19 +207,24 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         }
     }
 
+    // The Pending / Paid queues: the read-only payment review desk (#433–#446).
+    val paymentDesk = rememberPaymentDesk(dash, inbox.filters.channel) { id, profile ->
+        vm.select(id)
+        if (profile) { if (!wide || !roomy) customerSheet = true else customerOpen = true }
+    }
     // Text reads in the theme's ink wherever it sits (the shell's Scaffold does the same).
-    CompositionLocalProvider(LocalContentColor provides Neema.colors.text) { if (!wide) {
+    CompositionLocalProvider(LocalContentColor provides Neema.colors.text, LocalPaymentDesk provides paymentDesk) { if (!wide) {
         if (phoneThread) threadPane(Modifier.fillMaxSize())
-        else ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.fillMaxSize(), listState, searchFocus)
+        else ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.fillMaxSize(), listState, searchFocus, canSeePayments)
     } else Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
-            ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.width(panes.listWidth.dp).fillMaxHeight(), listState, searchFocus)
+            ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.width(panes.listWidth.dp).fillMaxHeight(), listState, searchFocus, canSeePayments)
             VerticalDivider(color = hairline())
             threadPane(Modifier.weight(1f).fillMaxHeight())
             // The activity log's rail and the customer panel dock only while the
             // thread keeps its room; the log docks open only if it still does.
             if (roomy && active != null) {
-                if (panes.activityDocks) ActivityPane(thread.activity, thread.activityOpen, panes.activityWidth.dp) { vm.setActivityOpen(it) }
+                if (panes.activityDocks) ActivityPane(dash, active, thread.activity, thread.activityOpen, panes.activityWidth.dp, onOpenChat = { vm.select(it) }) { vm.setActivityOpen(it) }
                 else SideRail("Activity", count = thread.activity.size) { activitySheet = true; vm.setActivityOpen(true) }
                 if (customerOpen) {
                     VerticalDivider(color = hairline())
@@ -224,6 +234,9 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                         onOpenIdentity = vm::openIdentity,
                         onNameChange = vm::renameCustomer,
                         modifier = Modifier.width(panes.customerWidth.dp).fillMaxHeight(),
+                        // The profile's Activity button (#455): the Activity column beside the conversation.
+                        onActivity = { if (panes.activityDocks) vm.setActivityOpen(!thread.activityOpen) else { activitySheet = true; vm.setActivityOpen(true) } },
+                        activityOpen = thread.activityOpen,
                     )
                 } else SideRail("Customer", flipArrow = true) { customerOpen = true }
             }
@@ -234,7 +247,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         if (active != null) {
             SideSheet(customerSheet, panes.customerWidth.dp, "Customer profile", onDismiss = { customerSheet = false }) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Customer Profile", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("Customer Profile", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     IconButton(onClick = { customerSheet = false }) { Icon(Icons.Filled.Close, "Close", tint = Palette.Moss600) }
                 }
                 HorizontalDivider(color = hairline())
@@ -248,8 +261,9 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                 )
             }
             SideSheet(activitySheet, panes.activityWidth.coerceAtLeast(300).dp, "Activity log", onDismiss = { activitySheet = false; vm.setActivityOpen(false) }) {
-                Text("ACTIVITY LOG", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Palette.Sage300, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                ActivityList(thread.activity, Modifier.fillMaxSize())
+                CustomerJourney(dash, active, onClose = { activitySheet = false; vm.setActivityOpen(false) },
+                    onOpenChat = { activitySheet = false; vm.setActivityOpen(false); vm.select(it) },
+                    modifier = Modifier.fillMaxSize(), closeLabel = "Back to chat")
             }
         }
     } }
@@ -259,7 +273,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         // The web's mobile CRM drawer backdrop: bg-black/40.
         ModalBottomSheet(onDismissRequest = { customerSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), scrimColor = Color.Black.copy(alpha = 0.4f)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Customer Profile", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Customer Profile", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { customerSheet = false }) { Icon(Icons.Filled.Close, "Close", tint = Palette.Moss600) }
             }
             HorizontalDivider(color = hairline())
@@ -275,8 +289,9 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
     }
     if (!wide && activitySheet && active != null) {
         ModalBottomSheet(onDismissRequest = { activitySheet = false; vm.setActivityOpen(false) }) {
-            Text("ACTIVITY LOG", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Palette.Sage300, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            ActivityList(thread.activity, Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 560.dp))
+            CustomerJourney(dash, active, onClose = { activitySheet = false; vm.setActivityOpen(false) },
+                onOpenChat = { activitySheet = false; vm.setActivityOpen(false); vm.select(it) },
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f), closeLabel = "Back to chat")
         }
     }
 
@@ -289,7 +304,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         text = {
             Text(
                 "This will permanently delete all messages in this conversation. The conversation record and customer profile will be kept. This cannot be undone.",
-                fontSize = 14.sp, color = if (Neema.colors.isDark) Neema.colors.textMid else Palette.Stone600, // text-sm text-stone-600
+                fontSize = 12.sp, color = if (Neema.colors.isDark) Neema.colors.textMid else Palette.Stone600, // text-sm text-stone-600
             )
         },
         // <Btn variant="danger"> then <Btn variant="outline">, medium size, as on the web.
@@ -346,6 +361,11 @@ private fun rememberInboxPerms(dash: DashboardViewModel): InboxPerms {
     return remember(me, agents, session) { inboxPermsOf(dash) }
 }
 
+/** Inbox AND order access (page.tsx canSeePayments): Repeat, Pending and Paid. */
+internal fun canSeePaymentsOf(dash: DashboardViewModel): Boolean = dash.currentAgent?.let {
+    ke.co.bethanyhouse.neema.core.perm.Perms.hasAll(it, listOf(ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_CONVERSATIONS, ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_ORDERS))
+} == true
+
 internal fun inboxPermsOf(dash: DashboardViewModel): InboxPerms {
     val a = dash.currentAgent
     return inboxPermsOf(a?.role, a?.isSuperuser == true, dash.session.value?.agentId ?: a?.id)
@@ -382,17 +402,13 @@ private fun ThreadPane(
 ) {
     val can = threadControls(conv, perms)
 
-    val actions = buildList {
-        if (can.intercept) add(HeaderAction("Intercept", "⚡", "intercept", primary = true) { vm.intercept(conv.id) })
-        if (can.pickUp) add(HeaderAction("Pick up", "🙋", "intercept", primary = true) { vm.intercept(conv.id) })
-        if (can.takeOver) add(HeaderAction("Take over", "🙋", "intercept", primary = true) { vm.takeOver(conv.id, conv.assignedAgentName) })
-        if (can.release) add(HeaderAction("Release", "↩", "release", pin = none { it.pin }) { vm.release(conv.id) })
-        if (can.pause) add(HeaderAction("Pause", "⏸", "pause") { vm.pause(conv.id) })
-        if (can.resume) add(HeaderAction("Resume", "▶", "release", primary = true, pin = none { it.pin }) { vm.release(conv.id) })
-        if (can.transfer) add(HeaderAction(if (wide && roomyHeader) "" else "Transfer", "⇄") { vm.showTransfer(true) })
-        if (can.note) add(HeaderAction(if (wide && roomyHeader) "" else "Add note", "📝") { vm.showNote(true) })
-        if (can.clearHistory) add(HeaderAction(if (wide && roomyHeader) "" else "Clear history", "🗑️", danger = true) { vm.showClear(true) })
+    // The header (web #458): Note, the one hand-off control, and More for the rest.
+    val controls = buildList {
+        if (can.note) add(HeaderControl("Note", HeaderTone.Note, null) { vm.showNote(true) })
+        if (can.intercept) add(HeaderControl("Intercept", HeaderTone.Intercept, "intercept") { vm.intercept(conv.id) })
+        if (can.release) add(HeaderControl("Release", HeaderTone.Release, "release") { vm.release(conv.id) })
     }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val siblings = remember(inbox.cache, conv.personId, conv.id) {
         if (conv.personId == null) listOf(conv)
         else inbox.cache.values.filter { it.personId == conv.personId }
@@ -406,14 +422,32 @@ private fun ThreadPane(
     // CustomerSidebar's rule: the invite exists only for a person with a real
     // 7–15-digit phone on their profile and no WhatsApp thread yet.
     val invitePhone = inviteTarget(thread.reach, conv.id)
-    val menu = buildList<Pair<String, () -> Unit>> {
-        // Shortcuts to the customer panel's Ask Neema / Answer-via-Neema boxes and
-        // Invite button (CustomerSidebar.tsx), which the web shows to everyone.
-        add("🔎 Ask Neema" to onAsk)
-        add("💬 Neema delivers a team answer" to onAnswer)
-        if (invitePhone != null) add("🟢 Invite to WhatsApp" to onInvite)
-        if (onActivity != null) add("🕘 Activity log" to onActivity)
+    val menu = buildList {
+        if (conv.channel != "whatsapp") add(HeaderMenuItem(
+            when (conv.channel) { "facebook" -> "Open the comment on Facebook"; "instagram" -> "Open on Instagram"; else -> "Open in the Page inbox" },
+            icon = Icons.AutoMirrored.Filled.OpenInNew,
+        ) { vm.openOnPlatform(conv.id) { url -> runCatching { uri.openUri(url) } } })
+        if (onProfile != null) add(HeaderMenuItem("Profile", icon = Icons.Filled.Person, onClick = onProfile))
+        if (can.pause) add(HeaderMenuItem("Pause", icon = Icons.Filled.Pause, changesState = true) { vm.pause(conv.id) })
+        if (can.resume) add(HeaderMenuItem("Resume", glyph = "▶", changesState = true) { vm.release(conv.id) })
+        if (can.pickUp) add(HeaderMenuItem("Pick up", icon = Icons.Filled.PanTool, changesState = true) { vm.intercept(conv.id) })
+        if (can.takeOver) add(HeaderMenuItem("Take over", icon = Icons.Filled.PanTool, changesState = true) { vm.takeOver(conv.id, conv.assignedAgentName) })
+        if (can.transfer) add(HeaderMenuItem("Hand to a colleague", icon = Icons.Filled.Group) { vm.showTransfer(true) })
+        if (can.note) add(HeaderMenuItem("Add internal note", icon = Icons.Filled.StickyNote2) { vm.showNote(true) })
+        // Shortcuts to the customer panel's Ask Neema / Answer-via-Neema boxes and Invite button.
+        add(HeaderMenuItem("Ask Neema", icon = Icons.Filled.AutoAwesome, onClick = onAsk))
+        if (perms.canHandle) add(HeaderMenuItem("Neema team answer", icon = Icons.Filled.ChatBubbleOutline, onClick = onAnswer))
+        if (invitePhone != null) add(HeaderMenuItem("Invite to WhatsApp", glyph = "🟢", onClick = onInvite))
+        if (onActivity != null) add(HeaderMenuItem("Activity log", icon = Icons.Filled.History, onClick = onActivity))
+        if (can.clearHistory) add(HeaderMenuItem("Clear history", danger = true) { vm.showClear(true) })
     }
+    // A linked channel may hold the only saved lead stage (never another customer's).
+    val identity = remember(conv, inbox.cache) { ThreadFacts.withLeadStage(conv, inbox.cache.values) }
+    // The lead score and verified purchases — for those who may see payments.
+    val seePayments = dash.currentAgent?.let {
+        ke.co.bethanyhouse.neema.core.perm.Perms.hasAll(it, listOf(ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_CONVERSATIONS, ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_ORDERS))
+    } == true
+    val (glance, retryGlance) = rememberGlance(conv.id, seePayments) { vm.glance(it) }
     // Phone (edge-to-edge, shell bars hidden): keep clear of the nav bar and the
     // keyboard without counting the nav bar twice when the keyboard is up.
     // Files dragged in from another app (Gallery / My Files beside Neema in split
@@ -428,10 +462,11 @@ private fun ThreadPane(
     val composerMax = maxHeight * 0.6f
     Column(Modifier.fillMaxSize()) {
         ThreadHeader(
-            conv = conv, siblings = siblings, perms = perms, convBusy = thread.busyFor(conv.id), wide = wide, roomy = roomyHeader,
-            actions = actions, menu = menu,
-            // Regular agents see who holds it; admins never see the lock.
-            locked = if (can.locked) conv.assignedAgentName?.split(" ")?.firstOrNull() ?: "Locked" else null,
+            conv = identity, siblings = siblings, me = perms.me, convBusy = thread.busyFor(conv.id), wide = wide,
+            controls = controls, menu = menu,
+            // Regular agents see who holds it; the super admin never sees the lock.
+            locked = can.locked,
+            glance = glance, onRetryGlance = retryGlance,
             showBack = !wide, onBack = vm::closeThread,
             // A shortcut to the customer panel's Call button, which the web shows to
             // every signed-in agent (CustomerSidebar.tsx) — so no role gate here either.
@@ -442,6 +477,8 @@ private fun ThreadPane(
             modifier = if (edgeToEdge) Modifier.statusBarsPadding() else Modifier,
         )
         HorizontalDivider(color = hairline())
+        // Read-only Hub payment evidence for this chat (#439/#446): a report or a confirmed order.
+        ThreadPayments(dash, conv)
         ThreadMessages(
             convId = conv.id, channel = conv.channel,
             messages = thread.messages[conv.id] ?: emptyList(),
@@ -461,6 +498,8 @@ private fun ThreadPane(
                     onRetrySend = vm::retrySend,
                     onEditFailed = vm::editFailed,
                     onUseAsReply = vm::useAsReply,
+                    fetchPostMedia = { postId, ch -> runCatching { vm.postMedia(postId, ch) }.getOrNull() },
+                    onOpenMessenger = vm::openMessenger,
                 )
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -478,7 +517,7 @@ private fun ThreadPane(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("🤝 ${req.fromAgentName} asks for this chat.", fontSize = 12.sp, color = Color(0xFF8A5A00), modifier = Modifier.weight(1f))
+                    Text("🤝 ${req.fromAgentName} asks for this chat.", fontSize = 10.sp, color = Color(0xFF8A5A00), modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     WebBtn("Hand over", BtnVariant.Primary, onClick = { vm.answerHandover(conv.id, req, give = true) },
                         enabled = busyNow.isEmpty(), busy = busyNow == "handover-yes")
@@ -490,7 +529,7 @@ private fun ThreadPane(
             // Someone else holds it: the super admin may still reply, and sending takes it over.
             if (can.takeOver) Text(
                 "🔓 ${conv.assignedAgentName ?: "Another agent"} has this chat — sending takes it over (noted in the timeline).",
-                fontSize = 12.sp, color = Palette.Sage400, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                fontSize = 10.sp, color = Palette.Sage400, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
             )
             Box(Modifier.heightIn(max = composerMax)) { Composer(vm, composer, thread.window, humanMode = true, threadLang = threadLang, txOn = txOn) }
         } else if (can.locked) {
@@ -504,7 +543,7 @@ private fun ThreadPane(
             Row(
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("🔒", fontSize = 16.sp); Spacer(Modifier.width(8.dp))
+                Text("🔒", fontSize = 14.sp); Spacer(Modifier.width(8.dp))
                 Text(
                     androidx.compose.ui.text.buildAnnotatedString {
                         append("Handled by ")
@@ -512,7 +551,7 @@ private fun ThreadPane(
                         append(conv.assignedAgentName ?: "another agent"); pop()
                         append(" — ask them to release it, or ask the super admin to take it over")
                     },
-                    fontSize = 12.sp, color = Palette.Sage400,
+                    fontSize = 10.sp, color = Palette.Sage400,
                 )
             }
             // Ask the holder to hand it over (they hand it over or keep it).
@@ -521,9 +560,9 @@ private fun ThreadPane(
                 val req = conv.handoverRequest
                 when {
                     req != null && req.fromAgentId == perms.me ->
-                        Text("🤝 Asked — waiting for their answer", fontSize = 12.sp, color = Palette.Sage400)
+                        Text("🤝 Asked — waiting for their answer", fontSize = 10.sp, color = Palette.Sage400)
                     req != null ->
-                        Text("🤝 ${req.fromAgentName} has asked already", fontSize = 12.sp, color = Palette.Sage400)
+                        Text("🤝 ${req.fromAgentName} has asked already", fontSize = 10.sp, color = Palette.Sage400)
                     else -> {
                         val busyNow = thread.busyFor(conv.id)
                         WebBtn("Ask to hand over", BtnVariant.Secondary, onClick = { vm.askHandover(conv.id) },
@@ -543,7 +582,7 @@ private fun ThreadPane(
 private fun DropHint(modifier: Modifier) {
     val shape = RoundedCornerShape(16.dp)
     Box(modifier.padding(12.dp).clip(shape).background(Palette.Moss600.copy(alpha = 0.10f)).border(2.dp, Palette.Moss600, shape), contentAlignment = Alignment.Center) {
-        Text("Drop to attach to your reply", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Palette.Moss700)
+        Text("Drop to attach to your reply", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Moss700)
     }
 }
 
@@ -561,7 +600,7 @@ private fun SideRail(label: String, count: Int = 0, flipArrow: Boolean = false, 
         Icon(if (flipArrow) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight, "Show ${label.lowercase()}", tint = Palette.SagePale)
         Spacer(Modifier.height(4.dp))
         Spacer(Modifier.height(8.dp))
-        Text(label.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.SagePale, maxLines = 1, softWrap = false, modifier = Modifier.verticalLabel())
+        Text(label.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.SagePale, maxLines = 1, softWrap = false, modifier = Modifier.verticalLabel())
         if (count > 0) {
             Spacer(Modifier.height(12.dp))
             Box(Modifier.size(18.dp).clip(CircleShape).background(Palette.Amber100).border(1.dp, Palette.Amber300, CircleShape), contentAlignment = Alignment.Center) {
@@ -571,69 +610,17 @@ private fun SideRail(label: String, count: Int = 0, flipArrow: Boolean = false, 
     }
 }
 
-/** Activity Log — collapsible side pane (wide). */
+/** Activity — the collapsible column beside the conversation (wide, #455): the customer journey. */
 @Composable
-private fun ActivityPane(events: List<ActivityEvent>, open: Boolean, width: androidx.compose.ui.unit.Dp, setOpen: (Boolean) -> Unit) {
+private fun ActivityPane(
+    dash: DashboardViewModel, conv: Conversation, events: List<ActivityEvent>, open: Boolean, width: androidx.compose.ui.unit.Dp,
+    onOpenChat: (String) -> Unit, setOpen: (Boolean) -> Unit,
+) {
     if (!open) { SideRail("Activity", events.size) { setOpen(true) }; return }
-    Column(Modifier.width(width).fillMaxHeight().background(Neema.colors.bg2)) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("ACTIVITY LOG", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Palette.Sage300, modifier = Modifier.weight(1f))
-            IconButton(onClick = { setOpen(false) }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Collapse activity log", tint = Palette.Sage300)
-            }
-        }
-        HorizontalDivider(color = hairline())
-        ActivityList(events, Modifier.weight(1f).fillMaxWidth())
-    }
-}
-
-private val DOT_COLOR = mapOf(
-    "escalated" to (Palette.Amber100 to Palette.Amber300),
-    "flag" to (Palette.Red100 to Palette.Red300),
-    "intercept" to (Palette.Purple100 to Palette.Purple300),
-    "release" to (Palette.Blue100 to Palette.Blue300),
-    "transfer" to (Palette.Indigo100 to Palette.Indigo300),
-    "approve_draft" to (Palette.Green100 to Palette.Green300),
-    "pause" to (Palette.Stone200 to Palette.Stone400),
-    "checkin_planned" to (Palette.Sky100 to Palette.Sky300),
-    "checkin_sent" to (Palette.Sky200 to Palette.Sky400),
-    "checkin_vetoed" to (Palette.Stone100 to Palette.Stone300),
-    "checkin_failed" to (Palette.Red100 to Palette.Red300),
-    "deal" to (Palette.Emerald100 to Palette.Emerald300),
-    "promise" to (Palette.Amber100 to Palette.Amber300),
-    "order" to (Palette.Green100 to Palette.Green400),
-    "call" to (Palette.Teal100 to Palette.Teal300),
-    "tool" to (Palette.Lime50 to Palette.Lime300),
-)
-
-/** The person-scoped journey: pickups, check-ins, deals, orders and calls. */
-@Composable
-private fun ActivityList(events: List<ActivityEvent>, modifier: Modifier) {
-    if (events.isEmpty()) {
-        Box(modifier.padding(16.dp), contentAlignment = Alignment.Center) {
-            Text(
-                "No activity yet — pickups, check-ins, deals, orders and calls will appear here as the journey unfolds.",
-                fontSize = 11.sp, color = Palette.Stone300, textAlign = TextAlign.Center, lineHeight = 16.sp,
-            )
-        }
-        return
-    }
-    LazyColumn(modifier, contentPadding = PaddingValues(12.dp)) {
-        itemsIndexed(events, key = { _, e -> e.id }) { i, e ->
-            val (fill, ring) = DOT_COLOR[e.kind] ?: (Palette.Stone100 to Palette.Stone300)
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                Box(Modifier.width(14.dp).fillMaxHeight()) {
-                    if (i < events.size - 1) Box(Modifier.padding(start = 6.5.dp, top = 16.dp).width(1.dp).fillMaxHeight().background(if (Neema.colors.isDark) Neema.colors.border else Palette.Stone100))
-                    Box(Modifier.padding(top = 2.dp).size(14.dp).clip(CircleShape).background(fill).border(1.dp, ring, CircleShape))
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.padding(bottom = 12.dp)) {
-                    Text(e.label, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp)
-                    e.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 10.sp, color = Palette.SageDetail, lineHeight = 14.sp, modifier = Modifier.padding(top = 2.dp)) }
-                    Text(Fmt.timeAgo(e.at), fontSize = 10.sp, color = Palette.Stone400, modifier = Modifier.padding(top = 2.dp))
-                }
-            }
-        }
+    Row(Modifier.width(width).fillMaxHeight()) {
+        CustomerJourney(dash, conv, onClose = { setOpen(false) }, onOpenChat = onOpenChat,
+            modifier = Modifier.weight(1f).fillMaxHeight(), closeLabel = "Close activity")
+        VerticalDivider(color = hairline())
     }
 }
 
@@ -649,7 +636,7 @@ internal fun TransferDialog(dash: DashboardViewModel, conv: Conversation?, busy:
         title = { WebModalDim(); Text("Transfer Conversation") },
         text = {
             Column {
-                Text("Select an agent to transfer this conversation to:", fontSize = 14.sp, color = Palette.Sage400)
+                Text("Select an agent to transfer this conversation to:", fontSize = 12.sp, color = Palette.Sage400)
                 Spacer(Modifier.height(12.dp))
                 LazyColumn(Modifier.heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(available, key = { it.id }) { a ->
@@ -661,13 +648,13 @@ internal fun TransferDialog(dash: DashboardViewModel, conv: Conversation?, busy:
                             Avatar(a.name, a.avatarUrl, size = 32.dp)
                             Spacer(Modifier.width(12.dp))
                             Column {
-                                Text(a.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.text)
-                                Text("${a.activeConvs} active conversations", fontSize = 12.sp, color = Palette.Sage300)
+                                Text(a.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.text)
+                                Text("${a.activeConvs} active conversations", fontSize = 10.sp, color = Palette.Sage300)
                             }
                         }
                     }
                     if (agents.none { it.isAvailable }) item {
-                        Text("No available agents", fontSize = 14.sp, color = Palette.Sage300, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
+                        Text("No available agents", fontSize = 12.sp, color = Palette.Sage300, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
                     }
                 }
             }
@@ -708,7 +695,7 @@ internal fun NoteDialog(text: String, onText: (String) -> Unit, onSave: () -> Un
 private fun ResultBox(text: String) {
     val c = Neema.colors
     Text(
-        text, fontSize = 13.sp, color = c.text,
+        text, fontSize = 11.sp, color = c.text,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (c.isDark) c.bg3 else Palette.SageResult)
             .border(1.dp, if (c.isDark) c.border else Palette.SageResultRim, RoundedCornerShape(8.dp)).padding(10.dp),
     )
@@ -810,7 +797,7 @@ internal fun InviteDialog(dash: DashboardViewModel, vm: ConversationsViewModel, 
         title = { WebModalDim(); Text("Invite to WhatsApp") },
         text = {
             Column {
-                Text("Send this customer a WhatsApp invite (delivers the approved template to their number).", fontSize = 13.sp, color = Palette.Sage400)
+                Text("Send this customer a WhatsApp invite (delivers the approved template to their number).", fontSize = 11.sp, color = Palette.Sage400)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(phone, { phone = it }, label = { Text("Phone (with country code)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }

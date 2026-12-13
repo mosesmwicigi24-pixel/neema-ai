@@ -16,6 +16,7 @@ import type { Message, SystemEventKind } from "@/types";
 // It is NOT a Socket.IO server — socket.io-client would fail the handshake.
 
 interface NativeWs {
+    connected: () => boolean;
     send: (data: string) => void;
     on: (event: string, handler: (data: any) => void) => void;
     off: (event: string, handler: (data: any) => void) => void;
@@ -66,6 +67,7 @@ function createNativeWs(url: string): NativeWs {
     connect();
 
     return {
+        connected: () => ws?.readyState === WebSocket.OPEN,
         send: (data) => { if (ws?.readyState === WebSocket.OPEN) ws.send(data); },
         on: (event, handler) => {
             if (!listeners[event]) listeners[event] = new Set();
@@ -227,6 +229,7 @@ export interface AgentNotification {
     wa_id?: string;
     conversationId?: string;
     conv_id?: string;
+    convId?: string;
     ts?: string;
     data?: Record<string, unknown>;
 }

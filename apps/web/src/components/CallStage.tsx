@@ -21,8 +21,10 @@ import {
     type CallOutcome, type CallPhase,
 } from "@/lib/callContext";
 import type { CallChannel } from "@/lib/api";
+import { isWhatsAppAccountId } from "@/lib/callCard";
 import type { OpenChatRequest } from "@/types";
 import { permissionLines, relTime, type PermTone } from "@/lib/callStatus";
+import resultStyles from "./CallResult.module.css";
 
 const WA = {
     bg: "#0B141A", bg2: "#111B21", panel: "#202C33", text: "#E9EDEF", muted: "#8696A0",
@@ -263,7 +265,7 @@ function PermissionFacts({ c }: { c: NonNullable<ReturnType<typeof useCall>> }) 
     return (
         <ul className="mt-2 flex flex-col items-center gap-1" aria-label="Call permission">
             {lines.map((l) => (
-                <li key={l.text} className="flex items-center gap-1.5" style={{ fontSize: 13, color: TONE[l.tone].color }}>
+                <li key={l.text} className="flex items-center gap-1.5" style={{ fontSize: 11, color: TONE[l.tone].color }}>
                     <Icon name={TONE[l.tone].icon} size={14} /> {l.text}
                 </li>
             ))}
@@ -283,7 +285,7 @@ function RoundBtn({ label, a11y, icon, onClick, color, fg = "#fff", size = 60, p
                 style={{ width: size, height: size, backgroundColor: color, color: fg, boxShadow: "0 6px 16px rgba(0,0,0,0.35)" }}>
                 <Icon name={icon} size={Math.round(size * (icon.startsWith("phone") ? 0.46 : 0.4))} />
             </span>
-            <span aria-hidden="true" style={{ fontSize: 12.5, color: WA.muted, lineHeight: 1.2 }}>{label}</span>
+            <span aria-hidden="true" style={{ fontSize: 10.5, color: WA.muted, lineHeight: 1.2 }}>{label}</span>
         </button>
     );
 }
@@ -341,7 +343,7 @@ function AudioMenu({ onClose }: { onClose: () => void }) {
     const Row = ({ label, selected, onClick }: { label: string; selected: boolean; onClick: () => void }) => (
         <button type="button" role="menuitemradio" aria-checked={selected} onClick={onClick}
             className="w-full flex items-center gap-2 px-3 text-left rounded-lg hover:bg-white/5"
-            style={{ minHeight: 44, fontSize: 14, color: WA.text }}>
+            style={{ minHeight: 44, fontSize: 12, color: WA.text }}>
             <span style={{ width: 18, color: WA.green }}>{selected ? <Icon name="check" size={16} /> : null}</span>
             <span className="truncate">{label}</span>
         </button>
@@ -350,14 +352,14 @@ function AudioMenu({ onClose }: { onClose: () => void }) {
         <div ref={ref} role="menu" aria-label="Audio devices"
             className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 w-[min(300px,calc(100vw-32px))] rounded-2xl p-2 z-10"
             style={{ backgroundColor: WA.panel, boxShadow: "0 12px 40px rgba(0,0,0,0.5)", border: "1px solid rgba(255,255,255,0.06)" }}>
-            <div className="px-3 pt-1 pb-1" style={{ fontSize: 12, color: WA.muted }}>Microphone</div>
+            <div className="px-3 pt-1 pb-1" style={{ fontSize: 10, color: WA.muted }}>Microphone</div>
             <Row label="System default" selected={!c.inputId} onClick={() => { c.selectInput(""); onClose(); }} />
             {c.inputs.map((d) => (
                 <Row key={d.deviceId} label={d.label} selected={c.inputId === d.deviceId} onClick={() => { c.selectInput(d.deviceId); onClose(); }} />
             ))}
             {c.canPickOutput && c.outputs.length > 0 && (
                 <>
-                    <div className="px-3 pt-2 pb-1" style={{ fontSize: 12, color: WA.muted }}>Speaker</div>
+                    <div className="px-3 pt-2 pb-1" style={{ fontSize: 10, color: WA.muted }}>Speaker</div>
                     <Row label="System default" selected={!c.outputId} onClick={() => { c.selectOutput(""); onClose(); }} />
                     {c.outputs.map((d) => (
                         <Row key={d.deviceId} label={d.label} selected={c.outputId === d.deviceId} onClick={() => { c.selectOutput(d.deviceId); onClose(); }} />
@@ -367,7 +369,7 @@ function AudioMenu({ onClose }: { onClose: () => void }) {
             {!c.canPickOutput && (
                 // iPhone and iPad browsers do not let a page choose between the
                 // loudspeaker and the earpiece: say so, and say what does.
-                <div className="px-3 pt-2 pb-2" style={{ fontSize: 12, lineHeight: 1.4, color: WA.muted }}>
+                <div className="px-3 pt-2 pb-2" style={{ fontSize: 10, lineHeight: 1.4, color: WA.muted }}>
                     This browser can&apos;t switch between loudspeaker and earpiece. Use a headset or
                     the phone&apos;s own audio control, or take calls in the Neema app, which has a speaker switch.
                 </div>
@@ -386,17 +388,17 @@ function WaitingBanner({ compact }: { compact?: boolean }) {
     return (
         <div role="alert" className={`flex flex-col gap-2 ${compact ? "px-3 py-2" : "px-4 py-3 rounded-2xl"}`}
             style={{ backgroundColor: WA.panel, color: WA.text }}>
-            <span className="flex items-center gap-2 min-w-0" style={{ fontSize: 14 }}>
+            <span className="flex items-center gap-2 min-w-0" style={{ fontSize: 12 }}>
                 <ChannelGlyph channel={wch} size={16} />
                 <span className="truncate"><b className="font-semibold">{who}</b> is also calling<span className="sr-only"> on {channelLabel(wch)}</span></span>
             </span>
             <span className="grid grid-cols-3 gap-2 max-w-md">
                 <button type="button" onClick={c.declineWaiting} aria-label={`Decline ${who}'s call`}
-                    className={btn} style={{ minHeight: 44, fontSize: 12.5, backgroundColor: WA.red, color: "#fff" }}>Decline</button>
+                    className={btn} style={{ minHeight: 44, fontSize: 10.5, backgroundColor: WA.red, color: "#fff" }}>Decline</button>
                 <button type="button" onClick={c.callbackWaiting}
-                    className={btn} style={{ minHeight: 44, fontSize: 12.5, backgroundColor: "rgba(255,255,255,0.08)", color: WA.text }}>Call back later</button>
+                    className={btn} style={{ minHeight: 44, fontSize: 10.5, backgroundColor: "rgba(255,255,255,0.08)", color: WA.text }}>Call back later</button>
                 <button type="button" onClick={c.endAndAnswerWaiting}
-                    className={btn} style={{ minHeight: 44, fontSize: 12.5, backgroundColor: accent(wch).button, color: "#fff" }}>
+                    className={btn} style={{ minHeight: 44, fontSize: 10.5, backgroundColor: accent(wch).button, color: "#fff" }}>
                     {c.phase === "incoming" ? "Answer instead" : "End & answer"}
                 </button>
             </span>
@@ -443,8 +445,9 @@ function announcement(c: NonNullable<ReturnType<typeof useCall>>): string {
     }
 }
 
-export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
+export function CallStage({ onOpenConversation, onOpenCallingSettings, desktopCalls }: {
     onOpenConversation?: (req: OpenChatRequest) => void;
+    desktopCalls?: boolean;
     /** Only for agents who may change settings (manage_settings): Settings → WhatsApp calling. */
     onOpenCallingSettings?: () => void;
 }): React.ReactElement | null {
@@ -574,9 +577,9 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
         status = (
             <span className="flex items-center gap-3">
                 {/* Visual only — the announcer says "Connected" once; the clock is never read out per tick. */}
-                <span className="tabular-nums" role="timer" aria-label="Call duration" style={{ fontSize: 17, color: WA.text }}><Elapsed since={c.answeredAt} /></span>
+                <span className="tabular-nums" role="timer" aria-label="Call duration" style={{ fontSize: 15, color: WA.text }}><Elapsed since={c.answeredAt} /></span>
                 {c.recording && (
-                    <span className="flex items-center gap-1.5" style={{ fontSize: 13, color: "#FF6B81" }}>
+                    <span className="flex items-center gap-1.5" style={{ fontSize: 11, color: "#FF6B81" }}>
                         <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "#FF3B5C" }} aria-hidden="true" /> Recording
                     </span>
                 )}
@@ -621,6 +624,32 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
     const caution = (phase === "placing" || phase === "ringing_out") && streak >= 2
         && (c.call?.channel ?? "whatsapp") === "whatsapp";
 
+    // Keep provider errors, permission screens, and incoming calls on the full
+    // call surface. Only ordinary outbound results get the compact desktop layout.
+    if (desktopCalls && ended && c.call?.direction === "outbound" && !c.waiting && !c.deviceNotice &&
+        (c.outcome === "completed" || c.outcome === "no_answer")) {
+        const done = actions.find(action => action.label === "Done");
+        return <>
+            {announcer}
+            <div className={resultStyles.shade}>
+                <div ref={cardRef} data-callui="" role="dialog" aria-label="Call result" className={resultStyles.panel}
+                    onFocusCapture={() => setHold(true)}
+                    onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setHold(false); }}>
+                    <p className={resultStyles.eyebrow}>Call result</p>
+                    <h2>{c.outcome === "completed" ? "Callback answered" : "No answer"}</h2>
+                    <p>{app} voice call with {who}</p>
+                    {c.recordingNote && <p>{c.recordingNote}</p>}
+                    <button type="button" className={resultStyles.done} ref={primaryRef} onClick={done?.onClick ?? c.dismiss}>Done</button>
+                    <div className={resultStyles.actions}>
+                        {actions.filter(action => action !== done).map(action =>
+                            <button key={action.label} type="button" onClick={action.onClick}
+                                disabled={action.disabled || action.busy}>{action.label}</button>)}
+                    </div>
+                </div>
+            </div>
+        </>;
+    }
+
     return (
         <>
         {announcer}
@@ -653,7 +682,7 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
                 <WaitingBanner />
                 {c.deviceNotice && (
                     <div role="status" className="rounded-xl px-3 py-2 flex items-center gap-2"
-                        style={{ backgroundColor: WA.panel, fontSize: 13 }}>
+                        style={{ backgroundColor: WA.panel, fontSize: 11 }}>
                         <Icon name="audio" size={16} /> {c.deviceNotice}
                     </div>
                 )}
@@ -668,29 +697,29 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
                 <Avatar label={who} size={c.waiting ? "clamp(48px, 10vh, 96px)" : "clamp(64px, 16vh, 128px)"} pulse={pulse}
                     channel={channel} noInitials={messenger && !c.call?.name} />
                 <h2 title={who} className="mt-4 font-semibold leading-tight max-w-full break-words line-clamp-2"
-                    style={{ fontSize: "clamp(22px, 5vw, 28px)" }}>{who}</h2>
+                    style={{ fontSize: "clamp(20px, 5vw, 26px)" }}>{who}</h2>
                 {/* A Messenger PSID is no number: never shown. */}
-                {c.call?.name && c.call.from && !messenger && (
-                    <div className="mt-1 tabular-nums" style={{ fontSize: 14, color: WA.muted }}>+{c.call.from}</div>
+                {c.call?.name && c.call.from && !messenger && !isWhatsAppAccountId(c.call.from) && (
+                    <div className="mt-1 tabular-nums" style={{ fontSize: 12, color: WA.muted }}>+{c.call.from}</div>
                 )}
-                <div className="mt-2 flex items-center gap-1.5" style={{ fontSize: 14, color: WA.muted }}>
+                <div className="mt-2 flex items-center gap-1.5" style={{ fontSize: 12, color: WA.muted }}>
                     <ChannelGlyph channel={channel} size={15} /> {app} voice call
                 </div>
                 {/* Readable in place, but not a live region: the announcer above
                     speaks each change once; this holds the ticking clock. */}
                 <div
                     className="mt-3 flex items-center justify-center gap-2 max-w-md"
-                    style={{ fontSize: 15, color: endedTone ? "#FFD1D9" : WA.text, minHeight: 24 }}>
+                    style={{ fontSize: 13, color: endedTone ? "#FFD1D9" : WA.text, minHeight: 24 }}>
                     {status}
                 </div>
                 {ended && c.outcome === "missed" && c.reason && (
-                    <div className="mt-1" style={{ fontSize: 13, color: WA.muted }}>{c.reason}</div>
+                    <div className="mt-1" style={{ fontSize: 11, color: WA.muted }}>{c.reason}</div>
                 )}
                 {ended && c.outcome === "permission_needed" && c.reason && (
-                    <div role="alert" className="mt-2" style={{ fontSize: 13, color: "#FFB3C0" }}>{c.reason}</div>
+                    <div role="alert" className="mt-2" style={{ fontSize: 11, color: "#FFB3C0" }}>{c.reason}</div>
                 )}
                 {ended && c.outcome === "permission_needed" && !c.reason && (
-                    <div className="mt-2 max-w-sm" style={{ fontSize: 13, color: WA.muted }}>
+                    <div className="mt-2 max-w-sm" style={{ fontSize: 11, color: WA.muted }}>
                         {messenger
                             ? "Messenger only lets a business call someone who accepted a call request. The request is a Messenger message with Accept and Decline buttons."
                             : "WhatsApp only lets a business call someone who allowed it. The request is a WhatsApp message with an Allow button."}
@@ -700,35 +729,35 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
                     || c.outcome === "permission_granted") && <PermissionFacts c={c} />}
                 {needsAdmin && (
                     <div className="mt-2 flex items-center gap-1.5 rounded-full px-3 py-1.5"
-                        style={{ fontSize: 13, backgroundColor: "rgba(255,176,46,0.14)", color: WA.amber }}>
+                        style={{ fontSize: 11, backgroundColor: "rgba(255,176,46,0.14)", color: WA.amber }}>
                         <Icon name="shield" size={15} />
                         {onOpenCallingSettings ? "An admin must fix this — you can, in Settings" : "Ask an admin — only they can fix this"}
                     </div>
                 )}
                 {waitAt && (
-                    <div className="mt-2 flex items-center gap-1.5" style={{ fontSize: 13, color: WA.amber }}>
+                    <div className="mt-2 flex items-center gap-1.5" style={{ fontSize: 11, color: WA.amber }}>
                         <Icon name="clock" size={14} /> Try again {relTime(waitAt)}
                     </div>
                 )}
                 {caution && (
                     <div role="note" className="mt-3 max-w-sm flex items-start gap-1.5 rounded-xl px-3 py-2 text-left"
-                        style={{ fontSize: 13, backgroundColor: "rgba(255,176,46,0.12)", color: WA.amber }}>
+                        style={{ fontSize: 11, backgroundColor: "rgba(255,176,46,0.12)", color: WA.amber }}>
                         <Icon name="alert" size={15} style={{ flexShrink: 0, marginTop: 2 }} />
                         <span>{firstName(c.call)} missed your last {streak} calls — WhatsApp removes call permission after 4 in a row. Consider a message first.</span>
                     </div>
                 )}
                 {ended && c.outcome === "mic_blocked" && micHelp && (
-                    <div className="mt-3 max-w-sm rounded-xl px-3 py-2" style={{ fontSize: 13, backgroundColor: WA.panel }}>{MIC_HELP}</div>
+                    <div className="mt-3 max-w-sm rounded-xl px-3 py-2" style={{ fontSize: 11, backgroundColor: WA.panel }}>{MIC_HELP}</div>
                 )}
                 {ended && c.recordingNote && (
-                    <div className="mt-3 flex items-center gap-1.5" style={{ fontSize: 13, color: WA.muted }}>
+                    <div className="mt-3 flex items-center gap-1.5" style={{ fontSize: 11, color: WA.muted }}>
                         <span className="w-2 h-2 rounded-full" style={{ backgroundColor: WA.muted }} aria-hidden="true" />
                         {c.recordingNote}
                     </div>
                 )}
                 {ringingHere && c.notice && (
                     <div role="alert" className="mt-3 flex items-center gap-1.5 rounded-full px-3 py-1.5"
-                        style={{ fontSize: 13, backgroundColor: "rgba(255,176,46,0.14)", color: WA.amber }}>
+                        style={{ fontSize: 11, backgroundColor: "rgba(255,176,46,0.14)", color: WA.amber }}>
                         <Icon name="wifi-off" size={15} /> {c.notice}
                     </div>
                 )}
@@ -754,7 +783,7 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
                         </div>
                         <button type="button" onClick={c.callbackLater}
                             className="rounded-full px-4 hover:bg-white/5 flex items-center gap-1.5"
-                            style={{ minHeight: 44, fontSize: 14, color: WA.text }}>
+                            style={{ minHeight: 44, fontSize: 12, color: WA.text }}>
                             <Icon name="callback" size={16} /> Call back later
                         </button>
                     </div>
@@ -797,7 +826,7 @@ export function CallStage({ onOpenConversation, onOpenCallingSettings }: {
                                 className={`rounded-full px-5 font-semibold disabled:opacity-60 ${
                                     a.primary && actions.length > 2 ? "basis-full sm:basis-auto" : "flex-1 sm:flex-none max-w-[200px]"}`}
                                 style={{
-                                    minHeight: 48, fontSize: 15,
+                                    minHeight: 48, fontSize: 13,
                                     backgroundColor: a.primary ? tint.button : "rgba(255,255,255,0.08)",
                                     color: a.primary ? "#fff" : WA.text,
                                 }}>
@@ -850,12 +879,12 @@ export function CallBar(): React.ReactElement | null {
                 style={{ minHeight: 48, backgroundColor: WA.bg2, color: WA.text }}>
                 <style>{STYLES}</style>
                 <ChannelGlyph channel={c.granted.channel} size={18} />
-                <span className="flex-1 min-w-0 truncate" style={{ fontSize: 14 }}>
+                <span className="flex-1 min-w-0 truncate" style={{ fontSize: 12 }}>
                     <b className="font-semibold">{first}</b> allowed {c.granted.channel === "messenger" ? "Messenger calls" : "calls"}
                 </span>
                 <button type="button" onClick={c.callGranted}
                     className="rounded-full px-4 font-semibold flex items-center gap-1.5"
-                    style={{ minHeight: 44, fontSize: 14, backgroundColor: accent(c.granted.channel).button, color: "#fff" }}>
+                    style={{ minHeight: 44, fontSize: 12, backgroundColor: accent(c.granted.channel).button, color: "#fff" }}>
                     <Icon name="phone" size={15} /> Call now
                 </button>
                 <button type="button" onClick={c.dismissGranted} aria-label="Dismiss"
@@ -881,18 +910,18 @@ export function CallBar(): React.ReactElement | null {
                     <span className="flex-shrink-0"><ChannelGlyph channel={c.call?.channel} size={16} color={WA.muted} /></span>
                     {/* Two lines: the outcome is the news — it must never be the part cut off. */}
                     <span className="min-w-0 flex flex-col leading-tight">
-                        <b className="font-semibold truncate" style={{ fontSize: 13 }}>{who}</b>
-                        <span className="truncate" style={{ fontSize: 13, color: WA.muted }}>{outcomeWords(c.outcome, c)}</span>
+                        <b className="font-semibold truncate" style={{ fontSize: 11 }}>{who}</b>
+                        <span className="truncate" style={{ fontSize: 11, color: WA.muted }}>{outcomeWords(c.outcome, c)}</span>
                     </span>
                 </button>
                 {primary && (
                     <button type="button" onClick={primary.onClick} disabled={primary.busy || primary.disabled}
                         className="rounded-full px-3 font-semibold flex-shrink-0"
-                        style={{ minHeight: 44, fontSize: 13, backgroundColor: accent(c.call?.channel).button, color: "#fff" }}>{primary.label}</button>
+                        style={{ minHeight: 44, fontSize: 11, backgroundColor: accent(c.call?.channel).button, color: "#fff" }}>{primary.label}</button>
                 )}
                 <button type="button" onClick={c.dismiss}
                     className="rounded-full px-3 flex-shrink-0 hover:bg-white/5"
-                    style={{ minHeight: 44, fontSize: 13, color: WA.text }}>Done</button>
+                    style={{ minHeight: 44, fontSize: 11, color: WA.text }}>Done</button>
             </div>
         );
     }
@@ -907,9 +936,9 @@ export function CallBar(): React.ReactElement | null {
                     className="flex-1 min-w-0 flex items-center gap-2 text-left" style={{ minHeight: 44 }}>
                     <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: dot }} aria-hidden="true" />
                     {c.call?.channel === "messenger" && <span className="flex-shrink-0"><MessengerGlyph size={14} /></span>}
-                    <span className="truncate font-semibold" style={{ fontSize: 14 }}>{who}</span>
+                    <span className="truncate font-semibold" style={{ fontSize: 12 }}>{who}</span>
                     <span className="flex items-center gap-1 flex-shrink-0 tabular-nums"
-                        style={{ fontSize: 13, color: reconnecting ? WA.amber : WA.muted }}>
+                        style={{ fontSize: 11, color: reconnecting ? WA.amber : WA.muted }}>
                         {reconnecting && <Icon name="wifi-off" size={14} />}
                         {phase === "active" && c.answeredAt
                             ? <span aria-hidden="true"><Elapsed since={c.answeredAt} /></span>

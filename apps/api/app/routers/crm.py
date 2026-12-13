@@ -14,6 +14,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
+from app.core.config import settings
 from app.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
@@ -349,6 +350,7 @@ def _build_profile(
         "status": _status,
         "why": (purchase or {}).get("why") or "",
         "partial": bool((purchase or {}).get("partial")),
+        "complete_lookup": bool((purchase or {}).get("status") == "ok" and hub is not None),
         "truncated": bool((purchase or {}).get("truncated")),
         # numbers this history was read under that are NOT proven to be theirs
         "unverified_numbers": int((purchase or {}).get("unverified_numbers") or 0),
@@ -613,6 +615,51 @@ async def get_customer(
     await db.commit()
     await db.refresh(user)
 
+    from app.core.permissions import permissions_of
+    visible = "view_orders" in await permissions_of(db, agent)
+    profile = await _existing_profile(db, request, wa_id, user, channel)
+    if not visible:
+        # The inbox profile is also accessible directly and through Insights.
+        for field in ("paid_orders", "paid_spent", "unpaid_orders", "unpaid_spent",
+                      "orders_listed", "open_order", "purchase_history", "snapshot",
+                      "total_orders", "total_spent", "avg_order_value", "orders",
+                      "orders_source", "buying_rhythm", "last_order_at", "lead_score_breakdown",
+                      "cart_items", "suggested_lead_stage"):
+            profile.pop(field, None)
+        profile["orders_visible"] = False
+    return profile
+
+
+@router.get("/conversations/{conv_id}/glance")
+async def conversation_glance(conv_id: _uuid.UUID, request: Request, db: AsyncSession = Depends(get_db),
+                              agent: Agent = Depends(get_current_agent)):
+    """Read only the current thread's existing profile. Never provision a contact on open."""
+    from app.core.permissions import permissions_of
+    if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order access required")
+    c = await db.get(Conversation, conv_id)
+    if not c:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    handle = c.wa_id if c.channel == "whatsapp" else c.external_id
+    if not handle or (not c.person_id and c.channel != "whatsapp"):
+        return None
+    user = await _resolve_customer_user(db, handle, c.channel, create=False)
+    if not user or user.person_id != c.person_id or (not c.person_id and user.wa_id != handle):
+        return None
+    profile = await _existing_profile(db, request, handle, user, c.channel)
+    return _glance(profile)
+
+
+def _glance(profile: dict) -> dict:
+    history = profile.get("purchase_history") or {}
+    reliable = (history.get("source") == "hub" and history.get("status") == "ok"
+                and history.get("complete_lookup") and history.get("unverified_numbers") == 0
+                and not history.get("partial") and not history.get("truncated"))
+    return {"lead_score": profile.get("lead_score"),
+            "collected": history.get("collected", []) if reliable else []}
+
+
+async def _existing_profile(db, request, wa_id, user, channel):
     # Identity spine: gather every WhatsApp handle for this person so a *merged*
     # customer shows unified local history (two wa_ids collapse into one profile),
     # not just the requested handle's slice.
@@ -643,6 +690,11 @@ async def get_customer(
         # Non-WhatsApp conversations have a null wa_id — match them by person so
         # the profile still lists the Messenger/IG/FB channel.
         conv_filter.append(Conversation.person_id == user.person_id)
+    if settings.web_handoff_enabled and channel == "whatsapp" and wa_id.isascii() and wa_id.isdigit():
+        from app.services.web_handoff import linked_enquiries
+        linked = await linked_enquiries(db, wa_id)
+        if linked:
+            conv_filter.append(Conversation.id.in_({e.source_id for e in linked}))
     convs_result = await db.execute(
         select(Conversation).where(or_(*conv_filter))
     )
@@ -693,7 +745,8 @@ async def get_customer(
         _asked = {"".join(ch for ch in c if ch.isdigit()) for c in hub_candidates}
         purchase = {**purchase, "unverified_numbers": len(_asked - set(_ok))}
     except Exception:
-        pass
+        # Unknown ownership cannot qualify as verified purchase history.
+        purchase = {**purchase, "unverified_numbers": max(1, len(hub_candidates))}
     hub = _ph.as_hub_summary(purchase)
     if hub is None:
         # the by-phone read is unavailable: the hub's customer record, as before
@@ -1915,6 +1968,11 @@ async def list_leads(
             "notes":        state.get("crm_notes"),
         })
 
+    from app.core.permissions import permissions_of
+    if "view_orders" not in await permissions_of(db, agent):
+        for lead in leads:
+            for field in ("total_spent", "paid_spent", "buying_rhythm"):
+                lead.pop(field, None)
     # Sort by lead_score desc
     leads.sort(key=lambda l: l["lead_score"], reverse=True)
     return leads

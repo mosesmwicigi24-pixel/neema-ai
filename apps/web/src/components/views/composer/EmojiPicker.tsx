@@ -112,7 +112,7 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
              className="absolute bottom-full right-0 mb-2 z-30 w-[min(320px,100%)] rounded-2xl bg-white shadow-[0_8px_30px_rgba(28,41,23,0.12)] border border-[#e5e8e2] overflow-hidden animate-in fade-in slide-in-from-bottom-1 duration-150">
             <div className="p-2 border-b border-[#eef1ea]">
                 <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search emoji"
-                       className="w-full h-8 px-3 text-[13px] rounded-lg bg-[#f6f7f5] border border-[#e5e8e2] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/50" />
+                       className="w-full h-8 px-3 text-[11px] rounded-lg bg-[#f6f7f5] border border-[#e5e8e2] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/50" />
             </div>
             {!q && (
                 <div className="flex items-center gap-0.5 px-1.5 pt-1.5" role="tablist">
@@ -127,7 +127,7 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
             <div className="h-52 overflow-y-auto px-1.5 py-1.5 grid grid-cols-8 gap-0.5 content-start">
                 {shown.map((e) => (
                     <button key={e} type="button" onClick={() => pick(e)} title={e}
-                            className="h-9 w-full rounded-lg text-[22px] leading-none hover:bg-[#f3f5f0] active:scale-90 transition-transform">
+                            className="h-9 w-full rounded-lg text-[20px] leading-none hover:bg-[#f3f5f0] active:scale-90 transition-transform">
                         {e}
                     </button>
                 ))}

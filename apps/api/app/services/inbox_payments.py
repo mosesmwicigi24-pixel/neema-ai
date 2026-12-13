@@ -1,0 +1,478 @@
+"""Staff-only evidence for the two inbox views. Never mutates orders or deals."""
+import asyncio
+import json
+import logging
+import re
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+
+import httpx
+from sqlalchemy import String, and_, case, cast, func, or_, select
+from sqlalchemy.orm import aliased
+
+from app.core.hub_client import _api_headers, settings
+from app.models.conversation import Conversation
+from app.models.deal import Deal
+from app.models.message import Message
+from app.models.order_event import OrderEvent
+
+log = logging.getLogger(__name__)
+BATCH = 8
+PAID_HINTS = ("paid", "settled", "completed")
+_SCAN = "inbox:discovery:v1"
+_REQUESTED = _SCAN + ":requested"
+
+
+def approval(order, oid, number):
+    """Only positive evidence from the matching Hub detail can enter Paid."""
+    if not isinstance(order, dict) or str(order.get("id")) != str(oid) or not number or order.get("order_number") != number:
+        raise ValueError("Unmatched Hub order")
+    if order.get("payment_status") != "paid" or order.get("status") in {"cancelled", "canceled", "void", "refunded"}:
+        return None
+    return _confirmed_credit(order, oid, partial=False)
+
+
+def _confirmed_credit(order, oid, *, partial):
+    if not isinstance(order.get("payments"), list):
+        raise ValueError("Missing Hub evidence")
+    settled = [p for p in order["payments"] if p.get("status") == "paid" and not p.get("voided_at")]
+    if not settled:
+        return None
+    times = []
+    credited = Decimal(0)
+    for p in settled:
+        if (str(p.get("order_id")) != str(oid) or p.get("approval_status") != "approved"
+                or not p.get("approved_by") or not p.get("approved_at")
+                or p.get("refunded_at") or Decimal(str(p.get("refund_amount") or 0)) != 0):
+            return None
+        # Hub computes counted_amount in the order currency after any FX change.
+        credit = Decimal(str(p.get("counted_amount")))
+        if not credit.is_finite() or credit <= 0:
+            return None
+        credited += credit
+        at = datetime.fromisoformat(p["approved_at"])
+        if at.tzinfo is None:
+            raise ValueError("Unzoned approval timestamp")
+        times.append(at)
+    total = Decimal(str(order.get("total_amount")))
+    currency = order.get("currency_code")
+    if not total.is_finite() or total <= 0 or not re.fullmatch("[A-Z]{3}", currency or ""):
+        raise ValueError("Missing Hub amount")
+    if partial:
+        if credited >= total:
+            return None
+        return {"review_state": "partial", "confirmed_at": max(times).isoformat(),
+                "currency": currency, "amount": str(total), "balance": str(total - credited)}
+    if credited < total:
+        return None
+    return {"at": max(times).isoformat(), "currency": currency, "amount": str(total)}
+
+
+def _desk_fields(order):
+    """Display only, after approval. No raw payment references or customer data."""
+    settled = [p for p in order["payments"] if p.get("status") == "paid" and not p.get("voided_at")]
+    methods = {"inmpaybill": "I&M Paybill", "mpesa": "M-Pesa", "m-pesa": "M-Pesa",
+               "cash": "Cash", "paystack": "Paystack", "flutterwave": "Flutterwave",
+               "bank_transfer": "Bank transfer", "card": "Card"}
+    labels = [methods.get(str(p.get("payment_method") or "").strip().lower()) for p in settled]
+    extra = {}
+    credited = sum(Decimal(str(p["counted_amount"])) for p in settled)
+    if credited != Decimal(str(order["total_amount"])):
+        extra["confirmed_amount"] = str(credited)
+    if any(labels):
+        extra["methods"] = list(dict.fromkeys(v or "Other" for v in labels))
+    extra.update(_order_fields(order))
+    return extra
+
+
+def _order_fields(order):
+    extra = {}
+    items = order.get("items")
+    if isinstance(items, list):
+        products = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name, variant, qty = item.get("product_name"), item.get("variant_name"), item.get("quantity")
+            if isinstance(name, str) and name.strip() and type(qty) is int and qty > 0:
+                suffix = f" · {variant.strip()[:48]}" if isinstance(variant, str) and variant.strip() else ""
+                products.append(f"{qty} × {name.strip()[:96]}{suffix}")
+        if products:
+            extra["products"] = products[:20]
+            if len(products) > 20:
+                extra["products"].append(f"+{len(products) - 20} more")
+    state = str(order.get("status") or "").lower()
+    states = {"delivered": "Delivered", "completed": "Completed", "dispatched": "Dispatched",
+              "shipped": "Shipped", "processing": "Processing", "pending": "Pending",
+              "ready": "Ready", "in_production": "In production", "confirmed": "Confirmed"}
+    fulfillment = str(order.get("fulfillment_status") or "").lower()
+    if state not in {"completed", "delivered"} and fulfillment in {"delivered", "shipped", "dispatched"}:
+        state = fulfillment
+    if order.get("dispatched_at") and state not in {"delivered", "completed", "shipped"}:
+        state = "dispatched"
+    if state in states:
+        extra["fulfillment"] = states[state]
+    return extra
+
+
+def _review_detail(order, oid, number):
+    # approval validates BOTH identifiers before any state, even a cancellation.
+    result = approval(order, oid, number)
+    if order.get("payment_status") == "refunded" or order.get("status") == "refunded":
+        return {"review_state": "refunded"}
+    if {order.get("status"), order.get("payment_status")} & {"cancelled", "canceled", "void"}:
+        return {"review_state": "cancelled"}
+    if order.get("payment_status") in {"partial", "partially_paid", "deposit"}:
+        result = _confirmed_credit(order, oid, partial=True)
+    if result:
+        result.update(_desk_fields(order))
+    elif order.get("payment_status") in {"pending", "unpaid"}:
+        result = {"review_state": "awaiting", **_order_fields(order)}
+        currency, amount = order.get("currency_code"), order.get("total_amount")
+        if amount is not None and re.fullmatch("[A-Z]{3}", currency or ""):
+            total = Decimal(str(amount))
+            if total.is_finite() and total > 0:
+                result.update(currency=currency, amount=str(total))
+    return result
+
+
+async def invalidate_order(redis, order):
+    """An event asks for fresh evidence. It cannot grant approval."""
+    if redis is None or not order:
+        return
+    try:
+        if not order.hub_order_id or not order.hub_order_number:
+            return
+        suffix = f"{order.hub_order_id}:{order.hub_order_number}"
+        await redis.delete("inbox:approval:v1:" + suffix)
+        await redis.delete("inbox:review:v2:" + suffix)
+        await redis.delete(_SCAN + ":order:" + suffix)
+    except Exception:
+        log.warning("Inbox payment cache invalidation failed; refresh on expiry")
+
+
+async def _verify(client, redis, oid, number, verify):
+    key = f"inbox:approval:v1:{oid}:{number}"
+    review_key = f"inbox:review:v2:{oid}:{number}"
+    if redis is not None:
+        try:
+            hit = await redis.get(key) or await redis.get(review_key)
+            if hit:
+                return json.loads(hit), False
+        except Exception:
+            log.warning("Inbox approval cache unavailable")
+    if not verify:
+        return None, True
+    try:
+        url = f"{settings.hub_api_url.rstrip('/')}/api/v1/admin/orders/{oid}"
+        resp = await client.get(url, headers=_api_headers())
+        resp.raise_for_status()
+        order = resp.json()["order"]
+        result = _review_detail(order, oid, number)
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError, InvalidOperation):
+        log.warning("Hub approval evidence unavailable")
+        return None, True
+    # A previous API build treats any non-empty v1 entry as full approval.
+    # Keep non-final information out of that cache, including during rollback.
+    if redis is not None:
+        try:
+            target = review_key if result and result.get("review_state") else key
+            await redis.set(target, json.dumps(result), ex=60)
+        except Exception:
+            log.warning("Could not cache inbox approval")
+    return result, False
+
+
+# This staff queue requires a completed-payment statement. The agent's
+# broader "paid_claim" signal also covers receipts and questions.
+_CLAIM = re.compile(
+    r"(?:^|[.!\n,;:]\s*|^(?:hi|hello|yes|done|ok(?:ay)?|good morning|thank you)\s+)"
+    r"(?:(?:i|we)(?:'ve| have)? (?:already |just |now )?(?:paid|(?:sent|transferred) (?:the |my |our )?"
+    r"(?:payment|deposit|balance|money|cash|full amount|(?:kes|ksh|usd) ?\d+))|"
+    r"(?:just |already )?paid(?=\s*(?:$|[.!,]|by\b|via\b|for\b|through\b|in\b|"
+    r"with\b|the\b|kes\b|ksh\b|usd\b|\d))|"
+    r"(?:my |our )?payment (?:is |has been )?(?:done|made|sent|completed|went through)|"
+    r"(?:nime|tume)(?:sha)?(?:lipa|tuma (?:pesa|hela|malipo))|j'ai (?:d[ée]j[àa] )?pay[ée]|"
+    r"paiement effectu[ée]|(?:j[áa] )?paguei|ya pagu[ée]|he pagado)\b"
+)
+
+
+def explicit_payment_claim(text):
+    if not isinstance(text, str):
+        return False
+    normalized = re.sub(r"[^\S\n]+", " ", text.strip().lower().replace("’", "'"))
+    for clause in re.split(r"(?<=[.!?\n])\s*", normalized):
+        if ("?" in clause or re.search(r"\b(?:if|unless|not|never|nothing|haven't|hasn't|failed|reversed|"
+                                       r"refunded|example|hypothetically|sijalipa|pas encore)\b", clause)):
+            continue
+        if _CLAIM.search(clause):
+            return True
+    return False
+
+
+_LINK = "staff_payment_link"
+
+
+async def _claims(db, message_id=None):
+    # Source each row directly from the customer's message, even if the
+    # optional timeline write failed. Never infer payment from a deal hold.
+    m, c = Message, Conversation
+    # Never treat an attachment name, generated image description or receipt
+    # OCR as a declaration. A caption written by the sender can qualify.
+    source = case((or_(m.media_type.is_(None), m.media_type.in_(("", "text"))), m.text),
+                  else_=m.media_caption)
+    # A direct reply to an order-specific Hub update carries a trustworthy
+    # reference even when the customer typed only "I paid". Never parse a
+    # quoted snippet supplied by a channel, or borrow a neighbouring message.
+    parent = aliased(Message)
+    stmt = (select(m.id, c.id, c.person_id, m.created_at, source, m.raw_meta[_LINK],
+                   parent.raw_meta["reference"].astext)
+            .join_from(m, c, m.conversation_id == c.id)
+            .outerjoin(parent, and_(parent.id == m.reply_to_id, parent.conversation_id == c.id,
+                                    parent.direction == "outbound", parent.sender != "user",
+                                    parent.raw_meta["source"].astext == "hub_events",
+                                    or_(parent.person_id.is_(None), parent.person_id == c.person_id)))
+            .where(m.sender == "user", m.direction == "inbound",
+                   or_(m.media_type.is_(None), m.media_type != "note"),
+                   or_(m.person_id.is_(None), m.person_id == c.person_id),
+                   source.op("~*")("paid|payment|sent|transferred|lipa|tuma|pay[ée]|paiement|pagu|pagado")))
+    if message_id is not None:
+        stmt = stmt.where(m.id == message_id)
+    claims = {}
+    result = await db.stream(stmt.execution_options(yield_per=256))
+    async for mid, cid, pid, at, text, link, parent_ref in result:
+        if explicit_payment_claim(text[:500]):
+            claims[mid] = dict(claim_id=str(mid), conversation_id=str(cid), person=str(pid or cid),
+                               _link=link, _parent=parent_ref,
+                               at=at.isoformat(), quote=text[:500], reference=None)
+    if not claims:
+        return []
+    # Restrict suggestions to orders belonging to the verified identity.
+    people = {r["person"] for r in claims.values() if r["person"] != r["conversation_id"]}
+    chats = {r["conversation_id"] for r in claims.values()}
+    handles = select(c.wa_id).where(c.id.in_(chats), c.channel == "whatsapp", c.wa_id.is_not(None))
+    o = OrderEvent
+    ids = set((await db.scalars(select(o.hub_order_id).where(
+        o.hub_order_id.is_not(None),
+        or_(o.person_id.in_(people), and_(o.person_id.is_(None), o.channel == "whatsapp",
+                                          o.wa_id.in_(handles)))))).all())
+    refs = {}
+    for oid, (number, cid, pid) in (await _linked(db, ids)).items():
+        if number:
+            refs.setdefault(str(pid or cid), {}).setdefault(number.upper(), []).append((oid, number))
+    for row in claims.values():
+        link, parent_ref = row.pop("_link"), row.pop("_parent")
+        own = refs.get(row["person"], {})
+        options = {k: v[0] for k, v in own.items() if len(v) == 1}
+        text = row["quote"]
+        words = re.findall(r"[A-Z0-9]+(?:[-/][A-Z0-9]+)*", text.upper())
+        candidates = {w for w in words if re.match(r"^[A-Z]+[-/]?\d", w)}
+        if isinstance(parent_ref, str) and parent_ref:
+            candidates.add(parent_ref.upper())
+        match = None
+        if len(text) < 500 and len(candidates) == 1:
+            match = options.get(next(iter(candidates)))
+        if isinstance(link, dict):
+            saved = options.get(str(link.get("number")).upper())
+            if saved and link.get("id") == saved[0] and link.get("person") == row["person"]:
+                match = saved
+                row["linked_by_staff"] = True
+        if match:
+            row["hub_id"], row["reference"] = match
+        else:
+            row["suggestions"] = [{"id": oid, "number": number}
+                                  for oid, number in sorted(options.values(), reverse=True)]
+    return list(claims.values())
+
+
+async def link_claim(db, message_id, order_id, agent_id, previous=None):
+    """Link one claim only. Serialize competing edits and recheck ownership."""
+    msg = await db.scalar(select(Message).where(Message.id == message_id)
+                          .with_for_update().execution_options(populate_existing=True))
+    if msg is None or not isinstance(msg.raw_meta, (dict, type(None))):
+        return False
+    claims = await _claims(db, message_id)
+    if len(claims) != 1:
+        return False
+    claim = claims[0]
+    current = claim.get("hub_id") if claim.get("linked_by_staff") else None
+    if current == order_id and current is not None:
+        return True
+    if current != previous:
+        return False
+    meta = dict(msg.raw_meta or {})
+    if order_id is None and current is not None:
+        meta.pop(_LINK, None)
+    else:
+        chosen = next((o for o in claim.get("suggestions", []) if o["id"] == order_id), None)
+        if not chosen:
+            return False
+        meta[_LINK] = {**chosen, "person": claim["person"], "by": str(agent_id),
+                       "at": datetime.now(timezone.utc).isoformat()}
+    msg.raw_meta = meta or None
+    await db.commit()
+    return True
+
+
+async def _discovery(db, redis):
+    """Index eligible Neema order IDs only. A hint can request verification,
+    never supply the approval. Missing mirrors include older, completed orders.
+    """
+    o = OrderEvent
+    pairs = (await db.execute(
+        select(o.hub_order_id, o.hub_order_number).where(
+            o.hub_order_id.is_not(None),
+            func.coalesce(o.hub_payment_status, "").notin_(PAID_HINTS)
+        ).distinct().order_by(o.hub_order_id)
+    )).all()
+    candidates, unchecked, incomplete = [], [], False
+    if not pairs or redis is None:
+        return [], [], bool(pairs)
+    # Read in bounded Redis requests. A changed order reference needs a fresh check.
+    for offset in range(0, len(pairs), 256):
+        group = pairs[offset:offset + 256]
+        keys = [f"{_SCAN}:order:{oid}:{number}" for oid, number in group]
+        hints = await redis.mget(keys)
+        for (oid, number), key, hint in zip(group, keys, hints, strict=True):
+            if not number:
+                incomplete = True
+            elif hint in ("candidate", b"candidate"):
+                candidates.append(oid)
+            elif hint not in ("negative", b"negative"):
+                incomplete = True
+                if hint not in ("retry", b"retry"):
+                    unchecked.append((oid, number, key))
+    return candidates, unchecked, incomplete
+
+
+async def _discover_batch(redis, maker):
+    """Only while requested by the staff payment view. No lifecycle events,
+    order writes, customer messages or model calls. One lease across workers.
+    """
+    if not await redis.get(_REQUESTED) or not await redis.set(_SCAN + ":lease", "1", nx=True, ex=55):
+        return
+    async with maker() as db:
+        _, unchecked, incomplete = await _discovery(db, redis)
+    if not unchecked:
+        if not incomplete:
+            await redis.delete(_REQUESTED)
+        return
+    # Rotate after each batch so repeated timeouts on the first page cannot
+    # starve older or newer orders. Restarting without a cursor is safe.
+    cursor = int(await redis.get(_SCAN + ":cursor") or 0)
+    batch = sorted(unchecked, key=lambda row: (row[0] <= cursor, row[0]))[:BATCH]
+    await redis.set(_SCAN + ":cursor", str(batch[-1][0]), ex=3600)
+    # Release the DB session before any HTTP. Negative results expire, and a
+    # timeout cannot mark an order unpaid or block the rest of the queue.
+    async with httpx.AsyncClient(timeout=5, limits=httpx.Limits(max_connections=4)) as client:
+        async def check(oid, number, key):
+            evidence, missing = await _verify(client, redis, oid, number, True)
+            hint = "retry" if missing else "candidate" if evidence and not evidence.get("review_state") else "negative"
+            # A known candidate continues to be checked at the ordinary
+            # 60-second freshness limit even when the discovery pass expires.
+            await redis.set(key, hint, ex=300 if missing else (7 * 86400 if hint == "candidate" else 6 * 3600))
+
+        await asyncio.gather(*(check(*row) for row in batch))
+
+
+async def discovery_loop(redis):
+    from app.database import AsyncSessionLocal
+    while True:
+        await asyncio.sleep(30)
+        if redis is None or not settings.hub_api_token or not settings.hub_api_url:
+            continue
+        try:
+            await asyncio.wait_for(_discover_batch(redis, AsyncSessionLocal), timeout=45)
+        except Exception:
+            log.warning("Payment discovery unavailable, retrying on the next tick")
+
+
+async def payment_page(db, redis, before, verify):
+    # Prefer the exact originating deal. Only a unique, linked channel can
+    # stand in for a missing deal. Never join by a customer's name.
+    o = OrderEvent
+    remaining = None
+    try:
+        extra, unchecked, incomplete = await _discovery(db, redis)
+        if verify and incomplete and redis is not None:
+            # A passive chat badge must never trigger a Hub scan.
+            await redis.set(_REQUESTED, "1", ex=3600)
+            remaining = len(unchecked) or None
+    except Exception:
+        log.warning("Incomplete payment discovery index")
+        extra, incomplete = [], True
+    candidates = (select(o.hub_order_id).where(
+        or_(o.hub_payment_status.in_(PAID_HINTS), o.hub_order_id.in_(extra)),
+        o.hub_order_id.is_not(None)).distinct().order_by(o.hub_order_id.desc()).limit(BATCH + 1))
+    if before is not None:
+        candidates = candidates.where(o.hub_order_id < before)
+    ids = list((await db.scalars(candidates)).all())
+    items = await _claims(db) if before is None else []
+    # Check the exact claim orders independently of the history cursor. A late
+    # message can refer to an already paid order, even one outside this page.
+    targets = {r["hub_id"] for r in items if r.get("hub_id")}
+    wanted = set(ids[:BATCH]) | targets
+    linked = await _linked(db, wanted)
+    incomplete |= len(linked) != len(wanted)
+    paid = {}
+    async with httpx.AsyncClient(timeout=5, limits=httpx.Limits(max_connections=4)) as client:
+        # Four simultaneous requests, bounded wait even if Hub is unhealthy.
+        # Cached confirmations are reused across screens. A timeout is unknown.
+        async def check(oid):
+            number, cid, pid = linked[oid]
+            evidence, missing = await _verify(client, redis, oid, number, verify)
+            return oid, (number, cid, str(pid or cid), evidence, missing)
+
+        checks = {}
+        ordered = sorted(linked, key=lambda k: (k not in targets, -k))
+        try:
+            async with asyncio.timeout(10):
+                for start in range(0, len(ordered), BATCH):
+                    batch = ordered[start:start + BATCH]
+                    checks.update(await asyncio.gather(*(check(oid) for oid in batch)))
+        except TimeoutError:
+            log.warning("Hub review time budget reached; remaining evidence unavailable")
+            incomplete = True
+    for oid, (number, cid, person, evidence, missing) in checks.items():
+        incomplete |= missing
+        if evidence and not evidence.get("review_state"):
+            paid[oid] = dict(conversation_id=str(cid), person=person, order=number, hub_id=oid, **evidence)
+    unresolved = []
+    for claim in items:
+        oid = claim.get("hub_id")
+        if oid not in checks:
+            if oid:
+                claim["review_state"] = "unavailable"
+            unresolved.append(claim)
+            continue
+        number, cid, person, evidence, missing = checks[oid]
+        if person != claim["person"] or number != claim["reference"] or missing:
+            claim["review_state"] = "unavailable"
+        elif oid in paid:
+            # Keep the actual claim in its original thread for audit and unlink.
+            paid[oid].setdefault("reports", []).append(claim)
+            continue
+        elif evidence:
+            claim.update(evidence)
+        unresolved.append(claim)
+    return {"items": unresolved + list(paid.values()), "incomplete": incomplete, "unchecked": remaining,
+            "before": ids[BATCH - 1] if len(ids) > BATCH else None}
+
+
+async def _linked(db, ids):
+    if not ids:
+        return {}
+    o, c = OrderEvent, Conversation
+    deal_id = o.state["deal_id"].astext
+    rows = (select(o.hub_order_id, o.hub_order_number, c.id, c.person_id)
+            .select_from(o).outerjoin(Deal, cast(Deal.id, String) == deal_id)
+            .join(c, or_(Deal.conversation_id == c.id,
+                         and_(deal_id.is_(None), c.channel == o.channel,
+                              or_(and_(o.person_id.is_not(None), c.person_id == o.person_id),
+                                  and_(o.person_id.is_(None), c.channel == "whatsapp", c.wa_id == o.wa_id)))))
+            .where(o.hub_order_id.in_(ids),
+                   or_(o.person_id.is_(None), o.person_id == c.person_id)).distinct())
+    links = {}
+    for oid, number, cid, pid in (await db.execute(rows)).all():
+        links.setdefault(oid, []).append((number, cid, pid))
+    return {oid: refs[0] for oid, refs in links.items() if len(refs) == 1 and refs[0][0]}

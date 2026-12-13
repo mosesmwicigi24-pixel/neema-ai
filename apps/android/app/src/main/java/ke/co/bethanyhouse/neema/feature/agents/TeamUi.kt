@@ -145,7 +145,7 @@ fun TeamButton(
         contentPadding = if (small) PaddingValues(horizontal = 10.dp, vertical = 4.dp) else PaddingValues(horizontal = 14.dp, vertical = 8.dp),
     ) {
         if (leading != null) { leading(); Spacer(Modifier.width(5.dp)) }
-        Text(text, fontSize = if (small) 12.sp else 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, fontSize = if (small) 10.sp else 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -179,9 +179,9 @@ fun LabeledInput(
     Column(modifier.fillMaxWidth().padding(bottom = if (form) 12.dp else 10.dp)) {
         if (label != null) {
             if (form) {
-                Text(label.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp, color = c.muted)
+                Text(label.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp, color = c.muted)
             } else {
-                Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textDim)
+                Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.textDim)
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -191,13 +191,13 @@ fun LabeledInput(
             value = value,
             onValueChange = { v -> onChange(if (maxLength != null) v.take(maxLength) else v) },
             singleLine = true,
-            placeholder = placeholder?.let { { Text(it, fontSize = 14.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            placeholder = placeholder?.let { { Text(it, fontSize = 12.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType, imeAction = imeAction),
             isError = isError,
-            supportingText = supporting?.let { { Text(it, fontSize = 11.sp) } },
+            supportingText = supporting?.let { { Text(it, fontSize = 9.sp) } },
             shape = RoundedCornerShape(10.dp),
-            textStyle = LocalTextStyle.current.copy(fontSize = 14.sp, color = c.text),
+            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, color = c.text),
             colors = OutlinedTextFieldDefaults.colors(
                 unfocusedContainerColor = fill, focusedContainerColor = fill, errorContainerColor = fill,
                 unfocusedBorderColor = edge,
@@ -223,7 +223,7 @@ fun SelectField(
     var open by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth()) {
         if (label != null) {
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.textDim)
+            Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.textDim)
             Spacer(Modifier.height(4.dp))
         }
         Box {
@@ -236,7 +236,7 @@ fun SelectField(
                     containerColor = container ?: Color.Transparent, contentColor = Neema.colors.text,
                 ),
             ) {
-                Text(options.find { it.first == selected }?.second ?: selected, Modifier.weight(1f), fontSize = 14.sp,
+                Text(options.find { it.first == selected }?.second ?: selected, Modifier.weight(1f), fontSize = 12.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Default.ArrowDropDown, null)
             }

@@ -60,7 +60,7 @@ function MiniBar({ data, color = "#589b31" }: { data: { label: string; value: nu
                         backgroundColor: color,
                         opacity: 0.7 + (d.value / max) * 0.3,
                     }} title={`${d.label}: ${d.value}`} />
-                    <span className="text-[9px] text-[#9ccd65]">{d.label}</span>
+                    <span className="text-[8px] text-[#9ccd65]">{d.label}</span>
                 </div>
             ))}
         </div>
@@ -78,7 +78,7 @@ function Table({ cols, rows, emptyText = "No data" }: {
                 <thead>
                     <tr className="border-b border-[#e6f3d8]">
                         {cols.map((c) => (
-                            <th key={c} className="text-left py-2.5 px-3 text-[10px] font-bold text-[#9ccd65] uppercase tracking-wider whitespace-nowrap">
+                            <th key={c} className="text-left py-2.5 px-3 text-[8px] font-bold text-[#9ccd65] uppercase tracking-wider whitespace-nowrap">
                                 {c}
                             </th>
                         ))}
@@ -129,7 +129,7 @@ function UnansweredPanel({ onToast }: { onToast: ReportsViewProps["onToast"] }) 
                     <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">
                         {items ? `${items.length} customer${items.length === 1 ? "" : "s"} never answered` : "Never answered"}
                     </span>
-                    <p className="text-[11px] text-[#78716c] mt-0.5">
+                    <p className="text-[9px] text-[#78716c] mt-0.5">
                         Neema&apos;s chats where the customer&apos;s last message, a day old or more, got no reply.
                         Reactions, thanks and &ldquo;okay&rdquo; are left out. Search the name in the inbox to answer.
                     </p>
@@ -196,33 +196,33 @@ function PhotoCheckCard({ item, onMark }: {
             </div>
             <div className="p-3 flex flex-col gap-2 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${v.tone}`}>{v.label}</span>
-                    <span className="text-[11px] text-[#78716c]" title={fmtDate(item.at)}>{timeAgo(item.at)}</span>
+                    <span className={`text-[9px] font-semibold px-2 py-0.5 rounded-full border ${v.tone}`}>{v.label}</span>
+                    <span className="text-[9px] text-[#78716c]" title={fmtDate(item.at)}>{timeAgo(item.at)}</span>
                 </div>
                 <p className="text-xs font-semibold text-[#1c1917] truncate">
                     {displayName(item.name, item.contact)} <span className="font-normal text-[#78716c] capitalize">· {item.channel}</span>
                 </p>
-                {item.product && <p className="text-[11px] text-[#427425]">Closest: {item.product}</p>}
-                <ul className="text-[11px] text-[#44403c] list-disc pl-4 space-y-0.5">
+                {item.product && <p className="text-[9px] text-[#427425]">Closest: {item.product}</p>}
+                <ul className="text-[9px] text-[#44403c] list-disc pl-4 space-y-0.5">
                     {item.reasons.map((r, i) => <li key={i}>{r}</li>)}
                 </ul>
                 {item.ai_made === "likely" && (
-                    <span className="self-start text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#faf5ff] text-[#7e22ce]">Looks AI-made</span>
+                    <span className="self-start text-[8px] font-semibold px-1.5 py-0.5 rounded bg-[#faf5ff] text-[#7e22ce]">Looks AI-made</span>
                 )}
-                {item.acted && <span className="text-[10px] text-[#b91c1c]">Handed to a person</span>}
+                {item.acted && <span className="text-[8px] text-[#b91c1c]">Handed to a person</span>}
                 <div className="mt-auto pt-2 border-t border-[#e6f3d8] flex flex-col gap-1.5">
                     {item.owner_mark === "wrong" || item.owner_mark === null ? (
                         <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000}
                             placeholder="If wrong, what should it be? (optional)"
-                            className="h-8 px-2 rounded-md border border-[#cee6b2] text-[11px] focus:outline-none focus:border-[#589b31]" />
+                            className="h-8 px-2 rounded-md border border-[#cee6b2] text-[9px] focus:outline-none focus:border-[#589b31]" />
                     ) : null}
                     <div className="flex gap-1.5">
                         <button disabled={busy} onClick={() => mark(item.owner_mark === "right" ? null : "right")}
-                            className={`flex-1 h-8 rounded-md text-[11px] font-semibold border disabled:opacity-50 ${item.owner_mark === "right" ? "bg-[#589b31] text-white border-[#589b31]" : "bg-white text-[#427425] border-[#cee6b2] hover:bg-[#f6faf1]"}`}>
+                            className={`flex-1 h-8 rounded-md text-[9px] font-semibold border disabled:opacity-50 ${item.owner_mark === "right" ? "bg-[#589b31] text-white border-[#589b31]" : "bg-white text-[#427425] border-[#cee6b2] hover:bg-[#f6faf1]"}`}>
                             {item.owner_mark === "right" ? "✓ Right" : "Right"}
                         </button>
                         <button disabled={busy} onClick={() => mark(item.owner_mark === "wrong" && note === (item.owner_note ?? "") ? null : "wrong")}
-                            className={`flex-1 h-8 rounded-md text-[11px] font-semibold border disabled:opacity-50 ${item.owner_mark === "wrong" ? "bg-[#b91c1c] text-white border-[#b91c1c]" : "bg-white text-[#b91c1c] border-[#fecaca] hover:bg-[#fef2f2]"}`}>
+                            className={`flex-1 h-8 rounded-md text-[9px] font-semibold border disabled:opacity-50 ${item.owner_mark === "wrong" ? "bg-[#b91c1c] text-white border-[#b91c1c]" : "bg-white text-[#b91c1c] border-[#fecaca] hover:bg-[#fef2f2]"}`}>
                             {item.owner_mark === "wrong" ? "✗ Wrong" : "Wrong"}
                         </button>
                     </div>
@@ -272,19 +272,19 @@ function PhotoChecksPanel({ onToast }: { onToast: ReportsViewProps["onToast"] })
                     <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">Photo checks</span>
                         {data && (
-                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${data.mode === "live" ? "bg-[#fef2f2] text-[#b91c1c]" : data.mode === "shadow" ? "bg-[#fffbeb] text-[#b45309]" : "bg-[#f5f5f4] text-[#57534e]"}`}>
+                            <span className={`text-[8px] font-semibold px-2 py-0.5 rounded-full ${data.mode === "live" ? "bg-[#fef2f2] text-[#b91c1c]" : data.mode === "shadow" ? "bg-[#fffbeb] text-[#b45309]" : "bg-[#f5f5f4] text-[#57534e]"}`}>
                                 {data.mode === "live" ? "Live — referring" : data.mode === "shadow" ? "Shadow — recording only" : "Off"}
                             </span>
                         )}
                     </div>
-                    <p className="text-[11px] text-[#78716c] mt-1">
+                    <p className="text-[9px] text-[#78716c] mt-1">
                         Every photo a customer sends is compared with what we sell. Extra embroidery, a design or logo to make,
                         anything far from our range, or an AI-made image with nothing like it in our catalogue is for a person.
                         {data?.mode === "shadow" && " In shadow mode nothing changes for the customer: mark each result right or wrong, and the marks set how strict it is before referrals go live."}
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
-                    {data && <span className="text-[11px] text-[#427425]">Marked: {data.marked.right} right · {data.marked.wrong} wrong</span>}
+                    {data && <span className="text-[9px] text-[#427425]">Marked: {data.marked.right} right · {data.marked.wrong} wrong</span>}
                     <select value={days} onChange={(e) => { setData(null); setFailed(null); setDays(Number(e.target.value)); }}
                         className="h-8 px-2 rounded-md border border-[#cee6b2] text-xs bg-white">
                         <option value={1}>Last day</option>
@@ -369,26 +369,26 @@ function PacingPanel({ onToast }: { onToast: ReportsViewProps["onToast"] }) {
                 <div className="max-w-[640px]">
                     <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">Pacing</span>
-                        {data && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#fffbeb] text-[#b45309]">
+                        {data && <span className="text-[8px] font-semibold px-2 py-0.5 rounded-full bg-[#fffbeb] text-[#b45309]">
                             {data.mode === "shadow" ? "Record-only" : data.mode}</span>}
                     </div>
-                    <p className="text-[11px] text-[#78716c] mt-1">
+                    <p className="text-[9px] text-[#78716c] mt-1">
                         What Neema would do with endless chats and bots. Replies follow progress toward an order
                         (15 a day, +10 for each step), never buying words. Nothing changes for the customer yet:
                         mark each one right or wrong.
                     </p>
                 </div>
-                {data && <span className="text-[11px] text-[#427425]">Marked: {data.marked.right} right · {data.marked.wrong} wrong</span>}
+                {data && <span className="text-[9px] text-[#427425]">Marked: {data.marked.right} right · {data.marked.wrong} wrong</span>}
             </div>
             {data && (
                 <div className="px-4 py-2 flex flex-wrap gap-1.5 border-b border-[#e6f3d8]">
                     <button onClick={() => setFilter("")}
-                        className={`h-7 px-3 rounded-full text-[11px] font-semibold border ${filter === "" ? "bg-[#427425] text-white border-[#427425]" : "bg-white text-[#427425] border-[#cee6b2]"}`}>
+                        className={`h-7 px-3 rounded-full text-[9px] font-semibold border ${filter === "" ? "bg-[#427425] text-white border-[#427425]" : "bg-white text-[#427425] border-[#cee6b2]"}`}>
                         All · {Object.values(data.counts).reduce((a, b) => a + b, 0)}
                     </button>
                     {Object.entries(data.labels).filter(([k]) => (data.counts[k] ?? 0) > 0).map(([k, label]) => (
                         <button key={k} onClick={() => setFilter(k)}
-                            className={`h-7 px-3 rounded-full text-[11px] font-semibold border ${filter === k ? "bg-[#427425] text-white border-[#427425]" : "bg-white text-[#427425] border-[#cee6b2]"}`}>
+                            className={`h-7 px-3 rounded-full text-[9px] font-semibold border ${filter === k ? "bg-[#427425] text-white border-[#427425]" : "bg-white text-[#427425] border-[#cee6b2]"}`}>
                             {label} · {data.counts[k]}
                         </button>
                     ))}
@@ -406,15 +406,15 @@ function PacingPanel({ onToast }: { onToast: ReportsViewProps["onToast"] }) {
                     emptyText="Nothing would have been paced."
                     rows={items.slice(0, 300).map((it) => [
                         <span key="n">{displayName(it.name, it.contact)} <span className="text-[#78716c] capitalize">· {it.channel}</span></span>,
-                        <span key="d" className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${PACING_TONE[it.decision] ?? ""}`}>{it.label}</span>,
-                        <span key="w" className="block max-w-[360px] text-[11px] text-[#44403c]">{it.reasons.join("; ")}</span>,
+                        <span key="d" className={`text-[9px] font-semibold px-2 py-0.5 rounded-full border ${PACING_TONE[it.decision] ?? ""}`}>{it.label}</span>,
+                        <span key="w" className="block max-w-[360px] text-[9px] text-[#44403c]">{it.reasons.join("; ")}</span>,
                         <span key="b">{it.turns ?? "—"} / {it.budget ?? "—"}{it.bot_score ? ` · bot ${it.bot_score}` : ""}</span>,
                         <span key="t" title={fmtDate(it.at)}>{timeAgo(it.at)}</span>,
                         <span key="m" className="flex gap-1">
                             <button onClick={() => mark(it, it.owner_mark === "right" ? null : "right")}
-                                className={`h-7 px-2 rounded-md text-[11px] font-semibold border ${it.owner_mark === "right" ? "bg-[#589b31] text-white border-[#589b31]" : "bg-white text-[#427425] border-[#cee6b2]"}`}>Right</button>
+                                className={`h-7 px-2 rounded-md text-[9px] font-semibold border ${it.owner_mark === "right" ? "bg-[#589b31] text-white border-[#589b31]" : "bg-white text-[#427425] border-[#cee6b2]"}`}>Right</button>
                             <button onClick={() => mark(it, it.owner_mark === "wrong" ? null : "wrong")}
-                                className={`h-7 px-2 rounded-md text-[11px] font-semibold border ${it.owner_mark === "wrong" ? "bg-[#b91c1c] text-white border-[#b91c1c]" : "bg-white text-[#b91c1c] border-[#fecaca]"}`}>Wrong</button>
+                                className={`h-7 px-2 rounded-md text-[9px] font-semibold border ${it.owner_mark === "wrong" ? "bg-[#b91c1c] text-white border-[#b91c1c]" : "bg-white text-[#b91c1c] border-[#fecaca]"}`}>Wrong</button>
                         </span>,
                     ])}
                 />
@@ -454,7 +454,7 @@ function FollowUpsPanel() {
             <div className="px-4 py-3 border-b border-[#e6f3d8] flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">What the follow-ups achieved</span>
-                    <p className="text-[11px] text-[#78716c] mt-0.5">
+                    <p className="text-[9px] text-[#78716c] mt-0.5">
                         Answered = the customer wrote back within 72 hours. Ordered = they placed an order within 7 days;
                         for payment reminders, the order was paid. Messages under 72 hours old are still waiting and not in the rates.
                         {data?.tracking_since && <> Daily follow-ups recorded since {fmtDate(data.tracking_since)}.</>}
@@ -479,7 +479,7 @@ function FollowUpsPanel() {
                         return [
                             <span key="name" className="block whitespace-normal min-w-[220px] max-w-[360px]">
                                 <span className="font-semibold text-[#16270c]">{f.name}</span>
-                                <span className="block text-[11px] text-[#78716c]">{f.what}</span>
+                                <span className="block text-[9px] text-[#78716c]">{f.what}</span>
                             </span>,
                             j.sent,
                             j.waiting,
@@ -520,7 +520,7 @@ function CustomersPanel() {
                 <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm overflow-hidden lg:col-span-1">
                     <div className="px-4 py-3 border-b border-[#e6f3d8]" title={data.basis.market}>
                         <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">By market</span>
-                        <p className="text-[11px] text-[#78716c] mt-0.5">Where Neema treats each customer as being; confirmed apart from inferred.</p>
+                        <p className="text-[9px] text-[#78716c] mt-0.5">Where Neema treats each customer as being; confirmed apart from inferred.</p>
                     </div>
                     <Table cols={["Country", "Customers", "Confirmed", "Inferred"]}
                         rows={data.countries.slice(0, 25).map((c) => [
@@ -536,7 +536,7 @@ function CustomersPanel() {
                 <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm overflow-hidden">
                     <div className="px-4 py-3 border-b border-[#e6f3d8]" title={data.basis.language}>
                         <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">By language</span>
-                        <p className="text-[11px] text-[#78716c] mt-0.5">The language each customer writes in.</p>
+                        <p className="text-[9px] text-[#78716c] mt-0.5">The language each customer writes in.</p>
                     </div>
                     <Table cols={["Language", "Customers"]}
                         rows={data.languages.map((l) => [l.name, <span key="n"><b>{l.customers}</b> <span className="text-[#78716c]">({pctOf(l.customers)})</span></span>])} />
@@ -544,7 +544,7 @@ function CustomersPanel() {
                 <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm overflow-hidden">
                     <div className="px-4 py-3 border-b border-[#e6f3d8]" title={data.basis.channel}>
                         <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">By channel</span>
-                        <p className="text-[11px] text-[#78716c] mt-0.5">A customer counts once per channel they have written on.</p>
+                        <p className="text-[9px] text-[#78716c] mt-0.5">A customer counts once per channel they have written on.</p>
                     </div>
                     <Table cols={["Channel", "Customers"]}
                         rows={data.channels.map((c) => [<span key="c" className="capitalize">{c.channel}</span>, <span key="n"><b>{c.customers}</b> <span className="text-[#78716c]">({pctOf(c.customers)})</span></span>])} />
@@ -635,7 +635,7 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
         displayName(o.contact_name, o.contact_phone || o.wa_id),
         formatPhone(o.contact_phone || o.wa_id),
         fmtCurrency(o.total || o.subtotal),
-        <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+        <span className={`px-1.5 py-0.5 rounded text-[8px] font-semibold ${
             o.status === "delivered" ? "bg-emerald-50 text-emerald-700" :
             o.status === "confirmed" ? "bg-blue-50 text-blue-700" :
             o.status === "cancelled" ? "bg-red-50 text-red-600" :
@@ -681,7 +681,7 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
                         value={range}
                         onChange={(e) => setRange(e.target.value as Range)}
                         className="h-9 px-3 text-xs bg-white border border-[#b5da8b] rounded-lg text-[#16270c] font-medium focus:outline-none focus:ring-2 focus:ring-[#589b31] appearance-none cursor-pointer"
-                        style={{ fontSize: 13 }}
+                        style={{ fontSize: 11 }}
                     >
                         <option value="7d">Last 7 days</option>
                         <option value="30d">Last 30 days</option>
@@ -791,8 +791,8 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
                         rows={filteredConvs.slice(0, 50).map((c) => [
                             displayName(c.name, c.wa_id),
                             <span className="capitalize">{c.channel || "whatsapp"}</span>,
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${c.status === "open" ? "bg-[#f0f9ec] text-[#427425]" : "bg-[#e6f3d8] text-[#699a32]"}`}>{c.status}</span>,
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${c.intercept_mode === "human" ? "bg-amber-50 text-amber-700" : c.intercept_mode === "ai" ? "bg-blue-50 text-blue-700" : "bg-[#e6f3d8] text-[#699a32]"}`}>{c.intercept_mode}</span>,
+                            <span className={`px-1.5 py-0.5 rounded text-[8px] font-semibold ${c.status === "open" ? "bg-[#f0f9ec] text-[#427425]" : "bg-[#e6f3d8] text-[#699a32]"}`}>{c.status}</span>,
+                            <span className={`px-1.5 py-0.5 rounded text-[8px] font-semibold ${c.intercept_mode === "human" ? "bg-amber-50 text-amber-700" : c.intercept_mode === "ai" ? "bg-blue-50 text-blue-700" : "bg-[#e6f3d8] text-[#699a32]"}`}>{c.intercept_mode}</span>,
                             timeAgo(c.last_message_at),
                             agents.find((a) => a.id === c.assigned_agent_id)?.name || "—",
                         ])}
@@ -833,10 +833,10 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
                         cols={["Agent", "Role", "Conversations", "Revenue", "Status"]}
                         rows={agentStats.map((a) => [
                             a.name,
-                            <span className="capitalize text-[10px] px-1.5 py-0.5 bg-[#f0f9ec] text-[#427425] border border-[#b5da8b] rounded font-semibold">{a.role}</span>,
+                            <span className="capitalize text-[8px] px-1.5 py-0.5 bg-[#f0f9ec] text-[#427425] border border-[#b5da8b] rounded font-semibold">{a.role}</span>,
                             a.handled,
                             fmtCurrency(a.revenue),
-                            <span className={`flex items-center gap-1 text-[10px] font-medium ${a.is_available ? "text-[#589b31]" : "text-[#9ccd65]"}`}>
+                            <span className={`flex items-center gap-1 text-[8px] font-medium ${a.is_available ? "text-[#589b31]" : "text-[#9ccd65]"}`}>
                                 <span className={`w-1.5 h-1.5 rounded-full ${a.is_available ? "bg-[#589b31]" : "bg-stone-300"}`} />
                                 {a.is_available ? "Online" : "Offline"}
                             </span>,

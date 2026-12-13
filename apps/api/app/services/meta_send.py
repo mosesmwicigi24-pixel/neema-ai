@@ -309,13 +309,14 @@ async def send_private_reply(comment_id: str, text: str, page_id: str | None = N
     }, "send private reply", page_id=page_id)
 
 
-async def fetch_profile(external_id: str, channel: str = "messenger") -> dict:
+async def fetch_profile(external_id: str, channel: str = "messenger", *, page_id: str | None = None) -> dict:
     """Best-effort: a Messenger/Instagram user's public profile (name + photo) via
-    the User Profile API. Field names differ by platform — the Messenger Profile
-    API exposes first_name/last_name (asking for `name` 400s the WHOLE call, which
-    is why Messenger contacts read 'Unknown'); Instagram exposes name/username.
-    Page token in the Authorization header only. Returns {} on any error."""
-    if not settings.meta_page_token or not external_id:
+    the User Profile API. The Page owns the scoped sender ID. Retain the
+    existing field sets for Messenger and Instagram. Never log provider
+    bodies, customer IDs or signed URLs. Returns {} on any error."""
+    from app.services.customer_photos import meta_photo
+    token = token_for_page(page_id)
+    if not token or not external_id:
         return {}
     fields = "name,username,profile_pic" if channel == "instagram" else "first_name,last_name,profile_pic"
     url = f"https://graph.facebook.com/{settings.meta_graph_version}/{external_id}"
@@ -324,14 +325,22 @@ async def fetch_profile(external_id: str, channel: str = "messenger") -> dict:
             resp = await client.get(
                 url,
                 params={"fields": fields},
-                headers={"Authorization": f"Bearer {settings.meta_page_token}"},
+                headers={"Authorization": f"Bearer {token}"},
                 timeout=15.0,
             )
         if resp.is_success:
             d = resp.json()
+            if str(d.get("id")) != str(external_id):
+                _log.info("Meta %s profile did not match the requested identity", channel)
+                return {}
             name = (d.get("name") or d.get("username")
                     or f"{d.get('first_name', '')} {d.get('last_name', '')}".strip())
-            out = {"name": name or None, "profile_pic": d.get("profile_pic")}
+            out = {"name": name or None}
+            # An explicit null removes a photo. A missing field or failed read
+            # is not evidence of deletion.
+            pic = meta_photo(d.get("profile_pic"))
+            if pic or ("profile_pic" in d and d["profile_pic"] is None):
+                out["profile_pic"] = pic
             # Best-effort SECOND call for locale (e.g. "sw_KE") — a free country
             # hint. Separate request so an unapproved field can never break the
             # name fetch; any failure is silently ignored.
@@ -339,7 +348,7 @@ async def fetch_profile(external_id: str, channel: str = "messenger") -> dict:
                 async with httpx.AsyncClient() as client:
                     r2 = await client.get(
                         url, params={"fields": "locale"},
-                        headers={"Authorization": f"Bearer {settings.meta_page_token}"},
+                        headers={"Authorization": f"Bearer {token}"},
                         timeout=10.0,
                     )
                 if r2.is_success and r2.json().get("locale"):
@@ -347,10 +356,9 @@ async def fetch_profile(external_id: str, channel: str = "messenger") -> dict:
             except Exception:
                 pass
             return out
-        _log.info("profile fetch for %s (%s) → %s: %s",
-                  external_id, channel, resp.status_code, resp.text[:200])
+        _log.info("Meta %s profile unavailable (HTTP %s)", channel, resp.status_code)
     except Exception as exc:
-        _log.info("profile fetch for %s failed: %s", external_id, exc)
+        _log.info("Meta %s profile unavailable (%s)", channel, type(exc).__name__)
     return {}
 
 

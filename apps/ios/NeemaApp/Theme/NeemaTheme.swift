@@ -167,16 +167,16 @@ enum NeemaFont {
     }
 
     // The type scale.
-    static var headlineSmall: Font { manrope(22, .extrabold) }
-    static var titleLarge: Font { manrope(20, .bold) }
-    static var titleMedium: Font { manrope(16, .bold) }
-    static var titleSmall: Font { manrope(14, .semibold) }
-    static var bodyLarge: Font { manrope(15) }
-    static var bodyMedium: Font { manrope(14) }
-    static var bodySmall: Font { manrope(12) }
-    static var labelLarge: Font { manrope(14, .semibold) }
-    static var labelMedium: Font { manrope(12, .semibold) }
-    static var labelSmall: Font { manrope(11, .semibold) }
+    static var headlineSmall: Font { manrope(20, .extrabold) }
+    static var titleLarge: Font { manrope(18, .bold) }
+    static var titleMedium: Font { manrope(14, .bold) }
+    static var titleSmall: Font { manrope(12, .semibold) }
+    static var bodyLarge: Font { manrope(13) }
+    static var bodyMedium: Font { manrope(12) }
+    static var bodySmall: Font { manrope(10) }
+    static var labelLarge: Font { manrope(12, .semibold) }
+    static var labelMedium: Font { manrope(10, .semibold) }
+    static var labelSmall: Font { manrope(9, .semibold) }
 }
 
 private struct NeemaColorsKey: EnvironmentKey {

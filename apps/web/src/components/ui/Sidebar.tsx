@@ -1,8 +1,9 @@
+import type { AlertTray } from "@/hooks/useAlertTray";
 import React, { useState, useRef, useEffect, useCallback } from "react";
+import Image from "next/image";
 import { signOut } from "next-auth/react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Notifications } from "@/components/ui/Notifications";
-import { cn } from "@/lib/utils";
 import type { NavItem, Session, ThemeMode, ViewId } from "@/types";
 
 interface SidebarProps {
@@ -15,9 +16,8 @@ interface SidebarProps {
     theme: ThemeMode;
     setTheme: React.Dispatch<React.SetStateAction<ThemeMode>>;
     onLogout?: () => void;
-    notificationCount?: number;
-    notifications?: any[];
-    onClearNotifications?: () => void;
+    tray: AlertTray;
+    openThread: (id: string) => void;
 }
 
 // ── Click-outside hook ─────────────────────────────────────────────────────────
@@ -65,7 +65,7 @@ function MenuItem({
                 backgroundColor: "transparent",
                 color: danger ? "#ef4444" : "#4a5568",
                 cursor: "pointer",
-                fontSize: 12,
+                fontSize: 10,
                 fontWeight: 500,
                 fontFamily: "inherit",
                 textAlign: "left",
@@ -107,7 +107,7 @@ function NavTooltip({ label, children }: { label: string; children: React.ReactN
                         zIndex: 9999,
                         backgroundColor: "#1c2917",
                         color: "#f0f9ec",
-                        fontSize: 11,
+                        fontSize: 9,
                         fontWeight: 500,
                         padding: "5px 10px",
                         borderRadius: 8,
@@ -224,7 +224,7 @@ function AccountPopup({
                     </div>
                     <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{
-                            fontSize: 13,
+                            fontSize: 11,
                             fontWeight: 600,
                             color: "#1c2917",
                             overflow: "hidden",
@@ -235,7 +235,7 @@ function AccountPopup({
                             {session.user.name || "—"}
                         </div>
                         <div style={{
-                            fontSize: 11,
+                            fontSize: 9,
                             color: "#8a9e80",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
@@ -248,7 +248,7 @@ function AccountPopup({
                         <span style={{
                             display: "inline-block",
                             marginTop: 6,
-                            fontSize: 9,
+                            fontSize: 8,
                             fontWeight: 700,
                             textTransform: "uppercase",
                             letterSpacing: "0.08em",
@@ -305,7 +305,7 @@ function AccountPopup({
                                 </svg>
                             )}
                         </span>
-                        <span style={{ fontSize: 12, fontWeight: 500, color: "#4a5568" }}>
+                        <span style={{ fontSize: 10, fontWeight: 500, color: "#4a5568" }}>
                             {theme === "light" ? "Dark mode" : "Light mode"}
                         </span>
                     </div>
@@ -357,6 +357,11 @@ function AccountPopup({
     );
 }
 
+const callsNavigationIcons = new Set([
+    "conversations", "calls", "orders", "reports", "performance", "deals",
+    "leads", "overview", "catalog", "agents", "settings", "profile",
+]);
+
 // ── Main Sidebar ───────────────────────────────────────────────────────────────
 export function Sidebar({
     navItems,
@@ -367,6 +372,7 @@ export function Sidebar({
     session,
     theme,
     setTheme,
+    tray, openThread,
     onLogout,
 }: SidebarProps): React.ReactElement {
     const [menuOpen, setMenuOpen]   = useState(false);
@@ -397,10 +403,11 @@ export function Sidebar({
 
     // ── Shared inline styles ──────────────────────────────────────────────────
     // ── Figma dark-navy palette ───────────────────────────────────────────────
-    const NAVY = "#0e1729";        // sidebar background
+    const calls = view === "calls";
+    const NAVY = calls ? "#111827" : "#0e1729";
     const NAVY_BORDER = "#1e2a44"; // dividers / borders
     const NAVY_HOVER = "#1b2740";  // hover fill
-    const GOLD = "#f59e0b";        // active / accent
+    const GOLD = calls ? "#e9a23b" : "#f59e0b";
     const TEXT_MUTED = "#94a3b8";  // inactive labels + icons
     const TEXT_LIGHT = "#f8fafc";  // primary text on navy
 
@@ -408,7 +415,7 @@ export function Sidebar({
         display: "flex",
         flexDirection: "column",
         height: "100%",
-        width: collapsed ? 60 : 208,
+        width: collapsed ? 60 : calls ? 176 : 208,
         flexShrink: 0,
         backgroundColor: NAVY,
         borderRight: `1px solid ${NAVY_BORDER}`,
@@ -421,10 +428,10 @@ export function Sidebar({
         display: "flex",
         alignItems: "center",
         flexDirection: collapsed ? "column" : "row",
-        height: collapsed ? "auto" : 56,
+        height: collapsed ? "auto" : calls ? 78 : 56,
         padding: collapsed ? "12px 0 8px" : "0 10px",
         gap: collapsed ? 6 : 4,
-        borderBottom: `1px solid ${NAVY_BORDER}`,
+        borderBottom: calls ? undefined : `1px solid ${NAVY_BORDER}`,
         flexShrink: 0,
     };
 
@@ -439,30 +446,19 @@ export function Sidebar({
             {/* ── Header: logo + bell [+ brand + collapse btn] ─────────────── */}
             <div style={headerStyle}>
                 {/* Logo */}
-                <div style={{
-                    width: 32, height: 32,
-                    borderRadius: 10,
-                    backgroundColor: GOLD,
-                    boxShadow: "0 2px 8px rgba(245,158,11,0.35)",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    flexShrink: 0,
-                }}>
-                    <svg width="16" height="16" fill="none" stroke="white" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5}
-                            d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                    </svg>
-                </div>
+                <Image src={calls ? "/inbox/brand.png" : "/neema-agentic-icon.png"} alt=""
+                    width={calls ? 30 : 32} height={calls ? 30 : 32} style={{ borderRadius: 8, flexShrink: 0 }} />
 
                 {/* Brand — expanded only */}
                 {!collapsed && (
                     <div style={{ flex: 1, minWidth: 0, marginLeft: 6 }}>
-                        <div style={{ fontWeight: 600, fontSize: 13, color: TEXT_LIGHT, lineHeight: 1 }}>Neema AI</div>
-                        <div style={{ fontSize: 10, fontWeight: 500, color: TEXT_MUTED, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 2 }}>Admin Portal</div>
+                        <div style={{ fontWeight: 600, fontSize: calls ? 15 : 13, color: TEXT_LIGHT, lineHeight: 1 }}>{calls ? "Neema" : "Neema Agentic"}</div>
+                        <div style={{ fontSize: 8, fontWeight: 500, color: TEXT_MUTED, letterSpacing: calls ? 0 : "0.08em", textTransform: "uppercase", marginTop: 2 }}>{calls ? "Agentic · Admin Portal" : "Admin Portal"}</div>
                     </div>
                 )}
 
                 {/* Bell — always visible; compact=true when collapsed opens popup to the right */}
-                <Notifications compact={collapsed} />
+                <Notifications compact={collapsed} tray={tray} onNavigate={openThread} />
 
                 {/* Collapse toggle — expanded only */}
                 {!collapsed && (
@@ -494,6 +490,7 @@ export function Sidebar({
                     <NavTooltip label="Expand sidebar">
                         <button
                             onClick={() => setCollapsed(false)}
+                            aria-label="Expand sidebar"
                             style={{
                                 width: "100%", height: 36, marginBottom: 6,
                                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -518,6 +515,7 @@ export function Sidebar({
                         const btn = (
                             <button
                                 key={item.id}
+                                aria-current={isActive ? "page" : undefined}
                                 onClick={() => setView(item.id as ViewId)}
                                 style={{
                                     width: "100%",
@@ -526,23 +524,25 @@ export function Sidebar({
                                     justifyContent: collapsed ? "center" : "flex-start",
                                     gap: 10,
                                     padding: collapsed ? 0 : "0 12px",
-                                    height: 40,
-                                    borderRadius: 12,
+                                    height: calls ? 36 : 40,
+                                    borderRadius: calls ? 9 : 12,
                                     border: "none",
                                     backgroundColor: isActive ? GOLD : "transparent",
-                                    color: isActive ? "#ffffff" : TEXT_MUTED,
+                                    color: isActive ? (calls ? "#281b08" : "#ffffff") : TEXT_MUTED,
                                     cursor: "pointer",
                                     position: "relative",
                                     transition: "background-color 0.15s",
                                     fontFamily: "inherit",
-                                    fontSize: 13,
+                                    fontSize: 11,
                                     fontWeight: isActive ? 600 : 500,
                                 }}
                                 onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = NAVY_HOVER; }}
                                 onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
                             >
                                 <span style={{ color: isActive ? "#ffffff" : TEXT_MUTED, flexShrink: 0, lineHeight: 0 }}>
-                                    {item.icon}
+                                    {calls && callsNavigationIcons.has(item.id)
+                                        ? <Image src={`/calls/desktop/${item.id}.svg`} alt="" width={20} height={20} unoptimized/>
+                                        : item.icon}
                                 </span>
                                 {!collapsed && (
                                     <>
@@ -553,7 +553,7 @@ export function Sidebar({
                                             <span style={{
                                                 marginLeft: "auto", flexShrink: 0,
                                                 backgroundColor: isActive ? "rgba(255,255,255,0.3)" : GOLD,
-                                                color: "#fff", fontSize: 10, fontWeight: 700,
+                                                color: "#fff", fontSize: 8, fontWeight: 700,
                                                 borderRadius: 999, minWidth: 18, height: 18,
                                                 display: "flex", alignItems: "center", justifyContent: "center",
                                                 padding: "0 4px",
@@ -666,7 +666,7 @@ export function Sidebar({
                         onMouseLeave={(e) => { if (!menuOpen) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
                     >
                         {/* Avatar + online dot */}
-                        <div style={{ position: "relative", flexShrink: 0 }}>
+                        {!calls && <div style={{ position: "relative", flexShrink: 0 }}>
                             <Avatar name={session.user.name || "User"} size="sm" />
                             <span style={{
                                 position: "absolute", bottom: 0, right: 0,
@@ -675,19 +675,19 @@ export function Sidebar({
                                 borderRadius: "50%",
                                 border: `2px solid ${NAVY}`,
                             }} />
-                        </div>
+                        </div>}
 
                         {/* Name + role */}
                         <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
                             <div style={{
-                                fontSize: 12, fontWeight: 600, color: TEXT_LIGHT,
+                                fontSize: 10, fontWeight: 600, color: TEXT_LIGHT,
                                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                                 lineHeight: 1.3,
                             }}>
                                 {session.user.name || "—"}
                             </div>
                             <div style={{
-                                fontSize: 10, color: TEXT_MUTED,
+                                fontSize: 8, color: TEXT_MUTED,
                                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                                 lineHeight: 1.3, marginTop: 1, textTransform: "capitalize",
                             }}>

@@ -9,7 +9,7 @@ of the AGENT. The owner asked for every activity of every turn (2026-08-19);
 these rows are that trail, rendered into the same Activity Log ledger.
 """
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import String, Text, ForeignKey, DateTime, Index
 from sqlalchemy.dialects.postgresql import JSONB
@@ -44,5 +44,7 @@ class AgentActivity(Base):
     detail          : Mapped[str | None]       = mapped_column(Text, nullable=True)
     # Compact echo of the tool call for debugging — bounded at write time.
     payload         : Mapped[dict | None]      = mapped_column(JSONB, nullable=True)
+    # Match Message.created_at. A naive UTC time on a Nairobi worker
+    # otherwise lands three hours before the customer's actual message.
     created_at      : Mapped[datetime]         = mapped_column(
-        DateTime(timezone=True), default=datetime.utcnow, index=True)
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)

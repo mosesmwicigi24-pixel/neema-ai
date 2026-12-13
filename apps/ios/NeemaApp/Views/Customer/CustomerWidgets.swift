@@ -123,7 +123,7 @@ struct CrmSection<Content: View, Action: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(title.uppercased()).font(NeemaFont.manrope(10, .bold)).tracking(1.2).foregroundColor(c.textMid)
+                Text(title.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(1.2).foregroundColor(c.textMid)
                 Spacer()
                 action()
             }
@@ -152,9 +152,9 @@ struct KvRow: View {
     @Environment(\.neema) private var c
     var body: some View {
         HStack {
-            Text(label).font(NeemaFont.manrope(12)).foregroundColor(c.textMid)
+            Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
             Spacer()
-            Text(value).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
+            Text(value).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text)
         }
         .padding(.vertical, 3)
     }
@@ -169,9 +169,9 @@ struct InfoRow: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
-                Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.muted).frame(width: 80, alignment: .leading).padding(.top, 1)
+                Text(label).font(NeemaFont.manrope(8)).foregroundColor(c.muted).frame(width: 80, alignment: .leading).padding(.top, 1)
                 Spacer()
-                Text(value).font(NeemaFont.manrope(11)).foregroundColor(c.text).multilineTextAlignment(.trailing)
+                Text(value).font(NeemaFont.manrope(9)).foregroundColor(c.text).multilineTextAlignment(.trailing)
             }
             .padding(.vertical, 6)
             .accessibilityElement(children: .combine)
@@ -228,12 +228,12 @@ struct EditableField: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.textMid).frame(width: 64, alignment: .leading)
+                Text(label).font(NeemaFont.manrope(8)).foregroundColor(c.textMid).frame(width: 64, alignment: .leading)
                 if editing {
                     SmallInput(value: $draft, placeholder: placeholder, keyboard: keyboard, onDone: commit, focused: $focused)
-                    Button(action: commit) { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundColor(Palette.emerald600).frame(width: 32, height: 32) }
+                    Button(action: commit) { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundColor(Palette.emerald600).frame(width: 32, height: 32) }
                         .accessibilityLabel("Save")
-                    Button { draft = value; editing = false } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundColor(c.muted).frame(width: 32, height: 32) }
+                    Button { draft = value; editing = false } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundColor(c.muted).frame(width: 32, height: 32) }
                         .accessibilityLabel("Cancel")
                 } else {
                     Button {
@@ -241,9 +241,9 @@ struct EditableField: View {
                     } label: {
                         Group {
                             if !value.isEmpty {
-                                Text(value).font(NeemaFont.manrope(12)).foregroundColor(c.text).lineLimit(1)
+                                Text(value).font(NeemaFont.manrope(10)).foregroundColor(c.text).lineLimit(1)
                             } else {
-                                Text(placeholder.isEmpty ? "—" : placeholder).font(NeemaFont.manrope(12)).italic().foregroundColor(c.muted.opacity(0.6)).lineLimit(1)
+                                Text(placeholder.isEmpty ? "—" : placeholder).font(NeemaFont.manrope(10)).italic().foregroundColor(c.muted.opacity(0.6)).lineLimit(1)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,7 +276,7 @@ struct ScoreBar: View {
         let color: Color = score >= 70 ? Palette.emerald500 : score >= 40 ? Palette.amber500 : Palette.stone300
         HStack(spacing: 0) {
             ProgressBar(fraction: Double(score) / 100, color: color).frame(height: 6)
-            Text(String(score)).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.textMid).frame(width: 28, alignment: .trailing)
+            Text(String(score)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.textMid).frame(width: 28, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Lead score \(score) of 100")
@@ -309,7 +309,7 @@ struct TintButton: View {
     var body: some View {
         Button(action: action) {
             // Grows (and wraps) with the font scale rather than clipping the label.
-            Text(text).font(NeemaFont.manrope(11, .semibold)).foregroundColor(filled ? .white : color).lineLimit(2).multilineTextAlignment(.center)
+            Text(text).font(NeemaFont.manrope(9, .semibold)).foregroundColor(filled ? .white : color).lineLimit(2).multilineTextAlignment(.center)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .frame(maxWidth: .infinity, minHeight: height)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(filled ? (enabled ? color : color.opacity(0.55)) : color.dim(0.1)))
@@ -333,7 +333,7 @@ struct NeutralButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(text).font(NeemaFont.manrope(11, .semibold)).foregroundColor(textColor ?? c.text).lineLimit(2).multilineTextAlignment(.center)
+            Text(text).font(NeemaFont.manrope(9, .semibold)).foregroundColor(textColor ?? c.text).lineLimit(2).multilineTextAlignment(.center)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.surface))
@@ -364,7 +364,7 @@ struct NeemaBox: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             if let r = result {
-                Text(r).font(NeemaFont.manrope(12)).foregroundColor(c.text)
+                Text(r).font(NeemaFont.manrope(10)).foregroundColor(c.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.surface))
@@ -445,12 +445,12 @@ struct PipelineStepper: View {
                 ZStack {
                     Circle().fill(fill)
                     Circle().stroke(border, lineWidth: 2)
-                    if showCheck { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundColor(icon) }
-                    if showX { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundColor(icon) }
+                    if showCheck { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundColor(icon) }
+                    if showX { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundColor(icon) }
                 }
                 .frame(width: 24, height: 24)
                 // The label hangs under the node and may be wider than it; a long label in a crowded row steps down rather than running into its neighbour.
-                Text(CustomerWords.stageLabel(stage)).font(NeemaFont.fixed(9, state == .active ? .bold : .semibold)).foregroundColor(labelColor)
+                Text(CustomerWords.stageLabel(stage)).font(NeemaFont.fixed(8, state == .active ? .bold : .semibold)).foregroundColor(labelColor)
                     .lineLimit(1).minimumScaleFactor(0.75)
                     .frame(width: max(slot, 24))
                     .fixedSize(horizontal: true, vertical: false)

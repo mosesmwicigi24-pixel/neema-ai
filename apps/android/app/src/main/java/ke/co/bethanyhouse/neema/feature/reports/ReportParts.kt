@@ -64,7 +64,7 @@ fun Modifier.measureOnly(): Modifier =
 val LocalCellLines = compositionLocalOf { 1 }
 
 fun textCell(s: String): Cell = {
-    Text(s, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = LocalCellLines.current, overflow = TextOverflow.Ellipsis)
+    Text(s, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = LocalCellLines.current, overflow = TextOverflow.Ellipsis)
 }
 
 /** Tabular figures, so totals and counts line up like the web's `tabular-nums`. */
@@ -79,7 +79,7 @@ val tabular: TextStyle @Composable get() = androidx.compose.material3.LocalTextS
  * until the whole amount fits on one line, instead of "KES 98,7…".
  */
 @Composable
-fun BigNumber(text: String, color: Color, modifier: Modifier = Modifier, max: TextUnit = 22.sp, min: TextUnit = 12.sp) {
+fun BigNumber(text: String, color: Color, modifier: Modifier = Modifier, max: TextUnit = 20.sp, min: TextUnit = 10.sp) {
     BasicText(
         text, modifier,
         style = TextStyle(fontFamily = ke.co.bethanyhouse.neema.core.ui.theme.NeemaFont, fontSize = max, fontWeight = FontWeight.Bold, color = color, fontFeatureSettings = TABULAR),
@@ -132,10 +132,10 @@ fun StatBox(label: String, value: String, sub: String?, accent: Color, modifier:
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
         Column(Modifier.padding(14.dp)) {
-            Text(label.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
+            Text(label.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 12.sp)
             Spacer(Modifier.height(6.dp))
             BigNumber(value, c.text)
-            if (sub != null) Text(sub, fontSize = 11.sp, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+            if (sub != null) Text(sub, fontSize = 9.sp, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 13.sp)
         }
     }
 }
@@ -155,7 +155,7 @@ fun MiniBar(data: List<BarPoint>, color: Color, format: (Double) -> String = { i
     Column {
         Text(
             picked?.let { "${data[it].label}: ${format(data[it].value)}" } ?: " ",
-            fontSize = 11.sp, color = c.textDim, modifier = Modifier.height(16.dp),
+            fontSize = 9.sp, color = c.textDim, modifier = Modifier.height(16.dp),
         )
         Canvas(
             Modifier.fillMaxWidth().height(72.dp).pointerInput(data) {
@@ -189,7 +189,7 @@ fun MiniBar(data: List<BarPoint>, color: Color, format: (Double) -> String = { i
                 )
             }
         }
-        AxisLabels(data.map { it.label }, fontSize = 9.sp) { _ -> c.muted }
+        AxisLabels(data.map { it.label }, fontSize = 8.sp) { _ -> c.muted }
     }
 }
 
@@ -293,14 +293,14 @@ fun LazyListScope.reportTable(
         val c = Neema.colors
         Column(Modifier.fillMaxWidth().panelSegment(top = true, bottom = false)) {
             Text(
-                model.header.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
-                color = c.textDim, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                model.header.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
+                color = c.textDim, lineHeight = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
             HorizontalDivider(color = c.bg3)
             if (wide && rows.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
                     cols.forEach { col ->
-                        Text(col.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = c.muted, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text(col.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = c.muted, modifier = Modifier.weight(1f), maxLines = 1)
                     }
                 }
                 HorizontalDivider(color = c.bg3)
@@ -310,7 +310,7 @@ fun LazyListScope.reportTable(
     if (rows.isEmpty()) {
         item(key = "$id-empty", contentType = "table-empty") {
             Text(
-                emptyText, color = Neema.colors.muted, fontSize = 12.sp, textAlign = TextAlign.Center,
+                emptyText, color = Neema.colors.muted, fontSize = 10.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().panelSegment(top = false, bottom = true).padding(vertical = 32.dp),
             )
         }
@@ -349,7 +349,7 @@ fun LazyListScope.reportTable(
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 pair.forEach { (j, cell) ->
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(cols.getOrElse(j + 1) { "" }.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = c.muted, letterSpacing = 0.5.sp, maxLines = 1)
+                                        Text(cols.getOrElse(j + 1) { "" }.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.Bold, color = c.muted, letterSpacing = 0.5.sp, maxLines = 1)
                                         cell()
                                     }
                                 }

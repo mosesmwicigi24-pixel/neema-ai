@@ -50,7 +50,7 @@ struct OrderRowView: View {
     /// The REAL hub order number — never a slice of a timestamp.
     private var hubNumber: some View {
         Text(order.hubOrderNumber.flatMap { $0.isEmpty ? nil : $0 } ?? "not in hub")
-            .font(NeemaFont.mono(10, medium: true)).foregroundColor(c.gold2).lineLimit(1)
+            .font(NeemaFont.mono(8, medium: true)).foregroundColor(c.gold2).lineLimit(1)
             .padding(.horizontal, 4).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(c.bg3))
     }
@@ -58,7 +58,7 @@ struct OrderRowView: View {
     @ViewBuilder private var hubLink: some View {
         if let href = hubHref {
             Button { if let u = URL(string: href) { openURL(u) } } label: {
-                Text("Open in hub ↗").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2).lineLimit(1)
+                Text("Open in hub ↗").font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.gold2).lineLimit(1)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(c.isDark ? c.border : Palette.hubLinkBorder))
             }
@@ -81,12 +81,12 @@ struct OrderRowView: View {
         if !s.text.isEmpty {
             // The separator travels with the summary, so a wrap never leaves it dangling.
             (Text("·  ").foregroundColor(c.isDark ? c.border : Palette.stone200) + Text(s.text + (s.more > 0 ? " +\(s.more) more" : "")))
-                .font(NeemaFont.manrope(12)).foregroundColor(c.isDark ? c.textMid : Palette.stone500).lineLimit(1)
+                .font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.textMid : Palette.stone500).lineLimit(1)
         }
     }
 
     private var amount: some View {
-        Text(OrderUi.money(order.amount, order.currency).unbroken).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text)
+        Text(OrderUi.money(order.amount, order.currency).unbroken).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
             .monospacedDigit().lineLimit(1).multilineTextAlignment(.trailing)
     }
 
@@ -101,13 +101,13 @@ struct OrderRowView: View {
             // never cut to "+254 711 2…" to make room for it.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    Text(name.unbroken).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).lineLimit(1)
+                    Text(name.unbroken).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).lineLimit(1)
                     Spacer(minLength: 0)
                     spinner
                     amount
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name.unbroken).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).lineLimit(1)
+                    Text(name.unbroken).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).lineLimit(1)
                     HStack(spacing: 6) { Spacer(minLength: 0); spinner; amount }
                 }
             }
@@ -124,13 +124,13 @@ struct OrderRowView: View {
             let phone = OrderUi.phoneLine(order, displayedName: name)
             if phone != nil || !summary.text.isEmpty {
                 HStack(spacing: 6) {
-                    if let p = phone { Text(p.unbroken).font(NeemaFont.mono(12)).foregroundColor(c.textDim).lineLimit(1) }
+                    if let p = phone { Text(p.unbroken).font(NeemaFont.mono(10)).foregroundColor(c.textDim).lineLimit(1) }
                     summaryText
                 }
                 .padding(.top, 4)
             }
             // Row 4: time
-            Text(ago).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 2)
+            Text(ago).font(NeemaFont.manrope(8)).foregroundColor(c.textDim).padding(.top, 2)
         }
     }
 
@@ -139,7 +139,7 @@ struct OrderRowView: View {
             VStack(alignment: .leading, spacing: 0) {
                 // Row 1: name + channel + status
                 FlowLayout(spacing: 8, lineSpacing: 3) {
-                    Text(name).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).lineLimit(1)
+                    Text(name).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).lineLimit(1)
                     if !order.channel.isEmpty { OrderChannelPill(channel: order.channel) }
                     StatusBadge(text: meta.label, tone: meta.tone)
                 }
@@ -149,18 +149,18 @@ struct OrderRowView: View {
                     hubLink
                     pushFailed
                     if let p = OrderUi.phoneLine(order, displayedName: name) {
-                        Text(p).font(NeemaFont.mono(12)).foregroundColor(c.textDim)
+                        Text(p).font(NeemaFont.mono(10)).foregroundColor(c.textDim)
                     }
                     summaryText.frame(maxWidth: 232, alignment: .leading)
                 }
                 .padding(.top, 3)
                 // Row 3: time
-                Text(ago).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 2)
+                Text(ago).font(NeemaFont.manrope(8)).foregroundColor(c.textDim).padding(.top, 2)
             }
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
                 amount
-                Text(order.currency.isEmpty ? "KES" : order.currency).font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
+                Text(order.currency.isEmpty ? "KES" : order.currency).font(NeemaFont.manrope(8)).foregroundColor(c.textDim)
                 spinner.padding(.top, 2)
             }
         }

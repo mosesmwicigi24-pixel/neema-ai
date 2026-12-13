@@ -104,7 +104,7 @@ export function AppCrashReportsCard({ onToast }: { onToast?: (msg: string, type?
                                 </button>
                             </div>
                             {open === r.id && (
-                                <pre className="mt-2 text-[11px] leading-snug bg-stone-50 border border-stone-200 rounded-lg p-3 overflow-auto max-h-80 whitespace-pre-wrap break-all">
+                                <pre className="mt-2 text-[9px] leading-snug bg-stone-50 border border-stone-200 rounded-lg p-3 overflow-auto max-h-80 whitespace-pre-wrap break-all">
                                     {asText(r)}
                                 </pre>
                             )}

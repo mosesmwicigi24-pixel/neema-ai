@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.database import get_db
+from app.services.customer_photos import author_photo
 
 router = APIRouter()
 _log = logging.getLogger("neema.meta")
@@ -230,6 +231,24 @@ async def _capture_ad_referral(db: AsyncSession, person_id, channel: str, ref: d
         _log.info("meta: person %s attributed to %s", person_id, source)
 
 
+async def _dm_profile(redis, channel: str, sender: str, page_id: str) -> dict:
+    from app.services.meta_send import fetch_profile
+    key = f"meta:prof:v2:{channel}:{page_id}:{sender}"
+    if redis is not None:
+        try:
+            if not await redis.set(key, "1", nx=True, ex=900):
+                return {}
+        except Exception:
+            _log.debug("Meta profile cache unavailable")
+    prof = await fetch_profile(sender, channel, page_id=page_id)
+    if prof and redis is not None:
+        try:
+            await redis.expire(key, 24 * 3600)
+        except Exception:
+            _log.debug("Could not extend Meta profile cache")
+    return prof
+
+
 async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=None) -> None:
     """For each inbound Messenger/IG event: resolve the sender to a person/identity,
     get-or-create the (channel, sender) conversation, and store the inbound
@@ -327,33 +346,16 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                 from app.services.inbound_kinds import unsupported_social
                 text, raw_meta = unsupported_social(channel, None, message)
 
-            # Enrich name + photo from Meta's User Profile API, once per contact
-            # (redis-gated) so a phone-less DM becomes a named, pictured lead. Best
-            # effort: on failure we clear the gate so the next message retries.
-            prof: dict = {}
-            fresh = True
-            if redis is not None:
-                try:
-                    fresh = bool(await redis.set(f"meta:prof:{channel}:{sender}", "1",
-                                                 nx=True, ex=30 * 24 * 3600))
-                except Exception:
-                    fresh = True
-            if fresh:
-                from app.services.meta_send import fetch_profile
-                prof = await fetch_profile(sender, channel)
-                if not prof and redis is not None:
-                    try:
-                        await redis.delete(f"meta:prof:{channel}:{sender}")
-                    except Exception:
-                        pass
-
+            # Page-scoped IDs and expiring URLs. Retry an unavailable profile
+            # on a later inbound DM without hammering Meta on every message.
+            page_id = str(entry.get("id") or "")
+            prof = await _dm_profile(redis, channel, sender, page_id)
             raw = {}
-            page_id = str(entry.get("id") or "")   # the page this PSID belongs to
             if page_id:
                 raw["page_id"] = page_id
             if text:
                 raw["last_text"] = text
-            if prof.get("profile_pic"):
+            if "profile_pic" in prof:
                 raw["profile_pic"] = prof["profile_pic"]
             ident = await resolve_or_create_person(
                 db, channel, sender,
@@ -730,6 +732,7 @@ def _parse_comment(change: dict) -> dict | None:
             "text": (value.get("message") or "").strip(),
             "from_id": str(frm.get("id") or ""),
             "from_name": frm.get("name") or "",
+            "profile_pic": author_photo(frm),
             "post_id": post_id,
             # A REPLY inside a thread: the comment it answers (Facebook sends
             # the post id as parent_id for a top-level comment — that is not a
@@ -847,6 +850,7 @@ async def _capture_comment_events(db: AsyncSession, channel: str, payload: dict,
                 display_name=(c["from_name"] or None),   # FB comments carry the name for free
                 raw_profile={"source_post": c["post_id"], "comment": c["text"],
                              "name": c["from_name"],
+                             **({"profile_pic": c["profile_pic"]} if c.get("profile_pic") else {}),
                              **({"page_id": c["page_id"]} if c.get("page_id") else {})},
             )
             conv = await get_or_create_conversation(db, comment_channel, c["from_id"],

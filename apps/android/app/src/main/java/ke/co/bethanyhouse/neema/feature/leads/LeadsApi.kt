@@ -67,8 +67,11 @@ data class Lead(
     @Serializable(with = LenientTagsSerializer::class) val tags: List<String> = emptyList(),
     val channels: List<String> = emptyList(),
     @SerialName("total_orders") val totalOrders: Int = 0,
-    /** `sum(float(o.subtotal))` — a float, or the int 0 when there are no orders. */
-    @SerialName("total_spent") val totalSpent: Double = 0.0,
+    /**
+     * `sum(float(o.subtotal))` — a float, or the int 0 when there are no orders.
+     * Absent when the viewer may not see orders (#441): then no money is shown.
+     */
+    @SerialName("total_spent") val totalSpent: Double? = null,
     @SerialName("buying_rhythm") val buyingRhythm: BuyingRhythm? = null,
     @SerialName("last_seen_at") val lastSeenAt: String? = null,
     val notes: String? = null,

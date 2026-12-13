@@ -59,9 +59,22 @@ def test_panel_and_list_agree_and_keep_paid_apart_from_unpaid(env, world, monkey
             await db.commit()
 
         async with env.maker() as db:
-            leads = {row["wa_id"]: row for row in await crm.list_leads(stage=None, db=db, agent=None)}
-            p_paid = await crm.get_customer(WA_PAID, _req(), db=db, agent=None)
-            p_open = await crm.get_customer(WA_OPEN, _req(), db=db, agent=None)
+            leads = {row["wa_id"]: row for row in await crm.list_leads(stage=None, db=db, agent=types.SimpleNamespace(is_superuser=True))}
+            p_paid = await crm.get_customer(WA_PAID, _req(), db=db, agent=types.SimpleNamespace(is_superuser=True))
+            p_open = await crm.get_customer(WA_OPEN, _req(), db=db, agent=types.SimpleNamespace(is_superuser=True))
+
+            from sqlalchemy import text
+            from uuid import UUID
+            from app.models.agent import Agent
+            staff = await db.get(Agent, UUID(world["ben"]))
+            await db.execute(text("""UPDATE agents SET custom_permissions='["view_conversations","view_leads"]'
+                                     WHERE id=:id"""), {"id": staff.id})
+            restricted = await crm.get_customer(WA_PAID, _req(), db=db, agent=staff)
+            assert restricted["orders_visible"] is False
+            assert {"paid_spent", "total_spent", "snapshot", "orders", "purchase_history",
+                    "avg_order_value", "open_order", "buying_rhythm"}.isdisjoint(restricted)
+            limited = await crm.list_leads(stage=None, db=db, agent=staff)
+            assert limited and all({"total_spent", "paid_spent", "buying_rhythm"}.isdisjoint(r) for r in limited)
 
         # the same number in the list and the panel, for both customers
         assert leads[WA_PAID]["lead_score"] == p_paid["lead_score"]

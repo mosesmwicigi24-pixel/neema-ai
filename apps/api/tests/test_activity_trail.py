@@ -11,6 +11,7 @@ fallback line so nothing is ever unrecorded), failures are marked, payload
 echoes stay bounded and storable, read-only turns never write, and the trail
 can never cost a reply.
 """
+import ast
 import asyncio
 import types
 
@@ -191,7 +192,15 @@ def test_the_activity_ledger_serves_the_trail():
     working on a box whose migration hasn't landed yet (guarded)."""
     import inspect
     from app.routers import admin
+
     src = inspect.getsource(admin.get_conversation_activity)
-    assert "AgentActivity" in src
-    assert 'else "tool")' in src          # a tool call stays kind "tool"; state-change rows keep their own kind (slice 15)
-    assert "except Exception" in src.split("AgentActivity", 1)[1][:900]
+    endpoint = ast.parse(src).body[0]
+    trail_query = next(
+        node for node in endpoint.body
+        if isinstance(node, ast.Try)
+        and any(isinstance(name, ast.Name) and name.id == "AgentActivity"
+                for name in ast.walk(node))
+    )
+    assert 'else "tool")' in ast.get_source_segment(src, trail_query)
+    assert any(isinstance(handler.type, ast.Name) and handler.type.id == "Exception"
+               for handler in trail_query.handlers)

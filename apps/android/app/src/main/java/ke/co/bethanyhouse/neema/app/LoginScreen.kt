@@ -137,15 +137,15 @@ internal fun LoginContent(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             MossLogo(36.dp, iconSize = 20.dp)
                             Column(Modifier.padding(start = 10.dp)) {
-                                Text("Neema", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text("ADMIN", color = Willow, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 2.dp))
+                                Text("Neema", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("ADMIN", color = Willow, fontSize = 8.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 2.dp))
                             }
                         }
                         Spacer(Modifier.height(32.dp))
                     }
-                    Text("Sign in", color = Parchment, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, modifier = Modifier.semantics { heading() })
+                    Text("Sign in", color = Parchment, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, modifier = Modifier.semantics { heading() })
                     Spacer(Modifier.height(4.dp))
-                    Text("Enter your credentials to access the dashboard", color = Willow, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text("Enter your credentials to access the dashboard", color = Willow, fontSize = 12.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(32.dp))
 
                     FieldLabel("Email address")
@@ -189,7 +189,7 @@ internal fun LoginContent(
                         ) {
                             Icon(WebIcons.AlertCircle, null, tint = Palette.Red400, modifier = Modifier.padding(top = 2.dp).size(16.dp))
                             Spacer(Modifier.width(10.dp))
-                            Text(error, color = Palette.Red300, fontSize = 12.sp, lineHeight = 16.sp)
+                            Text(error, color = Palette.Red300, fontSize = 10.sp, lineHeight = 14.sp)
                         }
                     }
 
@@ -208,9 +208,9 @@ internal fun LoginContent(
                         if (loading) {
                             CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp, trackColor = Color.White.copy(alpha = 0.4f))
                             Spacer(Modifier.width(8.dp))
-                            Text("Signing in…", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Signing in…", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         } else {
-                            Text("Sign in", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Sign in", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -220,7 +220,7 @@ internal fun LoginContent(
                     // willow-600: the web's moss-700 is 3.5:1 on the night background.
                     Text(
                         "Access restricted to Bethany House staff.\nContact your administrator if you need access.",
-                        color = Willow, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
+                        color = Willow, fontSize = 10.sp, lineHeight = 14.sp, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -259,24 +259,24 @@ private fun BrandPanel(modifier: Modifier, year: Int) {
         Row(Modifier.align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
             MossLogo(40.dp, iconSize = 24.dp, glow = true)
             Column(Modifier.padding(start = 12.dp)) {
-                Text("Neema", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp, letterSpacing = (-0.45).sp)
+                Text("Neema", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 16.sp, letterSpacing = (-0.45).sp)
                 Text(
-                    "BETHANY HOUSE · ADMIN", color = Willow, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    "BETHANY HOUSE · ADMIN", color = Willow, fontSize = 8.sp, fontWeight = FontWeight.Medium,
                     letterSpacing = 1.sp, modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
         Column(Modifier.align(Alignment.CenterStart)) {
-            Text("Manage conversations,", color = Parchment, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 33.sp)
-            Text("grow your business.", color = Sprout, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 33.sp)
+            Text("Manage conversations,", color = Parchment, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 31.sp)
+            Text("grow your business.", color = Sprout, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 31.sp)
             Spacer(Modifier.height(8.dp))
             Text(
                 "AI-powered WhatsApp assistant for Bethany House — handling orders, queries, and sales around the clock.",
-                color = Willow, fontSize = 14.sp, lineHeight = 23.sp,
+                color = Willow, fontSize = 12.sp, lineHeight = 21.sp,
             )
         }
         Text(
-            "© $year Bethany House · Nairobi, Kenya", color = Willow, fontSize = 12.sp, lineHeight = 16.sp,
+            "© $year Bethany House · Nairobi, Kenya", color = Willow, fontSize = 10.sp, lineHeight = 14.sp,
             modifier = Modifier.align(Alignment.BottomStart),
         )
     }
@@ -302,7 +302,7 @@ private fun MossLogo(size: Dp, iconSize: Dp, glow: Boolean = false) {
 @Composable
 private fun FieldLabel(text: String) {
     Text(
-        text.uppercase(), color = Willow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
+        text.uppercase(), color = Willow, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
         modifier = Modifier.padding(bottom = 8.dp),
     )
 }
@@ -324,7 +324,7 @@ private fun NightField(
     val focused by source.collectIsFocusedAsState()
     BasicTextField(
         value = value, onValueChange = onChange, singleLine = true,
-        textStyle = TextStyle(color = Parchment, fontSize = 14.sp, fontFamily = NeemaFont),
+        textStyle = TextStyle(color = Parchment, fontSize = 12.sp, fontFamily = NeemaFont),
         cursorBrush = SolidColor(Moss), keyboardOptions = keyboard, keyboardActions = actions,
         visualTransformation = visual, interactionSource = source,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
@@ -338,7 +338,7 @@ private fun NightField(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(placeholder, color = placeholderColor, fontSize = 14.sp)
+                    if (value.isEmpty()) Text(placeholder, color = placeholderColor, fontSize = 12.sp)
                     inner()
                 }
                 trailing?.invoke()
@@ -423,29 +423,29 @@ internal fun SessionExpiredCard(
                     ) { Icon(WebIcons.Warning, null, tint = Palette.Amber500, modifier = Modifier.size(28.dp)) }
                 }
                 Spacer(Modifier.height(20.dp))
-                Text("Session expired", color = stone900, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().semantics { heading() })
+                Text("Session expired", color = stone900, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().semantics { heading() })
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Please enter your password to continue where you left off.", color = stone500, fontSize = 14.sp,
-                    lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                    "Please enter your password to continue where you left off.", color = stone500, fontSize = 12.sp,
+                    lineHeight = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(24.dp))
 
-                Text("Signed in as", color = stone500, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Signed in as", color = stone500, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    email, color = Palette.Stone600, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    email, color = Palette.Stone600, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.Stone100)
                         .border(1.dp, stone200, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                 )
                 Spacer(Modifier.height(16.dp))
-                Text("Password", color = stone500, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Password", color = stone500, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 val source = remember { MutableInteractionSource() }
                 val focused by source.collectIsFocusedAsState()
                 BasicTextField(
                     value = password, onValueChange = { password = it }, singleLine = true,
-                    textStyle = TextStyle(color = stone900, fontSize = 14.sp, lineHeight = 20.sp, fontFamily = NeemaFont), cursorBrush = SolidColor(Palette.Green500),
+                    textStyle = TextStyle(color = stone900, fontSize = 12.sp, lineHeight = 18.sp, fontFamily = NeemaFont), cursorBrush = SolidColor(Palette.Green500),
                     visualTransformation = PasswordVisualTransformation(), interactionSource = source,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -459,7 +459,7 @@ internal fun SessionExpiredCard(
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            if (password.isEmpty()) Text("••••••••", color = Palette.Stone400, fontSize = 14.sp, lineHeight = 20.sp)
+                            if (password.isEmpty()) Text("••••••••", color = Palette.Stone400, fontSize = 12.sp, lineHeight = 18.sp)
                             inner()
                         }
                     },
@@ -468,7 +468,7 @@ internal fun SessionExpiredCard(
                 if (error.isNotEmpty()) {
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        error, color = Palette.Red600, fontSize = 14.sp, lineHeight = 20.sp,
+                        error, color = Palette.Red600, fontSize = 12.sp, lineHeight = 18.sp,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Palette.Red50)
                             .border(1.dp, Palette.Red100, RoundedCornerShape(8.dp))
                             .semantics { liveRegion = LiveRegionMode.Polite }
@@ -487,14 +487,14 @@ internal fun SessionExpiredCard(
                     if (loading) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = Color.White.copy(alpha = 0.75f), strokeWidth = 2.dp, trackColor = Color.White.copy(alpha = 0.25f))
                         Spacer(Modifier.width(8.dp))
-                        Text("Signing in…", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    } else Text("Continue", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Signing in…", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    } else Text("Continue", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 // space-y-4 (Tailwind v4 margin-bottom) spaces the two buttons 16dp apart too.
                 Spacer(Modifier.height(12.dp))
                 // stone-500: the web's stone-400 is 2.5:1 on white.
                 Text(
-                    "Sign out", color = stone500, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
+                    "Sign out", color = stone500, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onSignOut)
                         .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically),
                 )

@@ -51,8 +51,8 @@ fun LoadProblem(
         Icon(Icons.Outlined.CloudOff, null, tint = c.amber, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (title != null) Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-            Text(message, fontSize = 12.sp, lineHeight = 17.sp, color = c.text.copy(alpha = 0.72f))
+            if (title != null) Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(message, fontSize = 10.sp, lineHeight = 15.sp, color = c.text.copy(alpha = 0.72f))
         }
         if (onRetry != null) {
             TextButton(
@@ -60,7 +60,7 @@ fun LoadProblem(
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 modifier = Modifier.defaultMinSize(minHeight = 36.dp),
             ) {
-                Text(if (retrying) "Retrying…" else "Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.gold2)
+                Text(if (retrying) "Retrying…" else "Retry", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2)
             }
         }
     }

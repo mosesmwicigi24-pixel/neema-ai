@@ -1,9 +1,11 @@
 from uuid import UUID
+from pydantic import BaseModel, PositiveInt
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, func, delete, or_
+from sqlalchemy import select, update, func, delete, or_, null
 from app.core import money
+from app.core.config import settings
 from app.core.media_urls import sign_media_url
 from app.core.permissions import permissions_of, requires
 from app.database import get_db
@@ -272,6 +274,7 @@ async def list_conversations(
     q: str | None = None,
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
+    queue: str = "all", owner: str = "all",
 ):
     """The inbox, one page of PEOPLE at a time.
 
@@ -283,6 +286,11 @@ async def list_conversations(
     over a date range and still needs every row) and for any browser holding a
     cached older bundle. The inbox itself no longer asks for it.
     """
+    if (tab or "").lower() == "returning":
+        if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+            raise HTTPException(status_code=403, detail="Inbox and order access required")
+        if limit is None:
+            raise HTTPException(status_code=400, detail="Returning requires a paged inbox")
     if limit is None:
         return await _conversation_rows(db, mode=mode)
     if not 1 <= limit <= 200:
@@ -290,10 +298,10 @@ async def list_conversations(
 
     conditions = _inbox_conditions(
         agent_id=agent.id if agent else None,
-        tab=tab, channel=channel, mode=mode, tag=tag, q=q,
+        tab=tab, channel=channel, mode=mode, tag=tag, q=q, owner=owner, queue=queue,
     )
     keys, nxt = await _inbox_page(db, limit=limit, cursor=cursor, conditions=conditions)
-    ids = await _conversations_for_rows(db, keys)
+    ids = await _conversations_for_rows(db, keys, conditions if queue != "all" or owner != "all" else ())
     return {"items": await _conversation_rows(db, conv_ids=ids), "next_cursor": nxt}
 
 
@@ -571,6 +579,43 @@ async def mark_pacing_event(
     return {"ok": True, "id": str(ev.id), "owner_mark": ev.owner_mark, "owner_note": ev.owner_note}
 
 
+@router.get("/conversations/payment-review")
+async def inbox_payment_review(
+    request: Request, before: int | None = None, verify: bool = False,
+    db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent),
+):
+    from app.core.permissions import permissions_of
+    from app.services.inbox_payments import payment_page
+
+    if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order access required")
+    page = await payment_page(db, getattr(request.app.state, "redis", None), before, verify)
+    ids = {UUID(r["conversation_id"]) for r in page["items"]}
+    profiles = {str(c["id"]): c for c in await _conversation_rows(db, conv_ids=list(ids))}
+    visible = []
+    for row in page["items"]:
+        profile = profiles.get(row["conversation_id"])
+        if profile:
+            visible.append({**row, **{k: profile.get(k) for k in ("channel", "name", "avatar_url", "country_iso")}})
+    return {**page, "items": visible}
+
+
+class PaymentLinkRequest(BaseModel):
+    order_id: PositiveInt | None
+    previous: PositiveInt | None = None
+
+
+@router.post("/conversations/payment-review/{message_id}/link")
+async def link_payment_report(message_id: UUID, body: PaymentLinkRequest,
+                              db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent)):
+    from app.services.inbox_payments import link_claim
+    if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order management access required")
+    if not await link_claim(db, message_id, body.order_id, agent.id, body.previous):
+        raise HTTPException(status_code=409, detail="Report or order changed. Refresh and check the link.")
+    return {"ok": True}
+
+
 @router.get("/conversations/summary")
 async def conversations_summary(
     db: AsyncSession = Depends(get_db),
@@ -648,9 +693,25 @@ async def conversations_summary(
         .distinct()
     )).scalars().all()
 
+    counts = func.count(func.distinct(row_key))
+    allowed = {"view_conversations", "view_orders"} <= await permissions_of(db, agent)
+    total, needs, due, attention, held, mine, team, returning = (await db.execute(select(
+        counts,
+        counts.filter(*_inbox_conditions(agent_id=agent.id, queue="needs")),
+        counts.filter(*_inbox_conditions(agent_id=agent.id, queue="due")),
+        # A person can qualify on two different channels. Count the union by row.
+        counts.filter(*_inbox_conditions(agent_id=agent.id, queue="attention")),
+        counts.filter(*_inbox_conditions(agent_id=agent.id, owner="human")),
+        counts.filter(*_inbox_conditions(agent_id=agent.id, owner="yours")),
+        counts.filter(*_inbox_conditions(agent_id=agent.id, owner="team")),
+        counts.filter(_returning_customer()) if allowed else null(),
+    ))).one()
     return {
-        # The Unread tab counts inbox ROWS, like the chips ("5 chats → 5").
+        "returning": returning,
+        "total": int(total), "needs": int(needs), "due": int(due), "attention": int(attention),
         "unread":          int(chats_all),
+        # Keep the legacy thread counts. A linked person can have two holders.
+        "owners": {"human": int(held), "yours": int(mine), "team": int(team)},
         "human":           int(human_n),
         "yours":           int(yours_n),
         "unread_messages": {"all": sum(by_channel.values()), **by_channel},
@@ -870,10 +931,26 @@ def _unread_conv_ids():
     )
 
 
-_TABS = ("all", "unread", "read", "human", "yours")
+def _returning_customer():
+    """Match an actual Hub purchase, across linked identities, never by display name."""
+    from sqlalchemy import and_
+    from app.models.order_event import OrderEvent as o
+    from app.services.purchase_history import DEAD, PAID
+
+    purchase = (o.hub_order_id.is_not(None), func.lower(o.hub_payment_status).in_(PAID),
+                func.lower(func.coalesce(o.hub_status, "")).notin_(DEAD))
+    return or_(
+        Conversation.person_id.in_(select(o.person_id).where(*purchase, o.person_id.is_not(None))),
+        and_(Conversation.channel == "whatsapp", Conversation.wa_id != "",
+             Conversation.wa_id.in_(select(o.wa_id).where(*purchase, o.person_id.is_(None),
+                                                          o.channel == "whatsapp"))),
+    )
 
 
-def _inbox_conditions(*, agent_id, tab=None, channel=None, mode=None, tag=None, q=None) -> list:
+_TABS = ("all", "returning", "unread", "read", "human", "yours")
+
+
+def _inbox_conditions(*, agent_id, owner="all", queue="all", tab=None, channel=None, mode=None, tag=None, q=None) -> list:
     """The inbox filters, evaluated per CONVERSATION. A person's row appears
     when any of their threads qualifies — the client then shows the qualifying
     siblings, exactly as it filtered the full list before."""
@@ -886,7 +963,9 @@ def _inbox_conditions(*, agent_id, tab=None, channel=None, mode=None, tag=None, 
     tab = (tab or "all").lower()
     if tab not in _TABS:
         raise HTTPException(status_code=400, detail=f"tab must be one of {', '.join(_TABS)}")
-    if tab == "unread":
+    if tab == "returning":
+        conds.append(_returning_customer())
+    elif tab == "unread":
         conds.append(Conversation.id.in_(_unread_conv_ids()))
     elif tab == "read":
         conds.append(Conversation.id.notin_(_unread_conv_ids()))
@@ -895,6 +974,34 @@ def _inbox_conditions(*, agent_id, tab=None, channel=None, mode=None, tag=None, 
     elif tab == "yours":
         conds.append(Conversation.intercept_mode == InterceptMode.human)
         conds.append(Conversation.assigned_agent_id == agent_id)
+
+    if owner not in ("all", "human", "yours", "team", "waiting") or queue not in ("all", "needs", "due", "attention"):
+        raise HTTPException(status_code=400, detail="Unknown inbox filter")
+    if owner != "all":
+        conds.append(Conversation.intercept_mode == InterceptMode.human)
+        if owner == "yours":
+            conds.append(Conversation.assigned_agent_id == agent_id)
+        elif owner == "team":
+            conds.append(Conversation.assigned_agent_id.is_not(None))
+            conds.append(Conversation.assigned_agent_id != agent_id)
+        elif owner == "waiting":
+            conds.append(Conversation.assigned_agent_id.is_(None))
+    if queue == "attention":
+        from sqlalchemy import and_
+        # Apply the other filters to both branches, before pagination.
+        conds.append(or_(
+            and_(*_inbox_conditions(agent_id=agent_id, queue="needs")),
+            and_(*_inbox_conditions(agent_id=agent_id, queue="due")),
+        ))
+    elif queue == "needs":
+        conds.extend([Conversation.intercept_mode == InterceptMode.human,
+                      or_(Conversation.assigned_agent_id.is_(None), Conversation.assigned_agent_id == agent_id),
+                      Conversation.id.in_(_unread_conv_ids())])
+    elif queue == "due":
+        from app.models.agent_action import AgentAction
+        conds.append(Conversation.id.in_(select(AgentAction.conversation_id).where(
+            AgentAction.status.in_(("planned", "needs_approval")), AgentAction.due_at <= func.now(),
+        )))
 
     if channel and channel != "all":
         conds.append(Conversation.channel == channel)
@@ -928,7 +1035,7 @@ def _inbox_conditions(*, agent_id, tab=None, channel=None, mode=None, tag=None, 
     return conds
 
 
-async def _conversations_for_rows(db: AsyncSession, row_keys: list[str]) -> list:
+async def _conversations_for_rows(db: AsyncSession, row_keys: list[str], conditions=()) -> list:
     """Every conversation behind these inbox rows — ALL of a person's threads,
     so the client's per-person collapse is complete within the page."""
     from sqlalchemy import or_
@@ -941,7 +1048,7 @@ async def _conversations_for_rows(db: AsyncSession, row_keys: list[str]) -> list
         clauses.append(Conversation.id.in_(solos))
     if not clauses:
         return []
-    return list((await db.execute(select(Conversation.id).where(or_(*clauses)))).scalars().all())
+    return list((await db.execute(select(Conversation.id).where(or_(*clauses), *conditions))).scalars().all())
 
 
 async def _conversation_rows(
@@ -971,6 +1078,9 @@ async def _conversation_rows(
         return []
 
     conv_ids = [c.id for c in conversations]
+    due_ids = set((await db.scalars(select(Conversation.id).where(
+        Conversation.id.in_(conv_ids), *_inbox_conditions(agent_id=None, queue="due"),
+    ))).all())
     wa_ids   = [c.wa_id for c in conversations]
 
     # ── Batch-load User names / metadata ─────────────────────────────────────
@@ -990,16 +1100,13 @@ async def _conversation_rows(
         for p in p_res.scalars().all():
             person_map[p.id] = p
 
-    # ── Profile photos (Messenger/IG avatars) keyed by person ────────────────
-    # Stored on the identity's raw_profile by the DM enrichment. Meta pic URLs can
-    # expire, so the frontend falls back to the initial if the image 404s.
-    avatar_map: dict = {}
+    # One batch for the page. Never fetch third-party images in the inbox request.
+    from app.services.customer_photos import conversation_photo
+    identities_by_person: dict = {}
     if person_ids:
         id_res = await db.execute(select(Identity).where(Identity.person_id.in_(person_ids)))
         for idn in id_res.scalars().all():
-            pic = (idn.raw_profile or {}).get("profile_pic")
-            if pic and idn.person_id not in avatar_map:
-                avatar_map[idn.person_id] = pic
+            identities_by_person.setdefault(idn.person_id, []).append(idn)
 
     def _pstate(c: Conversation) -> dict:
         p = person_map.get(getattr(c, "person_id", None))
@@ -1178,7 +1285,7 @@ async def _conversation_rows(
             "created_at":           c.created_at.isoformat() if c.created_at else None,
             "updated_at":           c.updated_at.isoformat() if c.updated_at else None,
             "name":                 _name_for(c),
-            "avatar_url":           avatar_map.get(getattr(c, "person_id", None)),
+            "avatar_url":           conversation_photo(c, identities_by_person.get(c.person_id, ())),
             "country_iso":          country_map[str(c.id)][0],
             "flag_url":             country_map[str(c.id)][1],
             "channel":              getattr(c, "channel", "whatsapp") or "whatsapp",
@@ -1186,6 +1293,7 @@ async def _conversation_rows(
             "orders_count":         max(person_orders.get(getattr(c, "person_id", None), 0),
                                         wa_orders.get(c.wa_id, 0) if c.wa_id else 0),
             "lead_stage":           _stage_for(c),
+            "follow_up_due":        c.id in due_ids,
             "tags":                 (user_map[c.wa_id].state or {}).get("tags", []) if c.wa_id in user_map else [],
             "handover_request":     handover_map.get(str(c.id)),
             # Stage 3: what they last said about buying, and their language.
@@ -1417,7 +1525,7 @@ async def _call_thread_items(db: AsyncSession, conv_id: str) -> list[dict]:
     wa = conv.external_id if conv.channel == "whatsapp" else None
     conds = []
     if wa:
-        conds.append(Call.wa_id == wa)
+        conds.append(call_log.whatsapp_call_matches(wa))
     if conv.channel == "messenger" and conv.external_id:
         conds.append((Call.channel == "messenger") & (Call.external_id == conv.external_id))
     if getattr(conv, "person_id", None):
@@ -1462,6 +1570,47 @@ def _call_label(r: dict) -> str:
     }.get(r.get("status") or "", "Call")
 
 
+async def _hub_customer_order_events(customer_ids: list[int], shown: set) -> list[dict]:
+    """Activity entries for the hub's orders of these verified customers, less
+    the hub order ids already `shown`. The hub being down, slow or odd leaves
+    the list short, never the ledger broken."""
+    from datetime import datetime
+    from app.core import hub_client
+    seen = {str(x) for x in shown}
+    out: list[dict] = []
+    for cid in customer_ids:
+        try:
+            rows = await hub_client.fetch_customer_orders(cid)
+        except Exception:
+            rows = None
+        for o in rows or []:
+            try:
+                oid = int(o.get("hub_order_id"))
+                if int(o.get("customer_id")) != int(cid) or str(oid) in seen:
+                    continue
+                seen.add(str(oid))
+                try:
+                    at = datetime.fromisoformat(str(o.get("created_at"))).isoformat()
+                except ValueError:
+                    at = None
+                n_items = len(o.get("items") or [])
+                total = o.get("total") if o.get("total") is not None else o.get("subtotal")
+                amount = (f" — {o.get('currency_code') or ''} {money.num(total)}".rstrip()
+                          if total is not None else "")
+                out.append({
+                    "id": f"hub-ord-{oid}", "kind": "order",
+                    "label": f"Order {o.get('status') or 'recorded'}"
+                             + (f" · {o['payment_status']}" if o.get("payment_status") else ""),
+                    "detail": f"{n_items} item{'s' if n_items != 1 else ''}{amount}",
+                    "at": at,
+                    "hub_order_id": oid,
+                    "hub_order_number": o.get("order_number"),
+                })
+            except Exception:
+                continue           # one odd row never costs the others
+    return out[:20]
+
+
 @router.get("/conversations/{conv_id}/activity")
 async def get_conversation_activity(
     conv_id: str,
@@ -1478,6 +1627,11 @@ async def get_conversation_activity(
     from app.models.agent_action import AgentAction
     from app.models.deal import Deal
     from app.models.order_event import OrderEvent
+
+    perms = await permissions_of(db, agent)
+    if "view_conversations" not in perms:
+        raise HTTPException(status_code=403, detail="Inbox access required")
+    show_orders = "view_orders" in perms
 
     conv = (await db.execute(
         select(Conversation).where(Conversation.id == conv_id))).scalar_one_or_none()
@@ -1496,6 +1650,23 @@ async def get_conversation_activity(
         conv_ids = list({*conv_ids, *[r[0] for r in sib.all()]})
 
     events: list[dict] = []
+    website_events: list[dict] = []
+    hub_customers: list[int] = []      # verified against the hub, newest enquiry first
+    if settings.web_handoff_enabled and conv.channel == "whatsapp" and wa_id and wa_id.isascii() and wa_id.isdigit():
+        from app.services.web_handoff import linked_enquiries
+        for enquiry in await linked_enquiries(db, wa_id):
+            website_events.append({
+                "id": f"web-handoff-{enquiry.id}", "kind": "website_handoff",
+                "label": "Website enquiry linked",
+                "detail": enquiry.reference,
+                **({"hub_customer_id": enquiry.hub_customer_id}
+                   if show_orders and enquiry.hub_customer_id else {}),
+                "at": enquiry.verified_at.isoformat(),
+                "source_conversation_id": str(enquiry.source_id),
+            })
+            if show_orders and enquiry.hub_customer_id \
+                    and enquiry.hub_customer_id not in hub_customers:
+                hub_customers.append(enquiry.hub_customer_id)
 
     # ── Pickups / escalations / releases ──────────────────────────────────────
     ACTION_LABEL = {
@@ -1527,6 +1698,7 @@ async def get_conversation_activity(
         events.append({
             "id": f"icpt-{e.id}", "kind": e.action.value, "label": label,
             "detail": e.note, "at": e.created_at.isoformat() if e.created_at else None,
+            "source_conversation_id": str(e.conversation_id),
         })
 
     # ── Check-ins Neema planned / sent (the initiative engine) ────────────────
@@ -1545,6 +1717,7 @@ async def get_conversation_activity(
                      + (f" — {a.kind.replace('_', ' ')}" if a.kind and a.kind != "follow_up" else ""),
             "detail": (a.reason or "") + (f" (due {due} UTC)" if due and a.status == "planned" else ""),
             "at": (a.updated_at or a.created_at).isoformat() if (a.updated_at or a.created_at) else None,
+            "source_conversation_id": str(a.conversation_id) if a.conversation_id else None,
         })
 
     # ── Deals ─────────────────────────────────────────────────────────────────
@@ -1556,11 +1729,13 @@ async def get_conversation_activity(
              ).scalars().all()
     for d in deals:
         nxt = d.next_action or {}
+        source = str(d.conversation_id) if d.conversation_id in conv_ids else None
         events.append({
             "id": f"deal-{d.id}", "kind": "deal",
             "label": f"Deal {d.status}" + (f" — {d.title}" if d.title else ""),
             "detail": (f"stage {d.stage}" if d.stage else None),
             "at": d.created_at.isoformat() if d.created_at else None,
+            "source_conversation_id": source,
         })
         if isinstance(nxt, dict) and nxt.get("note"):
             kind_label = ("Customer promised" if nxt.get("kind") == "customer_promise"
@@ -1571,10 +1746,11 @@ async def get_conversation_activity(
                 "detail": nxt.get("note"),
                 "at": (d.updated_at or d.created_at).isoformat()
                       if (d.updated_at or d.created_at) else None,
+                "source_conversation_id": source,
             })
 
     # ── Orders ────────────────────────────────────────────────────────────────
-    if person_id or wa_id:
+    if show_orders and (person_id or wa_id):
         o_q = select(OrderEvent)
         o_q = o_q.where((OrderEvent.person_id == person_id) if person_id
                         else (OrderEvent.wa_id == wa_id))
@@ -1589,7 +1765,19 @@ async def get_conversation_activity(
                 "detail": f"{n_items} item{'s' if n_items != 1 else ''} — "
                           f"{o.currency} {money.num(o.subtotal or 0)}",
                 "at": o.created_at.isoformat() if o.created_at else None,
+                **({"hub_order_id": o.hub_order_id, "hub_order_number": o.hub_order_number}
+                   if o.hub_order_id else {}),
             })
+
+    # ── Orders the hub holds for the customer an enquiry was verified as ──────
+    # An order placed in the hub (the shop, the website) has no local event, so
+    # the journey showed the enquiry and not the order that followed it. Each
+    # is its own entry beside the enquiry, once per hub order id; the hub
+    # decides what the colleague may open when they follow the link.
+    if show_orders and hub_customers:
+        events.extend(await _hub_customer_order_events(
+            hub_customers[:3],
+            {e["hub_order_id"] for e in events if e.get("hub_order_id")}))
 
     # ── The agent's own steps — every tool call of every turn ─────────────────
     # (owner's rule, 2026-08-19: the log must capture every activity of the
@@ -1611,6 +1799,8 @@ async def get_conversation_activity(
                 "label": t.summary,
                 "detail": t.detail,
                 "at": t.created_at.isoformat() if t.created_at else None,
+                "source_conversation_id": str(t.conversation_id) if t.conversation_id else None,
+                "actor": "neema",
             })
     except Exception:
         pass          # a missing table (pre-migration box) must not break the ledger
@@ -1635,11 +1825,17 @@ async def get_conversation_activity(
                 "at": c.started_at.isoformat() if c.started_at else None,
             })
 
-    events.sort(key=lambda x: x["at"] or "", reverse=True)
     # Two levels (customer / technical), the repeated technical steps folded,
     # an optional filter — services/timeline (directive of 2026-11-09, §5).
     from app.services import timeline as _tl
-    return _tl.annotate(events[:120], level=level, fold=fold) | {"events_cut": 120}
+    # Filter before folding. Otherwise a repeated tool can leak prices through
+    # details[], and simply hiding order rows leaves totals in free-text notes.
+    if not show_orders:
+        events = _tl.restricted_events(events)
+    # This event is assembled from the enquiry UUID and reference only.
+    events.extend(website_events)
+    events.sort(key=lambda x: x["at"] or "", reverse=True)
+    return _tl.annotate(events[:120], level=level, fold=fold) | {"events_cut": 120, "orders_visible": show_orders}
 
 
 @router.get("/conversations/{conv_id}/latest-draft")
@@ -2805,6 +3001,8 @@ async def list_orders(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
+    if "view_orders" not in await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order access required")
     from app.models.order_event import OrderEvent
     q = select(OrderEvent).order_by(OrderEvent.created_at.desc())
     if status:
@@ -2821,6 +3019,8 @@ async def get_order(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
+    if "view_orders" not in await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order access required")
     from app.models.order_event import OrderEvent
     result = await db.execute(
         select(OrderEvent).where(OrderEvent.id == order_id)
@@ -2838,6 +3038,8 @@ async def update_order(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
+    if "view_orders" not in await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order access required")
     from app.models.order_event import OrderEvent
     result = await db.execute(
         select(OrderEvent).where(OrderEvent.id == order_id)
@@ -3584,7 +3786,8 @@ async def calls_permission(
     if not wa_id:
         raise HTTPException(status_code=422, detail="wa_id is required")
     # Digits only: the number keys a redis entry.
-    wa = _digits(wa_id)
+    from app.core.whatsapp_recipient import account_id
+    wa = account_id(wa_id) or _digits(wa_id)
     out = await call_log.permission(_redis(request), wa)
     try:
         async with AsyncSessionLocal() as db:
@@ -4057,19 +4260,21 @@ async def calls_request_permission(
     from app.services import wa_calling, call_log
     from app.models.message import Message, MsgDirection
     to = str((body or {}).get("to") or "").lstrip("+").strip()
-    if not is_plausible_phone(to):
-        raise HTTPException(status_code=400, detail="A valid phone number is required.")
+    from app.core.whatsapp_recipient import account_id
+    if not account_id(to) and not is_plausible_phone(to):
+        raise HTTPException(status_code=400, detail="A valid WhatsApp recipient is required.")
     redis = _redis(request)
 
     full = str((body or {}).get("name") or "").strip() or None
     if not full:
         try:
             full = (await db.execute(
-                select(Message.name).where(Message.wa_id == to, Message.direction == MsgDirection.inbound,
-                                           Message.name.isnot(None))
+                select(Message.name).where(Message.channel == "whatsapp",
+                                           or_(Message.wa_id == to, Message.external_id == to),
+                                           Message.direction == MsgDirection.inbound, Message.name.isnot(None))
                 .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
             full = full or (await db.execute(
-                select(Call.caller_name).where(Call.wa_id == to, Call.caller_name.isnot(None))
+                select(Call.caller_name).where(call_log.whatsapp_call_matches(to), Call.caller_name.isnot(None))
                 .order_by(Call.started_at.desc()).limit(1))).scalar_one_or_none()
         except Exception:
             await db.rollback()
@@ -4266,8 +4471,9 @@ async def calls_connect(
     to = str((body or {}).get("to") or "").lstrip("+").strip()
     sdp = (body or {}).get("sdp")
     name = str((body or {}).get("name") or "").strip() or None
-    if not is_plausible_phone(to):
-        raise HTTPException(status_code=400, detail="A valid phone number is required.")
+    from app.core.whatsapp_recipient import account_id
+    if not account_id(to) and not is_plausible_phone(to):
+        raise HTTPException(status_code=400, detail="A valid WhatsApp recipient is required.")
     if not sdp:
         raise HTTPException(status_code=400, detail="sdp offer is required")
     from app.services import wa_calling
@@ -4297,13 +4503,22 @@ async def calls_connect(
     await _redis_set(redis, f"wa:call:answered:{call_id}", f"{agent.id}|{agent.name or ''}", 3600)
     pid = None
     try:
-        from app.services.identity import resolve_person_id_for_wa_id
-        pid = await resolve_person_id_for_wa_id(db, to, source="whatsapp_call")
+        if account_id(to):
+            from app.services.identity import resolve_or_create_person
+            identity = await resolve_or_create_person(db, "whatsapp", to, display_name=name,
+                                                       source="whatsapp_call", confidence="deterministic")
+            pid = identity.person_id
+        else:
+            from app.services.identity import resolve_person_id_for_wa_id
+            pid = await resolve_person_id_for_wa_id(db, to, source="whatsapp_call")
         await db.commit()
     except Exception:
         await db.rollback()
     # A webhook carrying our opaque data may already have written the row.
-    await call_log.upsert_outbound(call_id, to, agent_id=agent.id, name=name, person_id=pid)
+    if account_id(to):
+        await call_log.upsert_outbound(call_id, None, agent_id=agent.id, name=name, person_id=pid, external_id=to)
+    else:
+        await call_log.upsert_outbound(call_id, to, agent_id=agent.id, name=name, person_id=pid)
     # The customer's answer (or Meta's terminate) may have beaten this row.
     await call_log.apply_early(redis, call_id)
     await call_log.publish_update(redis, call_id)
@@ -4329,7 +4544,8 @@ async def list_calls(
     await call_log.sweep_stale(db, _redis(request))
     q = select(Call)
     if wa_id:
-        q = q.where(Call.wa_id == "".join(ch for ch in wa_id if ch.isdigit()))
+        from app.core.whatsapp_recipient import account_id
+        q = q.where(call_log.whatsapp_call_matches(account_id(wa_id) or _digits(wa_id)))
     if psid:
         q = q.where(Call.channel == MESSENGER, Call.external_id == _psid(psid))
     if channel:
@@ -4362,6 +4578,30 @@ async def get_call(
     if r is None:
         raise HTTPException(status_code=404, detail="Call not found")
     return r
+
+
+@router.post("/calls/{call_id}/conversation")
+async def open_whatsapp_call_conversation(
+    call_id: str,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    """Open a WhatsApp account's inbox thread from the verified call recipient."""
+    from app.core.permissions import require_permission
+    from app.core.whatsapp_recipient import account_id
+    from app.services.channel import get_or_create_conversation
+    from app.services.identity import resolve_or_create_person
+
+    await require_permission(db, agent, "view_conversations", "Inbox access required")
+    call = (await db.execute(select(Call).where(Call.call_id == call_id))).scalar_one_or_none()
+    recipient = account_id(call.external_id) if call and call.channel == "whatsapp" and not call.wa_id else None
+    if recipient is None:
+        raise HTTPException(status_code=404, detail="No verified WhatsApp account on this call.")
+    identity = await resolve_or_create_person(db, "whatsapp", recipient, display_name=call.caller_name,
+                                               source="whatsapp_call", confidence="deterministic")
+    conv = await get_or_create_conversation(db, "whatsapp", recipient, person_id=identity.person_id)
+    await db.commit()
+    return {"conversation_id": str(conv.id)}
 
 
 async def _refuse_if_colleagues_call(request: Request, call_id: str, agent: Agent,
@@ -4443,8 +4683,16 @@ async def calls_diagnostics_report(call_id: str, request: Request, body: dict | 
     """A device reports what it saw when a call's audio failed to connect
     (services/call_diagnostics). Stored as a short fixed record; never a
     reason to fail the caller's flow."""
-    from app.services import call_diagnostics
-    row = await call_diagnostics.record(_redis(request), call_id, agent, body)
+    from app.services import call_diagnostics, call_log
+    redis = _redis(request)
+    row = await call_diagnostics.record(redis, call_id, agent, body)
+    if (body or {}).get("audio_setup_failed") is True and row["stage"] in (
+        "connect_guard", "ice_failed", "ended_before_audio",
+    ):
+        info = await call_log.mark_audio_failed(call_id, agent.id, after_provider_end=True)
+        if info is not None:
+            info.pop("wa_id", None)
+            await call_log.publish(redis, {"type": "call_ended", **info})
     return {"ok": True, "reading": row["reading"]}
 
 
@@ -4515,7 +4763,7 @@ async def calls_terminate(
     elif status == "answered" and reason == "failed":
         # Answered, but the audio never formed (the device's 20 s guard): that
         # is a failed call, not a completed one — it stays a follow-up.
-        info = await call_log.mark_audio_failed(call_id)
+        info = await call_log.mark_audio_failed(call_id, agent.id)
     elif status == "answered":
         info = await call_log.mark_ended(call_id)
     if info is not None:

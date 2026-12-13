@@ -5,14 +5,20 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { timeAgo } from "@/lib/utils";
 
-export interface AppNotification {
-    id: string;
-    type: "intercept" | "new_message" | "order" | "transfer" | "system";
-    title: string;
-    body: string;
-    at: string;
-    read: boolean;
-    convId?: string;
+import type { AlertTray } from "@/hooks/useAlertTray";
+import type { StaffAlert as AppNotification } from "@/lib/alertTray";
+
+export function AlertSound({tray}: {tray: AlertTray}) {
+    return <label className="flex flex-wrap items-center justify-between gap-2 text-xs py-2">
+        <span>Alert sound <span className="opacity-75">(except calls)</span></span>
+        <select className="rounded-lg border bg-transparent px-2 py-2" aria-label="Alert sound"
+            value={tray.until > 0 ? "timed" : String(tray.until)} onChange={e=>tray.mute(Number(e.target.value))}>
+            <option value="0">On</option>
+            {tray.until > 0 && <option value="timed" disabled>Muted until {new Date(tray.until).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</option>}
+            <option value="1">Mute for 1 hour</option><option value="8">Mute for 8 hours</option>
+            <option value="-1">Mute until enabled</option>
+        </select>
+    </label>;
 }
 
 const META: Record<AppNotification["type"], { emoji: string; bg: string; color: string }> = {
@@ -23,37 +29,19 @@ const META: Record<AppNotification["type"], { emoji: string; bg: string; color: 
     system:      { emoji: "ℹ️", bg: "#f8fafc", color: "#64748b" },
 };
 
-const KEY = "neema_notifs_v3";
-
-const load = (): AppNotification[] => {
-    try {
-        return JSON.parse(localStorage.getItem(KEY) || "[]");
-    } catch {
-        return [];
-    }
-};
-
-const save = (n: AppNotification[]) => {
-    try {
-        localStorage.setItem(KEY, JSON.stringify(n.slice(0, 60)));
-    } catch {}
-};
-
 interface NotificationsProps {
+    tray: AlertTray;
     onNavigate?: (id: string) => void;
     /** Collapsed sidebar — render as icon-only with no label */
     compact?: boolean;
 }
 
-export function Notifications({ onNavigate, compact = false }: NotificationsProps) {
+export function Notifications({ tray, onNavigate, compact = false }: NotificationsProps) {
     const [open, setOpen]   = useState(false);
-    const [notifs, setNotifs] = useState<AppNotification[]>(load);
+    const notifs = tray.items;
     const [pos, setPos]     = useState({ top: 0, left: 0, width: 0 });
     const btnRef   = useRef<HTMLButtonElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
-
-    // Persist to localStorage whenever list changes
-    useEffect(() => { save(notifs); }, [notifs]);
 
     // Position popup relative to the bell button
     const toggle = useCallback(() => {
@@ -84,21 +72,10 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
         return () => document.removeEventListener("mousedown", h);
     }, [open]);
 
-    // Listen for custom notification events (fired by pushNotification / websocket bridge)
-    useEffect(() => {
-        const h = (e: Event) => {
-            const n = (e as CustomEvent<AppNotification>).detail;
-            setNotifs((p) => (p.find((x) => x.id === n.id) ? p : [n, ...p]));
-        };
-        window.addEventListener("neema:notification", h);
-        return () => window.removeEventListener("neema:notification", h);
-    }, []);
-
-    const unread = notifs.filter((n) => !n.read).length;
-
-    const markRead    = (id: string) => setNotifs((p) => p.map((n) => n.id === id ? { ...n, read: true } : n));
-    const markAllRead = () => setNotifs((p) => p.map((n) => ({ ...n, read: true })));
-    const dismiss     = (id: string) => setNotifs((p) => p.filter((n) => n.id !== id));
+    const unread = tray.unread;
+    const markRead = (id:string) => tray.update("read",id);
+    const markAllRead = () => tray.update("read");
+    const dismiss = (id:string) => tray.update("dismiss",id);
 
     const handleClick = (n: AppNotification) => {
         markRead(n.id);
@@ -151,7 +128,7 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                 {unread > 0 && (
                     <span
                         className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-0.5 rounded-full flex items-center justify-center text-white font-bold border-2 border-white"
-                        style={{ fontSize: 9, backgroundColor: "#ef4444" }}
+                        style={{ fontSize: 8, backgroundColor: "#ef4444" }}
                     >
                         {unread > 9 ? "9+" : unread}
                     </span>
@@ -194,7 +171,7 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                             </span>
                             {unread > 0 && (
                                 <span
-                                    className="text-[10px] font-bold text-white px-1.5 py-0.5 rounded-full"
+                                    className="text-[8px] font-bold text-white px-1.5 py-0.5 rounded-full"
                                     style={{ backgroundColor: "#ef4444" }}
                                 >
                                     {unread}
@@ -204,7 +181,7 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                         {unread > 0 && (
                             <button
                                 onClick={markAllRead}
-                                className="text-[10px] font-semibold transition-colors"
+                                className="text-[8px] font-semibold transition-colors"
                                 style={{ color: "#589b31" }}
                                 onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = "#427425"; }}
                                 onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = "#589b31"; }}
@@ -214,6 +191,7 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                         )}
                     </div>
 
+                    <div className="px-4 text-gray-800"><AlertSound tray={tray}/></div>
                     {/* List */}
                     <div style={{ maxHeight: 360, overflowY: "auto", scrollbarWidth: "none" }}>
                         {notifs.length === 0 ? (
@@ -233,7 +211,7 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                             </div>
                         ) : (
                             notifs.map((n) => {
-                                const m = META[n.type];
+                                const m = META[n.type] ?? META.system;
                                 return (
                                     <div
                                         key={n.id}
@@ -268,14 +246,14 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                                                     {n.title}
                                                 </span>
                                                 <span
-                                                    className="text-[10px] flex-shrink-0 mt-0.5"
+                                                    className="text-[8px] flex-shrink-0 mt-0.5"
                                                     style={{ color: "#b5c9a8" }}
                                                 >
                                                     {timeAgo(n.at)}
                                                 </span>
                                             </div>
                                             <p
-                                                className="text-[11px] mt-0.5 leading-relaxed line-clamp-2"
+                                                className="text-[9px] mt-0.5 leading-relaxed line-clamp-2"
                                                 style={{ color: "#8a9e80" }}
                                             >
                                                 {n.body}
@@ -288,7 +266,7 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                                                 e.stopPropagation();
                                                 dismiss(n.id);
                                             }}
-                                            className="text-[11px] flex-shrink-0 mt-0.5 transition-colors"
+                                            className="text-[9px] flex-shrink-0 mt-0.5 transition-colors"
                                             style={{ color: "#dde4d6" }}
                                             onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = "#ef4444"; }}
                                             onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = "#dde4d6"; }}
@@ -307,12 +285,12 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                             className="px-4 py-2.5 flex justify-between items-center"
                             style={{ borderTop: "1px solid #edf0ea" }}
                         >
-                            <span className="text-[10px]" style={{ color: "#b5c9a8" }}>
+                            <span className="text-[8px]" style={{ color: "#b5c9a8" }}>
                                 {notifs.length} notification{notifs.length !== 1 ? "s" : ""}
                             </span>
                             <button
-                                onClick={() => setNotifs([])}
-                                className="text-[10px] transition-colors"
+                                onClick={() => tray.update("clear")}
+                                className="text-[8px] transition-colors"
                                 style={{ color: "#b5c9a8" }}
                                 onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = "#ef4444"; }}
                                 onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = "#b5c9a8"; }}
@@ -324,21 +302,5 @@ export function Notifications({ onNavigate, compact = false }: NotificationsProp
                 </div>
             )}
         </>
-    );
-}
-
-// ── Push a notification into the bell from anywhere in the app ────────────────
-export function pushNotification(
-    notif: Omit<AppNotification, "id" | "read" | "at">,
-) {
-    window.dispatchEvent(
-        new CustomEvent("neema:notification", {
-            detail: {
-                ...notif,
-                id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                read: false,
-                at: new Date().toISOString(),
-            } as AppNotification,
-        }),
     );
 }

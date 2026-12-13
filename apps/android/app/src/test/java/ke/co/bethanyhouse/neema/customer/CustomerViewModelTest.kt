@@ -127,7 +127,8 @@ class CustomerViewModelTest {
         assertEquals("Fr. Peter Kamau", p.name)
         assertEquals(CustomerFixtures.PETER, p.waId)
         assertEquals(CustomerFixtures.PETER, p.phone)
-        assertEquals("new", p.leadStage)
+        // The thread row's stage, never a reset to New (#407: `conversation.lead_stage || "new"`).
+        assertEquals("proposal", p.leadStage)
         assertEquals(0.0, p.leadScore, 0.0)
         assertEquals(1, p.channels.size)
         assertEquals("whatsapp", p.channels[0].channel)

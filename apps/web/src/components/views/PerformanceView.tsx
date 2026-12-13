@@ -92,20 +92,20 @@ const TREND_ARROW: Record<NonNullable<ApiPerformanceMetric["trend"]>, string> = 
 function StatusChip({ status }: { status: ApiPerformanceMetric["status"] }) {
     if (status === "measured") {
         return (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[#f0f9ec] text-[#427425] border border-[#b5da8b]">
+            <span className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider bg-[#f0f9ec] text-[#427425] border border-[#b5da8b]">
                 Measured
             </span>
         );
     }
     if (status === "partial") {
         return (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
+            <span className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
                 Partial
             </span>
         );
     }
     return (
-        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-stone-100 text-stone-500 border border-stone-200">
+        <span className="px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider bg-stone-100 text-stone-500 border border-stone-200">
             Not measured
         </span>
     );
@@ -131,7 +131,7 @@ function MetricCard({ metric }: { metric: ApiPerformanceMetric }) {
                         Not yet measured
                     </div>
                     {instrumentation && (
-                        <div className="text-[11px] text-[#78716c] leading-snug">
+                        <div className="text-[9px] text-[#78716c] leading-snug">
                             <span className="font-semibold text-stone-600">What it needs: </span>{instrumentation}
                         </div>
                     )}
@@ -143,7 +143,7 @@ function MetricCard({ metric }: { metric: ApiPerformanceMetric }) {
                             {fmtValue(value, unit)}
                         </div>
                         {previous !== null && previous !== undefined && (
-                            <div className={`text-[11px] font-semibold tabular-nums ${
+                            <div className={`text-[9px] font-semibold tabular-nums ${
                                 trend === "up" ? "text-[#427425]" : trend === "down" ? "text-red-600" : "text-[#78716c]"
                             }`} title="vs previous window">
                                 {trend ? TREND_ARROW[trend] : ""} {fmtValue(previous, unit)}
@@ -152,25 +152,25 @@ function MetricCard({ metric }: { metric: ApiPerformanceMetric }) {
                         )}
                     </div>
                     {(n !== null && n !== undefined) || ci ? (
-                        <div className="text-[11px] text-[#699a32] tabular-nums">
+                        <div className="text-[9px] text-[#699a32] tabular-nums">
                             {n !== null && n !== undefined && <span>n = {fmtNum(n, 0)}</span>}
                             {n !== null && n !== undefined && ci && <span> · </span>}
                             {ci && <span>95% CI {ci}</span>}
                         </div>
                     ) : null}
                     {status === "partial" && caveat && (
-                        <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-100 rounded-md px-2 py-1 leading-snug">
+                        <div className="text-[9px] text-amber-800 bg-amber-50 border border-amber-100 rounded-md px-2 py-1 leading-snug">
                             {caveat}
                         </div>
                     )}
                     {status === "measured" && caveat && (
-                        <div className="text-[11px] text-[#78716c] leading-snug">{caveat}</div>
+                        <div className="text-[9px] text-[#78716c] leading-snug">{caveat}</div>
                     )}
                 </>
             )}
 
             {basis && (
-                <div className="text-[10px] text-[#9ccd65] leading-snug break-words mt-auto">
+                <div className="text-[8px] text-[#9ccd65] leading-snug break-words mt-auto">
                     Basis: {basis}
                 </div>
             )}
@@ -209,12 +209,12 @@ function EvalHistory({ history }: { history: ApiEvalRun[] }) {
                     <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">
                         Case-set runs · {history.length} {history.length === 1 ? "run" : "runs"}
                     </span>
-                    <p className="text-[11px] text-[#78716c] mt-0.5">
+                    <p className="text-[9px] text-[#78716c] mt-0.5">
                         Baseline is the first run, current is the last. Each proportion is passed ÷ cases with a 95% interval.
                     </p>
                 </div>
                 {delta !== null && (
-                    <div className="flex items-center gap-2 text-[11px] font-semibold tabular-nums">
+                    <div className="flex items-center gap-2 text-[9px] font-semibold tabular-nums">
                         <Sparkline values={turnsP} />
                         <span className={delta > 0 ? "text-[#427425]" : delta < 0 ? "text-red-600" : "text-[#78716c]"}>
                             {delta > 0 ? "↑" : delta < 0 ? "↓" : "→"} turns {(first * 100).toFixed(1)}% → {(last * 100).toFixed(1)}%
@@ -230,7 +230,7 @@ function EvalHistory({ history }: { history: ApiEvalRun[] }) {
                         <thead>
                             <tr className="border-b border-[#e6f3d8]">
                                 {["Date", "Git", "Cases", "Turns p (95% CI)", "Critical p", "Language p", "Figures p"].map((c) => (
-                                    <th key={c} className="text-left py-2.5 px-3 text-[10px] font-bold text-[#9ccd65] uppercase tracking-wider whitespace-nowrap">
+                                    <th key={c} className="text-left py-2.5 px-3 text-[8px] font-bold text-[#9ccd65] uppercase tracking-wider whitespace-nowrap">
                                         {c}
                                     </th>
                                 ))}
@@ -240,7 +240,7 @@ function EvalHistory({ history }: { history: ApiEvalRun[] }) {
                             {history.map((r, i) => (
                                 <tr key={`${r.at}-${r.git}-${i}`} className="border-b border-[#f3f9ec] hover:bg-[#f3f9ec] transition-colors">
                                     <td className="py-2.5 px-3 text-[#16270c] whitespace-nowrap">{shortDate(r.at)}</td>
-                                    <td className="py-2.5 px-3 text-[#16270c] whitespace-nowrap font-mono text-[11px]" title={r.git}>
+                                    <td className="py-2.5 px-3 text-[#16270c] whitespace-nowrap font-mono text-[9px]" title={r.git}>
                                         {(r.git || "—").slice(0, 7)}
                                     </td>
                                     <td className="py-2.5 px-3 text-[#16270c] whitespace-nowrap tabular-nums">{r.cases ?? "—"}</td>
@@ -371,7 +371,7 @@ export function PerformanceView({ isMobile }: PerformanceViewProps) {
                             </section>
                         );
                     })}
-                    <p className="text-[10px] text-[#9ccd65]">
+                    <p className="text-[8px] text-[#9ccd65]">
                         Window {shortDate(data.since)} – {shortDate(data.until)} ({data.window_days} days).
                     </p>
                 </div>

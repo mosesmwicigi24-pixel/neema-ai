@@ -150,11 +150,11 @@ struct OrdersBody: View {
     private func header(stats: OrderStats, total: Int, unknown: Bool) -> some View {
         let pending = stats.counts["pending"] ?? 0
         let title = VStack(alignment: .leading, spacing: 2) {
-            Text("Orders").font(NeemaFont.manrope(20, .bold)).tracking(-0.5).foregroundColor(c.text)
+            Text("Orders").font(NeemaFont.manrope(18, .bold)).tracking(-0.5).foregroundColor(c.text)
             // One run of text: "· 12 pending" wraps as a phrase, never letter by letter.
             (Text(unknown ? (ui.loadError != nil ? "Not loaded" : "Loading…") : "\(total) total")
                 + Text(pending > 0 ? "  · \(pending) pending" : "").foregroundColor(c.amber).fontWeight(.medium))
-                .font(NeemaFont.manrope(14)).foregroundColor(c.textDim).monospacedDigit()
+                .font(NeemaFont.manrope(12)).foregroundColor(c.textDim).monospacedDigit()
         }
         let amount = unknown ? "—" : OrderUi.money(stats.revenue)
         return ViewThatFits(in: .horizontal) {
@@ -194,7 +194,7 @@ struct OrdersBody: View {
             CompactSearchField(value: Binding(get: { ui.search }, set: { vm.setSearch($0) }), placeholder: "Search by name or phone…")
             if ui.filter != "all" {
                 Button { vm.setFilter("all") } label: {
-                    Text("\(OrderUi.STATUS_META[ui.filter]?.label ?? ui.filter) ✕").font(NeemaFont.manrope(12, .semibold))
+                    Text("\(OrderUi.STATUS_META[ui.filter]?.label ?? ui.filter) ✕").font(NeemaFont.manrope(10, .semibold))
                         .foregroundColor(c.isDark ? c.bg : .white)
                         .padding(.horizontal, 12).frame(minHeight: 36)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(c.gold2))
@@ -207,8 +207,8 @@ struct OrdersBody: View {
 
     private var emptyCard: some View {
         VStack(spacing: 12) {
-            Text("📦").font(.system(size: 30))
-            Text("No orders found").font(NeemaFont.manrope(14)).foregroundColor(c.textDim)
+            Text("📦").font(.system(size: 28))
+            Text("No orders found").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 64)
@@ -303,9 +303,9 @@ struct RevenueCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(c.bg4))
     }
 
-    private var label: some View { Text("Total Revenue").font(NeemaFont.manrope(12, .medium)).foregroundColor(c.textDim) }
+    private var label: some View { Text("Total Revenue").font(NeemaFont.manrope(10, .medium)).foregroundColor(c.textDim) }
     private var figure: some View {
-        Text(amount.unbroken).font(NeemaFont.manrope(16, .bold)).foregroundColor(c.gold2).monospacedDigit().multilineTextAlignment(.trailing)
+        Text(amount.unbroken).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.gold2).monospacedDigit().multilineTextAlignment(.trailing)
     }
 }
 
@@ -325,11 +325,11 @@ struct StatusCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Circle().fill(look.dot).frame(width: 8, height: 8)
-                    Text(meta.label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(look.text(c.isDark)).lineLimit(1)
+                    Text(meta.label).font(NeemaFont.manrope(10, .semibold)).foregroundColor(look.text(c.isDark)).lineLimit(1)
                 }
-                Text(known ? String(count) : "—").font(NeemaFont.manrope(20, .bold)).foregroundColor(c.text).monospacedDigit().padding(.top, 8)
+                Text(known ? String(count) : "—").font(NeemaFont.manrope(18, .bold)).foregroundColor(c.text).monospacedDigit().padding(.top, 8)
                 if revenue > 0 {
-                    Text(OrderUi.money(revenue).unbroken).font(NeemaFont.manrope(12)).foregroundColor(c.textDim).monospacedDigit().padding(.top, 2)
+                    Text(OrderUi.money(revenue).unbroken).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).monospacedDigit().padding(.top, 2)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -356,14 +356,14 @@ struct CompactSearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundColor(c.isDark ? c.muted : Palette.stone300)
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundColor(c.isDark ? c.muted : Palette.stone300)
             TextField(placeholder, text: $value)
                 .font(NeemaFont.manrope(fontSize)).foregroundColor(c.text)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.search)
             if !value.isEmpty {
                 Button { value = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundColor(c.muted)
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundColor(c.muted)
                 }
                 .accessibilityLabel("Clear search")
             }
@@ -413,9 +413,9 @@ struct OrderChannelPill: View {
             if ch == "whatsapp" || ch == "messenger" {
                 ChannelGlyph(channel: ch, size: 10, waTint: .white)
             } else if let g = glyph {
-                Text(g).font(NeemaFont.fixed(9, .bold)).foregroundColor(.white)
+                Text(g).font(NeemaFont.fixed(8, .bold)).foregroundColor(.white)
             }
-            Text(ch.prefix(1).uppercased() + ch.dropFirst()).font(NeemaFont.manrope(10, .medium)).foregroundColor(.white).lineLimit(1)
+            Text(ch.prefix(1).uppercased() + ch.dropFirst()).font(NeemaFont.manrope(8, .medium)).foregroundColor(.white).lineLimit(1)
         }
         .padding(.horizontal, 6).padding(.vertical, 2)
         .background(Capsule().fill(bg))
@@ -440,7 +440,7 @@ struct PagerView: View {
     var body: some View {
         let window = OrderUi.pageWindow(page: page, totalPages: totalPages)
         let showing = Text("Showing \((page - 1) * pageSize + 1)–\(min(page * pageSize, total)) of \(total)")
-            .font(NeemaFont.manrope(12)).foregroundColor(c.textDim).monospacedDigit()
+            .font(NeemaFont.manrope(10)).foregroundColor(c.textDim).monospacedDigit()
         let buttons = HStack(spacing: 0) {
             PageButton(label: "‹", description: "Previous page", selected: false, enabled: page > 1) { onPage(max(1, page - 1)) }
             ForEach(window, id: \.self) { pg in
@@ -475,7 +475,7 @@ struct PageButton: View {
     var body: some View {
         Button(action: onTap) {
             // disabled:opacity-30 fades the whole button, border and fill included.
-            Text(label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(selected ? .white : c.gold2).monospacedDigit().lineLimit(1)
+            Text(label).font(NeemaFont.manrope(10, .semibold)).foregroundColor(selected ? .white : c.gold2).monospacedDigit().lineLimit(1)
                 .frame(width: 32, height: 32)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? c.gold : c.bg2))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(selected ? c.gold : c.border))

@@ -5,6 +5,7 @@ from app.models.conversation import Conversation, InterceptMode
 from app.models.message import Message, MsgDirection, MsgSender
 from app.models.intercept import Intercept, InterceptAction
 from app.models.agent import Agent
+from app.core.whatsapp_recipient import account_id, recipient_field
 from app.services.messaging import _send_waba, _broadcast
 from app.services.meta_send import send_to_channel, META_CHANNELS
 
@@ -432,13 +433,17 @@ async def messaging_window(db: AsyncSession, conv: Conversation) -> dict:
 
     last = await _latest_inbound(db, conv.id)
     last_at = getattr(last, "created_at", None)
+    if last_at is not None and last_at.tzinfo is None:
+        last_at = last_at.replace(tzinfo=timezone.utc)
+    if channel == "whatsapp" and not conv.wa_id and account_id(conv.external_id):
+        from app.services.call_log import last_inbound_whatsapp_call
+        called_at = await last_inbound_whatsapp_call(db, conv.external_id)
+        if called_at and (last_at is None or called_at > last_at):
+            last_at = called_at
     if last_at is None:
         # Never heard from them: WhatsApp needs a template, Meta needs an opt-in.
         return {"mode": "closed", "channel": channel, "last_inbound_at": None,
                 "expires_at": None, "reason": "no inbound message yet"}
-    if last_at.tzinfo is None:
-        last_at = last_at.replace(tzinfo=timezone.utc)
-
     now = datetime.now(timezone.utc)
     expires = last_at + timedelta(hours=WINDOW_HOURS)
     human_until = last_at + timedelta(days=HUMAN_AGENT_DAYS)
@@ -1006,8 +1011,8 @@ async def send_agent_media(
             await send_meta_media(recipient, media_type, media_url, caption, page_id=page_id,
                                   human_agent=(win.get("mode") == "human_agent"))
         else:
-            wa_id = conv.wa_id.lstrip("+")
-            await _send_waba_media(wa_id, media_type, media_url, caption, filename)
+            recipient = conv.wa_id or conv.external_id
+            await _send_waba_media(recipient, media_type, media_url, caption, filename)
     except HTTPException:
         raise
     except Exception as exc:
@@ -1091,7 +1096,7 @@ async def _send_waba_media(
 
     payload = {
         "messaging_product": "whatsapp",
-        "to": wa_id,
+        **recipient_field(wa_id),
         "type": media_type,
         media_type: media_obj,
     }

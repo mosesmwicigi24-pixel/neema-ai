@@ -35,17 +35,20 @@ public struct Call: Identifiable, Equatable, Hashable, Sendable, Decodable {
     /// A missed / callback call nobody has returned or marked done yet.
     public var followUpOpen: Bool
     public var followUpDoneAt: String?
+    /// The call ended without its audio ever connecting (server `audio_failed`): "Audio failed", never talk time.
+    public var audioFailed: Bool
 
     public init(id: String = "", callId: String = "", waId: String? = nil, name: String? = nil, personId: String? = nil, conversationId: String? = nil,
                 channel: String = "whatsapp", externalId: String? = nil, direction: String = "inbound", status: String = "", duration: Int? = nil,
                 agentId: String? = nil, agentName: String? = nil, startedAt: String? = nil, answeredAt: String? = nil, endedAt: String? = nil,
                 summary: String? = nil, insightsRaw: JSONValue? = nil, transcriptStatus: String? = nil, hasRecording: Bool = false,
-                hasVoicemail: Bool = false, followUpOpen: Bool = false, followUpDoneAt: String? = nil) {
+                hasVoicemail: Bool = false, followUpOpen: Bool = false, followUpDoneAt: String? = nil, audioFailed: Bool = false) {
         self.id = id; self.callId = callId; self.waId = waId; self.name = name; self.personId = personId; self.conversationId = conversationId
         self.channel = channel; self.externalId = externalId; self.direction = direction; self.status = status; self.duration = duration
         self.agentId = agentId; self.agentName = agentName; self.startedAt = startedAt; self.answeredAt = answeredAt; self.endedAt = endedAt
         self.summary = summary; self.insightsRaw = insightsRaw; self.transcriptStatus = transcriptStatus; self.hasRecording = hasRecording
         self.hasVoicemail = hasVoicemail; self.followUpOpen = followUpOpen; self.followUpDoneAt = followUpDoneAt
+        self.audioFailed = audioFailed
     }
 
     /// `insightsRaw` read leniently (nil when absent or not an object).
@@ -53,7 +56,8 @@ public struct Call: Identifiable, Equatable, Hashable, Sendable, Decodable {
 
     enum K: String, CodingKey {
         case id, call_id, wa_id, name, person_id, conversation_id, channel, external_id, direction, status, duration, agent_id, agent_name,
-             started_at, answered_at, ended_at, summary, insights, transcript_status, has_recording, has_voicemail, follow_up_open, follow_up_done_at
+             started_at, answered_at, ended_at, summary, insights, transcript_status, has_recording, has_voicemail, follow_up_open, follow_up_done_at,
+             audio_failed
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.lenient(K.self)
@@ -63,7 +67,8 @@ public struct Call: Identifiable, Equatable, Hashable, Sendable, Decodable {
                   agentName: c.string(.agent_name), startedAt: c.string(.started_at), answeredAt: c.string(.answered_at), endedAt: c.string(.ended_at),
                   summary: c.string(.summary), insightsRaw: c.value(.insights), transcriptStatus: c.string(.transcript_status),
                   hasRecording: c.bool(.has_recording, default: false), hasVoicemail: c.bool(.has_voicemail, default: false),
-                  followUpOpen: c.bool(.follow_up_open, default: false), followUpDoneAt: c.string(.follow_up_done_at))
+                  followUpOpen: c.bool(.follow_up_open, default: false), followUpDoneAt: c.string(.follow_up_done_at),
+                  audioFailed: c.bool(.audio_failed, default: false))
     }
 }
 
@@ -183,15 +188,22 @@ public struct CallTranscript: Equatable, Sendable, Decodable {
     public var hasRecording: Bool
     public var recordingUrl: String?
     public var insightsRaw: JSONValue?
-    public init(callId: String = "", status: String = "", transcript: String? = nil, summary: String? = nil, language: String? = nil, hasRecording: Bool = false, recordingUrl: String? = nil, insightsRaw: JSONValue? = nil) {
+    /// none | recorded | queued | processing | done | failed — `status` folded to its kind (newer servers).
+    public var state: String?
+    /// When `state` is "failed": why, in words.
+    public var failure: String?
+    public init(callId: String = "", status: String = "", transcript: String? = nil, summary: String? = nil, language: String? = nil, hasRecording: Bool = false, recordingUrl: String? = nil, insightsRaw: JSONValue? = nil,
+                state: String? = nil, failure: String? = nil) {
         self.callId = callId; self.status = status; self.transcript = transcript; self.summary = summary; self.language = language; self.hasRecording = hasRecording; self.recordingUrl = recordingUrl; self.insightsRaw = insightsRaw
+        self.state = state; self.failure = failure
     }
     public var insights: CallInsights? { CallInsights.of(insightsRaw) }
-    enum K: String, CodingKey { case call_id, status, transcript, summary, language, has_recording, recording_url, insights }
+    enum K: String, CodingKey { case call_id, status, transcript, summary, language, has_recording, recording_url, insights, state, failure }
     public init(from decoder: Decoder) throws {
         let c = try decoder.lenient(K.self)
         self.init(callId: c.string(.call_id, default: ""), status: c.string(.status, default: ""), transcript: c.string(.transcript), summary: c.string(.summary),
-                  language: c.string(.language), hasRecording: c.bool(.has_recording, default: false), recordingUrl: c.string(.recording_url), insightsRaw: c.value(.insights))
+                  language: c.string(.language), hasRecording: c.bool(.has_recording, default: false), recordingUrl: c.string(.recording_url), insightsRaw: c.value(.insights),
+                  state: c.string(.state), failure: c.string(.failure))
     }
 }
 

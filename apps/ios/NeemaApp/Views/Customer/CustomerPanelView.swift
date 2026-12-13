@@ -6,20 +6,25 @@ import NeemaCore
 /// thread's row, `onClose`, `onOpenIdentity` (jump to this person's thread on
 /// another channel), `onNameChange` (the inbox patches its rows), and `hideHeader`
 /// when a sheet shows its own header. The panel scrolls on its own; the
-/// made-to-order card and Quick Actions stay pinned under the scroll, as on the web.
+/// made-to-order card stays pinned under the scroll, as on the web (Quick Actions
+/// left the panel in #459). Beside the thread, `onActivity` puts the Activity
+/// toggle in the Profile heading (#455).
 struct CustomerPanelView: View {
     let conversation: Conversation
     let onClose: () -> Void
     let onOpenIdentity: (String, String) -> Void
     let onNameChange: (String, String) -> Void
     var hideHeader: Bool = false
+    var onActivity: (() -> Void)? = nil
+    var activityOpen: Bool = false
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
 
     var body: some View {
         if let screen = app.inboxScreen {
             CustomerPanelBody(model: screen.customer(for: conversation), conversation: conversation, onClose: onClose,
-                              onOpenIdentity: onOpenIdentity, onNameChange: onNameChange, hideHeader: hideHeader)
+                              onOpenIdentity: onOpenIdentity, onNameChange: onNameChange, hideHeader: hideHeader,
+                              onActivity: onActivity, activityOpen: activityOpen)
                 .id(conversation.id)
         } else {
             Color.clear
@@ -37,6 +42,8 @@ private struct CustomerPanelBody: View {
     let onOpenIdentity: (String, String) -> Void
     let onNameChange: (String, String) -> Void
     let hideHeader: Bool
+    let onActivity: (() -> Void)?
+    let activityOpen: Bool
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
 
@@ -49,11 +56,13 @@ private struct CustomerPanelBody: View {
         // PUT /settings/pipeline-stages admits, so nobody gets an editor that 403s.
         let isAdmin = InboxPerms.canEditPipelineStages(agent: app.currentAgent)
         VStack(spacing: 0) {
-            if !hideHeader { PanelHeader(onClose: onClose) }
+            if !hideHeader { PanelHeader(onClose: onClose, onActivity: onActivity, activityOpen: activityOpen) }
             if ui.loading && ui.profile == nil {
                 ProgressView().tint(c.gold).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let p = ui.profile {
-                let ctx = PanelCtx.make(profile: p, allOrders: app.inboxHost.orders.value, waId: conversation.waId, customStages: ui.customStages, isAdmin: isAdmin)
+                let ctx = PanelCtx.make(profile: p, allOrders: app.inboxHost.orders.value, waId: conversation.waId, customStages: ui.customStages, isAdmin: isAdmin,
+                                        // Orders, money and Hub history only with conversation AND order access (#441).
+                                        canSeeOrders: app.can(Perms.VIEW_CONVERSATIONS) && app.can(Perms.VIEW_ORDERS))
                 GeometryReader { g in
                     // The web pins the made-to-order card and Quick Actions under the scroll. On a short pane
                     // that pair would leave almost no room to scroll, so there the card rides at the top instead.
@@ -75,9 +84,10 @@ private struct CustomerPanelBody: View {
                                 TabsBar(active: ui.tab) { vm.setTab($0) }
                                 Group {
                                     switch ui.tab {
-                                    case .profile: ProfileTab(model: model, ctx: ctx, onNameChange: onNameChange, onOpenIdentity: onOpenIdentity)
+                                    // The journey lives in the Activity panel beside the thread (#455/#459),
+                                    // so an old "activity" choice shows the profile rather than an empty panel.
+                                    case .profile, .activity: ProfileTab(model: model, ctx: ctx, onNameChange: onNameChange, onOpenIdentity: onOpenIdentity)
                                     case .insights: InsightsTab(ctx: ctx)
-                                    case .activity: ActivityTab(ctx: ctx)
                                     }
                                 }
                                 .padding(16)
@@ -92,7 +102,6 @@ private struct CustomerPanelBody: View {
                             try? await Task.sleep(nanoseconds: 600_000_000)
                         }
                         if pinEnquiry { EnquiryCard(model: model, canProduce: true, inline: false) }
-                        QuickActions(model: model, ctx: ctx)
                     }
                 }
             }
@@ -107,14 +116,31 @@ private struct CustomerPanelBody: View {
     }
 }
 
+/// The profile column's heading (#455): "Profile", the Activity toggle, and collapse.
 private struct PanelHeader: View {
     let onClose: () -> Void
+    let onActivity: (() -> Void)?
+    let activityOpen: Bool
     @Environment(\.neema) private var c
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("CUSTOMER").font(NeemaFont.manrope(12, .bold)).tracking(1.5).foregroundColor(c.text)
+            HStack(spacing: 6) {
+                Image(systemName: "person").font(.system(size: 11)).foregroundColor(SunriseInk.ink(c.isDark))
+                Text("Profile").font(NeemaFont.manrope(11, .bold)).foregroundColor(SunriseInk.ink(c.isDark)).accessibilityAddTraits(.isHeader)
                 Spacer()
+                if let onActivity = onActivity {
+                    Button(action: onActivity) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "waveform.path.ecg").font(.system(size: 10))
+                            Text("Activity").font(NeemaFont.manrope(9, .semibold))
+                        }
+                        .foregroundColor(SunriseInk.teal(c.isDark))
+                        .padding(.horizontal, 8).frame(minHeight: 36)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(activityOpen ? SunriseInk.subtle(c.isDark) : Color.clear))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(activityOpen ? "Close activity" : "Open activity")
+                }
                 Button(action: onClose) { Image(systemName: "chevron.right").foregroundColor(c.muted).frame(width: 44, height: 44) }
                     .accessibilityLabel("Collapse sidebar")
             }
@@ -135,10 +161,10 @@ private struct LoadErrorBanner: View {
             let amber = c.isDark ? Palette.amber300 : Palette.amber800
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    Text(msg).font(NeemaFont.manrope(11)).lineSpacing(2).foregroundColor(amber)
+                    Text(msg).font(NeemaFont.manrope(9)).lineSpacing(2).foregroundColor(amber)
                     Spacer(minLength: 0)
                     Button { model.vm.refresh() } label: {
-                        Text(model.ui.refreshing ? "Retrying…" : "Retry").font(NeemaFont.manrope(11, .semibold)).foregroundColor(amber).padding(.horizontal, 10).padding(.vertical, 8)
+                        Text(model.ui.refreshing ? "Retrying…" : "Retry").font(NeemaFont.manrope(9, .semibold)).foregroundColor(amber).padding(.horizontal, 10).padding(.vertical, 8)
                     }
                     .disabled(model.ui.refreshing)
                 }
@@ -179,16 +205,16 @@ private struct Hero: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 0) {
                         if let n = p.name, !n.isEmpty {
-                            Text(n).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text).lineLimit(1)
+                            Text(n).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text).lineLimit(1)
                         } else {
                             // The thread header's words for an unnamed web visitor; otherwise the web's "Unknown".
-                            Text(Inbox.isWebVisitor(p.waId) ? "Website visitor" : "Unknown").font(NeemaFont.manrope(14)).italic().foregroundColor(c.muted)
+                            Text(Inbox.isWebVisitor(p.waId) ? "Website visitor" : "Unknown").font(NeemaFont.manrope(12)).italic().foregroundColor(c.muted)
                         }
-                        if p.nameConfirmed { Text(" ✓").font(NeemaFont.manrope(9, .bold)).foregroundColor(Palette.emerald600) }
+                        if p.nameConfirmed { Text(" ✓").font(NeemaFont.manrope(8, .bold)).foregroundColor(Palette.emerald600) }
                     }
                     HStack(spacing: 0) {
                         let flag = Fmt.flagEmoji(p.countryIso)
-                        if !flag.isEmpty { Text("\(flag) ").font(NeemaFont.manrope(12)) }
+                        if !flag.isEmpty { Text("\(flag) ").font(NeemaFont.manrope(10)) }
                         // The web: the phone when it has ≥ 7 digits, else the wa_id.
                         let phoneLike = (p.phone ?? "").filter { $0.isNumber }.count >= 7 && !Inbox.isWebVisitor(p.phone)
                         // A Messenger call's details (Calls view): the PSID standing in for the key is no number — never shown.
@@ -196,14 +222,14 @@ private struct Hero: View {
                             (p.waId ?? "").filter { $0.isNumber } == (conversation.externalId ?? "").filter { $0.isNumber }
                         if webVisitor || phoneLike || !appId {
                             Text(webVisitor ? "Web chat" : Fmt.formatPhone(phoneLike ? p.phone : p.waId))
-                                .font(webVisitor ? NeemaFont.manrope(12) : NeemaFont.mono(12)).foregroundColor(c.muted).lineLimit(1)
+                                .font(webVisitor ? NeemaFont.manrope(10) : NeemaFont.mono(10)).foregroundColor(c.muted).lineLimit(1)
                         }
                     }
                     FlowLayout(spacing: 6, lineSpacing: 4) {
                         let sm = stageMeta(ctx.stage)
                         HStack(spacing: 4) {
                             Circle().fill(sm.dot).frame(width: 6, height: 6)
-                            Text(sm.label).font(NeemaFont.manrope(10, .semibold)).foregroundColor(sm.color.themed(c.isDark))
+                            Text(sm.label).font(NeemaFont.manrope(8, .semibold)).foregroundColor(sm.color.themed(c.isDark))
                         }
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(sm.color.dim()))
@@ -217,11 +243,11 @@ private struct Hero: View {
                                 }
                                 // An explicit (user-entered) country wins over the ISO's English name.
                                 Text((p.country?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 } ?? Fmt.countryName(iso))
-                                    .font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
+                                    .font(NeemaFont.manrope(8)).foregroundColor(c.textMid)
                             }
                             .accessibilityLabel(p.country ?? iso)
                         }
-                        if ui.saving { Text("saving…").font(NeemaFont.manrope(10)).foregroundColor(c.muted) }
+                        if ui.saving { Text("saving…").font(NeemaFont.manrope(8)).foregroundColor(c.muted) }
                     }
                     .padding(.top, 6)
                 }
@@ -230,9 +256,9 @@ private struct Hero: View {
             // The SERVER owns the score (it ranks the leads list on it).
             let score = min(100, Int(p.leadScore.rounded()))
             HStack {
-                Text("Lead Score").font(NeemaFont.manrope(10, .medium)).foregroundColor(c.muted)
+                Text("Lead Score").font(NeemaFont.manrope(8, .medium)).foregroundColor(c.muted)
                 Spacer()
-                Text("\(score)/100").font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
+                Text("\(score)/100").font(NeemaFont.manrope(8)).foregroundColor(c.textMid)
             }
             .padding(.top, 12).padding(.bottom, 4)
             ScoreBar(score: score)
@@ -244,16 +270,16 @@ private struct Hero: View {
                 FlowLayout(spacing: 6, lineSpacing: 4) {
                     let fg = look?.color.themed(c.isDark) ?? c.textMid
                     Text((p.tierLabel?.isEmpty == false ? p.tierLabel : nil) ?? tm?.label ?? tier)
-                        .font(NeemaFont.manrope(10, .semibold)).foregroundColor(fg)
+                        .font(NeemaFont.manrope(8, .semibold)).foregroundColor(fg)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 4).fill(c.isDark || look == nil ? fg.dim(0.1) : look!.bg))
                         .roundedBorder(look?.border ?? c.hairline, radius: 4)
                         .accessibilityHint(tm?.title ?? "")
                     if let cadence = p.buyingRhythm?.cadenceLabel, !cadence.isEmpty {
-                        Text("Buys \(cadence)").font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
+                        Text("Buys \(cadence)").font(NeemaFont.manrope(8)).foregroundColor(c.textMid)
                     }
                     if p.buyingRhythm?.overdue == true {
-                        Text("⏰ Overdue").font(NeemaFont.manrope(10, .semibold)).foregroundColor(Palette.amber700.themed(c.isDark))
+                        Text("⏰ Overdue").font(NeemaFont.manrope(8, .semibold)).foregroundColor(Palette.amber700.themed(c.isDark))
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(RoundedRectangle(cornerRadius: 4).fill(c.isDark ? Palette.amber500.dim(0.1) : Palette.amber50))
                             .roundedBorder(Palette.amber300, radius: 4)
@@ -274,7 +300,7 @@ private struct Hero: View {
                     } label: {
                         HStack(spacing: 4) {
                             ChannelBadge(channel: Crm.badgeKey(ch.channel, identifier: ch.identifier), size: 20)
-                            Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.text)
+                            Text(label).font(NeemaFont.manrope(8)).foregroundColor(c.text)
                         }
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 4).fill(c.isDark ? c.bg3 : Palette.slate100))
@@ -290,7 +316,7 @@ private struct Hero: View {
                     Button { vm.inviteToWhatsApp(digits) { url in if let u = URL(string: url) { openURL(u) } } } label: {
                         HStack(spacing: 4) {
                             ChannelBadge(channel: "whatsapp", size: 20)
-                            Text(ui.inviteBusy ? "Sending invite…" : "Invite to WhatsApp").font(NeemaFont.manrope(10, .semibold)).foregroundColor(.white)
+                            Text(ui.inviteBusy ? "Sending invite…" : "Invite to WhatsApp").font(NeemaFont.manrope(8, .semibold)).foregroundColor(.white)
                         }
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 4).fill(WA_GREEN))
@@ -301,7 +327,7 @@ private struct Hero: View {
                     .accessibilityHint("Send this customer a WhatsApp invite (delivers the approved template to their number)")
                 }
                 if !p.mergedIds.isEmpty {
-                    Text("+\(p.mergedIds.count) merged").font(NeemaFont.manrope(10, .medium)).foregroundColor(Palette.violet600.themed(c.isDark))
+                    Text("+\(p.mergedIds.count) merged").font(NeemaFont.manrope(8, .medium)).foregroundColor(Palette.violet600.themed(c.isDark))
                 }
             }
             .padding(.top, 8)
@@ -321,8 +347,8 @@ private struct Hero: View {
                     if let digits = phoneDigits {
                         Button { vm.sendTemplate(digits) } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "bubble.left").font(.system(size: 13))
-                                Text(ui.templateBusy ? "Sending…" : "Send template").font(NeemaFont.manrope(12, .semibold)).lineLimit(2).multilineTextAlignment(.center)
+                                Image(systemName: "bubble.left").font(.system(size: 11))
+                                Text(ui.templateBusy ? "Sending…" : "Send template").font(NeemaFont.manrope(10, .semibold)).lineLimit(2).multilineTextAlignment(.center)
                             }
                             .foregroundColor(c.isDark ? c.textMid : Palette.sageDeep)
                             .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 36)
@@ -356,16 +382,17 @@ private struct QuickStats: View {
     @Environment(\.neema) private var c
     var body: some View {
         let convs = max(1, ctx.profile.channels.reduce(0) { $0 + $1.conversationCount })
-        let cells: [(String, String)] = [("Orders", String(ctx.orderCount)), ("Spent", Fmt.currency(ctx.totalSpent)), ("Convs", String(convs))]
+        // Without order access only the conversation count is shown (#441).
+        let cells: [(String, String)] = (ctx.showOrders ? [("Orders", String(ctx.orderCount)), ("Spent", Fmt.currency(ctx.totalSpent))] : []) + [("Convs", String(convs))]
         HStack(spacing: 0) {
             ForEach(Array(cells.enumerated()), id: \.offset) { i, cell in
                 VStack(spacing: 2) {
-                    Text(cell.1).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(cell.0).font(NeemaFont.manrope(10)).foregroundColor(c.textMid)
+                    Text(cell.1).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(cell.0).font(NeemaFont.manrope(8)).foregroundColor(c.textMid)
                 }
                 .padding(.horizontal, 8).padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
-                if i < 2 { Rectangle().fill(c.hairline).frame(width: 1) }
+                if i < cells.count - 1 { Rectangle().fill(c.hairline).frame(width: 1) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -380,12 +407,13 @@ private struct TabsBar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(CustomerTab.allCases, id: \.self) { t in
+                // Profile and Insights: Activity has its own panel beside the conversation.
+                ForEach(CustomerTab.allCases.filter { $0 != .activity }, id: \.self) { t in
                     let on = t == active
                     Button { onSelect(t) } label: {
                         VStack(spacing: 0) {
                             // One line each, even at a large text size — the three labels never run together.
-                            Text(t.rawValue.uppercased()).font(NeemaFont.manrope(10, .semibold)).tracking(1).foregroundColor(on ? c.text : c.muted).lineLimit(1)
+                            Text(t.rawValue.uppercased()).font(NeemaFont.manrope(8, .semibold)).tracking(1).foregroundColor(on ? c.text : c.muted).lineLimit(1)
                                 .padding(.horizontal, 4).padding(.vertical, 8)
                             Rectangle().fill(on ? c.text : .clear).frame(height: 2)
                         }
@@ -416,18 +444,18 @@ private struct EnquiryCard: View {
             VStack(spacing: 0) {
                 if !inline { CrmHairline() }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("🧵 MADE-TO-ORDER REQUEST").font(NeemaFont.manrope(10, .bold)).tracking(1.2).foregroundColor(c.textMid).padding(.bottom, 8)
+                    Text("🧵 MADE-TO-ORDER REQUEST").font(NeemaFont.manrope(8, .bold)).tracking(1.2).foregroundColor(c.textMid).padding(.bottom, 8)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text((e.productName?.isEmpty == false ? e.productName : nil) ?? "Custom item").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
+                        Text((e.productName?.isEmpty == false ? e.productName : nil) ?? "Custom item").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text)
                         if !e.measurements.isEmpty {
                             Text(e.measurements.keys.sorted().map { "\($0): \(CustomerWords.display(e.measurements[$0]!))" }.joined(separator: " · "))
-                                .font(NeemaFont.manrope(10)).foregroundColor(green)
+                                .font(NeemaFont.manrope(8)).foregroundColor(green)
                         }
-                        if let n = e.notes, !n.isEmpty { Text("Notes: \(n)").font(NeemaFont.manrope(10)).foregroundColor(green) }
+                        if let n = e.notes, !n.isEmpty { Text("Notes: \(n)").font(NeemaFont.manrope(8)).foregroundColor(green) }
                         if e.status == "pushed" {
-                            Text("✓ In production" + (e.hubOrderNumber.map { " · \($0)" } ?? "")).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2).padding(.top, 4)
+                            Text("✓ In production" + (e.hubOrderNumber.map { " · \($0)" } ?? "")).font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.gold2).padding(.top, 4)
                         } else if e.status == "declined" {
-                            Text("Dismissed").font(NeemaFont.manrope(10)).foregroundColor(c.muted).padding(.top, 4)
+                            Text("Dismissed").font(NeemaFont.manrope(8)).foregroundColor(c.muted).padding(.top, 4)
                         } else if canProduce {
                             HStack(spacing: 6) {
                                 TintButton(text: pushing ? "Sending…" : "→ Push to production", color: c.gold, filled: true, enabled: !pushing && e.pushable) { model.vm.pushProduction() }
@@ -435,7 +463,7 @@ private struct EnquiryCard: View {
                             }
                             .padding(.top, 4)
                             if !e.pushable {
-                                Text("No linked hub product — set this order up in the hub manually.").font(NeemaFont.manrope(9)).foregroundColor(c.muted).padding(.top, 2)
+                                Text("No linked hub product — set this order up in the hub manually.").font(NeemaFont.manrope(8)).foregroundColor(c.muted).padding(.top, 2)
                             }
                         }
                     }
@@ -447,35 +475,6 @@ private struct EnquiryCard: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .background(c.bg2)
                 if inline { CrmHairline() }
-            }
-        }
-    }
-}
-
-private struct QuickActions: View {
-    @ObservedObject var model: CustomerPanelModel
-    let ctx: PanelCtx
-    @Environment(\.neema) private var c
-    var body: some View {
-        if ctx.canEdit {
-            // A stage move in flight: an impatient second tap on Advance must not skip a stage.
-            let busy = model.ui.stageBusy
-            VStack(spacing: 0) {
-                CrmHairline()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("QUICK ACTIONS").font(NeemaFont.manrope(10, .bold)).tracking(1.2).foregroundColor(c.textMid).padding(.bottom, 2)
-                    HStack(spacing: 6) {
-                        TintButton(text: "✓ Mark Won", color: Palette.emerald700.themed(c.isDark), enabled: !busy) { model.vm.setStage("won") }
-                        TintButton(text: "✕ Mark Lost", color: Palette.red600.themed(c.isDark), enabled: !busy) { model.vm.setStage("lost") }
-                    }
-                    NeutralButton(text: "→ Advance Stage", enabled: !busy) {
-                        // Next along the forward path (custom stages included); Lost re-opens at Won, as on the web.
-                        let next = Crm.nextStage(ctx.stage, customs: ctx.customStages)
-                        if next != ctx.stage { model.vm.setStage(next) }
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(c.bg2)
             }
         }
     }
@@ -499,8 +498,8 @@ struct ReachCallButton: View {
         }()
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "phone.fill").font(.system(size: 13))
-                Text(busy ? "Calling…" : "Call").font(NeemaFont.manrope(12, .semibold)).lineLimit(1)
+                Image(systemName: "phone.fill").font(.system(size: 11))
+                Text(busy ? "Calling…" : "Call").font(NeemaFont.manrope(10, .semibold)).lineLimit(1)
             }
             .foregroundColor(.white)
             .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 36)

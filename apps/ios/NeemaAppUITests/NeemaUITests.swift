@@ -36,12 +36,20 @@ final class NeemaUITests: XCTestCase {
     private func signIn(password: String = "neema", file: StaticString = #filePath, line: UInt = #line) {
         let email = app.textFields["login.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 15), "the sign-in form did not appear", file: file, line: line)
-        email.tap()
-        email.typeText("moses@bethanyhouse.co.ke")
-        let pw = app.secureTextFields["login.password"]
-        pw.tap()
-        pw.typeText(password)
+        type("moses@bethanyhouse.co.ke", into: email)
+        type(password, into: app.secureTextFields["login.password"])
         app.buttons["login.submit"].tap()
+    }
+
+    /// Typing only once the field holds the keyboard: on a busy simulator a single tap can land
+    /// before the field takes focus ("Neither element nor any descendant has keyboard focus").
+    private func type(_ text: String, into field: XCUIElement) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for _ in 0..<3 {
+            field.tap()
+            if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 3) == .completed { break }
+        }
+        field.typeText(text)
     }
 
     private func signedIn(file: StaticString = #filePath, line: UInt = #line) {
@@ -122,7 +130,7 @@ final class NeemaUITests: XCTestCase {
         // The full-screen thread on a phone: the header's actions and the messages.
         XCTAssertTrue(app.buttons["Call on WhatsApp"].waitForExistence(timeout: 15))
         XCTAssertTrue(text("Can you deliver to Nyeri by Friday?").waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Back"].exists)
+        XCTAssertTrue(app.buttons["Back to inbox"].exists)
     }
 
     /// A deep link that arrived signed out (`neema://?open=254712345678`, a notification tap) is kept and
@@ -131,7 +139,7 @@ final class NeemaUITests: XCTestCase {
         signIn()
         XCTAssertTrue(app.buttons["Call on WhatsApp"].waitForExistence(timeout: 20), "the deep link did not open the thread")
         XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Back"].exists)
+        XCTAssertTrue(app.buttons["Back to inbox"].exists)
     }
 
     // MARK: Sign-out

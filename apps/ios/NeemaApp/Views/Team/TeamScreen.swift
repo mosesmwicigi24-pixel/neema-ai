@@ -182,15 +182,15 @@ struct TeamBody: View {
 
     private func headerText(onlineCount: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Team").font(NeemaFont.manrope(20, .bold)).tracking(-0.5).foregroundColor(c.text)
+            Text("Team").font(NeemaFont.manrope(18, .bold)).tracking(-0.5).foregroundColor(c.text)
             teamCounts(agents.count, onlineCount)
         }
     }
 
     /// "4 agents · 2 online", the online count in the brand green.
     private func teamCounts(_ total: Int, _ online: Int) -> Text {
-        Text("\(total) agents · ").font(NeemaFont.manrope(14)).foregroundColor(c.textDim)
-            + Text("\(online) online").font(NeemaFont.manrope(14)).foregroundColor(c.gold)
+        Text("\(total) agents · ").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
+            + Text("\(online) online").font(NeemaFont.manrope(12)).foregroundColor(c.gold)
     }
 
     @ViewBuilder private var headerButton: some View {
@@ -220,7 +220,7 @@ struct TeamBody: View {
         let sel = tab == key
         return Button { tab = key } label: {
             VStack(spacing: 0) {
-                Text(label).font(NeemaFont.manrope(13, .semibold)).foregroundColor(sel ? c.gold2 : c.textDim).monospacedDigit()
+                Text(label).font(NeemaFont.manrope(11, .semibold)).foregroundColor(sel ? c.gold2 : c.textDim).monospacedDigit()
                     .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 46)
                 Rectangle().fill(sel ? c.gold : .clear).frame(height: 2)
             }
@@ -241,7 +241,7 @@ struct TeamBody: View {
             if agents.isEmpty, let e = ui.agentsError {
                 LoadProblem(message: e, title: "Couldn't load the team", retrying: ui.refreshing, onRetry: { vm.refresh() })
             } else if agents.isEmpty {
-                Text("No agents yet.").font(NeemaFont.manrope(14)).foregroundColor(c.textDim)
+                Text("No agents yet.").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
                     .frame(maxWidth: .infinity).padding(.vertical, 64)
             }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -392,7 +392,7 @@ struct AgentCard: View {
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     FlowLayout(spacing: 6, lineSpacing: 2) {
-                        Text(agent.name).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).lineLimit(2)
+                        Text(agent.name).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).lineLimit(2)
                         if let rn = roleName {
                             RoleBadge(text: rn, fill: hexColor(roleColor), content: roleInk(roleColor))
                         } else {
@@ -401,11 +401,11 @@ struct AgentCard: View {
                         }
                         if agent.customPermissions != nil { TeamPill(text: "Custom permissions", color: c.blue) }
                     }
-                    Text(agent.email).font(NeemaFont.manrope(12)).foregroundColor(c.textDim).lineLimit(1)
-                    Text("\(agent.activeConvs) active · Joined \(Fmt.date(agent.createdAt))").font(NeemaFont.manrope(12)).foregroundColor(teamFaint(c))
-                    Text(available ? "Online now" : "Last seen \(lastSeen)").font(NeemaFont.manrope(11)).foregroundColor(available ? c.gold : c.muted)
+                    Text(agent.email).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).lineLimit(1)
+                    Text("\(agent.activeConvs) active · Joined \(Fmt.date(agent.createdAt))").font(NeemaFont.manrope(10)).foregroundColor(teamFaint(c))
+                    Text(available ? "Online now" : "Last seen \(lastSeen)").font(NeemaFont.manrope(9)).foregroundColor(available ? c.gold : c.muted)
                     if let line = permissionsLine {
-                        Text(line).font(NeemaFont.manrope(11)).foregroundColor(c.muted)
+                        Text(line).font(NeemaFont.manrope(9)).foregroundColor(c.muted)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -438,7 +438,7 @@ struct AgentCard: View {
 
     private var availability: some View {
         HStack(spacing: 8) {
-            Text("Available").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
+            Text("Available").font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
             Toggle("Available", isOn: Binding(get: { available }, set: { _ in onToggle() }))
                 .labelsHidden().tint(c.gold).scaleEffect(0.8)
                 .accessibilityLabel("Available")
@@ -471,9 +471,9 @@ struct RoleCard: View {
                 // description and permission chips below keep the card's full width.
                 HStack(alignment: .top, spacing: 8) {
                     FlowLayout(spacing: 6, lineSpacing: 2) {
-                        Text(role.name).font(NeemaFont.manrope(14, .bold)).foregroundColor(c.text)
+                        Text(role.name).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
                         if role.isProtected { ProtectedTag() }
-                        Text("\(agentCount) agent\(agentCount != 1 ? "s" : "")").font(NeemaFont.manrope(11)).foregroundColor(c.textDim)
+                        Text("\(agentCount) agent\(agentCount != 1 ? "s" : "")").font(NeemaFont.manrope(9)).foregroundColor(c.textDim)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if !role.isProtected {
@@ -484,7 +484,7 @@ struct RoleCard: View {
                     }
                 }
                 if !role.description.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Text(role.description).font(NeemaFont.manrope(12)).foregroundColor(c.textDim).padding(.top, 2).padding(.bottom, 6)
+                    Text(role.description).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 2).padding(.bottom, 6)
                 } else {
                     Spacer().frame(height: 6)
                 }
@@ -493,12 +493,12 @@ struct RoleCard: View {
                         if let label = PermissionCatalog.label(p) { PermChip(label: label) }
                     }
                     if role.permissions.count > 8 {
-                        Text("+\(role.permissions.count - 8) more").font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
+                        Text("+\(role.permissions.count - 8) more").font(NeemaFont.manrope(8)).foregroundColor(c.textDim)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(RoundedRectangle(cornerRadius: 4).fill(c.bg3))
                     }
                     if role.permissions.isEmpty {
-                        Text("No permissions assigned").font(NeemaFont.manrope(10)).italic().foregroundColor(teamFaint(c))
+                        Text("No permissions assigned").font(NeemaFont.manrope(8)).italic().foregroundColor(teamFaint(c))
                     }
                 }
             }

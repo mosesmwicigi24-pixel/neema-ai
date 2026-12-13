@@ -72,7 +72,7 @@ private fun Badge(text: String, hue: Hue) {
     val dark = Neema.colors.isDark
     val fg = if (dark) hue.nightText else hue.text
     Text(
-        text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
+        text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (dark) fg.copy(alpha = 0.14f) else hue.bg)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
@@ -137,7 +137,7 @@ fun ReportsScreen(
                 Button(
                     onClick = vm::retry, shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.gold, contentColor = MaterialTheme.colorScheme.onPrimary),
-                ) { Text("Retry", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                ) { Text("Retry", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
         return
@@ -149,7 +149,7 @@ fun ReportsScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.height(10.dp))
-                Text("Loading every conversation for the report…", fontSize = 14.sp, color = c.textDim, textAlign = TextAlign.Center)
+                Text("Loading every conversation for the report…", fontSize = 12.sp, color = c.textDim, textAlign = TextAlign.Center)
             }
         }
         return
@@ -171,10 +171,10 @@ fun ReportsScreen(
                 item(key = "header", contentType = "header") {
                     val title: @Composable () -> Unit = {
                         Column {
-                            Text("Reports", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.text)
+                            Text("Reports", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text)
                             Text(
                                 "${range.label} · ${r.convs.size} conversations",
-                                fontSize = 14.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp),
+                                fontSize = 12.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp),
                             )
                         }
                     }
@@ -224,7 +224,7 @@ fun ReportsScreen(
                                     onClick = { vm.tab.value = t },
                                     selectedContentColor = c.gold2,
                                     unselectedContentColor = if (c.isDark) c.muted else c.border2,
-                                    text = { Text(t.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                    text = { Text(t.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) },
                                 )
                             }
                         }
@@ -431,7 +431,7 @@ private fun RangeControls(
                 onClick = { menu = true }, shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.heightIn(min = 38.dp),
             ) {
-                Text(range.label, fontSize = 13.sp, color = c.text)
+                Text(range.label, fontSize = 11.sp, color = c.text)
                 Icon(Icons.Outlined.ExpandMore, null, modifier = Modifier.size(18.dp))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -442,7 +442,7 @@ private fun RangeControls(
         }
         if (range == ReportRange.Custom) {
             DateButton(customFrom) { picking = "from" }
-            Text("to", fontSize = 12.sp, color = c.border2)
+            Text("to", fontSize = 10.sp, color = c.border2)
             DateButton(customTo) { picking = "to" }
         }
         // The web shows Export CSV to everyone who can open Reports (it never
@@ -459,7 +459,7 @@ private fun RangeControls(
             ) {
                 Icon(Icons.Outlined.Download, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Export CSV", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Export CSV", fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -499,7 +499,7 @@ private fun DateButton(date: LocalDate?, onClick: () -> Unit) {
         Icon(Icons.Outlined.CalendarMonth, null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         // The web's <input type="date"> in en-KE reads dd/mm/yyyy.
-        Text(date?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) ?: "dd/mm/yyyy", fontSize = 12.sp, color = if (date == null) Neema.colors.muted else Neema.colors.text)
+        Text(date?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) ?: "dd/mm/yyyy", fontSize = 10.sp, color = if (date == null) Neema.colors.muted else Neema.colors.text)
     }
 }
 
@@ -562,8 +562,8 @@ private fun OverviewTab(r: Report, wide: Boolean) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             line.forEach { (label, color, count) ->
                                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    BigNumber(count.toString(), color, max = 20.sp)
-                                    Text(label, fontSize = 11.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    BigNumber(count.toString(), color, max = 18.sp)
+                                    Text(label, fontSize = 9.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Spacer(Modifier.height(8.dp))
                                     val frac = if (r.orders.isNotEmpty()) count.toFloat() / r.orders.size else 0f
                                     Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(c.bg3)) {
@@ -583,7 +583,7 @@ private fun OverviewTab(r: Report, wide: Boolean) {
 @Composable
 private fun ChartTitle(text: String) {
     Text(
-        text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
+        text.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
         color = Neema.colors.muted, modifier = Modifier.padding(bottom = 8.dp),
     )
 }
@@ -640,7 +640,7 @@ private fun agentRow(s: AgentStat): List<Cell> = listOf(
         val c = Neema.colors
         Text(
             capitalizeWords(s.agent.role),
-            fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
+            fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
             modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.goldDim)
                 .border(1.dp, c.border, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
@@ -653,7 +653,7 @@ private fun agentRow(s: AgentStat): List<Cell> = listOf(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(if (on) c.gold else Palette.Stone300))
             Spacer(Modifier.width(4.dp))
-            Text(if (on) "Online" else "Offline", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = if (on) c.gold else c.border2)
+            Text(if (on) "Online" else "Offline", fontSize = 8.sp, fontWeight = FontWeight.Medium, color = if (on) c.gold else c.border2)
         }
     },
 )

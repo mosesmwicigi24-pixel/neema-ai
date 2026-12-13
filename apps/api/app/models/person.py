@@ -71,7 +71,7 @@ class Identity(Base):
         ForeignKey("persons.id", ondelete="RESTRICT"), nullable=False
     )
     channel     : Mapped[str]         = mapped_column(String(20), nullable=False)   # whatsapp | messenger | instagram | …
-    external_id : Mapped[str]         = mapped_column(String(128), nullable=False)  # wa_id / PSID / IGSID
+    external_id : Mapped[str]         = mapped_column(String(131), nullable=False)  # wa_id / PSID / IGSID
     display_name: Mapped[str | None]  = mapped_column(String(200), nullable=True)
     raw_profile : Mapped[dict]        = mapped_column(JSONB, default=dict)          # channel profile blob (pic, username…)
 

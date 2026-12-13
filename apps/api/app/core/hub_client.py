@@ -967,6 +967,44 @@ async def fetch_customer_summary(wa_id: str, redis=None, *, proven: bool = False
     return summary
 
 
+async def fetch_customer_orders(customer_id: int) -> list[dict] | None:
+    """The orders the hub holds for ONE customer, by the hub's own customer id.
+
+    Each is returned only when the hub's row names that same customer: an
+    order with another customer_id, or none, is left out. None when the hub
+    cannot be reached or answers oddly; the caller carries on without it.
+    The wait is short: this feeds a staff screen that must stay usable."""
+    try:
+        cid = int(customer_id)
+    except (TypeError, ValueError):
+        return None
+    if cid < 1 or not settings.hub_api_url:
+        return None
+    base = settings.hub_api_url.rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            resp = await client.get(f"{base}/api/v1/admin/customers/{cid}",
+                                    headers=_api_headers())
+            resp.raise_for_status()
+            body = resp.json() or {}
+        rows = (body.get("customer") or {}).get("orders") or []
+        out = []
+        for o in rows:
+            if not isinstance(o, dict):
+                continue
+            try:
+                oid, owner = int(o.get("id")), int(o.get("customer_id"))
+            except (TypeError, ValueError):
+                continue
+            if oid < 1 or owner != cid:
+                continue
+            out.append({**_map_hub_order(o), "hub_order_id": oid, "customer_id": owner})
+        return out
+    except Exception:
+        _log.warning("hub customer orders fetch failed for customer %s", cid)
+        return None
+
+
 async def fetch_order_status(order_id: int, redis=None) -> dict | None:
     """Live status of a hub order (for "where's my order?"). Cached briefly."""
     key = f"hub:order:{order_id}"

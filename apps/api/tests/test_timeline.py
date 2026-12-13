@@ -121,7 +121,9 @@ def _ts(h, m=0):
 
 
 def _row(tool, summary, detail, h, m=0):
-    return types.SimpleNamespace(id=uuid.uuid4(), tool=tool, summary=summary, detail=detail, created_at=_ts(h, m))
+    return types.SimpleNamespace(
+        id=uuid.uuid4(), conversation_id=None, tool=tool, summary=summary, detail=detail, created_at=_ts(h, m),
+    )
 
 
 def _world():
@@ -142,7 +144,7 @@ def _world():
 def test_the_endpoint_levels_folds_and_keeps_the_new_kinds():
     from app.routers.admin import get_conversation_activity
     conv_id, db = _world()
-    out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=object()))
+    out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True)))
     assert out["levels"] == {"customer": 4, "technical": 3}
     kinds = [e["kind"] for e in out["events"]]
     assert kinds == ["tool", "geography", "stage", "commitment", "customer_state"]   # newest first; 3 searches folded
@@ -153,10 +155,10 @@ def test_the_endpoint_levels_folds_and_keeps_the_new_kinds():
 def test_the_endpoint_filters_by_level():
     from app.routers.admin import get_conversation_activity
     conv_id, db = _world()
-    out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=object(), level="customer"))
+    out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True), level="customer"))
     assert [e["kind"] for e in out["events"]] == ["geography", "stage", "commitment", "customer_state"]
     conv_id, db = _world()
-    out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=object(), level="technical", fold=False))
+    out = asyncio.run(get_conversation_activity(str(conv_id), db=db, agent=types.SimpleNamespace(is_superuser=True), level="technical", fold=False))
     assert [e["label"] for e in out["events"]] == ["Searched the catalogue"] * 3
 
 

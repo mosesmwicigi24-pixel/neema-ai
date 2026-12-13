@@ -34,6 +34,7 @@ export interface Conversation {
     intercept_mode: InterceptMode;
     /** Lead-pipeline stage for the row chip (new/contacted/qualified/…). */
     lead_stage?: string | null;
+    follow_up_due?: boolean;
     customer_state?: string | null;
     language?: string | null;
     status: ConversationStatus;

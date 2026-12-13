@@ -44,13 +44,15 @@ export function fmtDuration(s: number | null | undefined): string | null {
 const first = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || null;
 
 export function callCardView(c: Pick<ApiCall, "status" | "direction" | "agent_name" | "duration" | "channel"
-    | "follow_up_open" | "follow_up_done_at">): CallCardView {
+    | "follow_up_open" | "follow_up_done_at" | "audio_failed">): CallCardView {
     const out = c.direction === "outbound";
     const agent = first(c.agent_name);
     const app = String(c.channel || "").toLowerCase() === "messenger" ? "Messenger" : "WhatsApp";
     const status = c.status === "ended" ? "completed" : c.status;
     const base = { app, live: false, owed: false, returned: false, duration: null as string | null } as const;
     const dir = out ? "Outgoing call" : "Incoming call";
+    if (c.audio_failed) return { ...base, title: dir, outcome: "Audio failed", tone: "bad",
+        who: agent ? (out ? `Called by ${agent}` : `Answered by ${agent}`) : null };
     switch (status) {
         case "ringing":
             return { ...base, title: out ? "Calling…" : "Incoming call", outcome: out ? "Ringing" : "Ringing now",
@@ -111,6 +113,10 @@ export function whenText(iso: string | null | undefined, now = Date.now(), relat
 }
 
 /** The handle a call back dials: the number on WhatsApp, the PSID on Messenger. */
+export function isWhatsAppAccountId(value: string | null | undefined): boolean {
+    return /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/.test(value ?? "");
+}
+
 export function callBackHandle(c: Pick<ApiCall, "channel" | "wa_id" | "external_id">): string {
     return String(c.channel || "").toLowerCase() === "messenger"
         ? String(c.external_id || "") : String(c.wa_id || c.external_id || "");
@@ -123,9 +129,9 @@ export function canCallBack(c: Pick<ApiCall, "status" | "channel" | "wa_id" | "e
     | "follow_up_open" | "follow_up_done_at" | "direction" | "agent_name" | "duration">,
     messengerOutbound: boolean): boolean {
     if (!callCardView(c).owed) return false;
-    const handle = callBackHandle(c).replace(/\D/g, "");
-    if (String(c.channel || "").toLowerCase() === "messenger") return !!handle && messengerOutbound;
-    return handle.length >= 7;
+    const handle = callBackHandle(c);
+    if (String(c.channel || "").toLowerCase() === "messenger") return /\d/.test(handle) && messengerOutbound;
+    return isWhatsAppAccountId(handle) || handle.replace(/\D/g, "").length >= 7;
 }
 
 /** What the brief says to do next: Meta's / our summariser's action items when

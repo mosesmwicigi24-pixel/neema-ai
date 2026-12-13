@@ -293,15 +293,15 @@ private struct Who: View {
             }
             .frame(width: avatar, height: avatar)
             Spacer().frame(height: short ? 12 : 20)
-            Text(who).font(NeemaFont.manrope(26, .semibold)).foregroundColor(CallInk.waText).lineLimit(2).multilineTextAlignment(.center)
+            Text(who).font(NeemaFont.manrope(24, .semibold)).foregroundColor(CallInk.waText).lineLimit(2).multilineTextAlignment(.center)
             // A Messenger PSID is no number: never shown.
             if !(c.name ?? "").trimmingCharacters(in: .whitespaces).isEmpty, let n = c.number {
-                Text("+\(n)").font(NeemaFont.manrope(14)).monospacedDigit().foregroundColor(CallInk.waSub).lineLimit(1).padding(.top, 4)
+                Text("+\(n)").font(NeemaFont.manrope(12)).monospacedDigit().foregroundColor(CallInk.waSub).lineLimit(1).padding(.top, 4)
             }
             HStack(spacing: 6) {
                 if c.messenger { ChannelGlyph(channel: CallWords.MESSENGER, size: 15) }
                 else { WebIcon(glyph: CallIcons.phone, size: 14).foregroundColor(CallInk.whatsApp) }
-                Text("\(c.app) voice call").font(NeemaFont.manrope(14)).foregroundColor(CallInk.waSub).lineLimit(1)
+                Text("\(c.app) voice call").font(NeemaFont.manrope(12)).foregroundColor(CallInk.waSub).lineLimit(1)
             }
             .padding(.top, 6)
             Spacer().frame(height: short ? 10 : 16)
@@ -319,18 +319,18 @@ private struct StatusLine: View {
             if c.reconnecting && c.live {
                 HStack(spacing: 8) {
                     WebIcon(glyph: CallIcons.noSignal, size: 16).foregroundColor(CallInk.waAmber)
-                    Text(text).font(NeemaFont.manrope(15, .medium)).foregroundColor(CallInk.waAmber)
+                    Text(text).font(NeemaFont.manrope(13, .medium)).foregroundColor(CallInk.waAmber)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 6)
                 .background(Capsule().fill(CallInk.waAmber.opacity(0.14)))
             } else if c.phase == .inCall {
-                Text(text).font(NeemaFont.manrope(18)).monospacedDigit().foregroundColor(CallInk.waText)
+                Text(text).font(NeemaFont.manrope(16)).monospacedDigit().foregroundColor(CallInk.waText)
                     .accessibilityLabel("On call, \(spokenLength(c.seconds))")
                 // Only while a recording really runs: this phone's, or WhatsApp's own (the customer heard it announced).
                 if c.recording || c.metaTranscription {
                     HStack(spacing: 6) {
                         Circle().fill(CallInk.waRed).frame(width: 8, height: 8)
-                        Text(c.recording ? "Recording" : "Recorded by WhatsApp").font(NeemaFont.manrope(13)).foregroundColor(CallInk.waText)
+                        Text(c.recording ? "Recording" : "Recorded by WhatsApp").font(NeemaFont.manrope(11)).foregroundColor(CallInk.waText)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(CallInk.waRed.opacity(0.16)))
@@ -339,7 +339,7 @@ private struct StatusLine: View {
             } else if c.phase == .connecting {
                 HStack(spacing: 8) {
                     ProgressView().progressViewStyle(.circular).tint(CallAccent.of(c.channel).answer).scaleEffect(0.7)
-                    Text(text).font(NeemaFont.manrope(15)).foregroundColor(CallInk.waSub)
+                    Text(text).font(NeemaFont.manrope(13)).foregroundColor(CallInk.waSub)
                 }
             } else if c.phase == .ended {
                 // Every outcome is an icon AND words (never colour alone, §5).
@@ -353,16 +353,16 @@ private struct StatusLine: View {
                 HStack(spacing: 8) {
                     if let g = outcomeGlyph(c.outcome) { WebIcon(glyph: g, size: 18).foregroundColor(tint) }
                     else { HandsetIcon(down: true, size: 18).foregroundColor(tint) }
-                    Text(text).font(NeemaFont.manrope(16, .medium)).foregroundColor(tint).multilineTextAlignment(.center)
+                    Text(text).font(NeemaFont.manrope(14, .medium)).foregroundColor(tint).multilineTextAlignment(.center)
                 }
             } else {
-                Text(text).font(NeemaFont.manrope(15)).foregroundColor(CallInk.waSub).multilineTextAlignment(.center)
+                Text(text).font(NeemaFont.manrope(13)).foregroundColor(CallInk.waSub).multilineTextAlignment(.center)
             }
             // Before the call goes through: they left our last calls unanswered (a caution, never a block).
             if let caution = c.callCaution() {
                 HStack(alignment: .top, spacing: 8) {
                     WebIcon(glyph: CallIcons.alert, size: 16).foregroundColor(CallInk.waAmber).padding(.top, 1)
-                    Text(caution).font(NeemaFont.manrope(13)).lineSpacing(3).foregroundColor(CallInk.waText)
+                    Text(caution).font(NeemaFont.manrope(11)).lineSpacing(3).foregroundColor(CallInk.waText)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 12).fill(CallInk.waAmber.opacity(0.14)))
@@ -370,18 +370,18 @@ private struct StatusLine: View {
                 .padding(.top, 12)
             }
             if let note = c.outcomeNote() {
-                Text(note).font(NeemaFont.manrope(13)).lineSpacing(3).foregroundColor(CallInk.waSub).multilineTextAlignment(.center)
+                Text(note).font(NeemaFont.manrope(11)).lineSpacing(3).foregroundColor(CallInk.waSub).multilineTextAlignment(.center)
                     .frame(maxWidth: 340).padding(.top, 8)
             }
             if c.phase == .ended, let r = c.recordingNote {
                 HStack(spacing: 6) {
                     Circle().fill(CallInk.waSub).frame(width: 8, height: 8)
-                    Text(r).font(NeemaFont.manrope(13)).foregroundColor(CallInk.waSub).multilineTextAlignment(.center)
+                    Text(r).font(NeemaFont.manrope(11)).foregroundColor(CallInk.waSub).multilineTextAlignment(.center)
                 }
                 .padding(.top, 8)
             }
             if let e = c.error {
-                Text(e).font(NeemaFont.manrope(14)).foregroundColor(Palette.red300).multilineTextAlignment(.center).padding(.top, 10)
+                Text(e).font(NeemaFont.manrope(12)).foregroundColor(Palette.red300).multilineTextAlignment(.center).padding(.top, 10)
             }
         }
         .accessibilityElement(children: .combine)
@@ -510,7 +510,7 @@ private struct PillButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(text).font(NeemaFont.manrope(15, filled ? .semibold : .medium)).foregroundColor(filled ? .white : CallInk.waText)
+            Text(text).font(NeemaFont.manrope(13, filled ? .semibold : .medium)).foregroundColor(filled ? .white : CallInk.waText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -533,7 +533,7 @@ private struct TextAction: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 WebIcon(glyph: glyph, size: 18).foregroundColor(CallInk.waText)
-                Text(text).font(NeemaFont.manrope(15, .medium)).foregroundColor(CallInk.waText)
+                Text(text).font(NeemaFont.manrope(13, .medium)).foregroundColor(CallInk.waText)
             }
             .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 48).contentShape(Capsule())
         }
@@ -594,7 +594,7 @@ private struct RoundButtonLook<Icon: View>: View {
         VStack(spacing: 8) {
             ZStack { Circle().fill(color); icon() }.frame(width: size, height: size)
             // The label grows with the font scale only so far: five controls share a row, and a word must never break in half.
-            Text(label).font(NeemaFont.capped(12, maxScale: 1.15)).foregroundColor(CallInk.waText).lineLimit(1).fixedSize()
+            Text(label).font(NeemaFont.capped(10, maxScale: 1.15)).foregroundColor(CallInk.waText).lineLimit(1).fixedSize()
         }
         .opacity(enabled ? 1 : 0.45)
         .contentShape(Rectangle())
@@ -624,16 +624,16 @@ struct MinimisedCallBar: View {
                     if c.reconnecting { WebIcon(glyph: CallIcons.noSignal, size: 14).foregroundColor(CallInk.waAmber) }
                     else { Circle().fill(ended ? CallInk.waSub : CallAccent.of(c.channel).dot).frame(width: 10, height: 10) }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(c.who).font(NeemaFont.manrope(14, .semibold)).foregroundColor(CallInk.waText).lineLimit(1)
+                        Text(c.who).font(NeemaFont.manrope(12, .semibold)).foregroundColor(CallInk.waText).lineLimit(1)
                         HStack(spacing: 8) {
                             // The clock never breaks across lines; words may take two.
-                            Text(c.statusText()).font(NeemaFont.manrope(13)).monospacedDigit()
+                            Text(c.statusText()).font(NeemaFont.manrope(11)).monospacedDigit()
                                 .foregroundColor(c.reconnecting ? CallInk.waAmber : CallInk.waSub).lineLimit(timer ? 1 : 2)
                             if timer && c.recording {
                                 HStack(spacing: 4) {
                                     Circle().fill(CallInk.rec).frame(width: 8, height: 8)
                                     // At large text sizes the dot alone: the timer and the controls keep their room.
-                                    if teamFontScale <= 1.3 { Text("Rec").font(NeemaFont.manrope(13)).foregroundColor(CallInk.rec).lineLimit(1).fixedSize() }
+                                    if teamFontScale <= 1.3 { Text("Rec").font(NeemaFont.manrope(11)).foregroundColor(CallInk.rec).lineLimit(1).fixedSize() }
                                 }
                                 .accessibilityLabel("Recording")
                             }
@@ -651,7 +651,7 @@ struct MinimisedCallBar: View {
                 // A wrap-up that arrived while minimised: its main action, and Done.
                 if let primary = c.wrapActions().first, primary != .done && primary != .cancel {
                     Button(action: actions.run(primary)) {
-                        Text(primary.label).font(NeemaFont.manrope(13, .semibold)).foregroundColor(.white).lineLimit(1)
+                        Text(primary.label).font(NeemaFont.manrope(11, .semibold)).foregroundColor(.white).lineLimit(1)
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(Capsule().fill(CallAccent.of(c.channel).button))
                             .frame(minHeight: 48)
@@ -660,7 +660,7 @@ struct MinimisedCallBar: View {
                     .disabled(c.busy)
                 }
                 Button(action: actions.dismiss) {
-                    Text("Done").font(NeemaFont.manrope(13, .medium)).foregroundColor(CallInk.waText).padding(.horizontal, 12).frame(minHeight: 48)
+                    Text("Done").font(NeemaFont.manrope(11, .medium)).foregroundColor(CallInk.waText).padding(.horizontal, 12).frame(minHeight: 48)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -695,7 +695,7 @@ struct WaitingBanner: View {
             HStack(spacing: 8) {
                 if channelOf(w.channel) == CallWords.MESSENGER { ChannelGlyph(channel: CallWords.MESSENGER, size: 16) }
                 else { WebIcon(glyph: CallIcons.phone, size: 16).foregroundColor(CallInk.whatsApp) }
-                Text("\(w.who) is also calling").font(NeemaFont.manrope(14, .medium)).foregroundColor(CallInk.waText).lineLimit(2)
+                Text("\(w.who) is also calling").font(NeemaFont.manrope(12, .medium)).foregroundColor(CallInk.waText).lineLimit(2)
                     .accessibilityLabel("\(w.who) is also calling on \(channelLabel(w.channel))")
             }
             // As the web's banner: three filled pills — Decline red, Call back later quiet, End & answer green.
@@ -720,7 +720,7 @@ private struct SmallAction: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(text).font(NeemaFont.manrope(14, .semibold)).foregroundColor(ink).lineLimit(1)
+            Text(text).font(NeemaFont.manrope(12, .semibold)).foregroundColor(ink).lineLimit(1)
                 .padding(.horizontal, 16).frame(minHeight: 48)
                 .background(Capsule().fill(fill))
         }
@@ -741,12 +741,12 @@ struct PermissionGrantBanner: View {
         HStack(spacing: 10) {
             if messenger { ChannelGlyph(channel: CallWords.MESSENGER, size: 16) }
             else { WebIcon(glyph: CallIcons.phone, size: 16).foregroundColor(CallInk.whatsApp) }
-            Text(messenger ? "\(first) allowed Messenger calls" : "\(first) allowed calls").font(NeemaFont.manrope(14, .medium)).foregroundColor(CallInk.waText).lineLimit(2)
+            Text(messenger ? "\(first) allowed Messenger calls" : "\(first) allowed calls").font(NeemaFont.manrope(12, .medium)).foregroundColor(CallInk.waText).lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onCall) {
                 HStack(spacing: 6) {
                     WebIcon(glyph: CallIcons.phone, size: 15).foregroundColor(.white)
-                    Text("Call now").font(NeemaFont.manrope(14, .semibold)).foregroundColor(.white)
+                    Text("Call now").font(NeemaFont.manrope(12, .semibold)).foregroundColor(.white)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .background(Capsule().fill(CallAccent.of(g.channel).button))

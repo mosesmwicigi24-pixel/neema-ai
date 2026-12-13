@@ -14,7 +14,7 @@
 // Internal only: nothing here is sent to the customer or to the model.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, CornerDownLeft, History, Pencil } from "lucide-react";
+import { ChevronDown, ChevronUp, CornerDownLeft, History, Pencil, StickyNote } from "lucide-react";
 import { conversationsApi, apiErrorInfo, type TeamNote } from "@/lib/api";
 import { useConversationEvents } from "@/lib/websocket";
 import { timeAgo } from "@/lib/utils";
@@ -44,13 +44,14 @@ const LABEL_LOOK: Record<string, string> = {
 };
 
 export function ThreadNoteDock({
-    convId, notes, editSignal, onUseLine,
+    convId, notes, editSignal, onUseLine, hasNoteShortcut,
 }: {
     convId: string;
     /** The thread's internal-note rows (isNote), any order. */
     notes: NoteLike[];
     /** Bumped by the header's Note button: open straight into editing. */
     editSignal: number;
+    hasNoteShortcut?: boolean;
     /** Put a line (the brief's "Say") into the reply box; absent when there is no reply box. */
     onUseLine?: (text: string) => void;
 }) {
@@ -218,23 +219,23 @@ export function ThreadNoteDock({
             type="button"
             onClick={() => (empty && !team?.text ? startEdit() : setOpenTo(true))}
             aria-expanded={false}
-            aria-label={summary ? `Thread note: ${summary.text}` : "Add a thread note"}
+            aria-label={summary ? `Internal notes: ${summary.text}` : "Internal notes"}
             className="group w-full flex items-center gap-2 h-9 pl-2.5 pr-2 rounded-xl text-left transition-colors
-                       bg-[#fffbeb]/95 hover:bg-[#fef3c7] border border-amber-200/80 shadow-[0_2px_8px_rgba(120,80,0,0.08)]
+                       bg-[#fffaf0] hover:bg-[#fef3c7] border border-amber-200/60 dark:bg-slate-800 dark:border-slate-700 dark:hover:bg-slate-700
                        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
         >
-            <span aria-hidden className="text-[13px] leading-none">{summary?.icon ?? "📌"}</span>
-            <span className={`flex-1 min-w-0 truncate text-[12px] ${summary ? "text-amber-950" : "text-amber-700/70 italic"}`}>
-                {summary?.text ?? "Add a note for the team…"}
+            <span aria-hidden className="text-[11px] leading-none">{summary?.icon ?? <StickyNote size={14} className="text-amber-700 dark:text-amber-300"/>}</span>
+            <span className={`flex-1 min-w-0 truncate text-[10px] dark:text-amber-100 ${summary ? "text-amber-950" : "text-amber-800"}`}>
+                <strong className="font-semibold">Internal notes</strong>{summary ? ` · ${summary.text}` : ""}
             </span>
             {unseen > 0 && (
-                <span className="flex-shrink-0 inline-flex items-center gap-1 rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-semibold text-white"
+                <span className="flex-shrink-0 inline-flex items-center gap-1 rounded-full bg-amber-500 px-1.5 py-px text-[8px] font-semibold text-white"
                       title={`${unseen} new since you last looked`}>
                     {unseen} new
                 </span>
             )}
             {unseen === 0 && history.length > 0 && (
-                <span className="flex-shrink-0 inline-flex items-center gap-0.5 text-[10px] text-amber-700/70 tabular-nums" title="Earlier notes in the history">
+                <span className="flex-shrink-0 inline-flex items-center gap-0.5 text-[8px] text-amber-700/70 tabular-nums" title="Earlier notes in the history">
                     <History aria-hidden className="w-3 h-3" />{history.length}
                 </span>
             )}
@@ -261,9 +262,9 @@ export function ThreadNoteDock({
                 className="flex items-center gap-2 px-3.5 h-10 flex-shrink-0 rounded-t-2xl bg-[#fffbeb] border-b border-amber-100
                            text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
             >
-                <span aria-hidden className="text-[13px]">📌</span>
-                <span className="text-[12px] font-semibold text-amber-950">Thread note</span>
-                <span className="text-[10px] text-amber-700/70 truncate">· internal, never sent</span>
+                <span aria-hidden className="text-[11px]">📌</span>
+                <span className="text-[10px] font-semibold text-amber-950">Thread note</span>
+                <span className="text-[8px] text-amber-700/70 truncate">· internal, never sent</span>
                 <span className="flex-1" />
                 <ChevronDown aria-hidden className="w-4 h-4 text-amber-600" />
                 <span className="sr-only">Fold</span>
@@ -273,26 +274,26 @@ export function ThreadNoteDock({
                 {/* 📌 Team note */}
                 <section>
                     <div className="flex items-center gap-2 mb-1.5">
-                        <h3 className="text-[10px] font-bold uppercase tracking-wider text-[#6b7e64]">Team note</h3>
+                        <h3 className="text-[8px] font-bold uppercase tracking-wider text-[#6b7e64]">Team note</h3>
                         {team?.text && team.at && !editing && (
-                            <span className="text-[10px] text-[#8a9e80] truncate">
+                            <span className="text-[9px] text-[#8a9e80] truncate">
                                 {team.by_name ?? "Someone"} · {timeAgo(team.at)}
                             </span>
                         )}
                         <span className="flex-1" />
                         {!editing && team?.text && (
                             <button type="button" onClick={startEdit}
-                                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#427425] hover:bg-[#f0f9e8]">
+                                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-medium text-[#427425] hover:bg-[#f0f9e8]">
                                 <Pencil aria-hidden className="w-3 h-3" /> Edit
                             </button>
                         )}
                     </div>
 
                     {!editing && (team?.text ? (
-                        <p className="text-[13px] leading-relaxed text-[#1c2917] whitespace-pre-wrap break-words">{team.text}</p>
+                        <p className="text-[11px] leading-relaxed text-[#1c2917] whitespace-pre-wrap break-words">{team.text}</p>
                     ) : (
                         <button type="button" onClick={startEdit}
-                                className="w-full rounded-xl border border-dashed border-[#d6e0cd] px-3 py-2.5 text-left text-[12px] text-[#8a9e80] hover:border-[#427425]/40 hover:text-[#427425]">
+                                className="w-full rounded-xl border border-dashed border-[#d6e0cd] px-3 py-2.5 text-left text-[10px] text-[#8a9e80] hover:border-[#427425]/40 hover:text-[#427425]">
                             {loadFailed ? "Couldn't load the note — tap to write one" : "What should the next person know? Tap to write…"}
                         </button>
                     ))}
@@ -300,16 +301,16 @@ export function ThreadNoteDock({
                     {editing && (
                         <div>
                             {conflict && (
-                                <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+                                <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] text-amber-900">
                                     <p className="font-semibold">{conflict.by_name ?? "A colleague"} changed this note while you were writing:</p>
                                     <p className="mt-1 whitespace-pre-wrap text-amber-900/90">{conflict.text || "(cleared it)"}</p>
                                     <div className="mt-2 flex gap-2">
                                         <button type="button" onClick={cancelEdit}
-                                                className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 border border-amber-200 hover:bg-amber-100">
+                                                className="rounded-lg bg-white px-2.5 py-1 text-[9px] font-medium text-amber-900 border border-amber-200 hover:bg-amber-100">
                                             Keep theirs
                                         </button>
                                         <button type="button" onClick={() => save(draft, conflict.at)} disabled={saving || over}
-                                                className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50">
+                                                className="rounded-lg bg-amber-600 px-2.5 py-1 text-[9px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50">
                                             Replace with mine
                                         </button>
                                     </div>
@@ -329,34 +330,34 @@ export function ThreadNoteDock({
                                 maxLength={MAX + 200}
                                 placeholder={"Short and factual, e.g.\nPays in rand · DHL to Durban · call after 5pm"}
                                 aria-label="Team note"
-                                className="w-full resize-none rounded-xl border border-[#d6e0cd] bg-[#fbfcfa] px-3 py-2 text-[16px] sm:text-[13px] leading-relaxed text-[#1c2917]
+                                className="w-full resize-none rounded-xl border border-[#d6e0cd] bg-[#fbfcfa] px-3 py-2 text-[14px] sm:text-[11px] leading-relaxed text-[#1c2917]
                                            placeholder:text-[#a8b8a0] focus:outline-none focus:border-[#427425]/50 focus:ring-2 focus:ring-[#427425]/15"
                             />
                             <div className="mt-1.5 flex items-center gap-2">
-                                <span className={`text-[10px] tabular-nums ${over ? "text-rose-600 font-semibold" : draft.length > MAX * 0.9 ? "text-amber-600" : "text-[#a8b8a0]"}`}>
+                                <span className={`text-[8px] tabular-nums ${over ? "text-rose-600 font-semibold" : draft.length > MAX * 0.9 ? "text-amber-600" : "text-[#a8b8a0]"}`}>
                                     {draft.length}/{MAX}
                                 </span>
-                                <span className="hidden sm:inline text-[10px] text-[#a8b8a0]">⌘/Ctrl+Enter saves · Esc cancels</span>
+                                <span className="hidden sm:inline text-[8px] text-[#a8b8a0]">⌘/Ctrl+Enter saves · Esc cancels</span>
                                 <span className="flex-1" />
                                 {team?.text && !conflict && (
                                     <button type="button" disabled={saving}
                                             onClick={() => { if (window.confirm("Clear the team note for everyone?")) save("", baseAt.current); }}
-                                            className="rounded-lg px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50 disabled:opacity-50">
+                                            className="rounded-lg px-2 py-1 text-[9px] text-rose-600 hover:bg-rose-50 disabled:opacity-50">
                                         Clear
                                     </button>
                                 )}
                                 <button type="button" onClick={cancelEdit} disabled={saving}
-                                        className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-[#6b7e64] hover:bg-[#f5f6f3] disabled:opacity-50">
+                                        className="rounded-lg px-2.5 py-1 text-[9px] font-medium text-[#6b7e64] hover:bg-[#f5f6f3] disabled:opacity-50">
                                     Cancel
                                 </button>
                                 {!conflict && (
                                     <button type="button" onClick={() => save(draft, baseAt.current)} disabled={saving || !changed || over}
-                                            className="rounded-lg bg-[#427425] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#365f1e] disabled:opacity-40">
+                                            className="rounded-lg bg-[#427425] px-3 py-1 text-[9px] font-semibold text-white hover:bg-[#365f1e] disabled:opacity-40">
                                         {saving ? "Saving…" : "Save"}
                                     </button>
                                 )}
                             </div>
-                            {saveError && <p role="alert" className="mt-1.5 text-[11px] text-rose-600">{saveError}</p>}
+                            {saveError && <p role="alert" className="mt-1.5 text-[9px] text-rose-600">{saveError}</p>}
                         </div>
                     )}
                 </section>
@@ -365,14 +366,14 @@ export function ThreadNoteDock({
                 {brief && rows.length > 0 && (
                     <section>
                         <div className="flex items-center gap-2 mb-1.5">
-                            <h3 className="text-[10px] font-bold uppercase tracking-wider text-[#6b7e64]">Neema&apos;s brief</h3>
-                            {brief.created_at && <span className="text-[10px] text-[#8a9e80]">{timeAgo(brief.created_at)}</span>}
+                            <h3 className="text-[8px] font-bold uppercase tracking-wider text-[#6b7e64]">Neema&apos;s brief</h3>
+                            {brief.created_at && <span className="text-[8px] text-[#8a9e80]">{timeAgo(brief.created_at)}</span>}
                         </div>
                         <ul className="space-y-1.5">
                             {rows.map((r, i) => (
                                 <li key={i} className="flex items-start gap-2">
                                     {r.label ? (
-                                        <span className={`mt-px flex-shrink-0 w-[3.75rem] text-center rounded-md px-1 py-0.5 text-[10px] font-semibold ${LABEL_LOOK[r.label] ?? "bg-[#f5f6f3] text-[#6b7e64]"}`}>
+                                        <span className={`mt-px flex-shrink-0 w-[3.75rem] text-center rounded-md px-1 py-0.5 text-[8px] font-semibold ${LABEL_LOOK[r.label] ?? "bg-[#f5f6f3] text-[#6b7e64]"}`}>
                                             {r.label.length > 9 ? r.label.slice(0, 8) + "…" : r.label}
                                         </span>
                                     ) : (
@@ -380,12 +381,12 @@ export function ThreadNoteDock({
                                             <span className="h-1 w-1 rounded-full bg-[#c5d1bc]" />
                                         </span>
                                     )}
-                                    <span className="flex-1 min-w-0 text-[12.5px] leading-snug text-[#1c2917] break-words">{r.text}</span>
+                                    <span className="flex-1 min-w-0 text-[10.5px] leading-snug text-[#1c2917] break-words">{r.text}</span>
                                     {r.label === "Say" && onUseLine && (
                                         <button type="button"
                                                 onClick={() => { onUseLine(r.text.replace(/^["“]|["”]$/g, "")); setOpenTo(false); }}
                                                 title="Put this line in the reply box"
-                                                className="flex-shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-sky-700 hover:bg-sky-50">
+                                                className="flex-shrink-0 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[8px] font-medium text-sky-700 hover:bg-sky-50">
                                             <CornerDownLeft aria-hidden className="w-3 h-3" /> Use
                                         </button>
                                     )}
@@ -401,8 +402,8 @@ export function ThreadNoteDock({
                         <button type="button" onClick={() => setHistoryOpen((o) => !o)} aria-expanded={historyOpen}
                                 className="flex w-full items-center gap-1.5 text-left">
                             <History aria-hidden className="w-3 h-3 text-[#8a9e80]" />
-                            <h3 className="text-[10px] font-bold uppercase tracking-wider text-[#6b7e64]">History</h3>
-                            <span className="text-[10px] text-[#8a9e80] tabular-nums">{history.length}</span>
+                            <h3 className="text-[8px] font-bold uppercase tracking-wider text-[#6b7e64]">History</h3>
+                            <span className="text-[8px] text-[#8a9e80] tabular-nums">{history.length}</span>
                             <span className="flex-1" />
                             {historyOpen ? <ChevronUp aria-hidden className="w-3.5 h-3.5 text-[#8a9e80]" />
                                          : <ChevronDown aria-hidden className="w-3.5 h-3.5 text-[#8a9e80]" />}
@@ -417,12 +418,12 @@ export function ThreadNoteDock({
                                         <li key={id}>
                                             <button type="button" onClick={() => setExpanded(isOpen ? null : id)} aria-expanded={isOpen}
                                                     className="flex w-full items-start gap-2 py-1.5 text-left hover:bg-[#fafbf8] rounded-md">
-                                                <span aria-hidden className="w-4 flex-shrink-0 text-center text-[11px] leading-5">{KIND_ICON[kind]}</span>
-                                                <span className={`flex-1 min-w-0 text-[12px] leading-5 text-[#3d4d36] ${isOpen ? "" : "truncate"}`}>
+                                                <span aria-hidden className="w-4 flex-shrink-0 text-center text-[9px] leading-5">{KIND_ICON[kind]}</span>
+                                                <span className={`flex-1 min-w-0 text-[10px] leading-5 text-[#3d4d36] ${isOpen ? "" : "truncate"}`}>
                                                     {kind === "staff" && n.agent_name && <span className="font-semibold text-[#1c2917]">{n.agent_name}: </span>}
                                                     {isOpen ? (n.text ?? "").trim() : oneLine(n)}
                                                 </span>
-                                                <span className="flex-shrink-0 text-[10px] leading-5 text-[#a8b8a0] tabular-nums">
+                                                <span className="flex-shrink-0 text-[8px] leading-5 text-[#a8b8a0] tabular-nums">
                                                     {n.created_at ? timeAgo(n.created_at) : ""}
                                                 </span>
                                             </button>
@@ -436,6 +437,10 @@ export function ThreadNoteDock({
             </div>
         </div>
     );
+
+    // The action row already offers Note. Keep the dock for existing notes,
+    // drafts, load errors and the editor, even if the message history is empty.
+    if (hasNoteShortcut && empty && !open && !editing && !loadFailed) return null;
 
     // The bar keeps its place in the layout; the panel rises over the chat
     // from it, so opening never shoves the conversation around.
