@@ -110,6 +110,40 @@ Double Stacked **Silver** Tray Set.
 3. Teach the search the everyday words for the kettle (teapot, jug, pitcher).
 4. A catalogue photo of the Golden Communion Tray with the lid off, showing the cup holes.
 
+## Measured again after both fixes (run 49297584155, commit `96584700`, $0.71)
+
+Fixes in the run: the description step is given the shop's product names; "teapot / jug / pitcher"
+search the refiller range. Same six clips, same two questions each.
+
+| Clip (built from the product's own catalogue photo) | First send | Same file again |
+|---|---|---|
+| Refiller kettle (silver) | named Communion Refiller Kettle, silver and gold prices | same |
+| Gold bread tray | named | named |
+| Double stacked silver tray set | named, offered the single Silver Communion Tray too | named |
+| Golden communion tray | said "This is our Gold bread tray" | same |
+| Silver communion tray | named the Double Stacked Silver Tray Set and the Silver Bread Tray | named the stacked set |
+| Chalice (gold coated) | named the Ciborium first and the chalice second | named only the Ciborium |
+
+Score by the check's rule: 4 of 6 first, 3 of 6 again (run 1: 4 of 6 by the corrected rule). All 12
+replies answered from the video; none said it could not open it or asked for a photo.
+
+What changed and what did not:
+
+- The kettle is fixed. The description now says "kettle" and names the shop's product; Neema's
+  search "jug" returned the refiller range.
+- The golden communion tray is not fixed. Neema's second search returned both "Golden Communion
+  Tray" and "Gold bread tray" and she stated the bread tray as fact. The photo shows the lid on, so
+  the cup holes are hidden: the picture cannot settle it. The fault is the certainty, not the guess.
+- The silver communion tray and the chalice passed in run 1 and failed here. I looked at the five
+  catalogue photos side by side: the Silver Communion Tray photo and the Double Stacked Silver Tray
+  Set photo are near-identical (lid leaning on stacked trays), and the chalice photo shows two
+  lidded vessels, which is what a ciborium looks like. On these photos two answers are defensible,
+  and the model lands on either from run to run.
+
+So the picture alone gives the right kind of item every time and the exact product about two times
+in three on this set, and that share moves between runs. Twelve replies per run is too few to call
+the difference between runs a change.
+
 ## Tested without a model
 
 - `tests/test_video_understanding.py`: the read, the line, tokens, ownership, the ceiling, real cuts
@@ -127,7 +161,7 @@ Double Stacked **Silver** Tray Set.
 - Sound: the clips were silent. The listen uses the voice-note engine and was not exercised by the
   model check.
 - No video has gone through WhatsApp or Messenger on the live system.
-- One run, one question per product: 6 cases is a first reading, not a rate.
+- Two runs of 6 cases, two questions each: a first reading, not a rate.
 
 ## What the results suggest
 
@@ -135,5 +169,7 @@ Double Stacked **Silver** Tray Set.
 2. Identification from stills alone is not reliable enough to quote from: 4 of 6. Registering our own
    reels against exact Hub items (`PRODUCT_RECORDS`) is what makes a known video exact.
 3. The catalogue has products sharing one photo; they will be confused by any picture-based method.
-4. The refiller kettle is not being found from its picture; its catalogue wording may not match what
-   the picture shows.
+4. The refiller kettle was not found from its picture in run 1 and is found in run 2.
+5. Open after run 2: when the picture fits two products, Neema should name both and ask, not state
+   one. She did that for the stacked set and the chalice's first reply, and did not for the golden
+   tray. Not built; it needs the owner's word and a measured check.
