@@ -56,8 +56,11 @@ def _ts(day, h=8):
 
 
 def _enquiry(customer=177, ref=REF, day=10):
-    return types.SimpleNamespace(id=uuid.uuid4(), reference=ref, hub_customer_id=customer,
-                                 verified_at=_ts(day), source_id=uuid.uuid4())
+    # Fixed ids: a random one can contain "177" or "692" by chance, and one
+    # test asserts those digits appear nowhere in the output.
+    return types.SimpleNamespace(id=uuid.UUID("aaaaaaaa-0000-4000-8000-00000000000a"),
+                                 reference=ref, hub_customer_id=customer, verified_at=_ts(day),
+                                 source_id=uuid.UUID("bbbbbbbb-0000-4000-8000-00000000000b"))
 
 
 def _local(hub_id, day=9):
@@ -70,7 +73,7 @@ def _local(hub_id, day=9):
 def _activity(monkeypatch, *, enquiries, hub, local=(), perms=("view_conversations", "view_orders")):
     """Run the endpoint for one WhatsApp chat. `hub` is what the hub client
     returns (a list, None, or an exception to raise)."""
-    conv_id = uuid.uuid4()
+    conv_id = uuid.UUID("cccccccc-0000-4000-8000-00000000000c")
     conv = types.SimpleNamespace(id=conv_id, person_id=None, wa_id="254700000177",
                                  channel="whatsapp", external_id="254700000177")
     monkeypatch.setattr(settings, "web_handoff_enabled", True)
