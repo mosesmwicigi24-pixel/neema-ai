@@ -340,6 +340,17 @@ def test_the_prompt_says_she_sees_videos_and_when_to_ask_for_a_photo():
     assert "AN ATTACHMENT YOU CANNOT OPEN" in p          # documents and stickers, as before
 
 
+def test_the_prompt_says_to_name_both_and_ask_when_the_stills_fit_two_products():
+    # Model check 49297584155: the search returned "Golden Communion Tray" and
+    # "Gold bread tray" for a lidded gold tray and she stated the bread tray as fact.
+    from app.agent.prompt import build_system_prompt
+    p = " ".join(build_system_prompt(country_iso="KE", currency="KES").split())
+    assert "could be TWO OR MORE of our products" in p
+    assert "never state one as fact" in p
+    assert "name each one with its hub price" in p
+    assert "ask which they mean" in p
+
+
 # ── the turn: the token becomes the line and the picture ─────────────────────
 
 def _stored(redis, owner, read):
