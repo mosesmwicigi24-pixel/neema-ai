@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Combine
 import AVKit
 import AVFoundation
@@ -10,27 +11,76 @@ func inboundTintBg(_ c: NeemaColors) -> Color { c.isDark ? Palette.willow600.opa
 /// The revealed transcript / analysis text inside an inbound bubble (light or dark page).
 private func revealInk(_ c: NeemaColors) -> Color { c.isDark ? Color.white.opacity(0.7) : Palette.forestInk.opacity(0.7) }
 
-/// A remote image that reports a failed load (AsyncImage with an error hook).
+/// Pictures already fetched in this run of the app, so a tile scrolled away and
+/// back does not fetch again.
+private final class RemoteImageCache: @unchecked Sendable {
+    static let shared = RemoteImageCache()
+    private let cache = NSCache<NSString, UIImage>()
+    func image(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
+    func store(_ image: UIImage, _ key: String) { cache.setObject(image, forKey: key as NSString) }
+}
+
+/// A remote image that reports a failed load.
+///
+/// It loads the picture itself and no longer uses AsyncImage (owner,
+/// 2026-12-14: two photos Neema sent stayed as blank tiles with a spinner).
+/// In a lazily built list AsyncImage's load is cancelled when its row is
+/// rebuilt and is not started again, which leaves the placeholder or an empty
+/// tile. Here a cancelled load simply restarts when the tile is shown again,
+/// and a network error is tried three times before the tile gives up.
 struct RemoteImage: View {
     let url: String
     var contentMode: ContentMode = .fill
     var onError: () -> Void = {}
+    @State private var image: UIImage?
+    @State private var failed = false
 
     var body: some View {
-        if let u = URL(string: url) {
-            AsyncImage(url: u) { phase in
-                switch phase {
-                case .success(let img):
-                    img.resizable().aspectRatio(contentMode: contentMode)
-                case .failure:
-                    Color.clear.onAppear(perform: onError)
-                default:
-                    ZStack { Color.black.opacity(0.05); ProgressView().scaleEffect(0.7) }
-                }
+        Group {
+            if let image = image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+            } else if failed {
+                Color.clear
+            } else {
+                ZStack { Color.black.opacity(0.05); ProgressView().scaleEffect(0.7) }
             }
-        } else {
-            Color.clear.onAppear(perform: onError)
         }
+        .task(id: url) { await load() }
+    }
+
+    @MainActor
+    private func load() async {
+        if let hit = RemoteImageCache.shared.image(url) {
+            image = hit
+            failed = false
+            return
+        }
+        image = nil
+        failed = false
+        guard let u = URL(string: url), u.scheme != nil else {
+            failed = true
+            onError()
+            return
+        }
+        for attempt in 0..<3 {
+            if Task.isCancelled { return }
+            do {
+                let (data, response) = try await URLSession.shared.data(from: u)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+                if (200..<300).contains(status), let loaded = UIImage(data: data) {
+                    RemoteImageCache.shared.store(loaded, url)
+                    image = loaded
+                    return
+                }
+                if status < 500 { break }        // gone, refused or not a picture: trying again will not help
+            } catch {
+                if Task.isCancelled { return }   // the tile went away; it loads again when it is shown
+            }
+            try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 700_000_000)
+        }
+        if Task.isCancelled { return }
+        failed = true
+        onError()
     }
 }
 
