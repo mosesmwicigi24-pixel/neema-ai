@@ -20,6 +20,7 @@ from app.models.user import User
 from app.models.order_event import OrderEvent
 from app.models.customer_history import CustomerHistory
 from app.core.config import settings
+from app.core.whatsapp_recipient import recipient_field
 
 
 # ── Shared timestamp helpers ──────────────────────────────
@@ -270,12 +271,53 @@ async def _post_graph(url: str, body: dict) -> httpx.Response:
         raise SendOutcomeUnknown(f"{type(exc).__name__}: outcome unknown") from exc
 
 
+class WhatsAppSendError(httpx.HTTPStatusError):
+    """A send Meta refused, with Meta's own answer kept (2026-12-14: a staff
+    reply failed with a bare "Server error '500 Internal Server Error' for url
+    …/messages" — the code and words Meta sent back were thrown away, so the
+    failure could not be read anywhere). Still an HTTPStatusError, so every
+    caller that caught the old error catches this one. Its text reads
+    "WhatsApp send failed (500): {…}", which agent_health files as a WhatsApp
+    failure with its provider code, and which carries 131047 and the like to
+    the callers that look for them."""
+
+    def __init__(self, resp: httpx.Response):
+        self.status_code = resp.status_code
+        self.body = resp.text or ""
+        err: dict = {}
+        try:
+            got = resp.json().get("error")
+            err = got if isinstance(got, dict) else {}
+        except Exception:
+            pass
+        self.code = err.get("code") if isinstance(err.get("code"), int) else None
+        self.provider_code = self.code          # what agent_health records with the failure
+        self.meta_message = str(err.get("message") or "").strip()
+        super().__init__(f"WhatsApp send failed ({resp.status_code}): {self.body[:300]}",
+                         request=resp.request, response=resp)
+
+    def for_staff(self) -> str:
+        """What a colleague reads in the inbox: what happened and what to do, not a URL."""
+        code = f" (Meta error {self.code})" if self.code else ""
+        if self.status_code >= 500:
+            return (f"WhatsApp had a problem on its side and the message did not go out{code}. "
+                    "Please try again in a minute.")
+        words = self.meta_message or "WhatsApp refused the message"
+        return f"{words}{code}."
+
+
+# Meta's own 5xx — code 1 / 2 or 131000 "Something went wrong" — is temporary by
+# Meta's account of it, and the message was not sent: one more try, after a
+# short pause, before anyone is told it failed.
+_RETRY_5XX_AFTER_S = 1.5
+
+
 async def _send_waba(wa_id: str, text: str, context_wamid: str | None = None) -> str | None:
     url = (f"https://graph.facebook.com/{settings.waba_api_version}"
            f"/{settings.waba_phone_number_id}/messages")
     body: dict = {
         "messaging_product": "whatsapp",
-        "to": wa_id,
+        **recipient_field(wa_id),
         "type": "text",
         "text": {"body": text},
     }
@@ -283,10 +325,14 @@ async def _send_waba(wa_id: str, text: str, context_wamid: str | None = None) ->
     if context_wamid:
         body["context"] = {"message_id": context_wamid}
     resp = await _post_graph(url, body)
+    if resp.status_code >= 500:
+        logging.warning("WABA %s on a text send — trying once more: %s", resp.status_code, resp.text[:300])
+        import asyncio
+        await asyncio.sleep(_RETRY_5XX_AFTER_S)
+        resp = await _post_graph(url, body)
     if not resp.is_success:
-        import logging
         logging.error(f"WABA error {resp.status_code}: {resp.text}")
-        resp.raise_for_status()
+        raise WhatsAppSendError(resp)
     return _wamid_of(resp)
 
 
@@ -363,7 +409,7 @@ async def send_wa_template(wa_id: str, template: str, lang: str,
            f"/{settings.waba_phone_number_id}/messages")
     resp = await _post_graph(url, {
         "messaging_product": "whatsapp",
-        "to": wa_id,
+        **recipient_field(wa_id),
         "type": "template",
         "template": {
             "name": template,
@@ -652,7 +698,9 @@ async def catalog_items(db: AsyncSession, redis) -> list[dict]:
 # dashboard previews were built on).
 
 async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
-                         transcript_status: str | None = None) -> list:
+                         transcript_status: str | None = None,
+                         provider_message_id: str | None = None,
+                         video_read: bool = False) -> list:
     """`message_id` / `transcript_status` are set only by in-process callers
     (wa_native, for a voice note it will transcribe in the background) — never
     from a request body."""
@@ -721,6 +769,7 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     msg = Message(
         **({"id": message_id} if message_id is not None else {}),
         transcript_status=transcript_status,
+        waba_msg_id=provider_message_id,
         conversation_id=conv.id,
         wa_id=body.wa_id,
         person_id=conv.person_id,
@@ -740,7 +789,7 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     # Recover the customer's WhatsApp message id (wamid), captured by the API front
     # door keyed on (wa_id, text-hash), so a human reply can quote it natively
     # (the DTO itself doesn't carry the wamid). Best-effort.
-    if direction == MsgDirection.inbound and (body.text or "").strip() and redis is not None:
+    if provider_message_id is None and direction == MsgDirection.inbound and (body.text or "").strip() and redis is not None:
         try:
             import hashlib as _hl
             _h = _hl.sha1((body.text or "").strip().encode("utf-8")).hexdigest()[:16]
@@ -763,6 +812,10 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
         or bool(mime_type and mime_type.startswith("audio/"))
         or media_type == "image"
         or bool(mime_type and mime_type.startswith("image/"))
+        # A video the caller has sent to be read (services/video_notes): its
+        # stills and sound reach Neema's turn. It is flagged for the team
+        # there, and only if it could not be read.
+        or (video_read and media_type == "video")
     )
     intercept_log = None
     if direction == MsgDirection.inbound and media_type and not is_ai_handled_media:
@@ -790,26 +843,32 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     await db.refresh(msg)
 
     # ── Broadcast WebSocket events ────────────────────────────────────────────
-    await _broadcast(redis, str(conv.id), {
-        "type":           "new_message",
-        "conversationId": str(conv.id),
-        "waId":           body.wa_id,
-        # id + direction + time: without them the dashboard appended the live
-        # bubble under a random id, on the OUTBOUND side, until the next reload.
-        "id":             str(msg.id),
-        "direction":      direction.value,
-        "transcriptStatus": msg.transcript_status,
-        "created_at":     msg.created_at.isoformat() if msg.created_at else None,
-        "sender":         sender.value,
-        "text":           msg.text,
-        "mediaType":      media_type,
-        "mediaId":        media_id,
-        "mediaUrl":       media_url,
-        "mediaCaption":   media_caption,
-        "mimeType":       mime_type,
-        "filename":       filename,
-        "meta":           _public_meta(msg.raw_meta),
-    })
+    try:
+        await _broadcast(redis, str(conv.id), {
+            "type":           "new_message",
+            "conversationId": str(conv.id),
+            "waId":           body.wa_id,
+            # id + direction + time: without them the dashboard appended the live
+            # bubble under a random id, on the OUTBOUND side, until the next reload.
+            "id":             str(msg.id),
+            "direction":      direction.value,
+            "transcriptStatus": msg.transcript_status,
+            "created_at":     msg.created_at.isoformat() if msg.created_at else None,
+            "sender":         sender.value,
+            "text":           msg.text,
+            "mediaType":      media_type,
+            "mediaId":        media_id,
+            "mediaUrl":       media_url,
+            "mediaCaption":   media_caption,
+            "mimeType":       mime_type,
+            "filename":       filename,
+            "meta":           _public_meta(msg.raw_meta),
+        })
+    except Exception:
+        if provider_message_id is None:
+            raise
+        logging.getLogger("neema.messaging").warning("Persisted website handoff message; live inbox publish failed")
+
 
     if intercept_log is not None:
         # The team is still notified about an attachment Neema can't open — they

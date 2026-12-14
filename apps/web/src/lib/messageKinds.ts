@@ -24,7 +24,7 @@ export interface MessageMeta {
     // what the shadow rules would have done.
     class?: string;
     planner?: string;
-    template?: string | null;
+    template?: string | { template?: string; purpose?: string; params?: string[] } | null;
     delivery?: { status?: string; error?: string } | null;
     shadow?: string[] | null;
     // location
@@ -246,6 +246,20 @@ export function kindView(meta: MessageMeta | null | undefined): KindView | null 
         case "story_mention":
             return { icon: "📸", title: "Mentioned us in their story", lines: [], tone: "info", centred: false };
         case "unsupported": {
+            // WhatsApp delivers the album marker separately, even before any
+            // photos arrive. Error 131051 on its own says nothing about albums.
+            if ((!meta.app || meta.app === "WhatsApp") &&
+                ["album", "media_album", "image_album"].includes(meta.subtype || meta.type || "") &&
+                (!meta.errors || (Array.isArray(meta.errors) && meta.errors.every(e => e?.code === 131051)))) {
+                return { icon: "📷", title: "Photo album · Photos arrive separately",
+                    lines: [], tone: "neutral", centred: true };
+            }
+            if (!meta.legacy && !meta.subtype && (!meta.label || meta.label === "message") &&
+                meta.type === "unsupported" && (!meta.app || meta.app === "WhatsApp")) {
+                return { icon: "💬", title: "WhatsApp message unavailable", tone: "neutral", centred: false,
+                    lines: ["WhatsApp didn’t include the content. Ask for a photo or text if needed."],
+                    details: detailsLine(meta) };
+            }
             const advice = meta.advice || GENERIC_ADVICE;
             return {
                 icon: "💬", title: unsupportedTitle(meta), tone: "neutral", centred: false,
@@ -284,20 +298,54 @@ const CLASS_WORD: Record<string, string> = {
     routine: "follow-up", promise: "check-in", transactional: "reminder", answer: "team answer",
 };
 
-export function outreachBadge(meta: MessageMeta | null | undefined): OutreachBadge | null {
+// templates.Template.render stores these slots when there is no copy of the
+// approved WhatsApp body. Never reconstruct a customer message or a Hub verdict.
+export function templateSummary(text: string | undefined | null, direction: string) {
+    if (direction !== "outbound" || !text) return null;
+    const match = /^\[WhatsApp template «([a-zA-Z0-9_]+)» sent\] first_name: ([^\s·]+)(?: · order_number: ([^·\r\n]+) · status: (.+))?$/u.exec(text);
+    if (!match) return null;
+    const [, template, name, order, status] = match;
+    // Only turn Neema's exact, short order links, including the collision fallback, into actions.
+    const receipt = status?.match(/^(.+?)\. Receipt: (https:\/\/neema\.bethanyhouse\.co\.ke\/api\/r\/[A-HJ-NP-Z2-9]{6}(?:[A-HJ-NP-Z2-9]{4})?)$/);
+    const body = receipt ? receipt[1] + "." : status;
+    return {
+        fields: { template, name, order },
+        recipient: name === "there" ? null : name,
+        order: order && order !== "your order" ? order : null,
+        status: body ? body[0].toUpperCase() + body.slice(1) : null,
+        receipt: receipt?.[2] ?? null,
+    };
+}
+
+// Only split the known two-part Hub update. Free-form status text, including
+// tracking numbers, abbreviations and links, must remain intact.
+export function paymentUpdateLines(status: string | null) {
+    return status?.match(/^(Payment received — thank you!) (Production begins)\.?$/)?.slice(1) ?? null;
+}
+
+export function templatePreview(text: string | null | undefined, direction: string) {
+    const summary = templateSummary(text, direction);
+    if (!summary) return text;
+    return [summary.order, summary.status || "WhatsApp template", summary.receipt && "Receipt"].filter(Boolean).join(" · ");
+}
+
+export function outreachBadge(meta: MessageMeta | null | undefined, summary = false): OutreachBadge | null {
     if (!meta) return null;
     const isOutreach = meta.kind === "outreach" || meta.kind === "template";
-    const delivery = meta.delivery?.status;
-    if (!isOutreach && !delivery) return null;
+    const delivery = typeof meta.delivery?.status === "string" ? meta.delivery.status : undefined;
+    if (!isOutreach && !delivery && !meta.template) return null;
     const parts: string[] = [];
-    if (meta.template) parts.push(`template · ${meta.template}`);
-    else if (isOutreach) parts.push(CLASS_WORD[meta.class ?? ""] ?? "unprompted");
+    if (!summary) {
+        if (meta.template || meta.kind === "template") parts.push("WhatsApp template");
+        else if (isOutreach) parts.push(CLASS_WORD[meta.class ?? ""] ?? "unprompted");
+    }
     if (delivery === "unknown") parts.push("delivery unknown — check before resending");
     else if (delivery === "failed") parts.push("not delivered");
     else if (delivery) parts.push(delivery);
     const shadow = (meta.shadow ?? []).length ? `shadow: would have ${meta.shadow![0]}` : undefined;
+    if (!parts.length && !shadow) return null;
     return {
-        label: parts.join(" · ") || "unprompted",
+        label: parts.join(" · "),
         tone: delivery === "unknown" || delivery === "failed" ? "warn" : "muted",
         detail: shadow,
     };

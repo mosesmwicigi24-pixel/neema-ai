@@ -60,8 +60,8 @@ struct LoginView: View {
         HStack(spacing: 10) {
             logo.frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Neema").font(NeemaFont.manrope(16, .bold)).foregroundColor(.white)
-                Text("ADMIN").font(NeemaFont.fixed(10)).tracking(1).foregroundColor(Self.willow)
+                Text("Neema").font(NeemaFont.manrope(14, .bold)).foregroundColor(.white)
+                Text("ADMIN").font(NeemaFont.fixed(8)).tracking(1).foregroundColor(Self.willow)
             }
         }
     }
@@ -71,13 +71,13 @@ struct LoginView: View {
             HStack(spacing: 12) {
                 logo.frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Neema").font(NeemaFont.manrope(18, .extrabold)).foregroundColor(Self.parchment)
-                    Text("BETHANY HOUSE · ADMIN").font(NeemaFont.fixed(10, .semibold)).tracking(1.2).foregroundColor(Self.willow)
+                    Text("Neema").font(NeemaFont.manrope(16, .extrabold)).foregroundColor(Self.parchment)
+                    Text("BETHANY HOUSE · ADMIN").font(NeemaFont.fixed(8, .semibold)).tracking(1.2).foregroundColor(Self.willow)
                 }
             }
             Spacer()
-            Text("Manage conversations,").font(NeemaFont.manrope(30, .extrabold)).foregroundColor(Self.parchment)
-            Text("grow your business.").font(NeemaFont.manrope(30, .extrabold)).foregroundColor(Color(hex: 0x9CCD65))
+            Text("Manage conversations,").font(NeemaFont.manrope(28, .extrabold)).foregroundColor(Self.parchment)
+            Text("grow your business.").font(NeemaFont.manrope(28, .extrabold)).foregroundColor(Color(hex: 0x9CCD65))
             Text("AI-powered WhatsApp assistant for Bethany House — handling orders, queries, and sales around the clock.")
                 .font(NeemaFont.bodyMedium).foregroundColor(Brand.textMuted).padding(.top, 16)
             Spacer()
@@ -92,7 +92,7 @@ struct LoginView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Sign in").font(NeemaFont.manrope(24, .bold)).foregroundColor(Self.parchment)
+            Text("Sign in").font(NeemaFont.manrope(22, .bold)).foregroundColor(Self.parchment)
             Text("Enter your credentials to access the dashboard")
                 .font(NeemaFont.bodyMedium).foregroundColor(Self.willow).padding(.top, 4)
 
@@ -153,7 +153,7 @@ struct LoginView: View {
             Button(action: submit) {
                 HStack(spacing: 10) {
                     if busy { ProgressView().tint(.white) }
-                    Text(busy ? "Signing in…" : "Sign in").font(NeemaFont.manrope(15, .bold))
+                    Text(busy ? "Signing in…" : "Sign in").font(NeemaFont.manrope(13, .bold))
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
@@ -175,7 +175,7 @@ struct LoginView: View {
     }
 
     private func label(_ t: String) -> some View {
-        Text(t).font(NeemaFont.fixed(12, .semibold)).tracking(0.6).foregroundColor(Self.willow).padding(.bottom, 6)
+        Text(t).font(NeemaFont.fixed(10, .semibold)).tracking(0.6).foregroundColor(Self.willow).padding(.bottom, 6)
     }
 
     private func field<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

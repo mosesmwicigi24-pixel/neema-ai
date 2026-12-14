@@ -118,6 +118,34 @@ class ConversationsScreenshotTest {
 
     @Test fun inbox_all_dark() = screen().settle(6).snap(dark = true)
 
+    // ═══════════════ Payment review desk and Activity (#439 / #446 / #455 / #459) ═══════════════
+
+    private fun FakeNeema.paymentDesk() {
+        on("GET", "/admin/conversations/payment-review", body = """{"items":[
+          {"person":"p1","conversation_id":"c1","channel":"whatsapp","name":"Fr. Peter Kamau","country_iso":"KE","at":"${Fixtures.ago(40)}",
+           "claim_id":"cl1","quote":"I have sent KES 7,000 via M-Pesa, code SKL4H2XQ9P","reference":"SKL4H2XQ9P","amount":"7000","currency":"KES",
+           "methods":["M-Pesa"],"products":["Clergy Shirt — Black, 16 inch ×2"],
+           "reports":[{"claim_id":"cl1","conversation_id":"c1","at":"${Fixtures.ago(40)}","quote":"I have sent KES 7,000 via M-Pesa"}]},
+          {"person":"p9","conversation_id":"c6","channel":"whatsapp","name":"Deacon James Mwangi","country_iso":"KE","at":"${Fixtures.ago(300)}",
+           "hub_id":1042,"order":"BH-1042","confirmed_amount":"12500.00","currency":"KES","confirmed_at":"${Fixtures.ago(290)}",
+           "fulfillment":"Ready","methods":["M-Pesa"],"products":["Deacon Stole — Green","Alb — size M"]}
+        ],"incomplete":false,"unchecked":0}""")
+    }
+
+    @Test fun desk_pending() = screen { paymentDesk() }.apply { vm.chooseQueue("pending") }.snap()
+
+    @Test fun desk_paid_dark() = screen { paymentDesk() }.apply { vm.chooseQueue("paid") }.snap(dark = true)
+
+    @Test fun thread_paymentReportedStrip() = screen {
+        paymentDesk()
+        on("GET", "/admin/conversations/[^/]+/activity", body = """{"orders_visible":true,"events":[
+          {"id":"j1","kind":"enquiry","label":"Website enquiry verified","detail":"Clergy shirts for the parish","at":"${Fixtures.ago(60 * 26)}","actor":"neema","level":"customer"},
+          {"id":"j2","kind":"order","label":"Hub order BH-1042 confirmed","detail":"KES 12,500 · M-Pesa","at":"${Fixtures.ago(60 * 25)}","hub_order_id":1042,"hub_order_number":"BH-1042","hub_customer_id":311,"level":"customer"},
+          {"id":"j3","kind":"intercept","label":"Picked up by Moses Mwicigi","at":"${Fixtures.ago(50)}","actor":"staff","level":"customer"},
+          {"id":"j4","kind":"chat","label":"Messaged on Facebook","detail":"Beautiful stoles! 🙏","at":"${Fixtures.ago(45)}","source_conversation_id":"c5","level":"customer"}
+        ]}""")
+    }.apply { vm.select("c1"); vm.setActivityOpen(true) }.snap()
+
     @Test fun inbox_unreadTab_filtersOpen() = screen {
         on("GET", "/admin/conversations", body = """{"items":[${InboxFixtures.conversations.filter { it.contains("\"unread\":0").not() }.joinToString(",")}],"next_cursor":null}""")
     }.apply { vm.setTab("unread"); vm.toggleFilters(); vm.setTag("vip") }.settle().snap()

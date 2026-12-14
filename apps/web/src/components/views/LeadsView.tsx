@@ -32,7 +32,7 @@ interface Lead {
     tags: string[];
     channels: string[];
     total_orders: number;
-    total_spent: number;
+    total_spent?: number;
     last_seen_at: string | null;
     notes: string | null;
 }
@@ -118,9 +118,9 @@ function LeadCard({
                     <div className="text-sm font-semibold truncate" style={{color:"#16270c"}}>
                         {lead.name || <span className="text-stone-400 italic font-normal text-xs">Unknown</span>}
                     </div>
-                    <div className="text-[10px] font-mono truncate" style={{color:"#699a32"}}>{formatPhone(lead.wa_id)}</div>
+                    <div className="text-[8px] font-mono truncate" style={{color:"#699a32"}}>{formatPhone(lead.wa_id)}</div>
                 </div>
-                <div className="text-[10px] font-bold flex-shrink-0" style={{color:"#699a32"}}>
+                <div className="text-[8px] font-bold flex-shrink-0" style={{color:"#699a32"}}>
                     {lead.lead_score}/100
                 </div>
             </div>
@@ -139,8 +139,8 @@ function LeadCard({
                         <ChannelIcon key={ch} ch={ch} size={16} />
                     ))}
                 </div>
-                {lead.total_spent > 0 && (
-                    <span className="text-[10px] font-semibold" style={{color:"#427425"}}>
+                {lead.total_spent != null && lead.total_spent > 0 && (
+                    <span className="text-[8px] font-semibold" style={{color:"#427425"}}>
                         {fmtCurrency(lead.total_spent)}
                     </span>
                 )}
@@ -149,13 +149,13 @@ function LeadCard({
             {lead.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-1.5">
                     {lead.tags.slice(0, 3).map((tag) => (
-                        <span key={tag} className="text-[9px] rounded px-1 py-0.5" style={{backgroundColor:"#e6f3d8",color:"#427425"}}>{tag}</span>
+                        <span key={tag} className="text-[8px] rounded px-1 py-0.5" style={{backgroundColor:"#e6f3d8",color:"#427425"}}>{tag}</span>
                     ))}
                 </div>
             )}
 
             {lead.last_seen_at && (
-                <div className="text-[10px] mt-1.5" style={{color:"#699a32"}}>{timeAgo(lead.last_seen_at)}</div>
+                <div className="text-[8px] mt-1.5" style={{color:"#699a32"}}>{timeAgo(lead.last_seen_at)}</div>
             )}
 
             {/* Stage advance buttons — visible on hover */}
@@ -163,7 +163,7 @@ function LeadCard({
                 {stageIdx > 0 && (
                     <button
                         onClick={(e) => { e.stopPropagation(); onStageChange(lead.id, ALL_STAGES[stageIdx - 1].id); }}
-                        className="flex-1 text-[9px] rounded py-1 transition-colors" style={{backgroundColor:"#f0f9ec",border:"1px solid #b5da8b",color:"#699a32"}}
+                        className="flex-1 text-[8px] rounded py-1 transition-colors" style={{backgroundColor:"#f0f9ec",border:"1px solid #b5da8b",color:"#699a32"}}
                     >
                         ← {ALL_STAGES[stageIdx - 1].label}
                     </button>
@@ -171,7 +171,7 @@ function LeadCard({
                 {stageIdx !== -1 && stageIdx < ALL_STAGES.length - 1 && ALL_STAGES[stageIdx + 1].id !== "lost" && (
                     <button
                         onClick={(e) => { e.stopPropagation(); onStageChange(lead.id, ALL_STAGES[stageIdx + 1].id); }}
-                        className="flex-1 text-[9px] rounded py-1 transition-colors" style={{backgroundColor:"#e6f3d8",border:"1px solid #b5da8b",color:"#427425"}}
+                        className="flex-1 text-[8px] rounded py-1 transition-colors" style={{backgroundColor:"#e6f3d8",border:"1px solid #b5da8b",color:"#427425"}}
                     >
                         {ALL_STAGES[stageIdx + 1].label} →
                     </button>
@@ -261,12 +261,12 @@ function LeadModal({ lead, onClose, onSave }: {
                     <div className="grid grid-cols-2 gap-3 py-3 rounded-xl px-3" style={{backgroundColor:"#f3f9ec",border:"1px solid #e6f3d8"}}>
                         {[
                             { label: "Orders",      value: lead.total_orders },
-                            { label: "Total spent", value: fmtCurrency(lead.total_spent) },
+                            ...(lead.total_spent == null ? [] : [{ label: "Total spent", value: fmtCurrency(lead.total_spent) }]),
                             { label: "Lead score",  value: `${lead.lead_score}/100` },
                             { label: "Channels",    value: lead.channels.length },
                         ].map((row) => (
                             <div key={row.label}>
-                                <div className="text-[10px]" style={{color:"#699a32"}}>{row.label}</div>
+                                <div className="text-[8px]" style={{color:"#699a32"}}>{row.label}</div>
                                 <div className="text-sm font-bold" style={{color:"#16270c"}}>{row.value}</div>
                             </div>
                         ))}
@@ -375,10 +375,10 @@ export function LeadsView({ onToast, isMobile }: LeadsViewProps): React.ReactEle
     // Pipeline totals
     const pipelineValue = leads
         .filter((l) => !["lost", "won"].includes(l.lead_stage))
-        .reduce((s, l) => s + l.total_spent, 0);
+        .reduce((s, l) => s + (l.total_spent ?? 0), 0);
     const wonValue = leads
         .filter((l) => l.lead_stage === "won")
-        .reduce((s, l) => s + l.total_spent, 0);
+        .reduce((s, l) => s + (l.total_spent ?? 0), 0);
 
     return (
         <div className={`flex-1 overflow-hidden flex flex-col ${isMobile ? "pb-20" : ""}`} style={{backgroundColor:"#f3f9ec"}}>
@@ -387,7 +387,7 @@ export function LeadsView({ onToast, isMobile }: LeadsViewProps): React.ReactEle
                 <div>
                     <h1 className="text-xl font-bold tracking-tight" style={{color:"#16270c"}}>Leads Pipeline</h1>
                     <p className="text-sm mt-0.5" style={{color:"#699a32"}}>
-                        {leads.length} leads · Pipeline {fmtCurrency(pipelineValue)} · Won {fmtCurrency(wonValue)}
+                        {leads.length} leads {leads.length > 0 && leads.every(l => l.total_spent != null) && <>· Pipeline {fmtCurrency(pipelineValue)} · Won {fmtCurrency(wonValue)}</>}
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -399,7 +399,7 @@ export function LeadsView({ onToast, isMobile }: LeadsViewProps): React.ReactEle
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Search leads…"
-                            className="h-8 pl-8 pr-3 text-xs rounded-lg focus:outline-none focus:ring-1" style={{backgroundColor:"white",border:"1px solid #b5da8b",color:"#16270c",fontSize:14}}
+                            className="h-8 pl-8 pr-3 text-xs rounded-lg focus:outline-none focus:ring-1" style={{backgroundColor:"white",border:"1px solid #b5da8b",color:"#16270c",fontSize:12}}
                         />
                     </div>
                 </div>
@@ -444,7 +444,7 @@ export function LeadsView({ onToast, isMobile }: LeadsViewProps): React.ReactEle
                     <div className="flex h-full gap-3 p-4" style={{ minWidth: ALL_STAGES.length * 220 + "px" }}>
                         {ALL_STAGES.map((stage) => {
                             const stageLeads = filteredLeads.filter((l) => l.lead_stage === stage.id);
-                            const stageValue = stageLeads.reduce((s, l) => s + l.total_spent, 0);
+                            const stageValue = stageLeads.reduce((s, l) => s + (l.total_spent ?? 0), 0);
                             return (
                                 <div key={stage.id} className="flex flex-col" style={{ width: 210, flexShrink: 0 }}>
                                     {/* Column header */}
@@ -456,7 +456,7 @@ export function LeadsView({ onToast, isMobile }: LeadsViewProps): React.ReactEle
                                         <div className="text-right">
                                             <div className={`text-xs font-bold ${stage.color}`}>{stageLeads.length}</div>
                                             {stageValue > 0 && (
-                                                <div className={`text-[10px] ${stage.color} opacity-70`}>{fmtCurrency(stageValue)}</div>
+                                                <div className={`text-[8px] ${stage.color} opacity-70`}>{fmtCurrency(stageValue)}</div>
                                             )}
                                         </div>
                                     </div>

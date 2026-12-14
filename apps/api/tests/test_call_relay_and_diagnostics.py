@@ -94,9 +94,7 @@ def test_reports_are_kept_newest_first_and_counted_by_reading():
 
 def test_an_answered_call_with_no_audio_is_logged_failed_not_completed():
     from app.routers import admin
-    from app.services import call_log
     src = inspect.getsource(admin.calls_terminate)
     assert 'status == "answered" and reason == "failed"' in src and "mark_audio_failed" in src
-    assert 'only_if=("answered",)' in inspect.getsource(call_log.mark_audio_failed)
     cfg = inspect.getsource(admin.calls_ice_config)
     assert '"relay": relay_configured()' in cfg

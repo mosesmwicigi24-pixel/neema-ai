@@ -40,7 +40,7 @@ fun CrashNotice() {
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 Text("Last time, the app closed because of a problem. Share this report so it can be fixed — it says exactly what went wrong.")
-                Text(r.summary.ifBlank { r.kind }, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
+                Text(r.summary.ifBlank { r.kind }, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp)
             }
         },
         confirmButton = {

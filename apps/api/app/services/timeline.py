@@ -131,3 +131,23 @@ async def note(db, *, channel: str, contact: str, kind: str, summary: str,
                                     args=dict(args or {}), out={"summary": summary, "detail": detail})
     except Exception:
         pass
+
+
+# Explicitly safe labels only. Even titles, reasons, tool summaries and staff
+# notes can contain order amounts. Unknown new event kinds fail closed.
+_RESTRICTED_LABELS = {
+    "intercept": "Picked up by staff", "release": "Released to Neema",
+    "transfer": "Transferred", "escalated": "Escalated", "pause": "Paused",
+    "checkin_planned": "Check-in planned", "checkin_sent": "Check-in sent",
+    "checkin_vetoed": "Check-in vetoed", "checkin_failed": "Check-in failed",
+    "checkin_needs_approval": "Check-in awaiting approval",
+    "geography": "Location updated", "stage": "Lead stage updated",
+    "commitment": "Commitment updated", "customer_state": "Customer status updated",
+    "call": "Call", "promise": "Follow-up commitment", "deal": "Deal updated",
+}
+
+
+def restricted_events(events: list[dict]) -> list[dict]:
+    return [{"id": e["id"], "at": e["at"], "kind": e["kind"],
+             "label": _RESTRICTED_LABELS[e["kind"]]}
+            for e in events if e["kind"] in _RESTRICTED_LABELS]

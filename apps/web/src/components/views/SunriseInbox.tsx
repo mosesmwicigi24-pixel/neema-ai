@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Mail, ArrowDownWideNarrow, BadgeCheck, ChevronRight, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
+import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
@@ -7,43 +7,54 @@ import { countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
-import { splitEvidence } from "@/lib/inboxEvidence";
-import { EvidenceDetail } from "./CustomerJourney";
+import { splitEvidence, closedReport, hubStatus, dispatchPriority } from "@/lib/inboxEvidence";
+import { HubOrderLink } from "./CustomerJourney";
 import s from "./SunriseInbox.module.css";
 
 const tabs = [
-    ["all", "Chats", MessagesSquare], ["unread", "Unread", Mail],
-    ["attention", "Needs you", Hand], ["pending", "Pending payment", Wallet], ["paid", "Paid", BadgeCheck],
+    ["all", "Chats", "Chats", "All chats, everyone", MessagesSquare],
+    ["returning", "Repeat", "Repeat customers", "Previous Hub buyers · read and unread chats", UserRoundCheck],
+    ["attention", "Action", "Action needed", "Unread chats that need you and follow-ups due", Hand],
+    ["pending", "Pending", "Pending payment confirmation", "Customer reported payment · awaiting Hub confirmation", Wallet],
+    ["paid", "Paid", "Paid", "Payments confirmed in Hub", BadgeCheck],
 ] as const;
 export type Queue = typeof tabs[number][0];
 export type Owner = "all" | "yours" | "team" | "waiting";
 
-function Country({ iso, fallback }: {iso?: string | null; fallback?: string | null}) {
+function Country({ iso, fallback, hideFlag = false }: {iso?: string | null; fallback?: string | null; hideFlag?: boolean}) {
     const code = iso?.trim().toUpperCase();
     const valid = code && /^[A-Z]{2}$/.test(code);
     const label = valid ? countryName(code) : fallback?.trim();
     if (!label) return null;
     const flag = valid && Array.from(code, c => String.fromCodePoint(127397 + c.charCodeAt(0))).join("");
-    return <span className={s.country}>{flag && <span aria-hidden>{flag}</span>}{label}</span>;
+    return <span className={s.country}>{flag && !hideFlag && <span aria-hidden>{flag}</span>}{label}</span>;
 }
 
-export function CustomerFacts({ conversation, agent, handler = conversation, locked, full }: {
+function Handler({ conversation, agent, handler = conversation, locked, full }: {
     conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean;
+}) {
+    const { label, mine, assigned } = handlingLabel(handler, agent);
+    return <span className={s.handler} data-mine={mine}
+        title={locked ? "This colleague must release or transfer the chat first" : undefined}>
+        {locked ? <LockKeyhole size={13} aria-label="Locked"/> : handler.intercept_mode === "ai"
+            ? <span className={s.neemaIcon} aria-hidden/>
+            : <UserRound size={13} aria-hidden/>}
+        {full && assigned ? <span><span className={s.by}>Handled by </span>{mine ? "you" : label}</span> : label}
+        {handler.channel !== conversation.channel && <span>· {CHANNEL_CONFIG[handler.channel]?.label || handler.channel}</span>}
+    </span>;
+}
+
+export function CustomerFacts({ conversation, agent, handler = conversation, locked, full, hideFlag, hideHandler }: {
+    conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean; hideFlag?: boolean; hideHandler?: boolean;
 }) {
     // The CRM starts unstaged leads at New. Pickup is channel-specific.
     const stage = conversation.lead_stage?.trim() || "new";
-    const { label, mine, assigned } = handlingLabel(handler, agent);
     return <span className={s.facts}>
-        <Country iso={conversation.country_iso} fallback={conversation.country}/>
+        <Country iso={conversation.country_iso} fallback={conversation.country} hideFlag={hideFlag}/>
         <span className={s.stage} data-stage={stage} title={`Lead stage: ${stage}`}>
             {stage.replace(/_/g, " ")}
         </span>
-        <span className={s.handler} data-mine={mine}
-            title={locked ? "This colleague must release or transfer the chat first" : undefined}>
-            {locked ? <LockKeyhole size={13} aria-label="Locked"/> : <UserRound size={13} aria-hidden/>}
-            {full && assigned ? <span><span className={s.by}>Handled by </span>{mine ? "you" : label}</span> : label}
-            {handler.channel !== conversation.channel && <span>· {CHANNEL_CONFIG[handler.channel]?.label || handler.channel}</span>}
-        </span>
+        {!hideHandler && <Handler conversation={conversation} agent={agent} handler={handler} locked={locked} full={full}/>}
     </span>;
 }
 
@@ -53,20 +64,27 @@ export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
     const phone = formatPhone(chatNumber(c));
     const name = displayName(c.name, phone);
     const duplicate = phone && name.replace(/\D/g, "") === phone.replace(/\D/g, "") && !/\p{L}/u.test(name);
+    const countryCode = c.country_iso?.trim().toUpperCase();
+    const flag = countryCode && /^[A-Z]{2}$/.test(countryCode)
+        ? Array.from(countryCode, char => String.fromCodePoint(127397 + char.charCodeAt(0))).join("") : null;
     return <div className={s.identity}>
         <div className={s.photo}>
             <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={44}/>
-            <ChannelIcon channel={c.channel}/>
+            {flag && <span className={s.avatarFlag} aria-label={countryName(countryCode!)}>{flag}</span>}
         </div>
         <div className={s.contact}>
             {onProfile ? <button className={s.customerName} onClick={onProfile} title="View customer profile">{name}</button>
                 : <strong className={s.customerName}>{name}</strong>}
+            <div className={s.identityMeta}>
+                <CustomerFacts conversation={c} agent={agent} locked={locked} full hideFlag hideHandler/>
+            </div>
             <div className={s.contactLine}>
-                <span>{CHANNEL_CONFIG[c.channel]?.label || c.channel}</span>
+                <ChannelIcon channel={c.channel}/>
+                <span className="sr-only">{CHANNEL_CONFIG[c.channel]?.label || c.channel}</span>
                 {phone && !duplicate && <bdi dir="ltr">{phone}</bdi>}
+                <Handler conversation={c} agent={agent} locked={locked} full/>
             </div>
         </div>
-        <CustomerFacts conversation={c} agent={agent} locked={locked} full/>
     </div>;
 }
 
@@ -114,11 +132,15 @@ export function SalesSummary({ id, allowed, panel, usePanel }: {
     if (!facts) return null;
     const money = (facts.collected ?? []).filter(m => /^[A-Z]{3}$/.test(m.currency) && Number.isFinite(m.amount) && m.amount > 0);
     const orders = money.reduce((n,m)=>n+m.orders,0);
-    return <div className={s.stats} aria-label="Sales summary">
-        {facts.lead_score != null && <span>Lead score <b>{facts.lead_score}/100</b></span>}
-        {orders > 0 && <span>Past purchases <b>{orders}</b></span>}
-        {money.map(m=><span key={m.currency}>Collected <b>{m.currency} {m.amount.toLocaleString("en-KE",{maximumFractionDigits:2})}</b></span>)}
-    </div>;
+    return <>
+        {facts.lead_score != null && <div className={`${s.stats} ${s.scoreStats}`} aria-label="Lead score">
+            <span className={s.leadScore}>Lead score <b>{facts.lead_score}/100</b></span>
+        </div>}
+        {(orders > 0 || money.length > 0) && <div className={`${s.stats} ${s.salesStats}`} aria-label="Sales summary">
+            {orders > 0 && <span>Past purchases <b>{orders}</b></span>}
+            {money.map(m=><span key={m.currency}>Collected <b>{m.currency} {m.amount.toLocaleString("en-KE",{maximumFractionDigits:2})}</b></span>)}
+        </div>}
+    </>;
 }
 
 interface PaymentPage {
@@ -134,9 +156,11 @@ interface PaymentPage {
 export function usePayments(agent: string | undefined, open: boolean) {
     const [data, set] = useState<PaymentPage>();
     const sequence = useRef(0);
+    const busy = useRef(false);
     const read = useCallback(async (previous?: PaymentPage) => {
         if (!agent) return;
         const request = ++sequence.current;
+        busy.current = true;
         set(old => old && {...old, loading:true});
         try {
             const page = await conversationsApi.paymentReview(open, previous?.before ?? undefined);
@@ -146,6 +170,8 @@ export function usePayments(agent: string | undefined, open: boolean) {
         } catch {
             // Do not display a stale approval after a failure or an access change.
             if (request === sequence.current) set({agent, items:[], before:null, incomplete:true, error:true});
+        } finally {
+            if (request === sequence.current) busy.current = false;
         }
     }, [agent, open]);
 
@@ -153,15 +179,24 @@ export function usePayments(agent: string | undefined, open: boolean) {
         if (!agent) { set(undefined); return; }
         void read();
         // Never crawl the entire Hub on a poll. Older pages are staff initiated.
-        const timer = window.setInterval(() => {
-            if (!document.hidden) void read();
-        }, 180000);
-        return () => { sequence.current++; window.clearInterval(timer); };
+        const refresh = () => {
+            if (!document.hidden && !busy.current) void read();
+        };
+        const timer = window.setInterval(refresh, open ? 30000 : 180000);
+        document.addEventListener("visibilitychange", refresh);
+        window.addEventListener("online", refresh);
+        return () => {
+            sequence.current++;
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", refresh);
+            window.removeEventListener("online", refresh);
+        };
     }, [agent, read]);
 
     const current = data?.agent === agent ? data : undefined;
-    const lists = useMemo(() => splitEvidence(current?.items ?? []), [current]);
-    return {...lists, incomplete: current?.incomplete ?? true, loading: !current || current.loading,
+    const lists = useMemo(() => splitEvidence((current?.items ?? []).filter(r => r.order || r.quote?.trim())), [current]);
+    const closed = useMemo(() => (current?.items ?? []).filter(closedReport), [current]);
+    return {...lists, closed, incomplete: current?.incomplete ?? true, loading: !current || current.loading,
         unchecked:current?.unchecked, error: current?.error, more: !!current?.before,
         moreOrders: () => { if (current?.before && !current.loading) void read(current); },
         refresh: () => void read()};
@@ -172,7 +207,7 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
     queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean;
 }) {
     const count = (rows: PaymentEvidence[]) => new Set(rows.map(r => r.person)).size;
-    const counts = {all: summary?.total, unread: summary?.unread, attention: summary?.attention,
+    const counts = {all: summary?.total, returning: summary?.returning, attention: summary?.attention,
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
     return <div className={thread ? s.compact : s.mast}>
@@ -180,14 +215,15 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
             {summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
-            {tabs.map(([key,label,Icon]) => {
-                if (!allowed && (key === "paid" || key === "pending")) return null;
+            {tabs.map(([key,short,label,hint,Icon]) => {
+                if (!allowed && (key === "returning" || key === "paid" || key === "pending")) return null;
                 const n = counts[key];
                 const display = n == null ? "–" : n > 999 ? "999+" : key === "paid" && payments.more ? n + "+" : n;
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
-                    title={key === "attention" ? "Unread chats that need you and follow-ups due" : key === "all" ? "All chats, everyone" : undefined}
+                    title={hint}
                     aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
-                    <span><Icon/>{display}</span>{label}
+                    <span className={s.queueCount}><span className={s.queueIcon}><Icon aria-hidden="true"/></span>{display}</span>
+                    {short}
                 </button>;
             })}
         </nav>
@@ -197,17 +233,17 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
 const handlers = [
     ["ai","Neema","Handled by Neema"],
     ["yours","Me","Assigned to me"],
-    ["team","Colleagues","Assigned to another staff member"],
-    ["waiting","Waiting","In human mode, awaiting assignment"],
+    ["team","Team","Assigned to another staff member"],
+    ["waiting","Wait","In human mode, awaiting assignment"],
 ] as const;
 
-export function OwnerFilters({value, onChange, unread}: {
-    value: Owner | "ai"; onChange:(v:Owner | "ai")=>void; unread:boolean;
+export function OwnerFilters({value, onChange}: {
+    value: Owner | "ai"; onChange:(v:Owner | "ai")=>void;
 }) {
     return <div role="group" aria-label="Handling the conversation" className={s.owner}>
         {handlers.map(([key,label,hint])=>
             <button key={key} data-handler={key} aria-pressed={value===key} onClick={()=>onChange(value===key ? "all" : key)}
-                disabled={unread && key==="ai"} title={unread && key==="ai" ? "Neema-handled chats are automatically read" : hint}>
+                aria-label={label + " · " + hint} title={hint}>
                 {label}
             </button>)}
     </div>;
@@ -246,26 +282,158 @@ export function InboxSearch({payments = false, value, change}: {
     </>;
 }
 
-export function PaymentList({payments, paid, search, changeSearch, channel, open}: {
-    payments:Payments; paid:boolean; search:string; changeSearch:(value:string)=>void; channel:string; open:(id:string, profile?:boolean)=>void;
+const deskTime = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Nairobi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+});
+
+function OrderLink({ claim, previous, options, refresh }: {
+    claim: string; previous?: number; options?: PaymentEvidence["suggestions"]; refresh: () => void;
 }) {
-    const [reverse, sort] = useState(false);
-    const [expanded, show] = useState("");
-    const groups = new Map<string, PaymentEvidence[]>();
+    const [editing, edit] = useState(false);
+    const [selected, select] = useState("");
+    const [saving, save] = useState(false);
+    const [failed, fail] = useState(false);
+    const chosen = options?.find(o => String(o.id) === selected);
+    if (!previous && !options?.length) return null;
+    const Icon = previous ? Unlink : Link2;
+    const submit = async () => {
+        if (saving || (!previous && !chosen)) return;
+        save(true);
+        fail(false);
+        try {
+            await conversationsApi.linkPayment(claim, previous ? null : chosen!.id, previous);
+            edit(false);
+            select("");
+            refresh();
+        } catch {
+            fail(true);
+        } finally {
+            save(false);
+        }
+    };
+    if (!editing) return <button className={s.linkButton} onClick={()=>edit(true)}>
+        <Icon size={14}/>{previous ? "Unlink report" : "Link order"}
+    </button>;
+    return <div className={s.linkPanel}>
+        {!previous && <select aria-label="Customer’s Hub order" value={chosen ? selected : ""} disabled={saving}
+            onChange={event=>select(event.target.value)}>
+            <option value="">Choose the exact order</option>
+            {options?.map(o=><option key={o.id} value={o.id}>{o.number}</option>)}
+        </select>}
+        <p>{previous ? "Remove this report’s link? The Hub order stays unchanged." :
+            "Check the receipt first. Linking a report does not confirm payment."}</p>
+        {failed && <p role="alert">Couldn’t verify the link. Refresh and check the order before retrying.</p>}
+        <button disabled={saving || (!previous && !chosen)} className={s.linkButton} onClick={submit}>
+            {saving ? "Saving…" : previous ? "Confirm unlink" : "Confirm link"}
+        </button>
+        <button disabled={saving} onClick={()=>{edit(false);fail(false);select("");}}>Cancel</button>
+    </div>;
+}
+
+function stamp(at: string) {
+    return Number.isFinite(Date.parse(at)) ? deskTime.format(new Date(at)) + " EAT" : "Time unavailable";
+}
+
+function amount(currency?: string, value?: string) {
+    if (!currency || !value) return "Amount unavailable";
+    // Group digits without converting the exact Hub decimal to a JS float.
+    const [whole, cents] = value.split(".");
+    return currency + " " + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (cents && !/^0+$/.test(cents) ? "." + cents : "");
+}
+
+type PaymentProps = {
+    payments: Payments; paid: boolean; search: string; changeSearch: (value:string)=>void;
+    channel: string; open: (id:string, profile?:boolean)=>void; canManage: boolean;
+};
+
+function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"canManage"> & {
+    row: PaymentEvidence; refresh: () => void;
+}) {
+    const name = row.name || "Customer";
+    const ref = row.order || row.reference;
+    const paid = !!row.order && !row.review_state;
+    const partial = row.review_state === "partial";
+    const closed = closedReport(row);
+    const ItemIcon = paid ? ReceiptText : ref ? Package : ScanSearch;
+    const StatusIcon = paid ? BadgeCheck : ref ? Clock3 : Link2;
+    const reported = row.reports?.[0]?.at ?? row.at;
+    return <article className={s.hubRow} aria-label={name + (ref ? " · " + ref : "")}>
+        <div className={s.hubCustomer}>
+            <span className={s.photo}><Avatar name={name} customerKey={row.person || row.conversation_id}
+                src={row.avatar_url} size={40}/><ChannelIcon channel={row.channel}/></span>
+            <div><strong>{name}</strong>
+                <div className={s.byline}><Country iso={row.country_iso}/>
+                    <time dateTime={reported} title={row.reports?.length || !paid ? "Reported" : "Confirmed"}>
+                        <CalendarClock size={13} aria-hidden/>{stamp(reported)}
+                    </time>
+                </div>
+            </div>
+        </div>
+        <button className={s.profileLink} aria-label={"Profile for " + name} onClick={()=>open(row.conversation_id,true)}>
+            <UserRound size={15}/>Profile
+        </button>
+        <div className={s.hubOrder}>
+            <div className={s.hubLine}><ItemIcon size={15} aria-hidden/>
+                <div>
+                    {ref ? <HubOrderLink row={row}/> : <strong>Which order was paid?</strong>}
+                    {row.amount && (!paid || row.confirmed_amount) && <p>Total {amount(row.currency,row.amount)}</p>}
+                    {!ref && <p>{row.suggestions?.length ? "Check the receipt before linking." : "No matching order found."}</p>}
+                </div>
+            </div>
+            {row.quote && <div className={s.hubLine}><MessageCircle size={15} aria-hidden/><span>{row.quote}</span></div>}
+        </div>
+        <div className={s.hubProgress}>
+            {(paid || partial) && <div className={s.hubLine}><WalletCards size={15} aria-hidden/>
+                <div><strong>{amount(row.currency,partial ? row.confirmed_amount : row.confirmed_amount ?? row.amount)} confirmed</strong>
+                    <p>{[row.methods?.join(" + "), partial ? row.confirmed_at && stamp(row.confirmed_at) : stamp(row.at)].filter(Boolean).join(" · ")}</p>
+                    {partial && row.balance && <strong>Balance {amount(row.currency,row.balance)}</strong>}
+                </div>
+            </div>}
+            <div className={s.hubState}>Hub status
+                <span data-state={paid ? "paid" : closed ? "closed" : "pending"}><StatusIcon size={13}/>{hubStatus(row)}</span>
+                {row.fulfillment && !closed && <span data-state="shipping"><Truck size={13}/>{row.fulfillment}</span>}
+            </div>
+        </div>
+        <div className={s.hubActions}>
+            <button onClick={()=>open(row.conversation_id)}><MessagesSquare size={15}/>Open chat</button>
+            {canManage && row.claim_id && (row.linked_by_staff || !ref) &&
+                <OrderLink key={row.hub_id ?? "new"} claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined}
+                    options={row.suggestions} refresh={refresh}/>}
+        </div>
+        {!!row.reports?.length && <details className={s.reports}>
+            <summary>Customer {row.reports.length === 1 ? "report" : "reports (" + row.reports.length + ")"}</summary>
+            {row.reports.map(report=><div key={report.claim_id}>
+                <time dateTime={report.at}>{stamp(report.at)}</time>
+                <p>{report.quote}</p>
+                <div className={s.hubActions}>
+                    <button onClick={()=>open(report.conversation_id)}><MessageCircle size={14}/>Open report chat</button>
+                    {canManage && report.linked_by_staff && row.hub_id &&
+                        <OrderLink claim={report.claim_id} previous={row.hub_id} refresh={refresh}/>}
+                </div>
+            </div>)}
+        </details>}
+    </article>;
+}
+
+export function PaymentList({payments, paid, search, changeSearch, channel, open, canManage}: PaymentProps) {
+    const [sort, setSort] = useState(paid ? "Dispatch first" : "Newest first");
     const term = search.trim().toLowerCase();
-    const rows = (paid ? payments.paid : payments.pending)
-        .filter(r => (channel === "all" || r.channel === channel) && [r.name, r.order, r.reference, r.quote].some(v => !term || v?.toLowerCase().includes(term)))
-        .sort((a,b) => (reverse ? -1 : 1) * (Date.parse(b.at)-Date.parse(a.at)));
-    for (const r of rows) {
-        if (!groups.has(r.person)) groups.set(r.person, []);
-        groups.get(r.person)!.push(r);
-    }
-    const Icon = paid ? BadgeCheck : Clock3;
+    const matches = (r:PaymentEvidence) => (channel === "all" || r.channel === channel) &&
+        [r.name, r.order, r.reference, r.quote, ...(r.reports ?? []).map(report=>report.quote),
+            ...(r.methods ?? []), r.fulfillment, hubStatus(r)].some(v => !term || v?.toLowerCase().includes(term));
+    const rows = (paid ? payments.paid : payments.pending).filter(matches)
+        .sort((a,b) => (sort === "Dispatch first" ? dispatchPriority(a)-dispatchPriority(b) : 0)
+            || (sort === "Oldest first" ? -1 : 1) * (Date.parse(b.at)-Date.parse(a.at)));
+    const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+    const renderRow = (r:PaymentEvidence) => <PaymentRow key={r.claim_id ?? r.hub_id ?? (r.conversation_id + r.at + r.order)}
+        row={r} open={open} canManage={canManage} refresh={payments.refresh}/>;
     return <div className={s.payments} data-paid={paid}>
-        <p className={s.notice}><Icon size={17}/>{paid ? "Staff confirmed in Hub" : "Reported by customer · Awaiting staff in Hub"}</p>
-        <div className={s.sort}><span aria-live="polite">{payments.loading ? "Checking Hub…" : payments.error ? "Unavailable" :
-            groups.size + (groups.size===1 ? " customer" : " customers") + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
-            <button onClick={()=>sort(!reverse)}><ArrowDownWideNarrow size={15}/>{reverse?"Oldest":"Newest"} first</button>
+        <div className={s.sort}>
+            <span aria-live="polite">{payments.error ? "Unavailable" : payments.loading ? "Checking Hub…" :
+                (paid ? "Confirmed in Hub" : "Payment reports") + " · " + rows.length + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
+            <button onClick={()=>setSort(sort === "Dispatch first" ? "Newest first" : sort === "Newest first" ? "Oldest first" : paid ? "Dispatch first" : "Newest first")}>
+                <ArrowDownWideNarrow size={15}/>{sort}
+            </button>
             <InboxSearch payments value={search} change={changeSearch}/>
         </div>
         {(payments.more || (!payments.loading && (payments.incomplete || payments.error))) &&
@@ -276,39 +444,14 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
                         : "Some orders couldn’t be verified."}</span>
                     <button onClick={payments.refresh}>{payments.unchecked ? "Refresh" : "Retry"}</button>
                 </>}
-                {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}>Check older Hub orders</button>}
+                {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}><History size={14} aria-hidden/>Check older Hub orders</button>}
             </div>}
-        {!groups.size && !payments.more && !payments.incomplete && !payments.loading && !payments.error && <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
-        {groups.size > 0 && <div aria-hidden className={s.headings}>
-            <span>Customer</span><span>Country</span><span>{paid ? "Hub order" : "Claim reference"}</span>
-            <span>{paid ? "Confirmed amount" : "Customer message"}</span><span>Date</span>
-        </div>}
-        {[...groups].map(([person, entries])=>{
-            const first = entries[0], active = expanded===person;
-            const name = first.name || "Customer";
-            return <section key={person} className={s.paymentGroup}>
-                <button className={s.person} aria-expanded={active} onClick={()=>show(active ? "" : person)}>
-                    <span className={s.photo}><Avatar name={name} customerKey={person || first.conversation_id} src={first.avatar_url} size={40}/><ChannelIcon channel={first.channel}/></span>
-                    <span className={s.detail}>
-                        <strong>{name}</strong>
-                        {entries.length > 1 && <em>{entries.length} records</em>}
-                    </span>
-                    <span className={s.place}><Country iso={first.country_iso}/></span>
-                    <span className={s.reference}>{first.order || first.reference || "Unmatched claim"}</span>
-                    <span className={s.evidence}>{paid ? <b>{first.currency} {first.amount}</b> :
-                        <span className="line-clamp-2">{first.quote || "Check the claim in chat"}</span>}</span>
-                    <span className={s.when}>{new Date(first.at).toLocaleDateString(undefined,{month:"short",day:"numeric"})}
-                        <ChevronRight size={16} style={{transform:active?"rotate(90deg)":undefined}}/></span>
-                </button>
-                {active && entries.map((r,i)=><div key={i} className={s.record}>
-                    <b>{CHANNEL_CONFIG[r.channel as Channel]?.label || r.channel} · {new Date(r.at).toLocaleString()}</b>
-                    <EvidenceDetail row={r}/>
-                    <div className={s.recordActions}>
-                        <button onClick={()=>open(r.conversation_id)}><MessagesSquare size={14}/> Open conversation</button>
-                        <button onClick={()=>open(r.conversation_id, true)}><UserRound size={14}/> View customer</button>
-                    </div>
-                </div>)}
-            </section>;
-        })}
+        {!rows.length && !payments.more && !payments.incomplete && !payments.loading && !payments.error &&
+            <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
+        {rows.map(renderRow)}
+        {!paid && closed.length > 0 && <details className={s.closed}>
+            <summary>Cancelled and refunded reports ({closed.length})</summary>
+            {closed.map(renderRow)}
+        </details>}
     </div>;
 }

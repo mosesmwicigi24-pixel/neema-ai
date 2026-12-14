@@ -32,12 +32,12 @@ struct SessionExpiredView: View {
                     Circle().fill(Palette.amber50).frame(width: 48, height: 48)
                     Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Palette.amber500)
                 }
-                Text("Session expired").font(NeemaFont.manrope(18, .bold)).foregroundColor(Palette.stone900)
+                Text("Session expired").font(NeemaFont.manrope(16, .bold)).foregroundColor(Palette.stone900)
                 Text("Please enter your password to continue where you left off.")
                     .font(NeemaFont.bodyMedium).foregroundColor(Palette.stone500).multilineTextAlignment(.center)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Signed in as").font(NeemaFont.fixed(11, .semibold)).foregroundColor(Palette.stone500)
+                    Text("Signed in as").font(NeemaFont.fixed(9, .semibold)).foregroundColor(Palette.stone500)
                     Text(app.session?.email ?? app.container.sessionStore.lastEmail ?? "")
                         .font(NeemaFont.bodyMedium).foregroundColor(Palette.stone900)
                         .padding(10)
@@ -47,7 +47,7 @@ struct SessionExpiredView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Password").font(NeemaFont.fixed(11, .semibold)).foregroundColor(Palette.stone500)
+                    Text("Password").font(NeemaFont.fixed(9, .semibold)).foregroundColor(Palette.stone500)
                     SecureField("••••••••", text: $password)
                         .textContentType(.password)
                         .submitLabel(.done)
@@ -66,7 +66,7 @@ struct SessionExpiredView: View {
                 Button(action: submit) {
                     HStack(spacing: 8) {
                         if busy { ProgressView().tint(.white) }
-                        Text(busy ? "Signing in…" : "Continue").font(NeemaFont.manrope(14, .bold))
+                        Text(busy ? "Signing in…" : "Continue").font(NeemaFont.manrope(12, .bold))
                     }
                     .frame(maxWidth: .infinity).frame(height: 44)
                     .foregroundColor(.white)
@@ -75,7 +75,7 @@ struct SessionExpiredView: View {
                 .disabled(password.isEmpty || busy)
 
                 Button("Sign out") { app.logout() }
-                    .font(NeemaFont.manrope(13, .semibold))
+                    .font(NeemaFont.manrope(11, .semibold))
                     .foregroundColor(Palette.stone500)
             }
             .padding(24)

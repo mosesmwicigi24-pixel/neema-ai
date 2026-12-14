@@ -67,6 +67,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var signingOut = false
     /// A feature is full-screen (an open thread on a phone): the chrome hides.
     @Published var immersive = false
+    /// The phone inbox is being read downwards: its bands have folded away and the
+    /// bottom dock steps aside too, so the chats get the room (#450).
+    @Published var inboxReading = false
     @Published var drawerOpen = false
     @Published var accountMenuOpen = false
     /// Cross-view requests: a chat to open (wa_id, external_id, "phone|ref" or id), a caller to focus.

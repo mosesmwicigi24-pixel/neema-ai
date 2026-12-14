@@ -26,6 +26,11 @@ internal data class InboxMemory(
     val search: String = "",
     val q: String = "",
     val showFilters: Boolean = false,
+    /** The Sunrise handler filter (server `owner`) and work queue. */
+    val owner: String = "all",
+    val queue: String = "all",
+    /** The Pending / Paid payment desk the agent had open ("" = the chat list). */
+    val desk: String = "",
     /** Each person's composer, by composer key (the open one included). */
     val composers: Map<String, SavedComposer> = emptyMap(),
     val txMode: Map<String, Boolean> = emptyMap(),
@@ -36,7 +41,7 @@ internal data class InboxMemory(
     /** Sends not yet confirmed (or refused and waiting for Retry / Edit). */
     val outbox: List<SavedOutgoing> = emptyList(),
 ) {
-    val filters: InboxQuery get() = InboxQuery(tab = tab, channel = channel, mode = mode, tag = tag, q = q)
+    val filters: InboxQuery get() = InboxQuery(tab = tab, channel = channel, mode = mode, tag = tag, q = q, owner = owner, queue = queue)
     val isEmpty: Boolean get() = this == InboxMemory()
 }
 

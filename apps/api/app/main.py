@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import redis.asyncio as aioredis
 
 from app.core.config import settings
+from app.routers import product_records as product_records_router
 from app.routers import auth, admin, hub_bridge, websocket, health, crm, roles, media, meta_webhook, public, short_link, order_link, whatsapp_webhook, web_chat, analytics, hub_events, manychat, tiktok_webhook, sms, ops_read
 from app.database import AsyncSessionLocal
 from sqlalchemy import text
@@ -501,11 +502,14 @@ async def lifespan(app: FastAPI):
     # Keep slow historical lookups off the polling and customer delivery paths.
     from app.services import inbox_payments
     discovery = _asyncio.create_task(inbox_payments.discovery_loop(app.state.redis))
+    from app.services.web_handoff import hub_sync_loop
+    web_handoff_sync = _asyncio.create_task(hub_sync_loop())
     try:
         yield
     finally:
         discovery.cancel()
-        await _asyncio.gather(discovery, return_exceptions=True)
+        web_handoff_sync.cancel()
+        await _asyncio.gather(discovery, web_handoff_sync, return_exceptions=True)
         await app.state.redis.aclose()
 
 
@@ -563,6 +567,7 @@ app.include_router(auth.router,       prefix="/api/auth",  tags=["Auth"])
 # belongs to the web's NextAuth, so the app can't reach the routes above.
 app.include_router(auth.router,       prefix="/api/agent-auth", tags=["Auth (mobile)"])
 app.include_router(admin.router,      prefix="/api/admin", tags=["Admin"])
+app.include_router(product_records_router.router, prefix="/api/admin", tags=["Product records"])
 app.include_router(crm.router,        prefix="/api/admin", tags=["CRM"])
 app.include_router(analytics.router,  prefix="/api/admin", tags=["Analytics"])
 app.include_router(hub_events.router, prefix="/api/hub", tags=["Hub Events"])

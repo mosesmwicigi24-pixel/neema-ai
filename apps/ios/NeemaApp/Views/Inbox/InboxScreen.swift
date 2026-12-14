@@ -60,8 +60,18 @@ struct InboxBody: View {
     private var phoneThread: Bool { !wide && model.thread.threadOpen && active != nil }
 
     var body: some View {
+        // The Pending / Paid queues: the read-only payment review desk (#433–#446).
+        PaymentDeskProvider(payments: PaymentsModel.shared(app), channel: model.inbox.filters.channel, onOpen: { id, profile in
+            vm.select(id)
+            if profile { if !wide || !roomy { customerSheet = true } else { customerOpen = true } }
+        }) {
+            inboxBody
+        }
+    }
+
+    private var inboxBody: some View {
         let perms = app.inboxPerms
-        ZStack {
+        return ZStack {
             if !wide {
                 if phoneThread, let a = active {
                     threadPane(a, perms)
@@ -81,7 +91,8 @@ struct InboxBody: View {
                     // thread keeps its room; the log docks open only if it still does.
                     if roomy, let a = active {
                         if panes.activityDocks {
-                            ActivityPane(events: model.thread.activity, open: model.thread.activityOpen, width: CGFloat(panes.activityWidth)) { vm.setActivityOpen($0) }
+                            ActivityPane(conversation: a, events: model.thread.activity, open: model.thread.activityOpen, width: CGFloat(panes.activityWidth),
+                                         onOpenChat: { vm.select($0) }) { vm.setActivityOpen($0) }
                         } else {
                             SideRail(label: "Activity", count: model.thread.activity.count) { activitySheet = true; vm.setActivityOpen(true) }
                         }
@@ -91,7 +102,12 @@ struct InboxBody: View {
                                 conversation: a,
                                 onClose: { customerOpen = false },
                                 onOpenIdentity: { ch, ext in vm.openIdentity(channel: ch, externalId: ext) },
-                                onNameChange: { w, n in vm.renameCustomer(waId: w, newName: n) }
+                                onNameChange: { w, n in vm.renameCustomer(waId: w, newName: n) },
+                                // The profile's Activity button (#455): the Activity column beside the conversation.
+                                onActivity: {
+                                    if panes.activityDocks { vm.setActivityOpen(!model.thread.activityOpen) } else { activitySheet = true; vm.setActivityOpen(true) }
+                                },
+                                activityOpen: model.thread.activityOpen
                             )
                             .frame(width: CGFloat(panes.customerWidth))
                         } else {
@@ -113,9 +129,8 @@ struct InboxBody: View {
                         )
                     }
                     SideSheet(open: activitySheetBinding, width: CGFloat(max(300, panes.activityWidth)), title: "Activity log") {
-                        Text("ACTIVITY LOG").font(NeemaFont.manrope(11, .semibold)).tracking(1).foregroundColor(Palette.sage300)
-                            .padding(.horizontal, 16).padding(.vertical, 12)
-                        ActivityList(events: model.thread.activity)
+                        CustomerJourneyView(conversation: a, onClose: { activitySheetBinding.wrappedValue = false },
+                                            onOpenChat: { id in activitySheetBinding.wrappedValue = false; vm.select(id) })
                     }
                 }
             }
@@ -158,8 +173,8 @@ struct InboxBody: View {
 
     private var emptyThread: some View {
         VStack(spacing: 8) {
-            Text("💬").font(.system(size: 36))
-            Text("Select a conversation").font(NeemaFont.manrope(14)).foregroundColor(c.isDark ? c.muted : Palette.sagePale)
+            Text("💬").font(.system(size: 34))
+            Text("Select a conversation").font(NeemaFont.manrope(12)).foregroundColor(c.isDark ? c.muted : Palette.sagePale)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(c.isDark ? c.bg : Palette.slate50)
@@ -218,7 +233,7 @@ struct InboxBody: View {
             if let a = active {
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Customer Profile").font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text)
+                        Text("Customer Profile").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
                         Spacer()
                         Button { customerSheet = false } label: { Image(systemName: "xmark").foregroundColor(Palette.moss600).frame(width: 44, height: 44) }
                             .accessibilityLabel("Close")
@@ -238,10 +253,11 @@ struct InboxBody: View {
                 .presentationDragIndicator(.visible)
             }
         case .activity:
-            VStack(alignment: .leading, spacing: 0) {
-                Text("ACTIVITY LOG").font(NeemaFont.manrope(11, .semibold)).tracking(1).foregroundColor(Palette.sage300)
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                ActivityList(events: model.thread.activity)
+            Group {
+                if let a = active {
+                    CustomerJourneyView(conversation: a, onClose: { activitySheet = false; vm.setActivityOpen(false) },
+                                        onOpenChat: { id in activitySheet = false; vm.setActivityOpen(false); vm.select(id) })
+                }
             }
             .background(c.bg2)
             .presentationDetents([.medium, .large])
@@ -280,7 +296,7 @@ struct SideRail: View {
             VStack(spacing: 0) {
                 Image(systemName: flipArrow ? "chevron.left" : "chevron.right").foregroundColor(Palette.sagePale)
                 Spacer().frame(height: 12)
-                Text(label.uppercased()).font(NeemaFont.fixed(9, .semibold)).tracking(2)
+                Text(label.uppercased()).font(NeemaFont.fixed(8, .semibold)).tracking(2)
                     .foregroundColor(c.isDark ? c.muted : Palette.sagePale).fixedSize()
                     .rotationEffect(.degrees(-90))
                     .frame(width: 12, height: 80)
@@ -302,11 +318,13 @@ struct SideRail: View {
     }
 }
 
-/// Activity Log — collapsible side pane (wide).
+/// Activity — the collapsible column beside the conversation (wide, #455): the customer journey.
 struct ActivityPane: View {
+    let conversation: Conversation
     let events: [ActivityEvent]
     let open: Bool
     let width: CGFloat
+    let onOpenChat: (String) -> Void
     let setOpen: (Bool) -> Void
     @Environment(\.neema) private var c
 
@@ -314,80 +332,12 @@ struct ActivityPane: View {
         if !open {
             SideRail(label: "Activity", count: events.count) { setOpen(true) }
         } else {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("ACTIVITY LOG").font(NeemaFont.manrope(10, .semibold)).tracking(1).foregroundColor(Palette.sage300)
-                    Spacer()
-                    Button { setOpen(false) } label: { Image(systemName: "chevron.right").foregroundColor(Palette.sage300).frame(width: 28, height: 28) }
-                        .accessibilityLabel("Collapse activity log")
-                }
-                .padding(.leading, 12).padding(.trailing, 4).padding(.top, 8).padding(.bottom, 4)
-                Hairline(color: hairline(c))
-                ActivityList(events: events)
+            HStack(spacing: 0) {
+                CustomerJourneyView(conversation: conversation, onClose: { setOpen(false) }, onOpenChat: onOpenChat, closeLabel: "Close activity")
+                Rectangle().fill(hairline(c)).frame(width: 1)
             }
             .frame(width: width)
             .frame(maxHeight: .infinity)
-            .background(c.bg2)
-        }
-    }
-}
-
-private let DOT_COLOR: [String: (Color, Color)] = [
-    "escalated": (Palette.amber100, Palette.amber300),
-    "flag": (Palette.red100, Palette.red300),
-    "intercept": (Palette.purple100, Palette.purple300),
-    "release": (Palette.blue100, Palette.blue300),
-    "transfer": (Palette.indigo100, Palette.indigo300),
-    "approve_draft": (Palette.green100, Palette.green300),
-    "pause": (Palette.stone200, Palette.stone400),
-    "checkin_planned": (Palette.sky100, Palette.sky300),
-    "checkin_sent": (Palette.sky200, Palette.sky400),
-    "checkin_vetoed": (Palette.stone100, Palette.stone300),
-    "checkin_failed": (Palette.red100, Palette.red300),
-    "deal": (Palette.emerald100, Palette.emerald300),
-    "promise": (Palette.amber100, Palette.amber300),
-    "order": (Palette.green100, Palette.green400),
-    "call": (Palette.teal100, Palette.teal300),
-    "tool": (Palette.lime50, Palette.lime300),
-]
-
-/// The person-scoped journey: pickups, check-ins, deals, orders and calls.
-struct ActivityList: View {
-    let events: [ActivityEvent]
-    @Environment(\.neema) private var c
-
-    var body: some View {
-        if events.isEmpty {
-            Text("No activity yet — pickups, check-ins, deals, orders and calls will appear here as the journey unfolds.")
-                .font(NeemaFont.manrope(11)).foregroundColor(Palette.stone300).multilineTextAlignment(.center).lineSpacing(3)
-                .padding(16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(events.enumerated()), id: \.element.id) { i, e in
-                        let (fill, ring) = DOT_COLOR[e.kind] ?? (Palette.stone100, Palette.stone300)
-                        HStack(alignment: .top, spacing: 8) {
-                            ZStack(alignment: .top) {
-                                if i < events.count - 1 {
-                                    Rectangle().fill(c.isDark ? c.border : Palette.stone100).frame(width: 1)
-                                        .padding(.top, 16)
-                                }
-                                Circle().fill(fill).overlay(Circle().stroke(ring)).frame(width: 14, height: 14).padding(.top, 2)
-                            }
-                            .frame(width: 14)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.label).font(NeemaFont.manrope(11, .medium)).foregroundColor(c.text)
-                                if let d = e.detail, !d.isEmpty { Text(d).font(NeemaFont.manrope(10)).foregroundColor(Palette.sageDetail) }
-                                Text(Fmt.timeAgo(e.at)).font(NeemaFont.manrope(10)).foregroundColor(Palette.stone400)
-                            }
-                            .padding(.bottom, 12)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(12)
-            }
         }
     }
 }
@@ -409,7 +359,7 @@ struct SideSheet<Content: View>: View {
                     .accessibilityLabel("Close \(title.lowercased())")
                 VStack(spacing: 0) {
                     HStack {
-                        Text(title).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text)
+                        Text(title).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
                         Spacer()
                         Button { open = false } label: { Image(systemName: "xmark").foregroundColor(Palette.moss600).frame(width: 44, height: 44) }
                             .accessibilityLabel("Close")
@@ -440,7 +390,7 @@ struct WebModal<Content: View, Buttons: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(NeemaFont.manrope(16, .semibold)).foregroundColor(c.text)
+            Text(title).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text)
             content()
             HStack(spacing: 8) { buttons() }
         }
@@ -458,7 +408,7 @@ struct ResultBox: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text).font(NeemaFont.manrope(13)).foregroundColor(c.text)
+        Text(text).font(NeemaFont.manrope(11)).foregroundColor(c.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.isDark ? c.bg3 : Palette.sageResult))
@@ -478,7 +428,7 @@ struct ModalField: View {
     var body: some View {
         TextField(placeholder, text: $text, axis: lines.upperBound > 1 ? .vertical : .horizontal)
             .lineLimit(lines)
-            .font(NeemaFont.manrope(14))
+            .font(NeemaFont.manrope(12))
             .foregroundColor(c.text)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.isDark ? c.bg3 : Color.white))
@@ -500,7 +450,7 @@ struct TransferDialog: View {
         let available = app.agents.filter { $0.isAvailable && $0.id != conv?.assignedAgentId }
         WebModal(title: "Transfer Conversation") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Select an agent to transfer this conversation to:").font(NeemaFont.manrope(14)).foregroundColor(Palette.sage400)
+                Text("Select an agent to transfer this conversation to:").font(NeemaFont.manrope(12)).foregroundColor(Palette.sage400)
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(available) { a in
@@ -508,8 +458,8 @@ struct TransferDialog: View {
                                 HStack(spacing: 12) {
                                     AvatarView(name: a.name, url: a.avatarUrl, size: 32)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(a.name).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text)
-                                        Text("\(a.activeConvs) active conversations").font(NeemaFont.manrope(12)).foregroundColor(Palette.sage300)
+                                        Text(a.name).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
+                                        Text("\(a.activeConvs) active conversations").font(NeemaFont.manrope(10)).foregroundColor(Palette.sage300)
                                     }
                                     Spacer()
                                 }
@@ -520,7 +470,7 @@ struct TransferDialog: View {
                             .disabled(busy)
                         }
                         if !app.agents.contains(where: { $0.isAvailable }) {
-                            Text("No available agents").font(NeemaFont.manrope(14)).foregroundColor(Palette.sage300)
+                            Text("No available agents").font(NeemaFont.manrope(12)).foregroundColor(Palette.sage300)
                                 .frame(maxWidth: .infinity).padding(.vertical, 16)
                         }
                     }
@@ -560,7 +510,7 @@ struct ClearHistoryDialog: View {
     var body: some View {
         WebModal(title: "Clear Chat History") {
             Text("This will permanently delete all messages in this conversation. The conversation record and customer profile will be kept. This cannot be undone.")
-                .font(NeemaFont.manrope(14)).foregroundColor(c.isDark ? c.textMid : Palette.stone600)
+                .font(NeemaFont.manrope(12)).foregroundColor(c.isDark ? c.textMid : Palette.stone600)
         } buttons: {
             // <Btn variant="danger"> then <Btn variant="outline">, medium size, as on the web.
             WebBtn(label: clearing ? "Clearing…" : "Yes, clear history", variant: .danger, enabled: !clearing, size: .md, action: onClear)
@@ -677,7 +627,7 @@ struct InviteDialog: View {
         WebModal(title: "Invite to WhatsApp") {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Send this customer a WhatsApp invite (delivers the approved template to their number).")
-                    .font(NeemaFont.manrope(13)).foregroundColor(Palette.sage400)
+                    .font(NeemaFont.manrope(11)).foregroundColor(Palette.sage400)
                 ModalField(placeholder: "Phone (with country code)", text: $phone)
                     .keyboardType(.phonePad)
             }

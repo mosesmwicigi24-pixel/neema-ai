@@ -76,6 +76,15 @@ def classify(exc_or_text) -> str:
             return "database"
         if str(exc_or_text).startswith("reply gate error"):
             return "gate"
+        # A WhatsApp send Meta refused (messaging.WhatsAppSendError) is filed by what
+        # Meta answered, not by its words: every Graph error says "OAuthException",
+        # which the text rules read as a dead PAGE token. Only a rejected token
+        # (401, or code 190) needs a person; a 5xx is Meta's own passing trouble.
+        if type(exc_or_text).__name__ == "WhatsAppSendError":
+            status = getattr(exc_or_text, "status_code", 0) or 0
+            if status == 401 or getattr(exc_or_text, "provider_code", None) == 190:
+                return "whatsapp"
+            return "other"
     s = str(exc_or_text or "").lower()
     # Ours before the provider's: the breaker's message says "spend ceiling",
     # and it must never be mistaken for a real billing failure.
@@ -116,7 +125,8 @@ async def record_turn_failure(redis, wa_id: str, exc) -> None:
         if n == 1:
             await redis.expire(_COUNT_KEY, _TTL)
         await redis.set(_LAST_KEY, json.dumps({
-            **safe_failure_details({"kind": kind, "error": str(exc)}),
+            **safe_failure_details({"kind": kind, "error": str(exc),
+                                    "provider_code": getattr(exc, "provider_code", None)}),
             "wa_id": wa_id,
             "at": datetime.now(timezone.utc).isoformat(),
         }), ex=_TTL)

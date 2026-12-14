@@ -30,7 +30,7 @@ struct EmptyStateView<Action: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(systemName: icon).font(.system(size: 36, weight: .regular)).foregroundColor(c.muted)
+            Image(systemName: icon).font(.system(size: 34, weight: .regular)).foregroundColor(c.muted)
             Text(title).font(NeemaFont.titleSmall).foregroundColor(c.text).multilineTextAlignment(.center).padding(.top, 10)
             if let s = subtitle {
                 Text(s).font(NeemaFont.bodySmall).foregroundColor(c.muted).multilineTextAlignment(.center).padding(.top, 4)
@@ -70,15 +70,15 @@ struct StaleBanner: View {
     var body: some View {
         let fg = c.isDark ? Palette.amber300 : Palette.amber800
         HStack(spacing: 8) {
-            Image(systemName: "icloud.slash").font(.system(size: 14, weight: .medium)).foregroundColor(fg)
+            Image(systemName: "icloud.slash").font(.system(size: 12, weight: .medium)).foregroundColor(fg)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Couldn't refresh — showing what was loaded").font(NeemaFont.manrope(12, .semibold)).foregroundColor(fg)
-                Text(reason).font(NeemaFont.manrope(12)).foregroundColor(fg.opacity(0.85))
+                Text("Couldn't refresh — showing what was loaded").font(NeemaFont.manrope(10, .semibold)).foregroundColor(fg)
+                Text(reason).font(NeemaFont.manrope(10)).foregroundColor(fg.opacity(0.85))
             }
             .padding(.vertical, 6)
             Spacer(minLength: 4)
             Button(action: onRetry) {
-                Text("Retry").font(NeemaFont.manrope(12, .semibold)).foregroundColor(fg).padding(.horizontal, 10).padding(.vertical, 8)
+                Text("Retry").font(NeemaFont.manrope(10, .semibold)).foregroundColor(fg).padding(.horizontal, 10).padding(.vertical, 8)
             }
             .accessibilityLabel("Retry refreshing")
         }
@@ -99,7 +99,7 @@ struct InlineError: View {
     var body: some View {
         let fg = pending ? (c.isDark ? Palette.amber300 : Palette.amber800) : (c.isDark ? Palette.red300 : Palette.red700)
         let bg = pending ? (c.isDark ? Palette.amber950.opacity(0.45) : Palette.amber50) : (c.isDark ? Palette.red950.opacity(0.45) : Palette.red50)
-        Text(message).font(NeemaFont.manrope(12)).foregroundColor(fg)
+        Text(message).font(NeemaFont.manrope(10)).foregroundColor(fg)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(bg))
@@ -123,10 +123,10 @@ struct ModalTitleBar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Text(title).font(NeemaFont.manrope(16, .semibold)).foregroundColor(c.text).lineLimit(2).padding(.vertical, 8)
+                Text(title).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text).lineLimit(2).padding(.vertical, 8)
                 Spacer(minLength: 8)
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(c.isDark ? c.muted : Palette.gray400)
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).foregroundColor(c.isDark ? c.muted : Palette.gray400)
                         .frame(width: 48, height: 48)
                 }
                 .accessibilityLabel("Close")
@@ -142,7 +142,7 @@ struct SectionLabel: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text.uppercased()).font(NeemaFont.manrope(10, .bold)).tracking(1).foregroundColor(c.textDim)
+        Text(text.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(1).foregroundColor(c.textDim)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
     }
 }
@@ -154,8 +154,8 @@ struct MetaCell: View {
     @Environment(\.neema) private var c
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased()).font(NeemaFont.manrope(9, .bold)).tracking(0.8).foregroundColor(c.textDim)
-            Text(value).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text).lineLimit(2)
+            Text(label.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(0.8).foregroundColor(c.textDim)
+            Text(value).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -222,15 +222,15 @@ struct LoadProblem: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "icloud.slash").font(.system(size: 14, weight: .medium)).foregroundColor(c.amber)
+            Image(systemName: "icloud.slash").font(.system(size: 12, weight: .medium)).foregroundColor(c.amber)
             VStack(alignment: .leading, spacing: 2) {
-                if let t = title { Text(t).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text) }
-                Text(message).font(NeemaFont.manrope(12)).foregroundColor(c.text.opacity(0.72))
+                if let t = title { Text(t).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text) }
+                Text(message).font(NeemaFont.manrope(10)).foregroundColor(c.text.opacity(0.72))
             }
             Spacer(minLength: 4)
             if let r = onRetry {
                 Button(action: r) {
-                    Text(retrying ? "Retrying…" : "Retry").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.gold2)
+                    Text(retrying ? "Retrying…" : "Retry").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2)
                         .padding(.horizontal, 10).frame(minHeight: 36)
                 }
                 .disabled(retrying)

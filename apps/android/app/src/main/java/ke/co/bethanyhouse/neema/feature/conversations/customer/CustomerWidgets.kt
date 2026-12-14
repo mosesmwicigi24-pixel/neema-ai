@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import ke.co.bethanyhouse.neema.core.ui.theme.Neema
 import ke.co.bethanyhouse.neema.core.ui.theme.NeemaFont
 import ke.co.bethanyhouse.neema.core.ui.theme.Palette
@@ -178,12 +180,39 @@ fun ChannelBadge(channel: String, size: Dp = 20.dp) {
 
 /** A titled block in the tab body (the web's <Section>). */
 @Composable
-fun CrmSection(title: String, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun CrmSection(
+    title: String,
+    action: (@Composable () -> Unit)? = null,
+    /** A card with an icon tile (#459's Profile and Insights cards); null keeps the plain caps heading. */
+    cardIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (cardIcon != null) {
+        val dark = Neema.colors.isDark
+        val line = if (dark) Color(0xFF314359) else Color(0xFFE4EBE6)
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (dark) Color(0xFF101B30) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp)).padding(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(if (dark) Color(0xFF1B3740) else Color(0xFFEAF4EF)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(cardIcon, null, tint = if (dark) Color(0xFF75E5BD) else Color(0xFF007761), modifier = Modifier.size(15.dp)) }
+                Spacer(Modifier.width(8.dp))
+                Text(title, modifier = Modifier.weight(1f).semantics { heading() }, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    color = if (dark) Color(0xFFF3FAF6) else Color(0xFF18332B))
+                action?.invoke()
+            }
+            content()
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title.uppercase(), modifier = Modifier.weight(1f),
-                fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Neema.colors.textMid,
+                fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Neema.colors.textMid,
             )
             action?.invoke()
         }
@@ -198,8 +227,8 @@ fun Hairline() = HorizontalDivider(color = Neema.colors.hairline, thickness = 1.
 @Composable
 fun KvRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 12.sp, color = Neema.colors.textMid, modifier = Modifier.weight(1f))
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.text)
+        Text(label, fontSize = 10.sp, color = Neema.colors.textMid, modifier = Modifier.weight(1f))
+        Text(value, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.text)
     }
 }
 
@@ -208,8 +237,8 @@ fun KvRow(label: String, value: String) {
 fun InfoRow(label: String, value: String, hint: String? = null) {
     Hint(hint) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-            Text(label, fontSize = 10.sp, color = Neema.colors.muted, modifier = Modifier.width(80.dp).padding(top = 1.dp))
-            Text(value, fontSize = 11.sp, color = Neema.colors.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            Text(label, fontSize = 8.sp, color = Neema.colors.muted, modifier = Modifier.width(80.dp).padding(top = 1.dp))
+            Text(value, fontSize = 9.sp, color = Neema.colors.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
     }
     Hairline()
@@ -224,7 +253,7 @@ fun SmallInput(
     keyboardType: KeyboardType = KeyboardType.Text,
     singleLine: Boolean = true,
     minLines: Int = 1,
-    fontSize: TextUnit = 12.sp,
+    fontSize: TextUnit = 10.sp,
     focusRequester: FocusRequester? = null,
     onDone: (() -> Unit)? = null,
 ) {
@@ -281,7 +310,7 @@ fun EditableField(
         }
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 10.sp, color = c.textMid, modifier = Modifier.width(64.dp))
+        Text(label, fontSize = 8.sp, color = c.textMid, modifier = Modifier.width(64.dp))
         if (editing) {
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             val commit = { onSave(draft); editing = false }
@@ -301,8 +330,8 @@ fun EditableField(
                     .then(if (enabled) Modifier.clickable { draft = value; editing = true } else Modifier)
                     .padding(vertical = 6.dp, horizontal = 2.dp),
             ) {
-                if (value.isNotEmpty()) Text(value, fontSize = 12.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                else Text(placeholder.ifEmpty { "—" }, fontSize = 12.sp, color = c.muted.copy(alpha = 0.6f), fontStyle = FontStyle.Italic, maxLines = 1)
+                if (value.isNotEmpty()) Text(value, fontSize = 10.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else Text(placeholder.ifEmpty { "—" }, fontSize = 10.sp, color = c.muted.copy(alpha = 0.6f), fontStyle = FontStyle.Italic, maxLines = 1)
             }
         }
     }
@@ -318,7 +347,7 @@ fun ScoreBar(score: Int) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         ProgressBar(score / 100f, color, Modifier.weight(1f).height(6.dp))
-        Text("$score", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.textMid,
+        Text("$score", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.textMid,
             modifier = Modifier.width(24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 }
@@ -350,7 +379,7 @@ fun TintButton(
         contentAlignment = Alignment.Center,
     ) {
         // Grows (and wraps) with the font scale rather than clipping the label.
-        Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else color, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(text, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else color, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -370,7 +399,7 @@ fun NeutralButton(
             .border(1.dp, c.border, RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = textColor.takeOrElse { c.text }, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(text, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = textColor.takeOrElse { c.text }, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -398,7 +427,7 @@ fun NeemaBox(
         }
         if (result != null) {
             Text(
-                result, fontSize = 12.sp, color = c.text,
+                result, fontSize = 10.sp, color = c.text,
                 modifier = Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
                     .background(c.surface).border(1.dp, c.hairline, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -490,7 +519,7 @@ fun PipelineStepper(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             fontWeight = if (state == StepState.Active) FontWeight.Bold else FontWeight.SemiBold,
                         ),
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 9.sp, stepSize = 0.5.sp),
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 8.sp, stepSize = 0.5.sp),
                         modifier = Modifier.wrapContentSize(Alignment.TopCenter, unbounded = true).offset(x = (-12).dp, y = 15.dp).widthIn(max = labelMax),
                     )
                 }

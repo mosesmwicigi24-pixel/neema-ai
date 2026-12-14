@@ -17,7 +17,7 @@ struct ToastView: View {
                 Circle().fill(look.accent).frame(width: 20, height: 20)
                 WebIcon(glyph: glyph, size: 12).foregroundColor(.white)
             }
-            Text(toast.message).font(NeemaFont.manrope(14, .medium)).foregroundColor(look.text).fixedSize(horizontal: false, vertical: true)
+            Text(toast.message).font(NeemaFont.manrope(12, .medium)).foregroundColor(look.text).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -86,9 +86,9 @@ struct ConnectivityBanner: View {
                     WebIcon(glyph: offline ? WebIcons.wifiOff : WebIcons.check, size: offline ? 14 : 12).foregroundColor(.white)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(offline ? "You're offline" : "Back online").font(NeemaFont.manrope(13, .semibold)).foregroundColor(tone.text)
+                    Text(offline ? "You're offline" : "Back online").font(NeemaFont.manrope(11, .semibold)).foregroundColor(tone.text)
                     if offline {
-                        Text("Showing what was last loaded. Check your connection.").font(NeemaFont.manrope(12)).foregroundColor(tone.text)
+                        Text("Showing what was last loaded. Check your connection.").font(NeemaFont.manrope(10)).foregroundColor(tone.text)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

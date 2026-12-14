@@ -399,6 +399,9 @@ final class InboxNetworkStressTests: XCTestCase {
         XCTAssertEqual(mine(vm).first?.sendState, "sending")
         XCTAssertTrue(host.toasts.allSatisfy { $0.message != "Note saved" })   // not claimed before the server says so
         await idle(host, 2_100)
+        // The check that re-reads the thread runs after the timeout: on a slow runner one
+        // drain does not always cover it (the optimistic note alone also counts as one).
+        await until { host.toasts.last?.message == "Note saved" }
         XCTAssertEqual(thread(vm).filter { $0.body == "Repeat buyer" && $0.isNote }.count, 1)
         XCTAssertEqual(host.toasts.last?.message, "Note saved")
         XCTAssertEqual(posts("/admin/conversations/c1/note").count, 1)

@@ -86,6 +86,10 @@ data class ThreadMsg(
     @SerialName("reply_to") val replyTo: QuotedRef? = null,
     /** A call event's row (`event_kind: "call"`), kept raw and read leniently through [call]. */
     @SerialName("call") val callRaw: JsonElement? = null,
+    /** What a non-plain message IS (location, contact, reaction, unsupported, an outreach stamp …), read through [meta]. */
+    @SerialName("meta") val metaRaw: JsonElement? = null,
+    /** A Facebook comment's private Messenger reply, read through [privateReply]. */
+    @SerialName("private_reply") val privateReplyRaw: JsonElement? = null,
     /** This device's own bubble on its way: "sending" (not yet confirmed) or "failed". */
     @kotlinx.serialization.Transient val sendState: String? = null,
     /** Why a failed bubble didn't go, for the line under it. */
@@ -106,6 +110,8 @@ data class ThreadMsg(
             runCatching { ke.co.bethanyhouse.neema.core.net.NeemaJson.decodeFromJsonElement(ke.co.bethanyhouse.neema.core.model.Call.serializer(), it) }.getOrNull()
         }
     }
+    internal val meta: MessageMeta? by lazy(LazyThreadSafetyMode.PUBLICATION) { MessageMeta.of(metaRaw) }
+    internal val privateReply: PrivateReply? by lazy(LazyThreadSafetyMode.PUBLICATION) { PrivateReply.of(privateReplyRaw) }
     val isSystem: Boolean get() = type == "system_event"
     val inbound: Boolean get() = direction == "inbound"
     val body: String get() = text ?: ""
@@ -118,6 +124,9 @@ data class ThreadMsg(
      */
     val millis: Long by lazy(LazyThreadSafetyMode.PUBLICATION) { Fmt.millis(createdAt) ?: 0L }
 }
+
+/** A fresh picture of one of our posts (admin.py post_media). */
+data class PostMedia(val thumb: String, val mediaType: String?, val hasVideo: Boolean, val permalink: String?)
 
 data class TxPreview(val src: String, val text: String, val lang: String?)
 
@@ -168,6 +177,8 @@ data class RowGroup(
     val siblings: List<Conversation>,
     val unread: Int,
     val lastAt: String?,
+    /** The stage saved on this person's linked channels (customerFacts withLeadStage), for a thread with none. */
+    val sharedStage: String? = null,
 )
 
 /** A photo in an album / the viewer. */
@@ -187,7 +198,7 @@ internal const val SNAP_KEY = "inbox_v2"
 internal const val MEMORY_KEY = "inbox_memory_v1"
 
 internal fun filterKeyOf(f: InboxQuery): String =
-    listOf(f.tab, f.channel, f.mode, f.tag ?: "", f.q.trim()).joinToString("\u0001")
+    listOf(f.owner, f.queue, f.tab, f.channel, f.mode, f.tag ?: "", f.q.trim()).joinToString("\u0001")
 
 internal val DEFAULT_KEY = filterKeyOf(InboxQuery())
 
@@ -426,6 +437,8 @@ class InboxApi(private val http: NeemaHttp) {
         val params = listOfNotNull(
             "limit" to limit.toString(),
             cursor?.let { "cursor" to it },
+            q.queue.takeIf { it != "all" }?.let { "queue" to it },
+            q.owner.takeIf { it != "all" }?.let { "owner" to it },
             q.tab.takeIf { it != "all" }?.let { "tab" to it },
             q.channel.takeIf { it != "all" }?.let { "channel" to it },
             q.mode.takeIf { it != "all" }?.let { "mode" to it },
@@ -440,6 +453,28 @@ class InboxApi(private val http: NeemaHttp) {
             nextCursor = obj.s("next_cursor"),
         )
     }
+
+    /** GET /admin/conversations/{id}/glance (crm.py conversation_glance): null when there is no profile to read. */
+    internal suspend fun glance(id: String): CustomerGlance? = CustomerGlance.of(parse(http.raw("GET", "/admin/conversations/$id/glance")))
+
+    /**
+     * GET /admin/post-media/{post_id}?channel= — a picture of the post that
+     * works NOW (the one stored with the comment is a signed Meta link that
+     * expires). Throws on 404: the post has no picture.
+     */
+    suspend fun postMedia(postId: String, channel: String?): PostMedia {
+        val ch = if (channel == "instagram") "instagram" else "facebook"
+        val o = parse(http.raw("GET", "/admin/post-media/${enc(postId)}?channel=$ch")) as? JsonObject
+            ?: throw IllegalStateException("Unreadable post picture")
+        return PostMedia(
+            thumb = o.s("thumb") ?: throw IllegalStateException("No picture for this post"),
+            mediaType = o.s("media_type"), hasVideo = o.b("has_video") == true, permalink = o.s("permalink"),
+        )
+    }
+
+    /** GET /admin/conversations/{id}/direct-link: the thread on the platform itself ("" when there is none). */
+    suspend fun directLink(id: String): String? =
+        (parse(http.raw("GET", "/admin/conversations/$id/direct-link")) as? JsonObject)?.s("url")
 
     /** GET /admin/conversations/{id} (admin.py get_conversation): one row, the list's shape. */
     suspend fun get(id: String): Conversation =

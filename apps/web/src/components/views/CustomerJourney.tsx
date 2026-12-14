@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, ChevronDown, Clock3, History, Landmark, MessageCircle, Sparkles, UserRound } from "lucide-react";
-import type { Message } from "@/types";
+import Image from "next/image";
+import { ArrowUpRight, BadgeCheck, ChevronDown, ExternalLink, Clock3, History, Landmark, MessageCircle } from "lucide-react";
 import type { ApiActivityEvent, PaymentEvidence } from "@/lib/api";
+import { hubStatus, hubOrderHref, hubReceiptHref, hubRecordHref } from "@/lib/inboxEvidence";
 import { journeyEntries } from "@/lib/customerJourney";
 import { clockTime, dayKey, dayLabel } from "@/lib/utils";
 import s from "./SunriseInbox.module.css";
@@ -11,14 +12,28 @@ function description(e: PaymentEvidence) {
         : e.reference || "No linked order in these results";
 }
 
+export function HubOrderLink({row}: {row: PaymentEvidence}) {
+    const href = row.order ? hubReceiptHref(row) : hubOrderHref(row);
+    const label = (row.order && !row.review_state ? "Receipt " : "Order ") + (row.order || row.reference);
+    if (!href) return <strong>{label}</strong>;
+    return <a className={s.hubReceipt} href={href} target="_blank" rel="noopener noreferrer"
+        aria-label={label + " · Open order in Hub in a new tab"}>
+        {label} <ExternalLink size={13} aria-hidden/>
+    </a>;
+}
+
 export function EvidenceDetail({ row }: { row: PaymentEvidence }) {
     return <div className={s.proof}>
         <div><strong><MessageCircle size={14}/>{row.order ? "Order" : "Customer message"}</strong>
-            <p>{row.order || row.quote || "No exact message linked. Check the conversation."}</p>
+            {row.order ? <HubOrderLink row={row}/> : <p>{row.quote || "No exact message linked. Check the conversation."}</p>}
+            {row.order && <p>Total {row.currency} {row.amount}{row.fulfillment && " · " + row.fulfillment}</p>}
         </div>
-        <div><strong><Landmark size={14}/>Hub verification</strong>
-            <p>{row.order ? "Staff confirmed in Hub" : "No matching confirmation in these results"}</p>
-            <span>{row.order ? [row.currency, row.amount].filter(Boolean).join(" ") : description(row)}</span>
+        <div><strong><Landmark size={14}/>Hub status</strong>
+            <p>{hubStatus(row)}</p>
+            {row.order ? <span>{[row.currency, row.confirmed_amount ?? row.amount].filter(Boolean).join(" ")}</span>
+                : row.reference ? <HubOrderLink row={row}/> : <span>{description(row)}</span>}
+            {row.review_state === "partial" && <p>{row.currency} {row.confirmed_amount} confirmed · Balance {row.currency} {row.balance}</p>}
+            {row.methods && <p>{row.methods.join(" + ")}</p>}
         </div>
     </div>;
 }
@@ -30,8 +45,8 @@ export function ThreadPayments({ rows, partial }: { rows: PaymentEvidence[]; par
     const Icon = paid ? BadgeCheck : Clock3;
     return <div className={s.paymentStrip} data-paid={paid}>
         <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            <Icon size={16}/><span>{paid ? "Hub confirmed · " + rows[0].order : "Payment reported · Awaiting confirmation"}
-                {partial && " · Partial list"}</span>
+            <Icon size={16}/><span>{paid ? "Hub confirmed · " + rows[0].order : "Payment reported · " + hubStatus(rows[0])}
+                {partial && <small className="block text-[9px] font-normal">Partial list</small>}</span>
             <b>{expanded ? "Close" : "Review"}{rows.length > 1 && " (" + rows.length + ")"}</b><ChevronDown size={14}/>
         </button>
         {expanded && <div className={s.reviewList}>{rows.map((row, i) =>
@@ -41,74 +56,89 @@ export function ThreadPayments({ rows, partial }: { rows: PaymentEvidence[]; par
 }
 
 interface Props {
-    messages: Message[];
+    conversationId: string;
     events: ApiActivityEvent[];
     evidence: PaymentEvidence[];
     partial: boolean;
+    ordersAllowed: boolean;
     failed: boolean;
     paymentError: boolean;
     loading: boolean;
     retry: () => void;
     close: () => void;
-    older: boolean;
-    loadingOlder: boolean;
-    loadOlder: () => void;
+    closeLabel?: string;
 }
 
-export function CustomerJourney({ messages, events, evidence, partial, paymentError, failed, loading,
-    retry, close, older, loadingOlder, loadOlder }: Props) {
-    const [technical, showTechnical] = useState(true);
-    const [messagesOnly, setMessagesOnly] = useState(false);
+export function CustomerJourney({ conversationId, ordersAllowed, events, evidence, partial, paymentError, failed, loading,
+    retry, close, closeLabel = "Back to chat" }: Props) {
     const log = useRef<HTMLDivElement>(null);
     const atEnd = useRef(true);
-    const steps = events.filter(e => e.kind !== "flag" && e.level === "technical").length;
-    const entries = useMemo(() => journeyEntries(messages,
-        messagesOnly ? [] : events.filter(e => technical || e.level !== "technical"),
-        messagesOnly ? [] : evidence), [messages, events, evidence, technical, messagesOnly]);
+    const entries = useMemo(() => journeyEntries(events, evidence, ordersAllowed), [events, evidence, ordersAllowed]);
     useLayoutEffect(() => {
         if (log.current && atEnd.current) log.current.scrollTop = log.current.scrollHeight;
     }, [entries]);
     return <section className={s.journey} aria-label="Customer journey">
         <div className={s.journeyNav}>
-            <div role="group" aria-label="Journey views">
-                <button aria-pressed={!messagesOnly} onClick={() => setMessagesOnly(false)}>All activity</button>
-                <button aria-pressed={messagesOnly} onClick={() => setMessagesOnly(true)}>Messages</button>
-            </div>
-            <button onClick={close}>Back to chat</button>
+            <h2>Activity</h2>
+            <button onClick={close}>{closeLabel}</button>
         </div>
-        {!messagesOnly && <div className={s.scope}>
-            <span>Customer activity across channels · Messages and payments from this chat</span>
-            {steps > 0 && <label><input type="checkbox" checked={technical} onChange={e => showTechnical(e.target.checked)}/> Show Neema’s steps ({steps})</label>}
+        <div className={s.scope}>
+            <span>Key updates across channels</span>
             {failed && <button onClick={retry}>Activity unavailable · Retry</button>}
             {loading && <span>Loading activity…</span>}
             {paymentError ? <span>Payment records unavailable</span> : partial && <span>Payment list incomplete</span>}
-        </div>}
+        </div>
         <div ref={log} className={s.ledger} onScroll={e => {
             const el = e.currentTarget;
             atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         }}>
-            {older && <button onClick={loadOlder} disabled={loadingOlder}>{loadingOlder ? "Loading…" : "Load earlier messages"}</button>}
-            {!entries.length && !loading && <p>No entries to show.</p>}
+            {!entries.length && !loading && <p>No activity recorded yet.</p>}
             {entries.map((entry, i) => {
-                const m = entry.kind === "message" ? entry.message : null;
                 const event = entry.kind === "activity" ? entry.event : null;
                 const pay = entry.kind === "payment" ? entry.evidence : null;
-                const Icon = pay ? pay.order ? BadgeCheck : Clock3 : event ? History
-                    : m?.direction === "inbound" ? MessageCircle : m?.sender === "ai" ? Sparkles : UserRound;
+                const fromNeema = event?.actor === "neema";
+                const customerHref = ordersAllowed && event?.kind === "website_handoff"
+                    ? hubRecordHref("customer", event.hub_customer_id) : null;
+                const orderHref = ordersAllowed && event?.kind === "order"
+                    ? hubRecordHref("order", event.hub_order_id) : null;
+                const paidAmount = pay?.order ? [pay.currency, pay.amount].filter(Boolean).join(" ") : "";
+                const source = event?.source_conversation_id ?? (pay?.claim_id ? pay.conversation_id : null);
+                const Icon = pay ? pay.order ? BadgeCheck : Clock3 : History;
                 const valid = entry.at && Number.isFinite(Date.parse(entry.at)) ? entry.at : null;
                 return <div key={entry.key}>
                     {valid && (!i || dayKey(entries[i-1].at || "") !== dayKey(valid)) &&
                         <h3>{dayLabel(valid)}</h3>}
-                    <div className={s.event} data-status={pay ? pay.order ? "paid" : "pending" : undefined}>
-                        <time>{valid ? clockTime(valid) : "—"}</time><span><Icon size={15}/></span>
+                    <div className={s.event} data-author={fromNeema ? "neema" : undefined}
+                        data-status={pay ? pay.order ? "paid" : "pending" : undefined}>
+                        <time dateTime={valid ?? undefined}>{valid ? clockTime(valid) : "—"}</time>
+                        <span className={s.eventMarker} aria-hidden="true">
+                            {fromNeema ? <Image src="/favicon-transparent.png" width={20} height={20} alt="" unoptimized/>
+                                : <Icon size={15}/>}
+                        </span>
                         <article>
-                            {m && <><strong>{m.direction === "inbound" ? "Customer" : m.sender === "ai" ? "Neema" : m.agent_name || "Staff"}</strong>
-                                <p>{m.text || m.media_caption || m.media_type || "View in chat"}</p></>}
-                            {event && <><strong>{event.kind === "order" && "Order history · "}{event.label}{(event.count ?? 1) > 1 && " ×" + event.count}</strong>
-                                {event.detail && <p>{event.detail}</p>}</>}
+                            {event && <><strong>{fromNeema && <span className="sr-only">Neema · </span>}{event.kind === "order" && "Order history · "}{event.label}{(event.count ?? 1) > 1 && " ×" + event.count}</strong>
+                                {event.detail && <p>{event.detail}</p>}
+                                {customerHref && <a className={s.activityChatLink} href={customerHref}
+                                    target="_blank" rel="noopener noreferrer">
+                                    Hub customer #{event.hub_customer_id} <ArrowUpRight size={13} aria-hidden/>
+                                </a>}
+                                {orderHref && <a className={s.activityChatLink} href={orderHref}
+                                    target="_blank" rel="noopener noreferrer">
+                                    Hub order {event.hub_order_number || `#${event.hub_order_id}`} <ArrowUpRight size={13} aria-hidden/>
+                                </a>}</>}
                             {pay && <><strong>{pay.order ? "Staff confirmed in Hub" : "Customer reported payment"}</strong>
-                                <p>{description(pay)}</p>
-                                <details><summary>Review details</summary><EvidenceDetail row={pay}/></details></>}
+                                {hubOrderHref(pay) ? <p><HubOrderLink row={pay}/>
+                                    {paidAmount && " · " + paidAmount}
+                                </p> : <p>{description(pay)}</p>}
+                                {pay.order && <details><summary>Review details</summary><EvidenceDetail row={pay}/></details>}</>}
+                            {source && <a className={s.activityChatLink} href={"/dashboard?conversation=" + encodeURIComponent(source)}
+                                onClick={e => {
+                                    if (source !== conversationId || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                                    e.preventDefault();
+                                    close();
+                                }}>
+                                View chat <ArrowUpRight size={13} aria-hidden/>
+                            </a>}
                         </article>
                     </div>
                 </div>;

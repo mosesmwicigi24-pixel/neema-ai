@@ -57,19 +57,26 @@ extension MultipartBody {
 
 /// The inbox's server-side filters. Mirrors GET /admin/conversations.
 public struct InboxQuery: Equatable, Sendable {
-    /// "all" | "unread" | "read" | "human" | "yours"
+    /// "all" | "returning" | "unread" | "read" | "human" | "yours"
     public var tab: String
     public var channel: String
     public var mode: String
     public var tag: String?
     public var q: String
+    /// Who handles it (Sunrise inbox): "all" | "human" | "yours" | "team" | "waiting"
+    public var owner: String
+    /// The work queue: "all" | "needs" | "due" | "attention"
+    public var queue: String
 
-    public init(tab: String = "all", channel: String = "all", mode: String = "all", tag: String? = nil, q: String = "") {
+    public init(tab: String = "all", channel: String = "all", mode: String = "all", tag: String? = nil, q: String = "",
+                owner: String = "all", queue: String = "all") {
         self.tab = tab
         self.channel = channel
         self.mode = mode
         self.tag = tag
         self.q = q
+        self.owner = owner
+        self.queue = queue
     }
 }
 
@@ -217,6 +224,8 @@ public final class NeemaApi {
             let qs = query([
                 ("limit", String(limit)),
                 ("cursor", cursor),
+                ("queue", q.queue == "all" ? nil : q.queue),
+                ("owner", q.owner == "all" ? nil : q.owner),
                 ("tab", q.tab == "all" ? nil : q.tab),
                 ("channel", q.channel == "all" ? nil : q.channel),
                 ("mode", q.mode == "all" ? nil : q.mode),
@@ -237,6 +246,17 @@ public final class NeemaApi {
         public func summary() async throws -> InboxSummary { try await api.http.get("/admin/conversations/summary") }
         public func activity(id: String) async throws -> [ActivityEvent] {
             (try await api.http.get("/admin/conversations/\(id)/activity") as ActivityResponse).events
+        }
+
+        /// The customer journey's ledger: `level=customer`, with whether orders may be shown (#439/#441).
+        public func journey(id: String) async throws -> ActivityResponse {
+            try await api.http.get("/admin/conversations/\(id)/activity?level=customer")
+        }
+
+        /// Read-only Hub payment evidence for the review desk and the thread strip (#433–#446).
+        public func paymentReview(verify: Bool, before: Int64? = nil) async throws -> PaymentReviewPage {
+            try await api.http.get("/admin/conversations/payment-review" + query([("verify", verify ? "true" : "false"),
+                                                                                  ("before", before.flatMap { $0 == 0 ? nil : String($0) })]))
         }
 
         /// One page of the merged message + system-event timeline (newest 50 by default).
@@ -416,6 +436,16 @@ public final class NeemaApi {
         }
         public func terminate(callId: String) async throws -> OkResponse { try await api.http.post("/admin/calls/\(enc(callId))/terminate", NeemaApi.empty) }
         public func callback(callId: String) async throws -> OkResponse { try await api.http.post("/admin/calls/\(enc(callId))/callback", NeemaApi.empty) }
+        /// Why a call's audio failed, as this device saw it (services/call_diagnostics).
+        public func diagnostics(callId: String, body: JSONValue) async throws -> OkResponse {
+            try await api.http.post("/admin/calls/\(enc(callId))/diagnostics", body)
+        }
+        /// GET /admin/calls-diagnostics: the devices' reports of calls whose audio never connected (admins).
+        public func audioReports(limit: Int = 30) async throws -> CallAudioReports { try await api.http.get("/admin/calls-diagnostics?limit=\(limit)") }
+        /// POST /admin/calls/{id}/conversation: the chat for a call whose customer is only a WhatsApp account ID.
+        public func openConversation(callId: String) async throws -> CallConversation {
+            try await api.http.post("/admin/calls/\(enc(callId))/conversation", NeemaApi.empty)
+        }
         public func connect(to: String, sdp: String, name: String? = nil) async throws -> ConnectResponse {
             var o: [String: JSONValue] = ["to": .string(to), "sdp": .string(sdp)]
             if let n = name { o["name"] = .string(n) }

@@ -47,7 +47,7 @@ def clean(body: dict | None) -> dict:
     sends is kept verbatim except bounded plain words."""
     b = body if isinstance(body, dict) else {}
     return {
-        "stage": _word(b.get("stage"), {"connect_guard", "ice_failed", "ice_lost", "no_answer_sdp",
+        "stage": _word(b.get("stage"), {"connect_guard", "ended_before_audio", "ice_failed", "ice_lost", "no_answer_sdp",
                                         "mic", "signalling", "other"}),
         "direction": _word(b.get("direction"), {"inbound", "outbound"}),
         "connection": _word(b.get("connection")),

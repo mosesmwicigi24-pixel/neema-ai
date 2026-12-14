@@ -119,6 +119,13 @@ WORDS: tuple[tuple[str, str], ...] = (
     (r"mshipi|mishipi|mkanda|mikanda", "belt"),                   # mshipi 7
     (r"kofia", "cap"),                                            # kofia 23 (after the mitre phrase)
     (r"mshumaa|mishumaa", "candles"),
+    # Owner, 2026-12-14 (the video check): the Communion Refiller Kettle is a
+    # kettle only in the catalogue. Shown its picture, Neema called it a
+    # "pouring jug" and the description step a "gooseneck teapot", and both
+    # words found nothing; a customer once asked for "a metal jug". The only
+    # vessels of that kind we sell are the refillers (the kettles and the
+    # bottles), so these words search the refiller range.
+    (r"teapots?|tea\s+pots?|jugs?|pitchers?", "refiller"),
     (r"sinia|siniya|kisinia|lisinia|visinia", "tray"),
     (r"trei|trey|treyi", "tray"),                                 # trey 23, trei 7
     (r"vikombe|bikombe|vikomb|vikombo", "communion cups"),        # vikombe 67

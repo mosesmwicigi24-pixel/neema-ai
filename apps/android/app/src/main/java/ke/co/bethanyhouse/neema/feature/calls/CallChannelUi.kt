@@ -95,7 +95,7 @@ internal fun ChannelGlyph(channel: String?, size: Dp, waTint: Color, modifier: M
  * (colour AND word, never colour alone).
  */
 @Composable
-fun CallChannelBadge(channel: String?, onDark: Boolean, fontSize: TextUnit = 11.sp, modifier: Modifier = Modifier) {
+fun CallChannelBadge(channel: String?, onDark: Boolean, fontSize: TextUnit = 9.sp, modifier: Modifier = Modifier) {
     val m = channelOf(channel) == MESSENGER
     val fg = when { m && onDark -> Msgr.BadgeFg; m -> Msgr.LightFg; onDark -> WaBadgeFg; else -> WaLightFg }
     val bg = when { m && onDark -> Msgr.BadgeBg; m -> Msgr.LightBg; onDark -> WaBadgeBg; else -> WaLightBg }

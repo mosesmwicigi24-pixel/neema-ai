@@ -85,19 +85,19 @@ struct WebIcon: View {
     }
 }
 
-/// The amber chat-bubble mark (Sidebar.tsx / MobileNav.tsx). The sidebar's is
-/// 32 pt with 10 pt corners and an amber glow; the mobile header's is 28 pt,
-/// 8 pt corners, flat.
+/// The Neema Agentic mark (Sidebar.tsx / MobileNav.tsx). The sidebar's is
+/// 32 pt with 10 pt corners; the mobile header's is 28 pt with
+/// 8 pt corners.
 struct NeemaLogo: View {
     var size: CGFloat = 32
     var corner: CGFloat = 10
     var glow: Bool = true
 
     var body: some View {
-        RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Brand.amber)
+        // The Neema Agentic mark (public/neema-agentic-icon.png, #452).
+        Image("NeemaAgenticIcon").resizable().scaledToFill()
             .frame(width: size, height: size)
-            .overlay(WebIcon(glyph: WebIcons.logo, size: size * 0.5).foregroundColor(.white))
-            .shadow(color: glow ? Brand.amber.opacity(0.45) : .clear, radius: glow ? 6 : 0)
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .accessibilityHidden(true)
     }
 }

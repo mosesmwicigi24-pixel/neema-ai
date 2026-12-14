@@ -432,7 +432,7 @@ def public_meta(meta: dict | None) -> dict | None:
     if not isinstance(meta, dict):
         return None
     return {k: v for k, v in meta.items() if k not in (
-        "payload", "private_comment_reply", "private_reply_choices", "verified_quote")} or None
+        "payload", "private_comment_reply", "private_reply_choices", "verified_quote", "staff_payment_link")} or None
 
 
 # ── Messenger / Instagram / TikTok ───────────────────────────────────────────

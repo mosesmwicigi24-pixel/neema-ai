@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.whatsapp_recipient import account_id, contact_names
 
 _log = logging.getLogger("neema.wa_native")
 
@@ -65,10 +66,9 @@ def parse_events(payload: dict) -> list[dict]:
             if change.get("field") != "messages":
                 continue
             value = change.get("value") or {}
-            names = {c.get("wa_id"): ((c.get("profile") or {}).get("name") or None)
-                     for c in value.get("contacts", []) or []}
+            names = contact_names(value.get("contacts") or [])
             for msg in value.get("messages", []) or []:
-                wa_id = (msg.get("from") or "").strip()
+                wa_id = (msg.get("from") or account_id(msg.get("from_user_id")) or "").strip()
                 wamid = msg.get("id")
                 if not wa_id or not wamid:
                     continue
@@ -468,6 +468,15 @@ async def _reply_after_debounce(redis, wa_id: str, token: int | None,
         _log.warning("native: voice-note resolution failed for %s: %s", wa_id, exc)
         from app.services.voice_notes import TOKEN_RE
         text = TOKEN_RE.sub("(the customer sent a voice note)", text or "")
+    # Videos: their tokens become what the video shows and says, and its
+    # stills become the turn's picture (waited for, bounded, like a note).
+    try:
+        from app.services import video_notes
+        text, media = await video_notes.resolve(text, media, channel="whatsapp", key=wa_id, redis=redis)
+    except Exception as exc:
+        _log.warning("native: video resolution failed for %s: %s", wa_id, exc)
+        from app.services.video_notes import TOKEN_RE as _VTOK, turn_line as _vline
+        text = _VTOK.sub(_vline({"status": "failed:error"}), text or "")
     if not (text or media):
         return
 
@@ -561,6 +570,44 @@ async def _ingest_one(event: dict, redis) -> None:
             pass
 
 
+async def _store_account_message(db, redis, event: dict, text: str, media_url: str | None, meta: dict | None):
+    """Put phone-free replies in the human inbox without inventing a phone-number user."""
+    from sqlalchemy.dialects.postgresql import insert
+    from app.models.message import Message, MsgDirection, MsgSender
+    from app.services.channel import get_or_create_conversation
+    from app.services.identity import resolve_or_create_person
+    from app.services.messaging import _broadcast
+
+    recipient, wamid = event["wa_id"], event["wamid"]
+    name = event.get("name")
+    identity = await resolve_or_create_person(db, "whatsapp", recipient, display_name=name,
+                                               source="whatsapp_inbound", confidence="deterministic")
+    conv = await get_or_create_conversation(db, "whatsapp", recipient, person_id=identity.person_id)
+    medium = event.get("media") or {}
+    message_id = uuid.uuid5(uuid.NAMESPACE_URL, "neema:whatsapp-account-message:" + wamid)
+    now = datetime.now(timezone.utc)
+    result = await db.execute(insert(Message).values(
+        id=message_id, channel="whatsapp", external_id=recipient, conversation_id=conv.id,
+        person_id=identity.person_id, name=name[:100] if name else None,
+        direction=MsgDirection.inbound, sender=MsgSender.user, text=text,
+        waba_msg_id=wamid, ts_ms=event.get("ts_ms"), media_url=media_url,
+        media_type=medium.get("kind"), media_caption=medium.get("caption"), raw_meta=meta,
+    ).on_conflict_do_nothing(index_elements=["id"]).returning(Message.id))
+    if result.scalar_one_or_none() is None:
+        await db.rollback()
+        return
+    conv.last_message_at = now
+    conv.last_message_preview = text[:100]
+    await db.commit()
+    try:
+        await _broadcast(redis, str(conv.id), {"type": "message", "conversationId": str(conv.id),
+                         "channel": "whatsapp", "direction": "inbound", "sender": "user",
+                         "id": str(message_id), "text": text, "created_at": now.isoformat(),
+                         "media_type": medium.get("kind"), "media_url": media_url})
+    except Exception:
+        _log.warning("WhatsApp account reply saved but live delivery failed", exc_info=True)
+
+
 async def _ingest_guarded(event: dict, redis) -> None:
     """The actual ingest work — runs under _ingest_one's wamid guard."""
     from app.database import AsyncSessionLocal
@@ -572,6 +619,14 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # Typed text never carries a voice token (defence in depth — resolution
     # checks ownership too).
     text = voice_notes.strip_tokens(event.get("text") or "")
+    from app.services import video_notes as _vn
+    text = _vn.strip_tokens(text)
+    from app.services import web_handoff
+    original = text
+    text, proof = web_handoff.strip_proofs(text)
+    handoff_message = text != original and not event.get("media")
+    if handoff_message and not text:
+        text = "I'd like help continuing my website enquiry."
     media = event.get("media")
     meta = dict(event["meta"]) if isinstance(event.get("meta"), dict) else None
     media_url, media_path = None, None
@@ -595,6 +650,10 @@ async def _ingest_guarded(event: dict, redis) -> None:
             pass
     if media and media.get("media_id"):
         media_url, media_path = await download_media(media["media_id"])
+    if account_id(wa_id):
+        async with AsyncSessionLocal() as db:
+            await _store_account_message(db, redis, event, text, media_url, meta)
+        return
     # A VOICE NOTE IS THE MESSAGE. Saved now as `queued` (the thread shows
     # "Transcribing…"), transcribed in the background — Meta's webhook never
     # waits on a provider — and the turn carries a token the reply resolves
@@ -604,6 +663,13 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # exact rows it answers (a second message that lands while a turn composes
     # must not be answered twice — audit, 2026-11-05).
     row_id = voice_id or uuid.uuid4()
+    # A VIDEO IS READ: a few stills and its sound, in the background, exactly
+    # as a voice note is transcribed (services/video_notes; owner, 2026-12-14).
+    from app.services import video_notes
+    video_id = row_id if (media and media.get("kind") == "video" and media_path
+                          and settings.video_reading) else None
+    if handoff_message:
+        row_id = uuid.uuid5(uuid.NAMESPACE_URL, "neema:web-handoff:" + wamid)
 
     dto = MessageDto(
         wa_id=wa_id, name=event.get("name"), direction="inbound",
@@ -634,6 +700,18 @@ async def _ingest_guarded(event: dict, redis) -> None:
         text = f'[replying to your message: "{q}"] {text}'.strip()
 
     async with AsyncSessionLocal() as db:
+        if handoff_message:
+            from app.models.message import Message
+            # The proof and the provider message must commit together. This
+            # also deduplicates deliveries when Redis is unreachable.
+            await web_handoff.lock_browser(db, "wa-handoff:" + wamid)
+            if await db.get(Message, row_id) is not None:
+                return
+            if settings.web_handoff_enabled and proof and event.get("type") == "text" and not media:
+                linked = await web_handoff.redeem(db, proof, svc._normalize_wa_id(wa_id), wamid)
+                if linked and linked.cart_code:
+                    dto.text = f"{dto.text}\nCart {linked.cart_code}."
+                    text = f"{text}\nCart {linked.cart_code}."
         # Genuinely first contact? (Checked against the Conversation table, so
         # the new-customer notification fires once, not on every text.)
         from app.models.conversation import Conversation
@@ -641,8 +719,12 @@ async def _ingest_guarded(event: dict, redis) -> None:
             Conversation.wa_id == svc._normalize_wa_id(wa_id)))).scalar_one_or_none() is None
         # The one persistence path: conversation upsert, provision_user
         # (name + country), previews, broadcast, video/document escalation.
-        await svc.upsert_message(db, redis, dto, message_id=row_id,
-                                 transcript_status="queued" if voice_id else None)
+        if handoff_message:
+            await svc.upsert_message(db, redis, dto, message_id=row_id, provider_message_id=wamid)
+        else:
+            await svc.upsert_message(db, redis, dto, message_id=row_id,
+                                     transcript_status="queued" if voice_id else None,
+                                     video_read=video_id is not None)
         if quoted is not None:
             try:
                 from app.models.message import Message as _Msg
@@ -675,6 +757,9 @@ async def _ingest_guarded(event: dict, redis) -> None:
 
     if voice_id is not None:
         voice_notes.schedule(voice_id, path=media_path, redis=redis)
+    if video_id is not None:
+        video_notes.schedule(video_id, path=media_path, redis=redis,
+                             owner=video_notes.owner_of("whatsapp", wa_id))
 
     # Presence and plumbing are not questions — a reaction, a sticker, a number
     # change, a call-permission tap, a deleted or edited message: show them in
@@ -694,10 +779,15 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # message) hands the agent its own instruction-free description instead.
     # (Never for a voice note — its words arrive through the token below.)
     agent_text = voice_notes.strip_tokens(event.get("agent_text") or "")
-    if agent_text and agent_text != event.get("text") and voice_id is None:
+    if not handoff_message and agent_text and agent_text != event.get("text") and voice_id is None:
         turn_text = text.replace(event.get("text") or "", agent_text, 1) if event.get("text") else agent_text
     if voice_id is not None:
         turn_text = "\n".join(p for p in (text, voice_notes.token(voice_id)) if p)
+    elif video_id is not None:
+        # its caption (if any) and a token the reply turns into what the
+        # video shows and says
+        turn_text = "\n".join(p for p in (video_notes.strip_tokens(media.get("caption") or text),
+                                          video_notes.token(video_id)) if p)
     elif not turn_text and media and not turn_media:
         turn_text = media.get("caption") or f"(the customer sent a {media['kind']})"
 

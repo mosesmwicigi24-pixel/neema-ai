@@ -1,5 +1,4 @@
 import type { ApiActivityEvent, PaymentEvidence } from "./api";
-import type { Message } from "../types";
 
 export interface EvidenceLists { pending: PaymentEvidence[]; paid: PaymentEvidence[] }
 
@@ -9,27 +8,42 @@ export function threadEvidence(lists: EvidenceLists, id: string, person?: string
     const matches = (e: PaymentEvidence) =>
         e.conversation_id === id && e.person === (person || id);
     const newest = (a: PaymentEvidence, b: PaymentEvidence) => Date.parse(b.at) - Date.parse(a.at);
-    return [...lists.pending.filter(matches).sort(newest), ...lists.paid.filter(matches).sort(newest)];
+    const paid = lists.paid.filter(e => matches(e) || (e.person === (person || id)
+        && e.reports?.some(report => report.conversation_id === id)));
+    return [...lists.pending.filter(matches).sort(newest), ...paid.sort(newest)];
 }
 
 export type JourneyEntry = { at: string | null; key: string } & (
-    | { kind: "message"; message: Message }
     | { kind: "activity"; event: ApiActivityEvent }
     | { kind: "payment"; evidence: PaymentEvidence }
 );
 
-// The ledger covers the whole customer. Message and payment rows belong
-// only to the open chat. Keep the evidence time, never infer it from text.
-export function journeyEntries(messages: Message[], events: ApiActivityEvent[], evidence: PaymentEvidence[]) {
-    const rows: JourneyEntry[] = [];
-    for (const m of messages) {
-        if (m.isNote || m.type === "system_event" || String(m.id).startsWith("optimistic-")) continue;
-        rows.push({ key: "m:" + m.id, at: m.created_at, kind: "message", message: m });
+// The ledger covers the customer. The conversation itself holds the transcript.
+export function journeyEntries(events: ApiActivityEvent[], evidence: PaymentEvidence[], ordersAllowed = true) {
+    events = events.filter(e => e.kind !== "flag" && e.level !== "technical");
+    if (!ordersAllowed) {
+        // The API strips free text. Protect against stale data during a role change too.
+        evidence = [];
+        const safe = new Map(Object.entries({
+            intercept: "Picked up by staff", release: "Released to Neema", transfer: "Transferred",
+            escalated: "Escalated", pause: "Paused", stage: "Lead stage updated", call: "Call",
+            customer_state: "Customer status updated", commitment: "Commitment updated",
+            geography: "Location updated", promise: "Follow-up commitment", deal: "Deal updated",
+            checkin_planned: "Check-in planned", checkin_sent: "Check-in sent", checkin_vetoed: "Check-in vetoed",
+            checkin_failed: "Check-in failed", checkin_needs_approval: "Check-in awaiting approval",
+        }));
+        events = events.filter(e => safe.has(e.kind))
+            .map(({id, at, kind}) => ({id, at, kind, label: safe.get(kind)!}))
+            .concat(events.filter(e => e.kind === "website_handoff").map(e => ({
+                id: e.id, at: e.at, kind: e.kind, label: "Website enquiry linked",
+                ...(/^ENQ-[0-9A-F]{16}$/.test(e.detail ?? "") ? { detail: e.detail } : {}),
+                ...(/^[0-9a-f-]{36}$/i.test(e.source_conversation_id ?? "")
+                    ? { source_conversation_id: e.source_conversation_id } : {}),
+            })));
     }
-    for (const event of events) {
-        if (event.kind === "flag") continue; // Flags have their own cards in the conversation.
-        rows.push({ key: "a:" + event.id, at: event.at, kind: "activity", event });
-    }
+    const rows: JourneyEntry[] = events.map(event => ({
+        key: "a:" + event.id, at: event.at, kind: "activity", event,
+    }));
     evidence.forEach((record, i) => rows.push({
         key: "p:" + i, at: record.at, kind: "payment", evidence: record,
     }));

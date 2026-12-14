@@ -168,3 +168,81 @@ def test_attention_unread_and_waiting_are_distinct(env, world):
             assert (await admin.conversations_summary(db, staff))["attention"] == 2
 
     asyncio.run(run())
+
+
+def test_order_visibility_and_returning_buyers(env, world):
+    import pytest
+    from fastapi import HTTPException
+    from sqlalchemy import text
+
+    async def run():
+        async with env.maker() as db:
+            allowed = await db.get(Agent, UUID(world["ann"]))
+            limited = await db.get(Agent, UUID(world["ben"]))
+            await db.execute(text("""UPDATE agents SET custom_permissions='["view_conversations"]'
+                                     WHERE id=:id"""), {"id": limited.id})
+            chats = []
+            for i, (status, payment) in enumerate([("processing", "paid"), ("cancelled", "paid"),
+                                                    ("open", "pending"), ("refunded", "paid"),
+                                                    ("pending", "partial"), ("delivered", "settled")]):
+                person = Person(display_name="Same")
+                db.add(person)
+                await db.flush()
+                chat = Conversation(channel="messenger", external_id=f"buyer-{i}", person_id=person.id)
+                db.add(chat)
+                chats.append(chat)
+                db.add(OrderEvent(id=f"reg-{i}", wa_id=f"w-{i}", person_id=person.id, subtotal=4321,
+                                  hub_order_id=710+i, hub_status=status, hub_payment_status=payment))
+            await db.flush()
+            first = chats[0]
+            db.add(Message(conversation_id=first.id, direction="inbound", sender="user",
+                           channel=first.channel, external_id=first.external_id, text="Hi"))
+            await db.commit()
+            await timeline.note(db, channel=first.channel, contact=first.external_id, kind="customer_state",
+                                summary="Paid USD 4321", detail="4321")
+            full = await admin.get_conversation_activity(str(first.id), db, allowed)
+            assert full["orders_visible"] and any(e["kind"] == "order" for e in full["events"])
+            safe = await admin.get_conversation_activity(str(first.id), db, limited)
+            assert not safe["orders_visible"] and "4321" not in str(safe["events"])
+            assert not any(e["kind"] == "order" for e in safe["events"])
+            assert (await admin.conversations_summary(db, limited))["returning"] is None
+            assert (await admin.conversations_summary(db, allowed))["returning"] == 2
+            result = await admin.list_conversations(tab="returning", limit=10, db=db, agent=allowed)
+            assert {r["id"] for r in result["items"]} == {str(first.id), str(chats[-1].id)}
+            for call in [admin.list_orders(db=db, agent=limited), admin.get_order("reg-0", db, limited),
+                         admin.list_conversations(tab="returning", limit=10, db=db, agent=limited)]:
+                with pytest.raises(HTTPException) as exc:
+                    await call
+                assert exc.value.status_code == 403
+            await db.execute(text("""UPDATE agents SET custom_permissions='["view_orders"]'
+                                     WHERE id=:id"""), {"id": limited.id})
+            with pytest.raises(HTTPException) as exc:
+                await admin.get_conversation_activity(str(first.id), db, limited)
+            assert exc.value.status_code == 403
+
+    asyncio.run(run())
+
+
+def test_pending_needs_a_real_customer_statement_even_without_a_timeline_event(env, world):
+    async def run():
+        async with env.maker() as db:
+            chat = Conversation(channel="messenger", external_id="claims")
+            db.add(chat)
+            await db.flush()
+            for body, sender, direction, kind, caption in [
+                ("I have paid", "user", "inbound", None, None),
+                ("image", "user", "inbound", "image", "Nimelipa"),
+                ("I have paid", "user", "inbound", "image", None),
+                ("I have paid", "ai", "outbound", None, None),
+                ("I have paid", "user", "inbound", "note", None),
+                ("Can I pay tomorrow?", "user", "inbound", None, None),
+                ("Here is my payment receipt", "user", "inbound", None, None),
+            ]:
+                db.add(Message(conversation_id=chat.id, direction=direction, sender=sender,
+                               channel=chat.channel, external_id=chat.external_id, text=body,
+                               media_type=kind, media_caption=caption))
+            await db.commit()
+            claims = await inbox_payments._claims(db)
+            assert sorted(r["quote"] for r in claims) == ["I have paid", "Nimelipa"]
+            assert all(r["conversation_id"] == str(chat.id) for r in claims)
+    asyncio.run(run())

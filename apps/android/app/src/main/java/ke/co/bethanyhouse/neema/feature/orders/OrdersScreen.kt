@@ -171,7 +171,7 @@ fun OrdersScreen(dash: DashboardViewModel) {
                         Modifier.fillMaxWidth().padding(bottom = 24.dp),
                         start = {
                             Column {
-                                Text("Orders", fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = c.text)
+                                Text("Orders", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = c.text)
                                 val pending = statusCounts["pending"] ?: 0
                                 // One run of text: "· 12 pending" wraps as a phrase, never letter by letter.
                                 Text(
@@ -184,7 +184,7 @@ fun OrdersScreen(dash: DashboardViewModel) {
                                             }
                                         }
                                     },
-                                    fontSize = 14.sp, color = c.textDim, style = Tabular, modifier = Modifier.padding(top = 2.dp),
+                                    fontSize = 12.sp, color = c.textDim, style = Tabular, modifier = Modifier.padding(top = 2.dp),
                                 )
                             }
                         },
@@ -225,7 +225,7 @@ fun OrdersScreen(dash: DashboardViewModel) {
                                     .heightIn(min = 36.dp).clip(RoundedCornerShape(12.dp)).background(c.gold2).pressedOn(press).padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("${STATUS_META[filter]?.label ?: filter} ✕", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                Text("${STATUS_META[filter]?.label ?: filter} ✕", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
                                     color = if (c.isDark) c.bg else Color.White)
                             }
                         }
@@ -249,9 +249,9 @@ fun OrdersScreen(dash: DashboardViewModel) {
                                 .border(1.dp, c.bg4, RoundedCornerShape(12.dp)).padding(vertical = 64.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text("📦", fontSize = 30.sp)
+                            Text("📦", fontSize = 28.sp)
                             Spacer(Modifier.height(12.dp))
-                            Text("No orders found", fontSize = 14.sp, color = c.textDim)
+                            Text("No orders found", fontSize = 12.sp, color = c.textDim)
                         }
                     }
                 } else {
@@ -353,10 +353,10 @@ private fun RevenueCard(amount: String, stacked: Boolean) {
     val shape = RoundedCornerShape(12.dp)
     val box = Modifier.clip(shape).background(c.bg2).border(1.dp, c.bg4, shape).padding(horizontal = 16.dp, vertical = 10.dp)
     val label: @Composable (Modifier) -> Unit = { m ->
-        Text("Total Revenue", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.textDim, modifier = m)
+        Text("Total Revenue", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c.textDim, modifier = m)
     }
     val figure: @Composable () -> Unit = {
-        Text(amount.unbroken(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.gold2, style = Tabular, textAlign = TextAlign.End)
+        Text(amount.unbroken(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.gold2, style = Tabular, textAlign = TextAlign.End)
     }
     if (stacked) {
         Row(box.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -384,11 +384,11 @@ private fun StatusCard(meta: StatusMeta, count: Int, revenue: Double, active: Bo
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(meta.tone.dot))
             Spacer(Modifier.width(6.dp))
-            Text(meta.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = toneText(meta.tone))
+            Text(meta.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = toneText(meta.tone))
         }
         Spacer(Modifier.height(8.dp))
-        Text(if (known) count.toString() else "—", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.text, style = Tabular)
-        if (revenue > 0) Text(money(revenue).unbroken(), fontSize = 12.sp, color = c.textDim, style = Tabular, modifier = Modifier.padding(top = 2.dp))
+        Text(if (known) count.toString() else "—", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text, style = Tabular)
+        if (revenue > 0) Text(money(revenue).unbroken(), fontSize = 10.sp, color = c.textDim, style = Tabular, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -425,7 +425,7 @@ private fun OrderRow(
         Text(
             order.hubOrderNumber?.takeIf { it.isNotBlank() } ?: "not in hub",
             modifier = m.clip(RoundedCornerShape(4.dp)).background(c.bg3).padding(horizontal = 4.dp, vertical = 2.dp),
-            fontSize = 10.sp, fontFamily = NeemaMono, fontWeight = FontWeight.Bold, color = c.gold2,
+            fontSize = 8.sp, fontFamily = NeemaMono, fontWeight = FontWeight.Bold, color = c.gold2,
         )
     }
     val hubLink: @Composable (Modifier) -> Unit = { m ->
@@ -436,7 +436,7 @@ private fun OrderRow(
                     .border(1.dp, if (c.isDark) c.border else Palette.HubLinkBorder, RoundedCornerShape(4.dp))
                     .clickable { runCatching { uri.openUri(hubHref) } }
                     .padding(horizontal = 6.dp, vertical = 2.dp),
-                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
+                fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
             )
         }
     }
@@ -459,13 +459,13 @@ private fun OrderRow(
                     withStyle(SpanStyle(color = if (c.isDark) c.border else Palette.Stone200)) { append("·  ") }
                     append(itemSummary + if (extraItems > 0) " +$extraItems more" else "")
                 },
-                fontSize = 12.sp, color = if (c.isDark) c.textMid else Palette.Stone500, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 10.sp, color = if (c.isDark) c.textMid else Palette.Stone500, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = m,
             )
         }
     }
     val amount: @Composable () -> Unit = {
-        Text(money(order.amount, order.currency).unbroken(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text,
+        Text(money(order.amount, order.currency).unbroken(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text,
             style = Tabular, maxLines = 1, textAlign = TextAlign.End)
     }
     val spinner: @Composable (Modifier) -> Unit = { m ->
@@ -488,7 +488,7 @@ private fun OrderRow(
                 SideOrStacked(
                     gap = 2.dp,
                     start = {
-                        Text(name.unbroken(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
+                        Text(name.unbroken(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     },
                     end = { stacked ->
@@ -517,20 +517,20 @@ private fun OrderRow(
                 if (phone != null || itemSummary.isNotEmpty()) {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         phone?.let {
-                            Text(it.unbroken(), fontSize = 12.sp, fontFamily = NeemaMono, color = c.textDim, maxLines = 1)
+                            Text(it.unbroken(), fontSize = 10.sp, fontFamily = NeemaMono, color = c.textDim, maxLines = 1)
                             Spacer(Modifier.width(6.dp))
                         }
                         summary(Modifier.weight(1f, fill = false))
                     }
                 }
                 // Row 4: time
-                Text(liveAgo(order.createdAt), fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+                Text(liveAgo(order.createdAt), fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
             }
         } else {
             Column(Modifier.weight(1f)) {
                 // Row 1: name + channel + status
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
+                    Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.CenterVertically))
                     if (order.channel.isNotBlank()) Box(Modifier.align(Alignment.CenterVertically)) { OrderChannelPill(order.channel) }
                     Badge(meta.label, meta.tone, Modifier.align(Alignment.CenterVertically))
@@ -542,18 +542,18 @@ private fun OrderRow(
                     hubLink(Modifier.align(Alignment.CenterVertically))
                     pushFailed(Modifier.align(Alignment.CenterVertically))
                     phoneLine(order, name)?.let { phone ->
-                        Text(phone, fontSize = 12.sp, fontFamily = NeemaMono, color = c.textDim,
+                        Text(phone, fontSize = 10.sp, fontFamily = NeemaMono, color = c.textDim,
                             modifier = Modifier.align(Alignment.CenterVertically))
                     }
                     summary(Modifier.widthIn(max = 232.dp).align(Alignment.CenterVertically))
                 }
                 // Row 3: time
-                Text(liveAgo(order.createdAt), fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+                Text(liveAgo(order.createdAt), fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
                 amount()
-                Text(order.currency.ifBlank { "KES" }, fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+                Text(order.currency.ifBlank { "KES" }, fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
                 spinner(Modifier.padding(top = 4.dp))
             }
         }
@@ -576,7 +576,7 @@ internal fun Pager(page: Int, totalPages: Int, total: Int, onPage: (Int) -> Unit
         val showing: @Composable (Modifier) -> Unit = { m ->
             Text(
                 "Showing ${(page - 1) * PAGE_SIZE + 1}–${minOf(page * PAGE_SIZE, total)} of $total",
-                fontSize = 12.sp, color = c.textDim, style = Tabular, modifier = m,
+                fontSize = 10.sp, color = c.textDim, style = Tabular, modifier = m,
             )
         }
         val buttons: @Composable () -> Unit = {
@@ -619,7 +619,7 @@ private fun PageButton(label: String, description: String, cell: Dp, selected: B
                 .border(1.dp, if (selected) c.gold else c.border, shape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else c.gold2,
+            Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else c.gold2,
                 style = Tabular, maxLines = 1)
         }
     }
@@ -671,12 +671,12 @@ internal fun OrderDetail(
                 ) {
                     Text(
                         if (order.contactName.isNullOrBlank()) name.unbroken() else name,
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text,
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text,
                         modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
                     )
                     Badge(meta.label, meta.tone, Modifier.align(Alignment.CenterVertically), fontSize = 12, radius = 8.dp, hPad = 8.dp, vPad = 4.dp)
                 }
-                phoneLine(order, name)?.let { Text(it.unbroken(), fontSize = 12.sp, fontFamily = NeemaMono, color = c.textDim) }
+                phoneLine(order, name)?.let { Text(it.unbroken(), fontSize = 10.sp, fontFamily = NeemaMono, color = c.textDim) }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -706,15 +706,15 @@ internal fun OrderDetail(
                     order.hubOrderNumber?.takeIf { it.isNotBlank() } ?: "not in hub",
                     modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(4.dp))
                         .background(c.bg3).padding(horizontal = 6.dp, vertical = 2.dp),
-                    fontSize = 12.sp, fontFamily = NeemaMono, fontWeight = FontWeight.Bold, color = c.gold2,
+                    fontSize = 10.sp, fontFamily = NeemaMono, fontWeight = FontWeight.Bold, color = c.gold2,
                 )
                 if (hub != null) Badge(hub.label, hub.tone, Modifier.align(Alignment.CenterVertically))
                 order.hubPaymentStatus?.takeIf { it.isNotBlank() }?.let {
-                    Text("Payment: ${it.replaceFirstChar { ch -> ch.uppercase() }}", fontSize = 12.sp, color = c.textMid,
+                    Text("Payment: ${it.replaceFirstChar { ch -> ch.uppercase() }}", fontSize = 10.sp, color = c.textMid,
                         modifier = Modifier.align(Alignment.CenterVertically))
                 }
                 order.hubPushStatus?.takeIf { it.isNotBlank() && it != "failed" }?.let {
-                    Text("Push: $it", fontSize = 12.sp, color = c.textDim, modifier = Modifier.align(Alignment.CenterVertically))
+                    Text("Push: $it", fontSize = 10.sp, color = c.textDim, modifier = Modifier.align(Alignment.CenterVertically))
                 }
             }
             if (order.hubPushStatus == "failed") {
@@ -722,22 +722,22 @@ internal fun OrderDetail(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(toneBg(Tones.Red))
                         .border(1.dp, toneBorder(Tones.Red), RoundedCornerShape(8.dp)).padding(8.dp),
                 ) {
-                    Text("PUSH FAILED", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = toneText(Tones.Red))
+                    Text("PUSH FAILED", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = toneText(Tones.Red))
                     Text(order.hubLastError?.takeIf { it.isNotBlank() } ?: "The push to the hub failed",
-                        fontSize = 12.sp, color = toneText(Tones.Red))
+                        fontSize = 10.sp, color = toneText(Tones.Red))
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hubHref != null) {
-                    OutlinedButton(onClick = { runCatching { uri.openUri(hubHref) } }) { Text("Open in hub ↗", fontSize = 12.sp) }
+                    OutlinedButton(onClick = { runCatching { uri.openUri(hubHref) } }) { Text("Open in hub ↗", fontSize = 10.sp) }
                 }
                 val publicUrl = order.hubPublicUrl?.takeIf { it.isNotBlank() }
                 if (publicUrl != null) {
-                    OutlinedButton(onClick = { runCatching { uri.openUri(publicUrl) } }) { Text("Customer's order page ↗", fontSize = 12.sp) }
+                    OutlinedButton(onClick = { runCatching { uri.openUri(publicUrl) } }) { Text("Customer's order page ↗", fontSize = 10.sp) }
                     TextButton(onClick = {
                         clipboard.setText(AnnotatedString(publicUrl))
                         dash.toast("Order link copied")
-                    }) { Text("Copy link", fontSize = 12.sp) }
+                    }) { Text("Copy link", fontSize = 10.sp) }
                 }
             }
         }
@@ -750,16 +750,16 @@ internal fun OrderDetail(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (order.items.isEmpty()) {
-                Text("No items recorded", fontSize = 12.sp, color = c.muted, textAlign = TextAlign.Center,
+                Text("No items recorded", fontSize = 10.sp, color = c.muted, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
             } else {
                 order.items.forEach { item ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                         // The SKU follows the name, or drops under it when the line is full.
                         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.text)
+                            Text(item.name, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c.text)
                             if (!item.sku.isNullOrBlank()) {
-                                Text(item.sku, fontSize = 10.sp, fontFamily = NeemaMono, color = c.textDim,
+                                Text(item.sku, fontSize = 8.sp, fontFamily = NeemaMono, color = c.textDim,
                                     modifier = Modifier.align(Alignment.CenterVertically))
                             }
                         }
@@ -768,10 +768,10 @@ internal fun OrderDetail(
                             // A line whose price this build can't read shows its
                             // quantity alone, never a made-up "KES 0".
                             if (item.priceKnown) {
-                                Text(money(item.lineTotal, order.currency).unbroken(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, style = Tabular)
-                                Text("${money(item.effectiveUnit, order.currency).unbroken()} × ${qtyText(item.effectiveQty)}", fontSize = 10.sp, color = c.textDim, style = Tabular)
+                                Text(money(item.lineTotal, order.currency).unbroken(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, style = Tabular)
+                                Text("${money(item.effectiveUnit, order.currency).unbroken()} × ${qtyText(item.effectiveQty)}", fontSize = 8.sp, color = c.textDim, style = Tabular)
                             } else {
-                                Text("× ${qtyText(item.effectiveQty)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, style = Tabular)
+                                Text("× ${qtyText(item.effectiveQty)}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, style = Tabular)
                             }
                         }
                     }
@@ -780,8 +780,8 @@ internal fun OrderDetail(
             // pt-2.5 mt-2 over a #cee6b2 rule
             HorizontalDivider(color = c.bg4)
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Total", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
-                Text(money(order.amount, order.currency).unbroken(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.gold2, style = Tabular)
+                Text("Total", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
+                Text(money(order.amount, order.currency).unbroken(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.gold2, style = Tabular)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -792,10 +792,10 @@ internal fun OrderDetail(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(toneBg(Tones.Amber))
                     .border(1.dp, toneBorder(Tones.Amber), RoundedCornerShape(8.dp)).padding(10.dp),
             ) {
-                Text("📝 NOTE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.25.sp,
+                Text("📝 NOTE", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.25.sp,
                     color = if (c.isDark) Tones.Amber.dot else Palette.Amber600)
                 Spacer(Modifier.height(4.dp))
-                Text(order.replyText, fontSize = 12.sp, color = if (c.isDark) Palette.Amber200 else Palette.Amber800)
+                Text(order.replyText, fontSize = 10.sp, color = if (c.isDark) Palette.Amber200 else Palette.Amber800)
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -828,7 +828,7 @@ internal fun OrderDetail(
 internal fun ModalTitleBar(title: String, onClose: () -> Unit) {
     val c = Neema.colors
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
         // A 16dp ✕ in a 48dp touch target.
         Box(
             Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClose),
@@ -879,14 +879,14 @@ fun WebBtn(
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = fg)
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+        text.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
         color = Neema.colors.textDim, modifier = Modifier.padding(bottom = 8.dp),
     )
 }
@@ -898,8 +898,8 @@ private fun MetaCell(label: String, value: String, modifier: Modifier) {
         modifier.clip(RoundedCornerShape(8.dp)).background(c.bg).border(BorderStroke(1.dp, c.bg3), RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Text(label.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp, color = c.textDim)
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(top = 2.dp))
+        Text(label.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp, color = c.textDim)
+        Text(value, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(top = 2.dp))
     }
 }
 

@@ -1,4 +1,5 @@
 import React from "react";
+import Image from "next/image";
 import sunrise from "../views/SunriseInbox.module.css";
 import { Menu, X } from "lucide-react";
 import type { AlertTray } from "@/hooks/useAlertTray";
@@ -30,9 +31,11 @@ export function MobileHeader({
     const menu = React.useRef<HTMLDialogElement>(null);
     const alerts = React.useRef<HTMLDialogElement>(null);
     const current = navItems.find((n) => n.id === view);
+    const calls = view === "calls";
+    const workspace = view === "conversations" || calls;
     return (
-        <header className={cn("fixed top-0 left-0 right-0 z-50 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 flex items-center px-4 gap-3",
-            view === "conversations" && sunrise.sunBar)}>
+        <header className={cn("z-50 flex items-center", calls && sunrise.callsBar, workspace ? sunrise.sunBar
+            : "fixed top-0 left-0 right-0 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-4 gap-3")}>
             <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
                 aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}><Menu size={19}/></button>
             <dialog ref={menu} aria-label="Workspace" className="m-0 h-dvh max-h-dvh w-72 max-w-[90vw] p-4 bg-[#101b30] text-white backdrop:bg-black/30">
@@ -69,25 +72,12 @@ export function MobileHeader({
                 </div>)}
                 {!!notifications.length && <button className="text-sm py-3 underline" onClick={()=>tray.update("clear")}>Clear all</button>}
             </dialog>
-            <div role="img" aria-label="Neema" className="w-7 h-7 rounded-lg bg-amber-500 flex items-center justify-center flex-shrink-0">
-                <svg
-                    className="w-4 h-4 text-white"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                >
-                    <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2.5}
-                        d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
-                    />
-                </svg>
-            </div>
-            {view === "conversations" ? (
+            <Image src={workspace ? "/inbox/brand.png" : "/neema-agentic-icon.png"} alt=""
+                width={workspace ? 32 : 28} height={workspace ? 32 : 28} className="rounded-lg flex-shrink-0" />
+            {workspace ? (
                 <div className={sunrise.heading}>
-                    <h1>Inbox</h1>
-                    {liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
+                    <strong className={sunrise.brandName}>Neema</strong>
+                    {!calls && liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
                 </div>
             ) : (
                 <>
@@ -115,7 +105,7 @@ export function MobileHeader({
                             />
                         </svg>
                         {notificationCount > 0 && (
-                            <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center">
+                            <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[8px] font-semibold flex items-center justify-center">
                                 {notificationCount > 9 ? "9+" : notificationCount}
                             </span>
                         )}
@@ -166,42 +156,50 @@ interface MobileBottomNavProps {
     navItems: NavItem[];
     view: ViewId;
     setView: (id: ViewId) => void;
+    workspaceLayout: boolean;
 }
 
 export function MobileBottomNav({
     navItems,
     view,
     setView,
+    workspaceLayout,
 }: MobileBottomNavProps): React.ReactElement {
     return (
-        <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 flex pb-safe">
+        <nav aria-label="Main navigation" className={cn(
+            "z-50 flex border-t", sunrise.mobileDock,
+            workspaceLayout ? sunrise.inboxDock
+                : "fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 pb-safe",
+        )}>
             {navItems.slice(0, 5).map((item) => {
                 const isActive = view === item.id;
                 return (
                     <button
                         key={item.id}
                         onClick={() => setView(item.id as ViewId)}
+                        aria-current={isActive ? "page" : undefined}
                         className={cn(
                             "flex-1 flex flex-col items-center justify-center gap-1 py-2 min-h-[56px] relative touch-manipulation transition-colors",
                             isActive ? "text-amber-500" : "text-gray-400",
                         )}
                     >
-                        {isActive && (
+                        {isActive && !workspaceLayout && (
                             <div className="absolute top-0 left-1/4 right-1/4 h-0.5 bg-amber-500 rounded-b-full" />
                         )}
-                        <span className="text-xl leading-none">
+                        <span className={cn("text-xl leading-none", workspaceLayout && sunrise.dockIcon)} aria-hidden="true">
                             {item.icon}
                         </span>
                         <span
                             className={cn(
-                                "text-[10px] font-medium",
+                                "text-[8px] font-medium",
                                 isActive ? "text-amber-500" : "text-gray-400",
                             )}
                         >
                             {item.label}
                         </span>
                         {item.badge != null && (
-                            <span className="absolute top-2 left-1/2 ml-2 bg-amber-500 text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5">
+                            <span className={cn("absolute top-2 left-1/2 ml-2 bg-amber-500 text-white text-[8px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5",
+                                workspaceLayout && sunrise.dockBadge)}>
                                 {item.badge}
                             </span>
                         )}

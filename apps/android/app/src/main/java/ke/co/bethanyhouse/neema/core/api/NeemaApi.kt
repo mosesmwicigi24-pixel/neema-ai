@@ -83,12 +83,16 @@ class UploadFile private constructor(
 
 /** The inbox's server-side filters. Mirrors GET /admin/conversations. */
 data class InboxQuery(
-    /** "all" | "unread" | "read" | "human" | "yours" */
+    /** "all" | "returning" | "unread" | "read" | "human" | "yours" */
     val tab: String = "all",
     val channel: String = "all",
     val mode: String = "all",
     val tag: String? = null,
     val q: String = "",
+    /** Who handles it (Sunrise inbox): "all" | "human" | "yours" | "team" | "waiting" */
+    val owner: String = "all",
+    /** The work queue: "all" | "needs" | "due" | "attention" */
+    val queue: String = "all",
 )
 
 /**
@@ -177,6 +181,8 @@ class NeemaApi(val http: NeemaHttp) {
             val qs = query(
                 "limit" to limit.toString(),
                 "cursor" to cursor,
+                "queue" to q.queue.takeIf { it != "all" },
+                "owner" to q.owner.takeIf { it != "all" },
                 "tab" to q.tab.takeIf { it != "all" },
                 "channel" to q.channel.takeIf { it != "all" },
                 "mode" to q.mode.takeIf { it != "all" },
@@ -192,6 +198,14 @@ class NeemaApi(val http: NeemaHttp) {
         suspend fun summary(): InboxSummary = http.get("/admin/conversations/summary")
         suspend fun activity(id: String): List<ActivityEvent> =
             http.get<ActivityResponse>("/admin/conversations/$id/activity").events
+
+        /** The customer journey's ledger: `level=customer`, with whether orders may be shown (#439/#441). */
+        suspend fun journey(id: String): ActivityResponse =
+            http.get("/admin/conversations/$id/activity?level=customer")
+
+        /** Read-only Hub payment evidence for the review desk and the thread strip (#433–#446). */
+        suspend fun paymentReview(verify: Boolean, before: Long? = null): PaymentReviewPage =
+            http.get("/admin/conversations/payment-review${query("verify" to verify.toString(), "before" to before?.takeIf { it != 0L }?.toString())}")
 
         /** One page of the merged message + system-event timeline (newest 50 by default). */
         suspend fun messages(id: String, before: String? = null, limit: Int? = null): List<Message> =
@@ -356,6 +370,12 @@ class NeemaApi(val http: NeemaHttp) {
         suspend fun diagnostics(callId: String, body: JsonObject): DiagnosticsResponse =
             http.post("/admin/calls/${enc(callId)}/diagnostics", body)
         suspend fun callback(callId: String): OkResponse = http.post("/admin/calls/${enc(callId)}/callback", JsonObject(emptyMap()))
+        /** GET /admin/calls-diagnostics: the devices' reports of calls whose audio never connected (admins). */
+        suspend fun audioReports(limit: Int = 30): ke.co.bethanyhouse.neema.feature.calls.CallAudioReports =
+            http.get("/admin/calls-diagnostics?limit=$limit")
+        /** POST /admin/calls/{id}/conversation: the chat for a call whose customer is only a WhatsApp account ID. */
+        suspend fun openConversation(callId: String): ke.co.bethanyhouse.neema.feature.calls.CallConversation =
+            http.post("/admin/calls/${enc(callId)}/conversation", JsonObject(emptyMap()))
         suspend fun connect(to: String, sdp: String, name: String? = null): ConnectResponse =
             http.post("/admin/calls/connect", buildJsonObject { put("to", to); put("sdp", sdp); if (name != null) put("name", name) })
         /** Sends the customer WhatsApp's call-permission request; their answer arrives as `call_permission`. */

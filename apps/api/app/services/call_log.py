@@ -40,8 +40,9 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 
+from app.core.whatsapp_recipient import account_id
 from app.database import AsyncSessionLocal
 from app.models.call import Call
 
@@ -50,8 +51,10 @@ _log = logging.getLogger("neema.wa")
 CHANNEL = "ws:channel:calls"
 
 LIVE = ("ringing", "answered")
+AUDIO_FAILED = "audio_failed"
+AUDIO_FAILURE_REPORT_WINDOW = timedelta(minutes=1)
 TERMINAL = ("completed", "ended", "missed", "declined", "callback", "no_answer", "rejected",
-            "cancelled", "failed")
+            "cancelled", "failed", AUDIO_FAILED)
 # Outbound outcomes WhatsApp counts toward auto-revoking a permission (4 in a row).
 UNANSWERED = ("no_answer", "rejected")
 CONNECTED = ("answered", "completed", "ended")
@@ -69,6 +72,8 @@ PERMISSION_META_FAIL_TTL = 15
 
 
 def normalize_status(status: str | None) -> str:
+    if status == AUDIO_FAILED:
+        return "failed"
     return "completed" if status == "ended" else (status or "ringing")
 
 
@@ -80,14 +85,20 @@ def perm_key(channel: str | None, wa_id: str | None = None, external_id: str | N
     for Messenger (so the two never collide)."""
     if channel == MESSENGER:
         return f"{MESSENGER}:{external_id}" if external_id else ""
-    return wa_id or ""
+    return wa_id or account_id(external_id) or ""
 
 
 def _who(c) -> tuple[str, str] | None:
     """(channel, handle) of the customer on a call row — handle = wa_id or PSID."""
     ch = getattr(c, "channel", None) or "whatsapp"
-    h = c.external_id if ch == MESSENGER else c.wa_id
+    h = c.external_id if ch == MESSENGER else c.wa_id or account_id(getattr(c, "external_id", None))
     return (ch, h) if h else None
+
+
+def whatsapp_call_matches(recipient: str):
+    """Match the stored phone or the exact account ID in the WhatsApp channel."""
+    return (Call.channel == "whatsapp") & (Call.external_id == recipient if account_id(recipient)
+                                          else Call.wa_id == recipient)
 
 
 BUSY_WINDOW = timedelta(hours=4)      # a call "live" for longer is a stale row, not a busy person
@@ -206,6 +217,13 @@ async def record_ringing(call_id: str, wa_id: str | None, name: str | None, *,
                 person_id = None
                 if channel == MESSENGER:
                     person_id = await messenger_person_id(db, external_id)
+                elif account_id(external_id) and not wa_id:
+                    from app.services.identity import resolve_or_create_person
+                    identity = await resolve_or_create_person(
+                        db, "whatsapp", external_id, display_name=name, source="whatsapp_call",
+                        confidence="deterministic",
+                    )
+                    person_id = identity.person_id
                 elif wa_id:
                     from app.services.identity import resolve_person_id_for_wa_id
                     try:
@@ -337,7 +355,19 @@ async def _close(call_id: str, status: str | None, *, agent_id=None, duration: i
                 select(Call).where(Call.call_id == call_id).with_for_update())).scalar_one_or_none()
             if c is None or c.status not in only_if:
                 return None
-            c.ended_at = datetime.now(timezone.utc)
+            now = datetime.now(timezone.utc)
+            if status == AUDIO_FAILED:
+                # Only the agent who owned this media session can report it.
+                if not agent_id or c.agent_id != agent_id or c.recording_url or c.transcript or c.summary:
+                    return None
+                if c.status in ("completed", "ended") and (
+                    c.ended_at is None or now - c.ended_at > AUDIO_FAILURE_REPORT_WINDOW
+                ):
+                    return None
+                c.duration = None
+                c.ended_at = c.ended_at or now
+            else:
+                c.ended_at = now
             if status is None:
                 if c.answered_at or c.status == "answered" or _connected_by_meta(duration):
                     status = "completed"
@@ -360,7 +390,8 @@ async def _close(call_id: str, status: str | None, *, agent_id=None, duration: i
             if agent_id is not None and status in ("declined", "callback", "cancelled"):
                 c.agent_id = agent_id
             await db.commit()
-            return {"call_id": call_id, "outcome": status,
+            return {"call_id": call_id, "outcome": normalize_status(status),
+                    **({"audio_failed": True} if status == AUDIO_FAILED else {}),
                     "duration": c.duration, "direction": c.direction,
                     "agent_id": str(c.agent_id) if c.agent_id else None,
                     "agent_name": await _agent_name(db, c.agent_id),
@@ -390,10 +421,10 @@ async def mark_failed(call_id: str) -> dict | None:
     return await _close(call_id, "failed", only_if=("ringing",))
 
 
-async def mark_audio_failed(call_id: str) -> dict | None:
-    """An ANSWERED call whose audio never connected on our side (2026-11-15:
-    these were logged `completed`, with a duration, as if someone had spoken)."""
-    return await _close(call_id, "failed", only_if=("answered",))
+async def mark_audio_failed(call_id: str, agent_id, *, after_provider_end: bool = False) -> dict | None:
+    """Record a failed media setup even if the provider just recorded a pickup and hangup."""
+    allowed = ("answered", "completed", "ended") if after_provider_end else ("answered",)
+    return await _close(call_id, AUDIO_FAILED, agent_id=agent_id, only_if=allowed)
 
 
 async def mark_rejected(call_id: str) -> dict | None:
@@ -612,6 +643,7 @@ def serialize(c: Call, *, person=None, agent_name: str | None = None,
         "channel": getattr(c, "channel", None) or "whatsapp",
         "direction": c.direction or "inbound",
         "status": normalize_status(c.status),
+        "audio_failed": c.status == AUDIO_FAILED,
         "duration": c.duration,
         "agent_id": str(c.agent_id) if c.agent_id else None,
         "agent_name": agent_name,
@@ -656,9 +688,10 @@ async def serialize_rows(db, rows: list[Call]) -> list[dict]:
     wa_ids = {h for ch, h in owed if ch != MESSENGER}
     psids = {h for ch, h in owed if ch == MESSENGER}
     if wa_ids:
-        later |= {(("whatsapp", r.wa_id), r.started_at) for r in (await db.execute(
-            select(Call.wa_id, Call.started_at)
-            .where(Call.wa_id.in_(wa_ids), Call.status.in_(("answered", "completed", "ended")))
+        handle = func.coalesce(Call.wa_id, Call.external_id)
+        later |= {(("whatsapp", r[0]), r.started_at) for r in (await db.execute(
+            select(handle, Call.started_at).where(
+                Call.channel == "whatsapp", handle.in_(wa_ids), Call.status.in_(CONNECTED))
         )).all() if r.started_at}
     if psids:
         later |= {((MESSENGER, r.external_id), r.started_at) for r in (await db.execute(
@@ -728,7 +761,7 @@ async def upsert_outbound(call_id: str, wa_id: str | None, *, agent_id=None, nam
         return False
 
 
-async def row_from_opaque(call_id: str, wa_id: str | None, raw_opaque) -> bool:
+async def row_from_opaque(call_id: str, wa_id: str | None, raw_opaque, *, external_id: str | None = None) -> bool:
     """A status / connect / terminate webhook for OUR call beat /calls/connect's
     row: write it from the opaque data (the agent who placed it is kept).
     False when the data isn't ours or the row already exists."""
@@ -744,7 +777,7 @@ async def row_from_opaque(call_id: str, wa_id: str | None, raw_opaque) -> bool:
         agent_id = None
     if await known_call(call_id):
         return False
-    return await upsert_outbound(call_id, wa_id, agent_id=agent_id)
+    return await upsert_outbound(call_id, wa_id, agent_id=agent_id, external_id=external_id)
 
 
 async def unanswered_streak(db, wa_id: str) -> int:
@@ -753,15 +786,22 @@ async def unanswered_streak(db, wa_id: str) -> int:
     nudges the customer at 2 and revokes the permission at 4."""
     if not wa_id:
         return 0
-    from sqlalchemy import func
+    match = whatsapp_call_matches(wa_id)
     last_connected = (await db.execute(
-        select(func.max(Call.started_at)).where(Call.wa_id == wa_id, Call.status.in_(CONNECTED))
+        select(func.max(Call.started_at)).where(match, Call.status.in_(CONNECTED))
     )).scalar_one_or_none()
     q = select(func.count()).select_from(Call).where(
-        Call.wa_id == wa_id, Call.direction == "outbound", Call.status.in_(UNANSWERED))
+        match, Call.direction == "outbound", Call.status.in_(UNANSWERED))
     if last_connected is not None:
         q = q.where(Call.started_at > last_connected)
     return int((await db.execute(q)).scalar_one() or 0)
+
+
+async def last_inbound_whatsapp_call(db, recipient: str) -> datetime | None:
+    return (await db.execute(select(func.max(Call.started_at)).where(
+        whatsapp_call_matches(recipient),
+        Call.direction.is_(None) | (Call.direction != "outbound"),
+    ))).scalar_one_or_none()
 
 
 async def in_service_window(db, wa_id: str) -> bool:
@@ -770,7 +810,6 @@ async def in_service_window(db, wa_id: str) -> bool:
     pricing: an inbound call opens / refreshes the window), within 24 h."""
     if not wa_id:
         return False
-    from sqlalchemy import func, or_
     from app.models.message import Message, MsgDirection
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     last_msg = (await db.execute(
@@ -784,11 +823,7 @@ async def in_service_window(db, wa_id: str) -> bool:
             last_msg = last_msg.replace(tzinfo=timezone.utc)
         if last_msg >= since:
             return True
-    last_call = (await db.execute(
-        select(func.max(Call.started_at)).where(
-            Call.wa_id == wa_id,
-            Call.direction.is_(None) | (Call.direction != "outbound"))
-    )).scalar_one_or_none()
+    last_call = await last_inbound_whatsapp_call(db, wa_id)
     if last_call is not None:
         if last_call.tzinfo is None:
             last_call = last_call.replace(tzinfo=timezone.utc)

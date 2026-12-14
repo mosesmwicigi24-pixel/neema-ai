@@ -29,14 +29,15 @@ public struct Lead: Identifiable, Equatable, Hashable, Sendable, Decodable {
     public var tags: [String]
     public var channels: [String]
     public var totalOrders: Int
-    public var totalSpent: Double
+    /// Absent when the viewer may not see orders (#441): then no money is shown.
+    public var totalSpent: Double?
     public var buyingRhythm: BuyingRhythm?
     public var lastSeenAt: String?
     public var notes: String?
 
     public init(id: String, waId: String? = nil, name: String? = nil, phone: String? = nil, email: String? = nil, location: String? = nil,
                 leadStage: String = "new", leadScoreRaw: Double = 0, tier: String? = nil, tierLabel: String? = nil, tags: [String] = [],
-                channels: [String] = [], totalOrders: Int = 0, totalSpent: Double = 0, buyingRhythm: BuyingRhythm? = nil, lastSeenAt: String? = nil, notes: String? = nil) {
+                channels: [String] = [], totalOrders: Int = 0, totalSpent: Double? = nil, buyingRhythm: BuyingRhythm? = nil, lastSeenAt: String? = nil, notes: String? = nil) {
         self.id = id; self.waId = waId; self.name = name; self.phone = phone; self.email = email; self.location = location
         self.leadStage = leadStage; self.leadScoreRaw = leadScoreRaw; self.tier = tier; self.tierLabel = tierLabel; self.tags = tags
         self.channels = channels; self.totalOrders = totalOrders; self.totalSpent = totalSpent; self.buyingRhythm = buyingRhythm; self.lastSeenAt = lastSeenAt; self.notes = notes
@@ -51,7 +52,7 @@ public struct Lead: Identifiable, Equatable, Hashable, Sendable, Decodable {
         self.init(id: c.string(.id, default: ""), waId: c.string(.wa_id), name: c.string(.name), phone: c.string(.phone), email: c.string(.email),
                   location: c.string(.location), leadStage: c.string(.lead_stage, default: "new"), leadScoreRaw: c.double(.lead_score, default: 0),
                   tier: c.string(.tier), tierLabel: c.string(.tier_label), tags: Leads.lenientTags(c.value(.tags)), channels: c.stringList(.channels),
-                  totalOrders: c.int(.total_orders, default: 0), totalSpent: c.double(.total_spent, default: 0), buyingRhythm: c.object(.buying_rhythm),
+                  totalOrders: c.int(.total_orders, default: 0), totalSpent: c.double(.total_spent), buyingRhythm: c.object(.buying_rhythm),
                   lastSeenAt: c.string(.last_seen_at), notes: c.string(.notes))
     }
 

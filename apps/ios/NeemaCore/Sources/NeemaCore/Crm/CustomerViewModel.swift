@@ -389,7 +389,8 @@ public final class CustomerViewModel {
             id: custId, waId: custId, name: conversation.name,
             // As the server does (crm.py phone_display): a web visitor's `web_<hash>` key is not a phone.
             phone: Inbox.isWebVisitor(conversation.waId) ? nil : conversation.waId,
-            leadStage: "new",
+            // The thread row's stage, so a failed read never shows a known customer as New (#407).
+            leadStage: (conversation.leadStage?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : $0 } ?? "new",
             channels: [CustomerChannel(channel: conversation.channel.isEmpty ? "whatsapp" : conversation.channel, identifier: conversation.waId,
                                        firstSeen: conversation.lastMessageAt, lastSeen: conversation.lastMessageAt, conversationCount: 1)],
             lastSeenAt: conversation.lastMessageAt, firstSeenAt: conversation.lastMessageAt, createdAt: conversation.lastMessageAt,

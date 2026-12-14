@@ -193,7 +193,7 @@ fun CatalogScreen(
                 // ── Header ───────────────────────────────────────────────
                 item(key = "header") {
                     Column(Modifier.padding(bottom = 16.dp)) {
-                        Text("Catalog", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c.text)
+                        Text("Catalog", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text)
                         Text(
                             buildAnnotatedString {
                                 withStyle(SpanStyle(color = c.muted)) { append("${view.total} items") }
@@ -204,7 +204,7 @@ fun CatalogScreen(
                                     withStyle(SpanStyle(color = Palette.Red500)) { append("$outStock out of stock") }
                                 }
                             },
-                            fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp),
+                            fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                 }
@@ -223,7 +223,7 @@ fun CatalogScreen(
                                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Live from the Bethany House hub.") }
                                 append(" Prices and stock are maintained in the hub and shared with the POS and website — this is exactly what Neema quotes to customers. To change a product, edit it in the hub.")
                             },
-                            fontSize = 12.sp, lineHeight = 19.5.sp, color = c.gold2,
+                            fontSize = 10.sp, lineHeight = 17.5.sp, color = c.gold2,
                         )
                     }
                 }
@@ -266,9 +266,9 @@ fun CatalogScreen(
                 } else if (filtered.isEmpty()) {
                     item(key = "empty") {
                         Column(Modifier.fillMaxWidth().padding(vertical = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("📦", fontSize = 30.sp)
+                            Text("📦", fontSize = 28.sp)
                             Spacer(Modifier.height(12.dp))
-                            Text("No items found", fontSize = 14.sp, color = c.muted)
+                            Text("No items found", fontSize = 12.sp, color = c.muted)
                         }
                     }
                 }
@@ -325,7 +325,7 @@ private fun CategoryDropdown(categories: List<String>, selected: String, modifie
         ) {
             Text(
                 if (selected == "all") "All categories" else "${glyph(selected)} $selected",
-                color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
+                color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.width(6.dp))
@@ -374,7 +374,7 @@ internal fun StockBadge(item: CatalogItem) {
     val bg = if (dark) fg.copy(alpha = 0.12f) else if (item.inStock) Palette.Emerald50 else Palette.Red50
     val line = if (dark) fg.copy(alpha = 0.35f) else if (item.inStock) Palette.Emerald200 else Palette.Red200
     Text(
-        text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
+        text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(bg)
             .border(1.dp, line, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
@@ -396,20 +396,20 @@ private fun ProductCard(item: CatalogItem, onOpen: () -> Unit, modifier: Modifie
         val sideBySide = maxWidth >= 130.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
         Column {
             if (sideBySide) Row(verticalAlignment = Alignment.Top) {
-                Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, lineHeight = 15.sp, modifier = Modifier.weight(1f))
+                Text(item.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, lineHeight = 13.sp, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(4.dp))
                 StockBadge(item)
             } else {
-                Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text, lineHeight = 15.sp)
+                Text(item.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, lineHeight = 13.sp)
                 Box(Modifier.padding(top = 4.dp)) { StockBadge(item) }
             }
             val hasDescription = !item.description.isNullOrEmpty()
             if (hasDescription) {
-                Text(item.description.orEmpty(), fontSize = 12.sp, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.5.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(item.description.orEmpty(), fontSize = 10.sp, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 14.5.sp, modifier = Modifier.padding(top = 4.dp))
             }
-            Text(unbroken(priceText(item)), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (c.isDark) c.gold2 else Palette.Moss800, style = ke.co.bethanyhouse.neema.feature.reports.tabular, modifier = Modifier.padding(top = if (hasDescription) 8.dp else 4.dp))
+            Text(unbroken(priceText(item)), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (c.isDark) c.gold2 else Palette.Moss800, style = ke.co.bethanyhouse.neema.feature.reports.tabular, modifier = Modifier.padding(top = if (hasDescription) 8.dp else 4.dp))
             if (item.variants.isNotEmpty()) {
-                Text("${item.variants.size} variants", fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+                Text("${item.variants.size} variants", fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
             }
             if (item.aliases.isNotEmpty()) {
                 @OptIn(ExperimentalLayoutApi::class)
@@ -418,8 +418,8 @@ private fun ProductCard(item: CatalogItem, onOpen: () -> Unit, modifier: Modifie
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text(item.sku, fontSize = 10.sp, fontFamily = NeemaMono, color = faint(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                item.hubProductId?.let { Text("#$it", fontSize = 10.sp, fontFamily = NeemaMono, color = faint()) }
+                Text(item.sku, fontSize = 8.sp, fontFamily = NeemaMono, color = faint(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                item.hubProductId?.let { Text("#$it", fontSize = 8.sp, fontFamily = NeemaMono, color = faint()) }
             }
         }
         }
@@ -430,7 +430,7 @@ private fun ProductCard(item: CatalogItem, onOpen: () -> Unit, modifier: Modifie
 internal fun AliasChip(text: String) {
     val c = Neema.colors
     Text(
-        text, fontSize = 10.sp, color = c.textDim,
+        text, fontSize = 8.sp, color = c.textDim,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.bg).border(1.dp, c.bg3, RoundedCornerShape(4.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
@@ -463,20 +463,20 @@ private fun PriceAuditBanner(audit: PriceAudit, open: Boolean, onToggle: () -> U
                 if (gaps.isNotEmpty()) add("${gaps.size} product${if (gaps.size == 1) "" else "s"} whose USD price in the hub disagrees with KES ÷ $rate")
                 if (pp.isNotEmpty()) add("${pp.size} pack good${if (pp.size == 1) "" else "s"} priced per single piece")
             }
-            Text(parts.joinToString(" · "), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = fg900)
+            Text(parts.joinToString(" · "), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = fg900)
             Text(
                 "Neema quotes exactly what the hub holds — these are wrong quotes waiting to happen. Fix the rows in the hub. ${if (open) "Hide" else "Show"} the list.",
-                fontSize = 12.sp, color = fg800, modifier = Modifier.padding(top = 2.dp),
+                fontSize = 10.sp, color = fg800, modifier = Modifier.padding(top = 2.dp),
             )
         }
         if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             Spacer(Modifier.height(12.dp))
             if (gaps.isNotEmpty()) {
                 Row {
-                    Text("Product", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg900.copy(alpha = 0.7f), modifier = Modifier.weight(2f))
-                    Text("KES", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg900.copy(alpha = 0.7f), modifier = Modifier.weight(1f), textAlign = TextAlign.End)
-                    Text("USD in hub", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg900.copy(alpha = 0.7f), modifier = Modifier.weight(1f), textAlign = TextAlign.End)
-                    Text("KES ÷ $rate", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg900.copy(alpha = 0.7f), modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text("Product", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = fg900.copy(alpha = 0.7f), modifier = Modifier.weight(2f))
+                    Text("KES", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = fg900.copy(alpha = 0.7f), modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text("USD in hub", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = fg900.copy(alpha = 0.7f), modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text("KES ÷ $rate", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = fg900.copy(alpha = 0.7f), modifier = Modifier.weight(1f), textAlign = TextAlign.End)
                 }
                 gaps.forEach { g ->
                     HorizontalDivider(color = Palette.Amber200, modifier = Modifier.padding(vertical = 4.dp))
@@ -490,17 +490,17 @@ private fun PriceAuditBanner(audit: PriceAudit, open: Boolean, onToggle: () -> U
                                     withStyle(SpanStyle(color = (if (dark) Palette.Amber400 else amber700).copy(alpha = 0.7f))) { append(" · $cat") }
                                 }
                             },
-                            fontSize = 12.sp, modifier = Modifier.weight(2f),
+                            fontSize = 10.sp, modifier = Modifier.weight(2f),
                         )
-                        Text(num(g.kes), fontSize = 12.sp, color = fg950, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                        Text(num(g.kes), fontSize = 10.sp, color = fg950, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
                         Text(
-                            usd(g.usd), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
+                            usd(g.usd), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
                             // red-700 / blue-700 by day; red-400 / blue-400 so they read on the night banner.
                             color = if (g.usd > g.usdExpected) (if (dark) Palette.Red400 else Palette.Red700)
                                 else (if (dark) Palette.Blue400 else Palette.Blue700),
                             modifier = Modifier.weight(1f),
                         )
-                        Text(usd(g.usdExpected), fontSize = 12.sp, color = fg950, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                        Text(usd(g.usdExpected), fontSize = 10.sp, color = fg950, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
                     }
                 }
             }
@@ -513,7 +513,7 @@ private fun PriceAuditBanner(audit: PriceAudit, open: Boolean, onToggle: () -> U
                         append(pp.joinToString(", ") { "${it.name} (KES ${it.kes?.let(::plainNum) ?: "?"})" })
                         append(". Neema says \"each\" and asks how many — she will not invent a pack price. Give these rows a pack quantity and a pack price in the hub.")
                     },
-                    fontSize = 12.sp, color = fg900,
+                    fontSize = 10.sp, color = fg900,
                 )
             }
         }

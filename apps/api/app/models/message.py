@@ -50,7 +50,7 @@ class Message(Base):
     wa_id           : Mapped[str | None]       = mapped_column(String(30), nullable=True, index=True)
     channel         : Mapped[str]              = mapped_column(String(20), nullable=False, server_default="whatsapp")
     # Channel-native handle (wa_id | PSID | IGSID) == the conversation's external_id.
-    external_id     : Mapped[str | None]       = mapped_column(String(128), nullable=True, index=True, default=_external_id_from_wa_id)
+    external_id     : Mapped[str | None]       = mapped_column(String(131), nullable=True, index=True, default=_external_id_from_wa_id)
     person_id       : Mapped[uuid.UUID | None] = mapped_column(ForeignKey("persons.id", ondelete="SET NULL"), nullable=True, index=True)
     conversation_id : Mapped[uuid.UUID | None] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), nullable=True)
     direction       : Mapped[MsgDirection]     = mapped_column(PgEnum(MsgDirection), nullable=False)

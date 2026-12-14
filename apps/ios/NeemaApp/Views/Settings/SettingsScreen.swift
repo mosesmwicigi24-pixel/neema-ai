@@ -40,8 +40,8 @@ struct SettingsBody: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Settings").font(NeemaFont.manrope(20, .bold)).tracking(-0.5).foregroundColor(c.text)
-                    Text("Platform configuration and integrations").font(NeemaFont.manrope(12)).foregroundColor(c.textDim)
+                    Text("Settings").font(NeemaFont.manrope(18, .bold)).tracking(-0.5).foregroundColor(c.text)
+                    Text("Platform configuration and integrations").font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
                 }
                 .padding(.bottom, 4)
                 if twoCols {
@@ -74,6 +74,7 @@ struct SettingsBody: View {
                 // WhatsApp's own calling settings are the number's: admins only (manage_settings).
                 if app.can(Perms.MANAGE_SETTINGS) {
                     WhatsAppCallingCard(m: vm.calling, u: model.calling)
+                    CallAudioReportsCard()
                     CrashReportsCard()
                 }
                 DangerZoneCard { vm.dangerAction() }
@@ -112,9 +113,9 @@ struct SettingsCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(NeemaFont.manrope(14, .semibold)).foregroundColor(c.text)
+            Text(title).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
             if let d = description {
-                Text(d).font(NeemaFont.manrope(12)).foregroundColor(c.textDim).lineSpacing(3)
+                Text(d).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             }
             Spacer().frame(height: 16)
@@ -137,10 +138,10 @@ struct SettingsField<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.isDark ? c.textMid : Palette.stone600)
+            Text(label).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.isDark ? c.textMid : Palette.stone600)
             content()
             if let h = hint {
-                Text(h).font(NeemaFont.manrope(11)).foregroundColor(hintColor ?? c.muted).fixedSize(horizontal: false, vertical: true).padding(.top, -2)
+                Text(h).font(NeemaFont.manrope(9)).foregroundColor(hintColor ?? c.muted).fixedSize(horizontal: false, vertical: true).padding(.top, -2)
             }
         }
         .padding(.bottom, 12)
@@ -166,7 +167,7 @@ struct SettingsInput: View {
                 TextField(placeholder ?? "", text: $text)
             }
         }
-        .font(NeemaFont.manrope(14)).foregroundColor(c.text)
+        .font(NeemaFont.manrope(12)).foregroundColor(c.text)
         .keyboardType(secret ? .default : keyboard)
         .textInputAutocapitalization(plain ? .never : .sentences)
         .autocorrectionDisabled(plain)
@@ -231,7 +232,7 @@ struct SettingsPillButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(text).font(NeemaFont.manrope(11, .semibold)).foregroundColor(fg).lineLimit(1)
+            Text(text).font(NeemaFont.manrope(9, .semibold)).foregroundColor(fg).lineLimit(1)
                 .padding(.horizontal, 10).padding(.vertical, 7).frame(minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(bg))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(border))
@@ -253,8 +254,8 @@ struct SettingsChipButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let i = icon { Image(systemName: i).font(.system(size: 12, weight: .semibold)) }
-                Text(label).font(NeemaFont.manrope(12)).lineLimit(1)
+                if let i = icon { Image(systemName: i).font(.system(size: 10, weight: .semibold)) }
+                Text(label).font(NeemaFont.manrope(10)).lineLimit(1)
             }
             .foregroundColor(selected ? c.gold2 : c.text)
             .padding(.horizontal, 12).frame(minHeight: 34)
@@ -278,7 +279,7 @@ struct AddTextRow: View {
     var body: some View {
         HStack(spacing: 6) {
             TextField(placeholder, text: $text)
-                .font(NeemaFont.manrope(14)).foregroundColor(c.text).submitLabel(.done).onSubmit(submit)
+                .font(NeemaFont.manrope(12)).foregroundColor(c.text).submitLabel(.done).onSubmit(submit)
                 .padding(.horizontal, 12).frame(minHeight: 48)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.bg))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(c.border))
@@ -320,12 +321,12 @@ struct StandingOrdersCard: View {
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text("e.g. \"Push copes this week — Easter is close. Quote 3-week lead times on made-to-order. Mention the new Ladies Princess Cassock to lady customers.\"")
-                        .font(NeemaFont.manrope(13)).foregroundColor(c.muted)
+                        .font(NeemaFont.manrope(11)).foregroundColor(c.muted)
                         .padding(.horizontal, 13).padding(.vertical, 12)
                         .allowsHitTesting(false)
                 }
                 TextEditor(text: model.directives)
-                    .font(NeemaFont.manrope(14)).foregroundColor(c.text)
+                    .font(NeemaFont.manrope(12)).foregroundColor(c.text)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 104, maxHeight: 240)
                     .padding(.horizontal, 8).padding(.vertical, 4)
@@ -351,7 +352,7 @@ struct StandingOrdersCard: View {
     }
 
     private func counter(_ n: Int, _ max: Int) -> some View {
-        Text("\(n)/\(max)").font(NeemaFont.manrope(11)).monospacedDigit().foregroundColor(n >= max ? Palette.amber700 : c.muted)
+        Text("\(n)/\(max)").font(NeemaFont.manrope(9)).monospacedDigit().foregroundColor(n >= max ? Palette.amber700 : c.muted)
     }
 
     private func saveButton(_ ui: SettingsUi) -> some View {
@@ -374,8 +375,8 @@ struct TranslationCard: View {
             } else {
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(stateWord(s)).font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
-                        Text(spendLine(s)).font(NeemaFont.manrope(11)).foregroundColor(c.muted)
+                        Text(stateWord(s)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text)
+                        Text(spendLine(s)).font(NeemaFont.manrope(9)).foregroundColor(c.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Toggle("Translation for the team", isOn: Binding(get: { s?.enabled == true }, set: { _ in model.vm.toggleTranslation() }))
@@ -384,7 +385,7 @@ struct TranslationCard: View {
                 }
                 if let t = s, !t.enabled {
                     Text("Translations already saved stay visible — turning this off only stops new ones being bought.")
-                        .font(NeemaFont.manrope(11)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                        .font(NeemaFont.manrope(9)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
                 }
             }
         }
@@ -423,7 +424,7 @@ struct PipelineStagesCard: View {
             } else if let why = ui.loadErrors["stages"] {
                 CardLoadProblem(why: why, title: "Couldn't load the pipeline stages") { vm.retry("stages") }
             } else {
-                Text("Loading…").font(NeemaFont.manrope(12)).foregroundColor(c.muted)
+                Text("Loading…").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
             }
         }
     }
@@ -433,9 +434,9 @@ struct PipelineStagesCard: View {
         let blank = ui.newStage.trimmingCharacters(in: .whitespaces).isEmpty
         // The order a lead moves through, customs in place.
         Text((CANONICAL_BEFORE + list + ["Won"]).joined(separator: " → ") + " / Lost")
-            .font(NeemaFont.manrope(11)).foregroundColor(c.textMid).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
+            .font(NeemaFont.manrope(9)).foregroundColor(c.textMid).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
         if list.isEmpty {
-            Text("No custom stages yet.").font(NeemaFont.manrope(12)).foregroundColor(c.muted).padding(.bottom, 8)
+            Text("No custom stages yet.").font(NeemaFont.manrope(10)).foregroundColor(c.muted).padding(.bottom, 8)
         } else {
             FlowLayout(spacing: 6, lineSpacing: 6) {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, s in stageChip(s, saving: ui.savingStages) }
@@ -446,15 +447,15 @@ struct PipelineStagesCard: View {
             HStack(alignment: .top, spacing: 6) {
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Stage label (e.g. Sampling)…", text: model.newStage)
-                        .font(NeemaFont.manrope(14)).foregroundColor(c.text).submitLabel(.done).onSubmit(add)
+                        .font(NeemaFont.manrope(12)).foregroundColor(c.text).submitLabel(.done).onSubmit(add)
                         .focused($typing)
                         .padding(.horizontal, 12).frame(minHeight: 48)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.bg))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(typing ? c.gold : c.border))
-                    Text("\(ui.newStage.count)/\(PIPELINE_LABEL_MAX)").font(NeemaFont.manrope(10)).monospacedDigit().foregroundColor(c.muted)
+                    Text("\(ui.newStage.count)/\(PIPELINE_LABEL_MAX)").font(NeemaFont.manrope(8)).monospacedDigit().foregroundColor(c.muted)
                 }
                 Button(action: add) {
-                    Text("Add").font(NeemaFont.manrope(13, .semibold)).foregroundColor(.white).lineLimit(1)
+                    Text("Add").font(NeemaFont.manrope(11, .semibold)).foregroundColor(.white).lineLimit(1)
                         .padding(.horizontal, 16).frame(minHeight: 48)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.pipeGoldSolid))
                         .opacity(blank || ui.savingStages ? 0.5 : 1)
@@ -463,7 +464,7 @@ struct PipelineStagesCard: View {
                 .disabled(blank || ui.savingStages)
             }
         } else {
-            Text("That's the most custom stages — remove one to add another.").font(NeemaFont.manrope(11)).foregroundColor(c.muted)
+            Text("That's the most custom stages — remove one to add another.").font(NeemaFont.manrope(9)).foregroundColor(c.muted)
         }
     }
 
@@ -476,10 +477,10 @@ struct PipelineStagesCard: View {
 
     private func stageChip(_ s: String, saving: Bool) -> some View {
         HStack(spacing: 0) {
-            Text(s).font(NeemaFont.manrope(12)).foregroundColor(c.isDark ? settingsPipeChipLine : Palette.pipeGoldInk).padding(.leading, 8)
+            Text(s).font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? settingsPipeChipLine : Palette.pipeGoldInk).padding(.leading, 8)
             // 32pt drawn, inside a 44pt touch target.
             Button { vm.removeStage(s) } label: {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundColor(c.muted)
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundColor(c.muted)
                     .frame(width: 32, height: 32).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -544,8 +545,8 @@ struct AiCard: View {
             Hairline(color: c.bg3)
             Toggle(isOn: model.ai(\.draftApproval)) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Require draft approval").font(NeemaFont.manrope(13, .medium)).foregroundColor(c.text)
-                    Text("Neema's drafts need agent approval before sending").font(NeemaFont.manrope(11)).foregroundColor(c.muted)
+                    Text("Require draft approval").font(NeemaFont.manrope(11, .medium)).foregroundColor(c.text)
+                    Text("Neema's drafts need agent approval before sending").font(NeemaFont.manrope(9)).foregroundColor(c.muted)
                 }
                 .padding(.trailing, 8)
             }
@@ -602,7 +603,7 @@ struct IntegrationTile: View {
                 // A logo, not text: it keeps its size inside the 36pt tile at any font scale.
                 Text("M-PESA").font(.system(size: 7, weight: .bold)).foregroundColor(.white).lineLimit(1)
             } else {
-                Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundColor(.white)
+                Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundColor(.white)
             }
         }
         .frame(width: 36, height: 36)
@@ -633,12 +634,12 @@ struct IntegrationsCard: View {
             HStack(alignment: .center, spacing: 12) {
                 IntegrationTile(key: integ.key)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(integ.name).font(NeemaFont.manrope(13, .semibold)).foregroundColor(c.text).lineLimit(2)
+                    Text(integ.name).font(NeemaFont.manrope(11, .semibold)).foregroundColor(c.text).lineLimit(2)
                     HStack(spacing: 5) {
                         Circle().fill(integ.connected ? c.gold : Palette.stone300).frame(width: 6, height: 6)
-                        Text(integ.connected ? "Connected" : "Not connected").font(NeemaFont.manrope(11, .medium))
+                        Text(integ.connected ? "Connected" : "Not connected").font(NeemaFont.manrope(9, .medium))
                             .foregroundColor(integ.connected ? c.gold : c.muted).lineLimit(1)
-                        Text("· \(integ.description)").font(NeemaFont.manrope(11)).foregroundColor(c.muted).lineLimit(1)
+                        Text("· \(integ.description)").font(NeemaFont.manrope(9)).foregroundColor(c.muted).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -727,8 +728,8 @@ struct DangerZoneCard: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(r.label).font(NeemaFont.manrope(12, .medium)).foregroundColor(labelColor)
-                        Text(r.sub).font(NeemaFont.manrope(11)).foregroundColor(subColor).fixedSize(horizontal: false, vertical: true)
+                        Text(r.label).font(NeemaFont.manrope(10, .medium)).foregroundColor(labelColor)
+                        Text(r.sub).font(NeemaFont.manrope(9)).foregroundColor(subColor).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     SettingsPillButton(text: r.action, fg: btnText, bg: btnFill, border: btnEdge, action: onAction)

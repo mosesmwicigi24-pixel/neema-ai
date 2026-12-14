@@ -7,37 +7,11 @@
 // (GET /admin/calls-diagnostics) with no screen to read them on, so "calls
 // don't connect" could only be guessed at. No customer number, no audio.
 import React, { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
-
-interface DiagRow {
-    at?: string;
-    call?: string;
-    agent?: string;
-    stage?: string;
-    direction?: string;
-    connection?: string;
-    ice?: string;
-    gathering?: string;
-    local?: Record<string, number>;
-    remote?: Record<string, number>;
-    pair?: string;
-    relay_offered?: boolean;
-    relay_errors?: number;
-    seconds?: number;
-    client?: string;
-    platform?: string;
-    network?: string;
-    reading?: string;
-}
-interface DiagResp {
-    count: number;
-    by_reading: Record<string, number>;
-    items: DiagRow[];
-    relay: boolean;
-}
+import { callsApi, type CallAudioReport, type CallAudioReports } from "@/lib/api";
 
 const STAGE: Record<string, string> = {
     connect_guard: "Answered, no audio after 20 seconds",
+    ended_before_audio: "Call ended before audio connected",
     ice_failed: "No network path could be opened",
     ice_lost: "Connected, then the path was lost",
     no_answer_sdp: "WhatsApp's answer never arrived",
@@ -58,7 +32,7 @@ function paths(c?: Record<string, number>): string {
     return parts.length ? parts.join(", ") : "none";
 }
 
-export function callAudioReportText(r: DiagRow): string {
+export function callAudioReportText(r: CallAudioReport): string {
     return [
         `${STAGE[r.stage ?? ""] ?? r.stage ?? "?"} · ${when(r.at)}`,
         r.reading ?? "",
@@ -72,13 +46,13 @@ export function callAudioReportText(r: DiagRow): string {
 }
 
 export function CallAudioReportsCard({ onToast }: { onToast?: (msg: string, type?: "success" | "error" | "info") => void }) {
-    const [data, setData] = useState<DiagResp | null>(null);
+    const [data, setData] = useState<CallAudioReports | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [open, setOpen] = useState<number | null>(null);
 
     const fetchReports = useCallback(() =>
-        api.get<DiagResp>("/admin/calls-diagnostics", { params: { limit: 30 } })
-            .then((r) => { setData(r.data); setError(null); })
+        callsApi.audioReports()
+            .then((r) => { setData(r); setError(null); })
             .catch(() => setError("Couldn't load the call audio reports.")), []);
     useEffect(() => { void fetchReports(); }, [fetchReports]);
     const load = () => { void fetchReports(); };
@@ -163,7 +137,7 @@ export function CallAudioReportsCard({ onToast }: { onToast?: (msg: string, type
                                     </div>
                                 </button>
                                 {open === i && (
-                                    <pre className="mt-2 text-[11px] leading-snug bg-stone-50 border border-stone-200 rounded-lg p-3 overflow-auto max-h-80 whitespace-pre-wrap break-words">
+                                    <pre className="mt-2 text-[9px] leading-snug bg-stone-50 border border-stone-200 rounded-lg p-3 overflow-auto max-h-80 whitespace-pre-wrap break-words">
                                         {callAudioReportText(r)}
                                     </pre>
                                 )}

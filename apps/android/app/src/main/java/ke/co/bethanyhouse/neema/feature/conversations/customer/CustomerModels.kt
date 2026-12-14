@@ -186,8 +186,42 @@ data class LinkedIdentity(
  *    (`_map_local_order`); always a list, possibly empty — never null from the server.
  *  - measurements: sent, but the panel (like the web) doesn't show it here.
  */
+/** Money per currency from the shop's record — never added across currencies. */
+@Serializable
+data class CurrencyMoney(
+    val currency: String = "",
+    @Serializable(with = LenientDoubleSerializer::class) val amount: Double? = null,
+    val orders: Int = 0,
+    /** Part-paid orders whose balance the shop's record does not state (open only). */
+    @SerialName("balance_unknown_orders") val balanceUnknownOrders: Int? = null,
+    @Serializable(with = LenientDoubleSerializer::class) @SerialName("balance_unknown_order_total") val balanceUnknownOrderTotal: Double? = null,
+)
+
+/**
+ * How sure the purchase figures are (services/purchase_history, #407): the
+ * shop's record answered with orders ("ok"), with none ("none"), or could not
+ * be read ("unavailable" — then only orders placed through Neema are listed).
+ */
+@Serializable
+data class PurchaseHistory(
+    val status: String = "ok",
+    val why: String? = null,
+    val partial: Boolean = false,
+    val truncated: Boolean = false,
+    @SerialName("complete_lookup") val completeLookup: Boolean = false,
+    /** "hub" | "neema_only" */
+    val source: String? = null,
+    val collected: List<CurrencyMoney> = emptyList(),
+    val open: List<CurrencyMoney> = emptyList(),
+    /** Numbers this history was read under that are not proven to be the customer's. */
+    @SerialName("unverified_numbers") val unverifiedNumbers: Int = 0,
+    @SerialName("cancelled_orders") val cancelledOrders: Int = 0,
+)
+
 @Serializable
 data class CustomerProfile(
+    /** False when the server withholds orders from this viewer (#441); absent on older builds. */
+    @SerialName("orders_visible") val ordersVisible: Boolean? = null,
     val id: String = "",
     @SerialName("wa_id") val waId: String? = null,
     val name: String? = null,
@@ -221,6 +255,14 @@ data class CustomerProfile(
     @SerialName("linked_identities") val linkedIdentities: List<LinkedIdentity> = emptyList(),
     @SerialName("total_orders") val totalOrders: Int = 0,
     @SerialName("total_spent") val totalSpent: Double = 0.0,
+    @SerialName("paid_orders") val paidOrders: Int? = null,
+    @SerialName("paid_spent") val paidSpent: Double? = null,
+    @SerialName("unpaid_orders") val unpaidOrders: Int? = null,
+    @SerialName("unpaid_spent") val unpaidSpent: Double? = null,
+    @SerialName("orders_listed") val ordersListed: Int? = null,
+    @SerialName("purchase_history") val purchaseHistory: PurchaseHistory? = null,
+    /** Fields a colleague confirmed in this panel; Neema does not overwrite them. */
+    @SerialName("staff_confirmed") val staffConfirmed: List<String> = emptyList(),
     @SerialName("avg_order_value") val avgOrderValue: Double? = null,
     /** prospect | new | regular | loyal | vip | at_risk */
     val tier: String? = null,

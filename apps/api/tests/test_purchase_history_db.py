@@ -211,7 +211,7 @@ def _panel(env, wa=WA, channel=None, redis=None):
     async def go():
         from app.routers import crm
         async with env.maker() as db:
-            return await crm.get_customer(wa, _req(redis), db=db, agent=None, channel=channel)
+            return await crm.get_customer(wa, _req(redis), db=db, agent=types.SimpleNamespace(is_superuser=True), channel=channel)
     return asyncio.run(go())
 
 
@@ -523,7 +523,7 @@ def test_a_messenger_location_shows_on_the_panel_and_counts_in_the_score(env, wo
     async def listed():
         from app.routers import crm
         async with env.maker() as db:
-            return {row["wa_id"]: row for row in await crm.list_leads(stage=None, db=db, agent=None)}
+            return {row["wa_id"]: row for row in await crm.list_leads(stage=None, db=db, agent=types.SimpleNamespace(is_superuser=True))}
     leads = asyncio.run(listed())
     assert leads[p["wa_id"]]["lead_score"] == p["lead_score"]      # and the list agrees with the panel
 

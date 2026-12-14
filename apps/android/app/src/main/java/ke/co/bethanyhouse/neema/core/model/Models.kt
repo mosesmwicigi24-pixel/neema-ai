@@ -30,6 +30,10 @@ data class Conversation(
     /** "ai" | "human" | "paused" */
     @SerialName("intercept_mode") val interceptMode: String = "ai",
     @SerialName("lead_stage") val leadStage: String? = null,
+    /** A follow-up Neema planned is due now (the Action queue). */
+    @SerialName("follow_up_due") val followUpDue: Boolean = false,
+    /** What they last said about buying: needs_time, comparing, consulting, paid_claim, … */
+    @SerialName("customer_state") val customerState: String? = null,
     @SerialName("assigned_agent_id") val assignedAgentId: String? = null,
     @SerialName("assigned_agent_name") val assignedAgentName: String? = null,
     /** An open "please hand this chat over" ask (services/handover.py). */
@@ -87,7 +91,18 @@ data class InboxSummary(
     @SerialName("unread_chats") val unreadChats: Map<String, Int>? = null,
     @Serializable(with = LenientStringListSerializer::class)
     val tags: List<String> = emptyList(),
+    /** The Sunrise queues' counts (null from an older server; returning null without order access). */
+    val returning: Int? = null,
+    val total: Int? = null,
+    val needs: Int? = null,
+    val due: Int? = null,
+    val attention: Int? = null,
+    val owners: InboxOwners? = null,
 )
+
+/** Human-held chats by who holds them (summary `owners`). */
+@Serializable
+data class InboxOwners(val human: Int = 0, val yours: Int = 0, val team: Int = 0)
 
 @Serializable
 data class CommentContext(
@@ -150,6 +165,20 @@ data class ActivityEvent(
     val label: String,
     val detail: String? = null,
     val at: String? = null,
+    // ── The customer journey (#439–#469, lib/api.ts ApiActivityEvent) ──
+    /** The chat this event happened in, when it is another of the person's chats. */
+    @SerialName("source_conversation_id") val sourceConversationId: String? = null,
+    /** A verified website enquiry's Hub customer. */
+    @Serializable(with = HubIdSerializer::class) @SerialName("hub_customer_id") val hubCustomerId: Long? = null,
+    /** A Hub order of that customer. */
+    @Serializable(with = HubIdSerializer::class) @SerialName("hub_order_id") val hubOrderId: Long? = null,
+    @SerialName("hub_order_number") val hubOrderNumber: String? = null,
+    /** "neema" when Neema did it. */
+    val actor: String? = null,
+    /** "customer" (what happened to them) or "technical" (how Neema got there). */
+    val level: String? = null,
+    /** A folded row: how many repeated steps it stands for. */
+    val count: Int? = null,
 )
 
 @Serializable
@@ -541,6 +570,8 @@ data class Call(
     /** A missed / callback call nobody has returned or marked done yet. */
     @SerialName("follow_up_open") val followUpOpen: Boolean = false,
     @SerialName("follow_up_done_at") val followUpDoneAt: String? = null,
+    /** The call ended without its audio ever connecting (server `audio_failed`): "Audio failed", never talk time. */
+    @SerialName("audio_failed") val audioFailed: Boolean = false,
 ) {
     /** [insightsRaw] read leniently (null when absent or not an object). Not serialized. */
     val insights: CallInsights? by lazy(LazyThreadSafetyMode.PUBLICATION) { CallInsights.of(insightsRaw) }
@@ -649,6 +680,10 @@ data class CallTranscript(
     @SerialName("recording_url") val recordingUrl: String? = null,
     /** The AI's read of the call, as on the row (see [Call.insights]). */
     @SerialName("insights") val insightsRaw: JsonElement? = null,
+    /** none | recorded | queued | processing | done | failed — [status] folded to its kind (newer servers). */
+    val state: String? = null,
+    /** When [state] is "failed": why, in words. */
+    val failure: String? = null,
 ) {
     val insights: CallInsights? by lazy(LazyThreadSafetyMode.PUBLICATION) { CallInsights.of(insightsRaw) }
 }
@@ -849,7 +884,11 @@ data class Attribution(
 @Serializable data class VideoUrlResponse(@SerialName("video_url") val videoUrl: String = "")
 @Serializable data class DealsResponse(val deals: List<Deal> = emptyList())
 @Serializable data class ActionsResponse(val actions: List<PlannedAction> = emptyList())
-@Serializable data class ActivityResponse(val events: List<ActivityEvent> = emptyList())
+@Serializable data class ActivityResponse(
+    val events: List<ActivityEvent> = emptyList(),
+    /** Whether the viewer may see orders in this ledger (#441). Absent on older API builds. */
+    @SerialName("orders_visible") val ordersVisible: Boolean? = null,
+)
 @Serializable data class DirectivesResponse(val directives: String = "", @SerialName("max_chars") val maxChars: Int = 0)
 @Serializable data class StagesResponse(val stages: List<String> = emptyList())
 @Serializable data class OfferPutResponse(val ok: Boolean = true, val campaign: Campaign? = null, val running: Boolean = false, val says: String = "")

@@ -85,6 +85,23 @@ def _err(code, status=400):
 
 # ── C5/C1 retry policy ───────────────────────────────────────────────────────
 
+def test_account_follow_up_uses_recipient_instead_of_a_phone_number(graph):
+    from app.services import messaging
+    account = "KE." + "Ab9C" * 32
+    g = graph(_Resp(200), _Resp(200), _Resp(200), _Resp(200), _Resp(200), _Resp(200))
+    asyncio.run(wa_calling.get_call_permission(account))
+    asyncio.run(wa_calling.connect(account, "v=0"))
+    asyncio.run(wa_calling.request_call_permission(account))
+    asyncio.run(wa_calling.request_call_permission_template(account, "synthetic", "en", []))
+    asyncio.run(messaging._send_waba(account, "Synthetic follow-up"))
+    asyncio.run(messaging.send_wa_template(account, "synthetic", "en"))
+    assert g.calls[0][2]["params"] == {"recipient": account}
+    for method, _, kwargs in g.calls[1:]:
+        assert method == "POST"
+        assert kwargs["json"]["recipient"] == account
+        assert "to" not in kwargs["json"]
+
+
 def test_terminate_retries_once_on_5xx_and_429(graph):
     g = graph(_Resp(503), _Resp(200, {"success": True}))
     assert asyncio.run(wa_calling.terminate("wacid.1")) == {"success": True}

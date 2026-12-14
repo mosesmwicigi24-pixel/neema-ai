@@ -128,7 +128,7 @@ export function Notifications({ tray, onNavigate, compact = false }: Notificatio
                 {unread > 0 && (
                     <span
                         className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-0.5 rounded-full flex items-center justify-center text-white font-bold border-2 border-white"
-                        style={{ fontSize: 9, backgroundColor: "#ef4444" }}
+                        style={{ fontSize: 8, backgroundColor: "#ef4444" }}
                     >
                         {unread > 9 ? "9+" : unread}
                     </span>
@@ -171,7 +171,7 @@ export function Notifications({ tray, onNavigate, compact = false }: Notificatio
                             </span>
                             {unread > 0 && (
                                 <span
-                                    className="text-[10px] font-bold text-white px-1.5 py-0.5 rounded-full"
+                                    className="text-[8px] font-bold text-white px-1.5 py-0.5 rounded-full"
                                     style={{ backgroundColor: "#ef4444" }}
                                 >
                                     {unread}
@@ -181,7 +181,7 @@ export function Notifications({ tray, onNavigate, compact = false }: Notificatio
                         {unread > 0 && (
                             <button
                                 onClick={markAllRead}
-                                className="text-[10px] font-semibold transition-colors"
+                                className="text-[8px] font-semibold transition-colors"
                                 style={{ color: "#589b31" }}
                                 onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = "#427425"; }}
                                 onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = "#589b31"; }}
@@ -246,14 +246,14 @@ export function Notifications({ tray, onNavigate, compact = false }: Notificatio
                                                     {n.title}
                                                 </span>
                                                 <span
-                                                    className="text-[10px] flex-shrink-0 mt-0.5"
+                                                    className="text-[8px] flex-shrink-0 mt-0.5"
                                                     style={{ color: "#b5c9a8" }}
                                                 >
                                                     {timeAgo(n.at)}
                                                 </span>
                                             </div>
                                             <p
-                                                className="text-[11px] mt-0.5 leading-relaxed line-clamp-2"
+                                                className="text-[9px] mt-0.5 leading-relaxed line-clamp-2"
                                                 style={{ color: "#8a9e80" }}
                                             >
                                                 {n.body}
@@ -266,7 +266,7 @@ export function Notifications({ tray, onNavigate, compact = false }: Notificatio
                                                 e.stopPropagation();
                                                 dismiss(n.id);
                                             }}
-                                            className="text-[11px] flex-shrink-0 mt-0.5 transition-colors"
+                                            className="text-[9px] flex-shrink-0 mt-0.5 transition-colors"
                                             style={{ color: "#dde4d6" }}
                                             onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = "#ef4444"; }}
                                             onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = "#dde4d6"; }}
@@ -285,12 +285,12 @@ export function Notifications({ tray, onNavigate, compact = false }: Notificatio
                             className="px-4 py-2.5 flex justify-between items-center"
                             style={{ borderTop: "1px solid #edf0ea" }}
                         >
-                            <span className="text-[10px]" style={{ color: "#b5c9a8" }}>
+                            <span className="text-[8px]" style={{ color: "#b5c9a8" }}>
                                 {notifs.length} notification{notifs.length !== 1 ? "s" : ""}
                             </span>
                             <button
                                 onClick={() => tray.update("clear")}
-                                className="text-[10px] transition-colors"
+                                className="text-[8px] transition-colors"
                                 style={{ color: "#b5c9a8" }}
                                 onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = "#ef4444"; }}
                                 onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = "#b5c9a8"; }}

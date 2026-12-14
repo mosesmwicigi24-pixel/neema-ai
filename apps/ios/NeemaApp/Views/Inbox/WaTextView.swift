@@ -21,7 +21,7 @@ func waAttributed(_ text: String?, font: Font, link: Color) -> AttributedString 
         case .bold: out[r].font = font.weight(.bold)
         case .italic: out[r].font = font.italic()
         case .strike: out[r].strikethroughStyle = .single
-        case .code: out[r].font = NeemaFont.mono(12)
+        case .code: out[r].font = NeemaFont.mono(10)
         }
     }
     for l in f.links {
@@ -39,7 +39,7 @@ func waAttributed(_ text: String?, font: Font, link: Color) -> AttributedString 
 /// A message body with WhatsApp formatting, in the bubble's ink.
 struct WaTextView: View {
     let text: String
-    var font: Font = NeemaFont.manrope(12)
+    var font: Font = NeemaFont.manrope(10)
     var color: Color
     var link: Color
     var lineSpacing: CGFloat = 4

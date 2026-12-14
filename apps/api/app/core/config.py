@@ -452,6 +452,8 @@ class Settings(BaseSettings):
     # /api/web/chat with header X-Storefront-Key: <this>. Keep it server-side only
     # (never ship it to the browser). Empty = the web-chat endpoint is disabled.
     storefront_key: str = ""
+    web_handoff_enabled: bool = False
+    hub_storefront_key: str = ""  # Hub lead bridge key, independent of Neema storefront auth
     # Public storefront where customers view/buy a product. Product-share links
     # Neema sends point here: <storefront_url>/product/<slug>. Separate from
     # media_public_url (which only serves images/media on the Neema host).
@@ -688,6 +690,46 @@ class Settings(BaseSettings):
     # selectable (it returns the detected language itself); the language is
     # otherwise detected from the words by the translation pass.
     transcribe_model: str = "gpt-4o-transcribe"
+    # ── A customer's video (services/video_notes; owner, 2026-12-14) ──────────
+    # Read as a few stills tiled into ONE picture (it rides in the turn like a
+    # photo) plus the sound of the first minute through the voice-note engine.
+    # VIDEO_READING=false: as before, Neema asks for a photo and the team is
+    # flagged. The ceiling is paid reads a day; a file seen before is free.
+    video_reading: bool = True
+    video_read_daily_cap: int = 150
+    video_read_max_seconds: int = 60
+    video_read_max_bytes: int = 64_000_000      # WhatsApp's own video limit is 16 MB
+    # The video library (services/video_library): what a read learns is kept
+    # for good and a video on record is answered from it. A description of
+    # what the video shows is written once per new video (one light vision
+    # call); VIDEO_DESCRIBE=false keeps stills and words only. A video on
+    # record is answered from its description without sending its stills to
+    # the model again; VIDEO_REPEAT_SHOWS_STILLS=true sends them each time.
+    video_describe: bool = True
+    video_repeat_shows_stills: bool = False
+    # A clip that only LOOKS like a video on record (an edited or re-encoded
+    # copy) is a candidate for staff review, never an answer, until this is
+    # turned on after validation with Bethany House's own approved clips. Even
+    # then a look never establishes a product variant and never borrows the
+    # record's soundtrack: its own sound is read on its own.
+    video_lookalike_match: bool = False
+    # The money a first read may spend (USD, UTC day), RESERVED in the
+    # database before any provider is called. Each read reserves
+    # VIDEO_READ_COST_USD; the day's cap is VIDEO_READ_DAILY_CAP of those
+    # unless VIDEO_READ_BUDGET_USD is set. A reservation that cannot be
+    # verified defers the read: nothing is paid for blind.
+    video_read_cost_usd: float = 0.02
+    video_read_budget_usd: float = 0.0
+    # How long one paid read holds its job before a retry may reconcile it.
+    video_read_lease_seconds: int = 120
+    video_read_max_attempts: int = 2
+    # ── Durable product and campaign records (services/product_records) ──────
+    # A reel staff registered — linked to an exact Hub variant, with an
+    # approved description — answers a shared post, link, VID reference or the
+    # file itself from the record, with today's Hub terms, an approved
+    # campaign, or the customer's confirmed quote. Customer-facing: off until
+    # the owner turns it on. Staff registration works either way.
+    product_records: bool = False
     # The vocabulary hint sent as the provider's prompt. None = the built-in
     # bilingual trade list (services/transcribe.VOCABULARY); "" = send none.
     transcribe_vocabulary: str | None = None

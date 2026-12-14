@@ -71,7 +71,7 @@ export function Badge({ type }: BadgeProps) {
     return (
         <span
             style={{
-                fontSize: 10,
+                fontSize: 8,
                 fontFamily: "var(--font-mono)",
                 background: s.bg,
                 color: s.color,
@@ -102,7 +102,7 @@ export function StatusBadge({ status }: StatusBadgeProps) {
     return (
         <span
             style={{
-                fontSize: 10,
+                fontSize: 8,
                 fontFamily: "var(--font-mono)",
                 color: col,
                 background: `${col.replace("var(", "").replace(")", "")}-dim`,
@@ -128,7 +128,7 @@ export function RoleBadge({ role }: RoleBadgeProps) {
     return (
         <span
             style={{
-                fontSize: 10,
+                fontSize: 8,
                 fontFamily: "var(--font-mono)",
                 color: r.color,
                 background: `${r.color}20`,
@@ -201,7 +201,7 @@ export function Modal({ show, onClose, title, children, wide }: ModalProps) {
                     <h3
                         style={{
                             fontFamily: "var(--font-serif)",
-                            fontSize: 20,
+                            fontSize: 18,
                             color: "var(--green2)",
                             letterSpacing: "0.01em",
                         }}
@@ -214,7 +214,7 @@ export function Modal({ show, onClose, title, children, wide }: ModalProps) {
                             background: "none",
                             border: "none",
                             color: "var(--text-dim)",
-                            fontSize: 22,
+                            fontSize: 20,
                             cursor: "pointer",
                             lineHeight: 1,
                             padding: "0 4px",
@@ -252,7 +252,7 @@ export function InputField({
         <div style={{ marginBottom: 16 }}>
             <label
                 style={{
-                    fontSize: 11,
+                    fontSize: 9,
                     fontFamily: "var(--font-mono)",
                     color: "var(--text-dim)",
                     letterSpacing: "0.07em",
@@ -275,7 +275,7 @@ export function InputField({
                     borderRadius: 7,
                     padding: "10px 13px",
                     color: "var(--text)",
-                    fontSize: 14,
+                    fontSize: 12,
                     fontFamily: "var(--font-body)",
                     outline: "none",
                     transition: "border-color 0.15s",
@@ -284,7 +284,7 @@ export function InputField({
             {hint && (
                 <p
                     style={{
-                        fontSize: 11,
+                        fontSize: 9,
                         color: "var(--text-dim)",
                         marginTop: 5,
                     }}
@@ -315,7 +315,7 @@ export function SelectField({
         <div style={{ marginBottom: 16 }}>
             <label
                 style={{
-                    fontSize: 11,
+                    fontSize: 9,
                     fontFamily: "var(--font-mono)",
                     color: "var(--text-dim)",
                     letterSpacing: "0.07em",
@@ -336,7 +336,7 @@ export function SelectField({
                     borderRadius: 7,
                     color: "var(--text)",
                     padding: "10px 13px",
-                    fontSize: 14,
+                    fontSize: 12,
                     fontFamily: "var(--font-body)",
                     outline: "none",
                     cursor: "pointer",
@@ -415,7 +415,7 @@ export function Btn({
                 ...styles[variant],
                 padding: small ? "5px 12px" : "9px 18px",
                 borderRadius: 7,
-                fontSize: small ? 11 : 13,
+                fontSize: small ? 9 : 11,
                 fontFamily: "var(--font-mono)",
                 cursor: disabled ? "not-allowed" : "pointer",
                 opacity: disabled ? 0.5 : 1,
@@ -450,7 +450,7 @@ export function Divider({ label }: DividerProps) {
             {label && (
                 <span
                     style={{
-                        fontSize: 11,
+                        fontSize: 9,
                         color: "var(--text-dim)",
                         fontFamily: "var(--font-mono)",
                         letterSpacing: "0.07em",
@@ -509,7 +509,7 @@ export function SectionHeader({ title, subtitle, action }: SectionHeaderProps) {
                 <h2
                     style={{
                         fontFamily: "var(--font-serif)",
-                        fontSize: 24,
+                        fontSize: 22,
                         color: "var(--text)",
                         letterSpacing: "0.01em",
                         lineHeight: 1.2,
@@ -520,7 +520,7 @@ export function SectionHeader({ title, subtitle, action }: SectionHeaderProps) {
                 {subtitle && (
                     <p
                         style={{
-                            fontSize: 13,
+                            fontSize: 11,
                             color: "var(--text-dim)",
                             marginTop: 4,
                         }}
@@ -567,7 +567,7 @@ export function StatCard({ label, value, sub, color, icon }: StatCardProps) {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    fontSize: 22,
+                    fontSize: 20,
                     flexShrink: 0,
                 }}
             >
@@ -576,7 +576,7 @@ export function StatCard({ label, value, sub, color, icon }: StatCardProps) {
             <div>
                 <div
                     style={{
-                        fontSize: 26,
+                        fontSize: 24,
                         fontWeight: 700,
                         color: "var(--text)",
                         fontFamily: "var(--font-mono)",
@@ -587,7 +587,7 @@ export function StatCard({ label, value, sub, color, icon }: StatCardProps) {
                 </div>
                 <div
                     style={{
-                        fontSize: 12,
+                        fontSize: 10,
                         color: "var(--text-dim)",
                         marginTop: 4,
                         fontFamily: "var(--font-mono)",
@@ -600,7 +600,7 @@ export function StatCard({ label, value, sub, color, icon }: StatCardProps) {
                 {sub && (
                     <div
                         style={{
-                            fontSize: 11,
+                            fontSize: 9,
                             color,
                             marginTop: 2,
                             fontFamily: "var(--font-mono)",

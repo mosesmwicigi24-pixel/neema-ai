@@ -69,7 +69,7 @@ function SBtn({ children, onClick, variant = "default", small, disabled }: {
     };
     return (
         <button onClick={onClick} disabled={disabled}
-            className={`font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 ${small ? "text-[10px] px-2 py-1" : "text-xs px-3 py-1.5"}`}
+            className={`font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 ${small ? "text-[8px] px-2 py-1" : "text-xs px-3 py-1.5"}`}
             style={styles[variant]}>
             {children}
         </button>
@@ -86,7 +86,7 @@ function SmallInput({ value, onChange, placeholder, type = "text", label }: {
             <input type={type} value={value} onChange={e => onChange(e.target.value)}
                 placeholder={placeholder}
                 className="w-full h-8 px-2.5 text-xs rounded-lg focus:outline-none focus:ring-2"
-                style={{ backgroundColor:"#f3f9ec", border:"1px solid #b5da8b", color:"#16270c", fontSize:12 }} />
+                style={{ backgroundColor:"#f3f9ec", border:"1px solid #b5da8b", color:"#16270c", fontSize:10 }} />
         </div>
     );
 }
@@ -302,12 +302,12 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                                         <div className="flex items-center gap-2 flex-wrap">
                                             <span className="text-sm font-semibold truncate" style={{ color:"#16270c" }}>{agent.name}</span>
                                             {customRole ? (
-                                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full text-white"
+                                                <span className="text-[8px] font-semibold px-1.5 py-0.5 rounded-full text-white"
                                                     style={{ backgroundColor: customRole.color }}>
                                                     {customRole.name}
                                                 </span>
                                             ) : (
-                                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full capitalize"
+                                                <span className="text-[8px] font-semibold px-1.5 py-0.5 rounded-full capitalize"
                                                     style={{ backgroundColor:"#e6f3d8", color:"#427425" }}>
                                                     {agent.role}
                                                 </span>
@@ -318,7 +318,7 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                                             {agent.active_convs} active · Joined {agent.created_at ? fmtDate(agent.created_at) : "—"}
                                         </p>
                                         {customRole && (
-                                            <p className="text-[10px] mt-0.5" style={{ color:"#b5da8b" }}>
+                                            <p className="text-[8px] mt-0.5" style={{ color:"#b5da8b" }}>
                                                 {customRole.permissions.length} permissions assigned
                                             </p>
                                         )}
@@ -383,10 +383,10 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                                             <div className="flex items-center gap-2 flex-wrap mb-1">
                                                 <span className="text-sm font-bold" style={{ color:"#16270c" }}>{role.name}</span>
                                                 {role.protected && (
-                                                    <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full"
+                                                    <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full"
                                                         style={{ backgroundColor:"#e6f3d8", color:"#427425" }}>Protected</span>
                                                 )}
-                                                <span className="text-[10px]" style={{ color:"#699a32" }}>
+                                                <span className="text-[8px]" style={{ color:"#699a32" }}>
                                                     {agentCount} agent{agentCount !== 1 ? "s" : ""}
                                                 </span>
                                             </div>
@@ -395,20 +395,20 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                                                 {role.permissions.slice(0, 8).map(p => {
                                                     const perm = ALL_PERMISSIONS.find(x => x.key === p);
                                                     return perm ? (
-                                                        <span key={p} className="text-[9px] font-medium px-1.5 py-0.5 rounded"
+                                                        <span key={p} className="text-[8px] font-medium px-1.5 py-0.5 rounded"
                                                             style={{ backgroundColor:"#f0f9ec", color:"#427425", border:"1px solid #b5da8b" }}>
                                                             {perm.label}
                                                         </span>
                                                     ) : null;
                                                 })}
                                                 {role.permissions.length > 8 && (
-                                                    <span className="text-[9px] font-medium px-1.5 py-0.5 rounded"
+                                                    <span className="text-[8px] font-medium px-1.5 py-0.5 rounded"
                                                         style={{ backgroundColor:"#e6f3d8", color:"#699a32" }}>
                                                         +{role.permissions.length - 8} more
                                                     </span>
                                                 )}
                                                 {role.permissions.length === 0 && (
-                                                    <span className="text-[9px] italic" style={{ color:"#9ccd65" }}>No permissions assigned</span>
+                                                    <span className="text-[8px] italic" style={{ color:"#9ccd65" }}>No permissions assigned</span>
                                                 )}
                                             </div>
                                         </div>
@@ -458,12 +458,12 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                                 <div className="flex items-center gap-2">
                                     <span className="text-xs font-bold" style={{ color:"#16270c" }}>{role.name}</span>
                                     {role.protected && (
-                                        <span className="text-[9px] font-semibold px-1 py-0.5 rounded"
+                                        <span className="text-[8px] font-semibold px-1 py-0.5 rounded"
                                             style={{ backgroundColor:"#e6f3d8", color:"#427425" }}>Protected</span>
                                     )}
                                 </div>
-                                <p className="text-[10px] mt-0.5" style={{ color:"#699a32" }}>{role.description}</p>
-                                <p className="text-[10px] mt-0.5" style={{ color:"#b5da8b" }}>
+                                <p className="text-[8px] mt-0.5" style={{ color:"#699a32" }}>{role.description}</p>
+                                <p className="text-[8px] mt-0.5" style={{ color:"#b5da8b" }}>
                                     {role.permissions.length} permission{role.permissions.length !== 1 ? "s" : ""}
                                 </p>
                             </div>
@@ -492,12 +492,12 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                     <label className="block text-xs font-semibold mb-1.5" style={{ color:"#699a32" }}>Base Role</label>
                     <select value={createForm.roleId} onChange={e => setCreateForm(f => ({ ...f, roleId:e.target.value }))}
                         className="w-full h-8 px-2.5 text-xs rounded-lg"
-                        style={{ backgroundColor:"#f3f9ec", border:"1px solid #b5da8b", color:"#16270c", fontSize:12 }}>
+                        style={{ backgroundColor:"#f3f9ec", border:"1px solid #b5da8b", color:"#16270c", fontSize:10 }}>
                         <option value="agent">Agent</option>
                         <option value="admin">Admin</option>
                         <option value="readonly">Read Only</option>
                     </select>
-                    <p className="text-[10px] mt-1" style={{ color:"#9ccd65" }}>
+                    <p className="text-[8px] mt-1" style={{ color:"#9ccd65" }}>
                         Assign a detailed custom role after creating the agent using the Role button.
                     </p>
                 </div>
@@ -525,7 +525,7 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                 <SmallInput label="New Password" type="password" value={pwForm.password} onChange={v => setPwForm(f => ({ ...f, password:v }))} placeholder="Min. 8 characters" />
                 <SmallInput label="Confirm Password" type="password" value={pwForm.confirm} onChange={v => setPwForm(f => ({ ...f, confirm:v }))} placeholder="Repeat new password" />
                 {pwForm.confirm && pwForm.password !== pwForm.confirm && (
-                    <p className="text-[10px] text-red-500 -mt-2 mb-2">Passwords do not match</p>
+                    <p className="text-[8px] text-red-500 -mt-2 mb-2">Passwords do not match</p>
                 )}
                 <div className="flex gap-2 mt-4">
                     <SBtn variant="primary" onClick={savePassword}
@@ -577,7 +577,7 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                             const all = ALL_PERMISSIONS.map(p => p.key);
                             const hasAll = all.every(k => roleForm.permissions.includes(k));
                             setRoleForm(f => ({ ...f, permissions: hasAll ? [] : [...all] }));
-                        }} className="text-[10px] font-semibold" style={{ color:"#589b31" }}>
+                        }} className="text-[8px] font-semibold" style={{ color:"#589b31" }}>
                             {ALL_PERMISSIONS.every(p => roleForm.permissions.includes(p.key)) ? "Deselect all" : "Select all"}
                         </button>
                     </div>
@@ -585,7 +585,7 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                         {PERMISSION_GROUPS.map(group => (
                             <div key={group}>
                                 <div className="flex items-center justify-between mb-1.5">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color:"#427425" }}>{group}</span>
+                                    <span className="text-[8px] font-bold uppercase tracking-wider" style={{ color:"#427425" }}>{group}</span>
                                     <button onClick={() => {
                                         const gp: string[] = ALL_PERMISSIONS.filter(p => p.group === group).map(p => p.key);
                                         const allSel = gp.every(k => roleForm.permissions.includes(k));
@@ -595,7 +595,7 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                                                 ? f.permissions.filter(k => !gp.includes(k))
                                                 : [...new Set([...f.permissions, ...gp])],
                                         }));
-                                    }} className="text-[9px] font-semibold" style={{ color:"#589b31" }}>
+                                    }} className="text-[8px] font-semibold" style={{ color:"#589b31" }}>
                                         {ALL_PERMISSIONS.filter(p => p.group === group).every(p => roleForm.permissions.includes(p.key))
                                             ? "Deselect" : "Select all"}
                                     </button>
@@ -605,7 +605,7 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                                         const checked = roleForm.permissions.includes(perm.key);
                                         return (
                                             <button key={perm.key} onClick={() => togglePermission(perm.key)}
-                                                className="flex items-center gap-1.5 p-1.5 rounded-lg text-[10px] font-medium text-left transition-colors"
+                                                className="flex items-center gap-1.5 p-1.5 rounded-lg text-[8px] font-medium text-left transition-colors"
                                                 style={{
                                                     backgroundColor: checked ? "#e6f3d8" : "#f9fafb",
                                                     border: checked ? "1px solid #b5da8b" : "1px solid #e5e7eb",
@@ -630,7 +630,7 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                             </div>
                         ))}
                     </div>
-                    <div className="text-[10px] mt-2" style={{ color:"#699a32" }}>
+                    <div className="text-[8px] mt-2" style={{ color:"#699a32" }}>
                         {roleForm.permissions.length} of {ALL_PERMISSIONS.length} permissions selected
                     </div>
                 </div>

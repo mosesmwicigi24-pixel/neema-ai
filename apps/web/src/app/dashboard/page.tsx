@@ -169,8 +169,9 @@ export default function NeemaDashboard(): React.ReactElement {
     const [callsFocusKey, setCallsFocusKey] = useState<string | null>(null);
     const [messages, setMessages] = useState<MessagesMap>({});
     const [toast, setToast] = useState<ToastState | null>(null);
-    // ── Sidebar expanded by default (Figma) — collapsible to an icon rail ──────
-    const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+    // Start with the icon rail and let staff expand it for navigation labels.
+    const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(true);
+    const [callsSidebarCollapsed, setCallsSidebarCollapsed] = useState(false);
     const [sessionExpired, setSessionExpired] = useState(false);
     const isMobile = useIsMobile();
     // A chat open on a phone takes the row the "Neema · Inbox" bar used.
@@ -227,7 +228,7 @@ export default function NeemaDashboard(): React.ReactElement {
     // Update page title
     useEffect(() => {
         const labels: Record<string, string> = {
-            conversations: "Inbox", orders: "Orders", leads: "Leads",
+            conversations: "Inbox", calls: "Calls", orders: "Orders", leads: "Leads",
             overview: "Analytics", catalog: "Catalog", agents: "Team",
             profile: "Profile", settings: "Settings", reports: "Reports",
             performance: "Performance",
@@ -387,20 +388,37 @@ export default function NeemaDashboard(): React.ReactElement {
         "catalog",
     );
 
+    const agents: Agent[]        = useMemo(() => (rawAgents ?? []).map(mapAgent), [rawAgents]);
+    // ── Session ───────────────────────────────────────────────────────────────
+    // Prefer agentProfile (fetched from /me) over NextAuth session fields,
+    // since the login response doesn't include name/email in the JWT.
+    const session: Session = {
+        user: {
+            email: agentProfile?.email || (nextAuthSession?.user?.email as string) || "",
+            name:  agentProfile?.name  || (nextAuthSession?.user?.name  as string) || "",
+            role:  ((nextAuthSession as any)?.role ?? "agent") as "admin" | "agent",
+        },
+    };
+
+    const currentAgent = agents.find((a) => a.email === session.user.email);
+
+    const can = (perm: string): boolean =>
+        currentAgent ? getAgentPermissions(currentAgent as any).includes(perm) : false;
+
+    const orderViewer = hasToken && can(PERMS.VIEW_ORDERS) ? currentAgent?.id : undefined;
+    // Never persist a shared financial snapshot across staff sessions.
     const { data: rawOrders, refetch: refetchOrders } = usePolling(
-        () => (hasToken ? ordersApi.list() : Promise.resolve(null)),
+        async () => orderViewer ? {viewer: orderViewer, rows: await ordersApi.list()} : null,
         90000,
-        [hasToken],
-        "orders",
+        [orderViewer],
     );
 
     // ── Map API data to UI types ──────────────────────────────────────────────
     // Memoized on the raw poll payloads (which useApi only replaces when the
     // data actually changed), so unchanged polls keep stable array identities
     // and the views below skip re-rendering.
-    const agents: Agent[]        = useMemo(() => (rawAgents ?? []).map(mapAgent), [rawAgents]);
     const catalog: CatalogItem[] = useMemo(() => (rawCatalog ?? []).map(mapCatalogItem), [rawCatalog]);
-    const orders: Order[]        = useMemo(() => (rawOrders ?? []).map(mapOrder), [rawOrders]);
+    const orders: Order[]        = useMemo(() => orderViewer && rawOrders?.viewer === orderViewer ? rawOrders.rows.map(mapOrder) : [], [rawOrders, orderViewer]);
 
     // Every conversation loaded so far — the inbox's lookup cache, not the page.
     const conversations = inbox.conversations;
@@ -485,22 +503,6 @@ export default function NeemaDashboard(): React.ReactElement {
         refetchOrders();
         refetchCatalog();
     }, [updateSession, refetchConversations, refetchAgents, refetchOrders, refetchCatalog]);
-
-    // ── Session ───────────────────────────────────────────────────────────────
-    // Prefer agentProfile (fetched from /me) over NextAuth session fields,
-    // since the login response doesn't include name/email in the JWT.
-    const session: Session = {
-        user: {
-            email: agentProfile?.email || (nextAuthSession?.user?.email as string) || "",
-            name:  agentProfile?.name  || (nextAuthSession?.user?.name  as string) || "",
-            role:  ((nextAuthSession as any)?.role ?? "agent") as "admin" | "agent",
-        },
-    };
-
-    const currentAgent = agents.find((a) => a.email === session.user.email);
-
-    const can = (perm: string): boolean =>
-        currentAgent ? getAgentPermissions(currentAgent as any).includes(perm) : false;
 
     const isAdmin =
         session.user.role === "admin" ||
@@ -615,6 +617,7 @@ export default function NeemaDashboard(): React.ReactElement {
                 openConvKey={openConvKey}
                 onConsumeOpenConvKey={() => setOpenConvKey(null)}
                 freshLoaded={inbox.freshLoaded}
+                canManageOrders={can(PERMS.MANAGE_ORDERS)}
                 canSeePayments={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.VIEW_ORDERS)}
                 inbox={inbox}
                 onMobileThreadOpen={setMobileThreadOpen}
@@ -724,8 +727,8 @@ export default function NeemaDashboard(): React.ReactElement {
                     navItems={desktopNavItems}
                     view={view}
                     setView={setView}
-                    collapsed={sidebarCollapsed}
-                    setCollapsed={setSidebarCollapsed}
+                    collapsed={view === "calls" ? callsSidebarCollapsed : sidebarCollapsed}
+                    setCollapsed={view === "calls" ? setCallsSidebarCollapsed : setSidebarCollapsed}
                     session={session}
                     theme={theme}
                     setTheme={setTheme}
@@ -749,7 +752,7 @@ export default function NeemaDashboard(): React.ReactElement {
                 )}
                 <main
                     className="relative flex flex-col flex-1 overflow-hidden"
-                    style={{ marginTop: isMobile && !hideMobileHeader ? 56 : 0 }}
+                    style={{ marginTop: isMobile && view !== "conversations" && view !== "calls" ? 56 : 0 }}
                 >
                     {/* A minimised call (and "{First} allowed calls") sits in the
                         flow above the view, so it never covers the view's header. */}
@@ -760,7 +763,7 @@ export default function NeemaDashboard(): React.ReactElement {
                     {/* Incoming/active call takes over the content area — sidebar
                         stays visible, matching the Figma. "Chat" / "Open chat"
                         on the card opens the customer's thread here. */}
-                    <CallStage onOpenConversation={openConversationFor}
+                    <CallStage onOpenConversation={openConversationFor} desktopCalls={!isMobile && view === "calls"}
                         onOpenCallingSettings={can(PERMS.MANAGE_SETTINGS) ? openCallingSettings : undefined} />
                 </main>
                 {isMobile && (
@@ -768,6 +771,7 @@ export default function NeemaDashboard(): React.ReactElement {
                         navItems={baseNavItems}
                         view={view}
                         setView={setView}
+                        workspaceLayout={(view === "conversations" && !hideMobileHeader) || view === "calls"}
                     />
                 )}
             </div>

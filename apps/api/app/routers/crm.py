@@ -14,6 +14,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
+from app.core.config import settings
 from app.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
@@ -614,7 +615,19 @@ async def get_customer(
     await db.commit()
     await db.refresh(user)
 
-    return await _existing_profile(db, request, wa_id, user, channel)
+    from app.core.permissions import permissions_of
+    visible = "view_orders" in await permissions_of(db, agent)
+    profile = await _existing_profile(db, request, wa_id, user, channel)
+    if not visible:
+        # The inbox profile is also accessible directly and through Insights.
+        for field in ("paid_orders", "paid_spent", "unpaid_orders", "unpaid_spent",
+                      "orders_listed", "open_order", "purchase_history", "snapshot",
+                      "total_orders", "total_spent", "avg_order_value", "orders",
+                      "orders_source", "buying_rhythm", "last_order_at", "lead_score_breakdown",
+                      "cart_items", "suggested_lead_stage"):
+            profile.pop(field, None)
+        profile["orders_visible"] = False
+    return profile
 
 
 @router.get("/conversations/{conv_id}/glance")
@@ -677,6 +690,11 @@ async def _existing_profile(db, request, wa_id, user, channel):
         # Non-WhatsApp conversations have a null wa_id — match them by person so
         # the profile still lists the Messenger/IG/FB channel.
         conv_filter.append(Conversation.person_id == user.person_id)
+    if settings.web_handoff_enabled and channel == "whatsapp" and wa_id.isascii() and wa_id.isdigit():
+        from app.services.web_handoff import linked_enquiries
+        linked = await linked_enquiries(db, wa_id)
+        if linked:
+            conv_filter.append(Conversation.id.in_({e.source_id for e in linked}))
     convs_result = await db.execute(
         select(Conversation).where(or_(*conv_filter))
     )
@@ -1950,6 +1968,11 @@ async def list_leads(
             "notes":        state.get("crm_notes"),
         })
 
+    from app.core.permissions import permissions_of
+    if "view_orders" not in await permissions_of(db, agent):
+        for lead in leads:
+            for field in ("total_spent", "paid_spent", "buying_rhythm"):
+                lead.pop(field, None)
     # Sort by lead_score desc
     leads.sort(key=lambda l: l["lead_score"], reverse=True)
     return leads

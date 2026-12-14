@@ -402,20 +402,20 @@ private fun ColumnScope.Who(c: CallUiState, short: Boolean) {
     }
     Spacer(Modifier.height(if (short) 12.dp else 20.dp))
     Text(
-        who, color = Ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center, lineHeight = 32.sp,
+        who, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center, lineHeight = 30.sp,
     )
     // A Messenger PSID is no number: never shown.
     if (!c.name.isNullOrBlank() && c.number != null) {
         Spacer(Modifier.height(4.dp))
-        Text("+${c.number}", color = Sub, fontSize = 14.sp, style = TabularNums, maxLines = 1)
+        Text("+${c.number}", color = Sub, fontSize = 12.sp, style = TabularNums, maxLines = 1)
     }
     Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (c.messenger) ChannelGlyph(MESSENGER, 15.dp, waTint = Green)
         else Icon(CallIcons.Phone, null, tint = Green, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text("${c.app} voice call", color = Sub, fontSize = 14.sp, maxLines = 1)
+        Text("${c.app} voice call", color = Sub, fontSize = 12.sp, maxLines = 1)
     }
     Spacer(Modifier.height(if (short) 10.dp else 16.dp))
     StatusLine(c)
@@ -433,10 +433,10 @@ private fun StatusLine(c: CallUiState) {
         ) {
             Icon(CallIcons.NoSignal, null, tint = Amber, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text(text, color = Amber, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(text, color = Amber, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
         c.phase == CallPhase.InCall -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text, color = Ink, fontSize = 18.sp, style = TabularNums, modifier = live.semantics { contentDescription = "On call, ${spokenLength(c.seconds)}" })
+            Text(text, color = Ink, fontSize = 16.sp, style = TabularNums, modifier = live.semantics { contentDescription = "On call, ${spokenLength(c.seconds)}" })
             // Only while a recording really runs: this phone's, or WhatsApp's own (the customer heard it announced).
             if (c.recording || c.metaTranscription) {
                 Spacer(Modifier.height(8.dp))
@@ -446,14 +446,14 @@ private fun StatusLine(c: CallUiState) {
                 ) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Red))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (c.recording) "Recording" else "Recorded by WhatsApp", color = Ink, fontSize = 13.sp)
+                    Text(if (c.recording) "Recording" else "Recorded by WhatsApp", color = Ink, fontSize = 11.sp)
                 }
             }
         }
         c.phase == CallPhase.Connecting -> Row(live, verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(14.dp), color = accentOf(c.channel).answer, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
-            Text(text, color = Sub, fontSize = 15.sp)
+            Text(text, color = Sub, fontSize = 13.sp)
         }
         // Every outcome is an icon AND words (never colour alone, §5).
         c.phase == CallPhase.Ended -> Row(live, verticalAlignment = Alignment.CenterVertically) {
@@ -464,14 +464,14 @@ private fun StatusLine(c: CallUiState) {
             val tint = if (owed) OwedInk else Ink
             Icon(outcomeIcon(c.outcome), null, tint = tint, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(text, color = tint, fontSize = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            Text(text, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
         }
-        else -> Text(text, color = Sub, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = live)
+        else -> Text(text, color = Sub, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = live)
     }
     // Why the audio didn't connect, as the server read this device's report (CallUiState.why).
     if (c.phase == CallPhase.Ended && c.outcome is CallOutcome.Failed) c.why?.let {
         Spacer(Modifier.height(8.dp))
-        Text(it, color = Sub, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp))
+        Text(it, color = Sub, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp))
     }
     // Before the call goes through: they left our last calls unanswered (a caution, never a block).
     c.callCaution()?.let {
@@ -483,24 +483,24 @@ private fun StatusLine(c: CallUiState) {
         ) {
             Icon(CallIcons.Alert, null, tint = Amber, modifier = Modifier.size(16.dp).padding(top = 1.dp))
             Spacer(Modifier.width(8.dp))
-            Text(it, color = Ink, fontSize = 13.sp, lineHeight = 18.sp)
+            Text(it, color = Ink, fontSize = 11.sp, lineHeight = 16.sp)
         }
     }
     c.outcomeNote()?.let {
         Spacer(Modifier.height(8.dp))
-        Text(it, color = Sub, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 18.sp, modifier = Modifier.widthIn(max = 340.dp))
+        Text(it, color = Sub, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 16.sp, modifier = Modifier.widthIn(max = 340.dp))
     }
     c.recordingNote?.takeIf { c.phase == CallPhase.Ended }?.let {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(Sub))
             Spacer(Modifier.width(6.dp))
-            Text(it, color = Sub, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text(it, color = Sub, fontSize = 11.sp, textAlign = TextAlign.Center)
         }
     }
     c.error?.let {
         Spacer(Modifier.height(10.dp))
-        Text(it, color = Palette.Red300, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Text(it, color = Palette.Red300, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 
@@ -653,7 +653,7 @@ private fun PillButton(text: String, filled: Boolean, outlined: Boolean = true, 
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text, color = if (filled) Color.White else Ink, fontSize = 15.sp,
+            text, color = if (filled) Color.White else Ink, fontSize = 13.sp,
             fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Medium, textAlign = TextAlign.Center,
         )
     }
@@ -668,7 +668,7 @@ private fun TextAction(text: String, icon: ImageVector, enabled: Boolean = true,
     ) {
         Icon(icon, null, tint = Ink, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -758,11 +758,11 @@ fun MinimisedCallBar(c: CallUiState, actions: CallActions) {
         else Box(Modifier.size(10.dp).clip(CircleShape).background(if (ended) Sub else accentOf(c.channel).dot))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text(c.who, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.who, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val timer = inCall && !c.reconnecting
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    c.statusText(), color = if (c.reconnecting) Amber else Sub, fontSize = 13.sp, style = TabularNums,
+                    c.statusText(), color = if (c.reconnecting) Amber else Sub, fontSize = 11.sp, style = TabularNums,
                     // The clock never breaks across lines; words may take two.
                     maxLines = if (timer) 1 else 2, softWrap = !timer, overflow = TextOverflow.Ellipsis,
                     modifier = (if (timer) Modifier else Modifier.weight(1f, fill = false)).semantics { liveRegion = LiveRegionMode.Polite },
@@ -773,7 +773,7 @@ fun MinimisedCallBar(c: CallUiState, actions: CallActions) {
                     // At large text sizes the dot alone: the timer and the controls keep their room.
                     if (LocalDensity.current.fontScale <= 1.3f) {
                         Spacer(Modifier.width(4.dp))
-                        Text("Rec", color = RecInk, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                        Text("Rec", color = RecInk, fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -788,7 +788,7 @@ fun MinimisedCallBar(c: CallUiState, actions: CallActions) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        primary.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        primary.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(accentOf(c.channel).button).padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
@@ -797,7 +797,7 @@ fun MinimisedCallBar(c: CallUiState, actions: CallActions) {
                 Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50))
                     .clickable(role = Role.Button, onClick = actions.dismiss).padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text("Done", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+            ) { Text("Done", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium) }
         } else {
             // Chat: the customer's conversation, the call stays up here (the web's bar has it too).
             if (inCall && c.chatKey != null) IconCell(CallIcons.Chat, "Open chat with ${c.who} — the call keeps going", onClick = actions.openChat)
@@ -849,7 +849,7 @@ fun WaitingBanner(w: WaitingCall, actions: CallActions, modifier: Modifier = Mod
             else Icon(CallIcons.Phone, null, tint = Green, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                "${w.who} is also calling", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                "${w.who} is also calling", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { contentDescription = "${w.who} is also calling on ${channelLabel(w.channel)}" },
             )
         }
@@ -871,7 +871,7 @@ private fun SmallAction(text: String, fill: Color, ink: Color, description: Stri
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    ) { Text(text, color = ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 
 /** "{First} allowed calls — Call now": a customer this phone asked has tapped Allow. */
@@ -888,7 +888,7 @@ fun PermissionGrantBanner(g: PermissionGrant, onCall: () -> Unit, onDismiss: () 
         if (messenger) ChannelGlyph(MESSENGER, 16.dp, waTint = Green)
         else Icon(CallIcons.Phone, null, tint = Green, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(10.dp))
-        Text(if (messenger) "$first allowed Messenger calls" else "$first allowed calls", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2)
+        Text(if (messenger) "$first allowed Messenger calls" else "$first allowed calls", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2)
         Box(
             Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onCall),
             contentAlignment = Alignment.Center,
@@ -899,7 +899,7 @@ fun PermissionGrantBanner(g: PermissionGrant, onCall: () -> Unit, onDismiss: () 
             ) {
                 Icon(CallIcons.Phone, null, tint = Color.White, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Call now", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Call now", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         IconCell(CallIcons.Close, "Dismiss", onClick = onDismiss)
