@@ -698,7 +698,12 @@ def test_the_description_is_asked_for_the_shops_word_and_for_what_tells_twins_ap
     assert ask.startswith(plain)
     assert "Golden Communion Tray" in ask and "Communion Refiller Kettle" in ask
     assert "the shop's word for that KIND of thing" in ask
-    assert "name both and say what would tell them apart" in ask
+    # Model check 49320639011: the saved description said "these read as CIBORIA" and
+    # a repeat, answered from it alone, stated that as fact. It lists candidates now.
+    assert 'end with a line starting "Could be:"' in ask
+    assert "lists EVERY one of the shop's items this shape fits" in ask
+    assert "answered from later WITHOUT the stills" in ask
+    assert "only when something visible rules the others out" in ask
     assert "Never name a\nproduct" not in ask and "Never name a product the stills do not support" in ask
     assert "never state a price" in ask
     # the two products the first check missed are not spelled out as worked examples
@@ -768,3 +773,10 @@ def test_a_teapot_or_a_jug_is_searched_in_the_refiller_range(monkeypatch):
     assert set(found("kettle")) == kettles                                # as asked, as before
     assert "Communion Refiller Kettle (Silver)" in found("steel jug with long spout")
     assert found("golden communion tray") == ["Golden Communion Tray"]
+
+
+def test_the_line_keeps_the_candidates_at_the_end_of_a_full_length_description():
+    text = ("shape " * 135).strip() + " Could be: Golden Communion Tray or Golden bread tray; cup holes not visible."
+    assert 800 < len(text) <= 900                      # as long as the describer may return
+    line = vn.turn_line({"status": "done", "frames": 4, "description": text, "known": "file"}, shown=False)
+    assert "Could be: Golden Communion Tray or Golden bread tray" in line
