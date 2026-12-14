@@ -31,6 +31,12 @@ on:
       order_thread:
         description: "Also run the three-garment order thread with photos (app.jobs.eval_order_thread) (true/false)"
         default: "false"
+      video:
+        description: "Also run the customer-video check on clips of our own products (app.jobs.eval_video) (true/false)"
+        default: "false"
+      video_max_usd:
+        description: "The video check stops starting cases once this much is spent (USD)"
+        default: "1.5"
 
 jobs:
   eval:
@@ -119,11 +125,26 @@ jobs:
           # default (/var/neema/…) is not writable on a runner
           MEDIA_DIR: ${{ runner.temp }}/neema-media
         run: set -o pipefail; python -m app.jobs.eval_order_thread --out order-thread-eval.json 2>&1 | tee order-thread-eval.log
+      # A customer's video: clips built from our own catalogue photos, read as
+      # stills, answered, then sent again and answered from the library record.
+      # Stops starting cases at video_max_usd. Nothing reaches a customer.
+      - name: The customer-video check (stills, the library record)
+        if: ${{ inputs.video == 'true' }}
+        shell: bash
+        env:
+          MEDIA_DIR: ${{ runner.temp }}/neema-media
+        run: |
+          set -o pipefail
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          python -m app.jobs.eval_video --out video-eval.json \
+            --max-usd "${{ inputs.video_max_usd || '1.5' }}" 2>&1 | tee video-eval.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: agent-eval-results
           path: |
+            apps/api/video-eval.json
+            apps/api/video-eval.log
             apps/api/order-thread-eval.json
             apps/api/order-thread-eval.log
             apps/api/giveaway-eval.json
