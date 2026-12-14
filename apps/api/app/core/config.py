@@ -659,8 +659,12 @@ class Settings(BaseSettings):
     # those photos out and tells staff; "off" skips the reading.
     catalog_photo_finish: str = "shadow"
     # How many photos of ONE product a card may bring: the hub's primary and
-    # the next ones in the hub's own order (owner, 2026-12-14: "maximum 3").
-    product_photos_max: int = 3
+    # the next ones in the hub's own order (owner, 2026-12-14: "make it four").
+    product_photos_max: int = 4
+    # A general question about one kind ("do you have trays?") shows the main
+    # photo of every product of that kind (owner, 2026-12-14), cheapest first,
+    # up to this many: one Messenger carousel holds ten.
+    product_range_max: int = 10
     # An alternative to the item on the customer's order (the same item in
     # another finish or colour) is sent only on the customer's own words
     # asking for it. "live", "shadow" (count it, send as before), "off".

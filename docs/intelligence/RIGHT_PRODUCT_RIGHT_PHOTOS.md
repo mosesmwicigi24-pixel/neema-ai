@@ -27,8 +27,10 @@ photos were shelf pictures with gold trays in them.
 
 ## What was built, as one unit
 
-1. **Three photos of a product at most.** The Hub's primary, then the next two in the Hub's order.
-   Staff choose the angles by ordering the photos in the Hub. Setting: `PRODUCT_PHOTOS_MAX` (3).
+1. **Four photos of a product at most.** The Hub's primary, then the next three in the Hub's
+   order. Staff choose the angles by ordering the photos in the Hub (for a tray: covered, half
+   open, with its cups, lid off). The owner first said three, then four. Setting:
+   `PRODUCT_PHOTOS_MAX` (4).
 2. **A finish reading of catalogue photos.** For goods whose name states one finish (gold, silver,
    wooden; aluminium counts as silver), each photo is read once and asked two things: the finish of
    the main item, and any other finish on separate items in the picture. A photo whose main item is
@@ -42,15 +44,24 @@ photos were shelf pictures with gold trays in them.
    order already follows. Setting: `CHOSEN_ITEM_GUARD` = `live`, `shadow` (count, send as before),
    `off`.
 
-No new table, no staff approval screen, no change to the agent's written instructions apart from
-the tool's own description.
+4. **A general question shows every one of the kind.** "Do you have trays?" sends one card for
+   every tray, main photo each, cheapest first (the owner: "send the primary of every tray"). The
+   card tool takes the kind (`all_of`) and gathers the products itself. A range the owner already
+   declared ("communion trays", "golden trays", "communion cups") is used exactly as declared;
+   otherwise it is every product whose name is of that kind. Up to `PRODUCT_RANGE_MAX` (10, what
+   one Messenger carousel holds); beyond that the cheapest are shown and Neema is told how many
+   were left out. Before this she showed two or three, six at most.
+
+No new table and no staff approval screen. Her written instructions gain one sentence: the
+exception to "never dump the menu" for a general question about one kind.
 
 ## How each situation comes out
 
 | Situation | Result |
 |---|---|
-| General enquiry, nothing chosen | One card per product, as before |
+| "Do you have trays?", nothing chosen | One card for every tray, main photo each, cheapest first |
 | Undecided | Same |
+| One product with six photos | Its first four in the Hub's order |
 | "Gold or silver?" before a choice | Both cards, as before |
 | An item is on the order and its card is asked for | Sent, with up to two more angles |
 | An item is on the order and another finish is sent unasked | Not sent; the tool says why and what to do |
@@ -76,6 +87,8 @@ limit, shadow and live, and the Hub's photo order. No model is called in any tes
   is read from the screenshot.
 - A model sending the other finish by quoting an unrelated sentence of the customer's: the check
   confirms the words are theirs, not what they mean.
+- Whether Neema uses `all_of` for a general question in practice. No model check was run.
+- Nine cards on WhatsApp are nine messages in a row; how that reads to a customer is not tested.
 
 ## Cost
 
@@ -87,4 +100,5 @@ measured.
 
 - Finish filter: set `CATALOG_PHOTO_FINISH=live` after the shadow list has been checked.
 - Roll back any part with its setting: `PRODUCT_PHOTOS_MAX=6`, `CATALOG_PHOTO_FINISH=off`,
-  `CHOSEN_ITEM_GUARD=off`. No data migration either way.
+  `CHOSEN_ITEM_GUARD=off`. The general-question path is used only when Neema passes `all_of`.
+  No data migration either way.

@@ -5,8 +5,9 @@ was shown the range, pointed at the gold one, agreed one of it, and was then
 sent the SILVER tray's photos "in the meantime", two of them shelf pictures
 with gold trays in them.
 
-Three things, as one unit, model-free:
-  * at most three photos of a product, in the hub's own order;
+Four things, as one unit, model-free:
+  * at most four photos of a product, in the hub's own order;
+  * a general question about one kind shows the main photo of every one;
   * a photo that shows another finish, or two finishes side by side, is left
     out of a product whose name states one finish (shadow first);
   * once an item is on the order, the same item in another finish or colour
@@ -79,6 +80,25 @@ WOODEN = _row("Wooden tray", "wooden-tray", "https://hub/wood-1.webp", price=50)
 KETTLE = _row("Communion Refiller Kettle (Silver)", "refiller-silver-kettle",
               "https://hub/kettle-1.webp", price=55)
 CATALOGUE = [GOLD, SILVER, WOODEN, KETTLE]
+# The rest of the shop's trays, and its neighbours, for the general question.
+ALUMINIUM = _row("Aluminium Tray", "aluminium-tray", "https://hub/alu-1.webp", price=70)
+BREAD_GOLD = _row("Golden  bread tray", "gold-bread-tray", "https://hub/bg-1.webp", price=140)
+BREAD_SILVER = _row("Silver Bread Tray", "silver-bread-tray", "https://hub/bs-1.webp", price=130)
+SMALL_WOOD = _row("Small Wooden Communion Tray (50 cups)", "small-wooden-communion-tray",
+                  "https://hub/sw-1.webp", price=30)
+STACKED = _row("Double Stacked Silver Tray Set", "double-stacked-silver-tray-set",
+               "https://hub/ds-1.webp", price=360)
+CONTAINER = _row("Small Bread Tray Container (Size 10)", "small-bread-tray-container",
+                 "https://hub/bc-1.webp", price=27)
+CUPS = _row("Plastic Communion Cups", "plastic-communion-cups", "https://hub/cups-1.webp", price=5)
+CHALICE = _row("Small Chalice Cup", "small-chalice-cup", "https://hub/ch-1.webp", price=90)
+SHOP = [GOLD, SILVER, WOODEN, KETTLE, ALUMINIUM, BREAD_GOLD, BREAD_SILVER, SMALL_WOOD, STACKED,
+        CONTAINER, CUPS, CHALICE]
+# One product, six angles, in the order staff set in the hub: covered, half
+# open, with its cups, lid off, and two more.
+ANGLES = ["https://hub/g-covered.webp", "https://hub/g-half-open.webp", "https://hub/g-cups.webp",
+          "https://hub/g-lid-off.webp", "https://hub/g-5.webp", "https://hub/g-6.webp"]
+GOLD_SIX = _row("Golden Communion Tray", "golden-communion-tray", *ANGLES, price=220)
 
 
 # ── which finish a name states ───────────────────────────────────────────────
@@ -266,11 +286,11 @@ def test_what_counts_as_the_same_item_in_another_finish(name, chosen, alt):
     assert tools.alternative_of(name, chosen) == alt
 
 
-def _wire(monkeypatch, *, order=(), redis=None):
+def _wire(monkeypatch, *, order=(), redis=None, catalogue=None):
     """The card tool with the incident's catalogue, the customer's order as
     given, and the delivery captured."""
     async def _cat(db, r):
-        return CATALOGUE
+        return catalogue if catalogue is not None else CATALOGUE
 
     async def _cart(db, wa_id, channel="whatsapp"):
         return {"items": [{"name": n, "qty": 1} for n in order]}
@@ -300,11 +320,81 @@ def test_a_general_enquiry_shows_every_tray_one_card_each(monkeypatch):
                      ["https://hub/gold-1.webp?t"])]            # one photo each, no galleries
 
 
-def test_before_anything_is_chosen_one_tray_brings_three_photos_at_most(monkeypatch):
-    sent, ctx = _wire(monkeypatch)
-    out = asyncio.run(tools._send_product_cards({"products": ["Silver Communion Tray"]}, ctx()))
-    assert out["sent_cards"] == 1 and out["album_photos"] == 2
-    assert sent == [(["Silver Communion Tray"], [S1 + "?t", S2, S3])]
+def test_one_product_with_six_angles_sends_the_first_four_in_the_hubs_order(monkeypatch):
+    # covered, half open, with its cups, lid off: the four staff put first.
+    sent, ctx = _wire(monkeypatch, catalogue=[GOLD_SIX, SILVER])
+    out = asyncio.run(tools._send_product_cards({"products": ["Golden Communion Tray"]}, ctx()))
+    assert out["sent_cards"] == 1 and out["album_photos"] == 3
+    assert sent == [(["Golden Communion Tray"], [ANGLES[0] + "?t", ANGLES[1], ANGLES[2], ANGLES[3]])]
+
+
+# ── a general question: the main photo of every one ──────────────────────────
+
+def _names(sent):
+    return sent[0][0]
+
+
+def test_do_you_have_trays_shows_the_main_photo_of_every_tray_cheapest_first(monkeypatch):
+    sent, ctx = _wire(monkeypatch, catalogue=SHOP)
+    out = asyncio.run(tools._send_product_cards({"all_of": "trays"}, ctx("Do you have trays?")))
+    assert out["sent_cards"] == 9 and out["album_photos"] == 0 and "more_of_this_kind" not in out
+    assert _names(sent) == [
+        "Small Bread Tray Container (Size 10)", "Small Wooden Communion Tray (50 cups)",
+        "Wooden tray", "Aluminium Tray", "Silver Bread Tray", "Golden  bread tray",
+        "Silver Communion Tray", "Golden Communion Tray", "Double Stacked Silver Tray Set"]
+    assert sent[0][1] == ["https://hub/bc-1.webp?t"]          # one photo each: no galleries
+
+
+def test_a_range_the_owner_declared_is_shown_as_he_drew_it(monkeypatch):
+    # "communion trays" is the trays and sets, never the bread trays.
+    sent, ctx = _wire(monkeypatch, catalogue=SHOP)
+    asyncio.run(tools._send_product_cards({"all_of": "communion trays"}, ctx()))
+    assert _names(sent) == ["Small Wooden Communion Tray (50 cups)", "Wooden tray", "Aluminium Tray",
+                            "Silver Communion Tray", "Golden Communion Tray",
+                            "Double Stacked Silver Tray Set"]
+    sent.clear()
+    asyncio.run(tools._send_product_cards({"all_of": "golden trays"}, ctx()))
+    assert _names(sent) == ["Golden Communion Tray"]
+
+
+def test_a_kind_is_the_name_and_not_what_comes_with_it(monkeypatch):
+    # "cups" is the cups: not the chalice cup's neighbours, not a tray "(50 cups)".
+    sent, ctx = _wire(monkeypatch, catalogue=SHOP)
+    asyncio.run(tools._send_product_cards({"all_of": "kettle"}, ctx()))
+    assert _names(sent) == ["Communion Refiller Kettle (Silver)"]
+    names = [p["name"] for p in tools._kind_members("cups", SHOP)]
+    assert "Small Wooden Communion Tray (50 cups)" not in names and "Plastic Communion Cups" in names
+    assert [p["name"] for p in tools._kind_members("chalices", SHOP)] == ["Small Chalice Cup"]
+    assert tools._kind_members("sofa", SHOP) == [] and tools._kind_members("", SHOP) == []
+
+
+def test_a_kind_with_more_than_the_limit_shows_the_cheapest_and_says_so(monkeypatch):
+    sent, ctx = _wire(monkeypatch, catalogue=SHOP)
+    monkeypatch.setattr(tools.settings, "product_range_max", 4, raising=False)
+    out = asyncio.run(tools._send_product_cards({"all_of": "tray"}, ctx()))
+    assert out["sent_cards"] == 4 and out["more_of_this_kind"] == 5
+    assert "Ask what they are looking for" in out["more_note"]
+    assert _names(sent)[-1] == "Aluminium Tray"
+
+
+def test_a_kind_we_do_not_have_is_an_error_and_nothing_is_sent(monkeypatch):
+    sent, ctx = _wire(monkeypatch, catalogue=SHOP)
+    out = asyncio.run(tools._send_product_cards({"all_of": "sofa"}, ctx()))
+    assert sent == [] and "no product of the kind" in out["error"]
+    assert "error" in asyncio.run(tools._send_product_cards({}, ctx()))
+
+
+def test_every_tray_after_a_choice_still_holds_the_other_finish_of_the_chosen_one(monkeypatch):
+    # He chose gold, then asks what other trays there are: the range is shown,
+    # and the silver twin of his tray goes only on his words.
+    sent, ctx = _wire(monkeypatch, catalogue=SHOP, order=["Golden Communion Tray"])
+    out = asyncio.run(tools._send_product_cards({"all_of": "tray"}, ctx("Ok")))
+    assert out["not_sent"] == ["Silver Communion Tray"] and out["sent_cards"] == 8
+    sent.clear()
+    out = asyncio.run(tools._send_product_cards(
+        {"all_of": "tray", "customer_asked": "quels autres plateaux avez-vous"},
+        ctx("Quels autres plateaux avez-vous ?")))
+    assert out["sent_cards"] == 9 and "not_sent" not in out
 
 
 def test_the_incident_gold_is_on_the_order_and_silver_is_not_sent_in_the_meantime(monkeypatch):
@@ -402,8 +492,15 @@ def test_the_summary_of_what_was_sent_leaves_out_what_was_held():
     assert "Golden Communion Tray" in text and "Silver Communion Tray" not in text
 
 
-def test_the_tool_tells_the_model_about_three_photos_and_the_customers_words():
+def test_the_tool_tells_the_model_about_four_photos_the_kind_and_the_customers_words():
     spec = next(t for t in tools.TOOLS if t["name"] == "send_product_cards")
-    assert "up to three" in spec["description"] and "customer_asked" in spec["description"]
-    assert "customer_asked" in spec["input_schema"]["properties"]
-    assert spec["input_schema"]["required"] == ["products"]
+    assert "up to four" in spec["description"] and "customer_asked" in spec["description"]
+    assert {"products", "all_of", "customer_asked"} <= set(spec["input_schema"]["properties"])
+    assert spec["input_schema"]["required"] == []        # `products` or `all_of`
+
+
+def test_her_instructions_carry_the_one_exception_to_never_dump_the_menu():
+    from app.agent.prompt import build_system_prompt
+    p = " ".join(build_system_prompt(country_iso="KE", currency="KES").split())
+    assert "NEVER dump the menu" in p                     # the rule stands
+    assert "a GENERAL question about one kind of thing" in p and "`all_of`" in p

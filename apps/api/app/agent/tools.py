@@ -527,26 +527,35 @@ TOOLS: list[dict] = [
                        "catalogue items, alternatives, or what's in their cart. Call "
                        "search_catalog first, then pass the EXACT product names (or SKUs) to "
                        "display. When you show ONE product and our catalogue holds several "
-                       "photos of it, up to three of them (the main photo and the next two "
+                       "photos of it, up to four of them (the main photo and the next three "
                        "angles, in the shop's own order) are sent automatically as an album — "
                        "so for 'send me pictures of X' just call this with X "
                        "alone; never say more photos aren't possible. After the cards are sent, "
                        "add only a short line (e.g. ask which one, or their size) — never "
                        "re-list the names, prices or links in text. Once an item is on the "
                        "customer's order, the same item in ANOTHER finish or colour is not sent "
-                       "on your own judgement: it needs `customer_asked`.",
+                       "on your own judgement: it needs `customer_asked`. For a GENERAL "
+                       "question about one kind of thing, with no single item named yet "
+                       "('do you have trays?', 'show me your chalices'), pass `all_of` "
+                       "instead of `products`: one card goes out for EVERY product of that "
+                       "kind, each with its main photo, cheapest first.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "products": {"type": "array", "items": {"type": "string"},
                              "description": "Exact product names or SKUs to show as cards, in order (max 6)."},
+                "all_of": {"type": "string",
+                           "description": "For a general question about one KIND of product: the kind, in "
+                                          "the shop's own word ('tray', 'communion trays', 'chalice'). "
+                                          "Every product of that kind is shown, main photo each. Use it "
+                                          "instead of `products`."},
                 "customer_asked": {"type": "string",
                                    "description": "Only when the item they chose is on their order and "
                                                   "you are showing the same item in another finish or "
                                                   "colour: the customer's EXACT words asking to see or "
                                                   "compare it."},
             },
-            "required": ["products"],
+            "required": [],
         },
     },
     {
@@ -3604,6 +3613,45 @@ async def _save_measurements(args: dict, ctx: ToolContext) -> dict:
                     "('same measurements as last time?') instead of re-asking."}
 
 
+def _kind_members(kind: str, catalog: list[dict]) -> list[dict]:
+    """EVERY product of one kind, cheapest first (owner, 2026-12-14: "do you
+    have trays?" is answered with the main photo of every tray we have).
+
+    A range the owner declared (core/synonyms.RANGES: "communion trays",
+    "golden trays", "communion cups") is that range, exactly as he drew it.
+    Otherwise the products whose NAME is of that kind: the kind's word, whole,
+    in the head of the name, so "cups" is the cups and not a tray that comes
+    "(with 50 cups)". A plural is tried as its singular."""
+    from app.core import vernacular
+    from app.services.post_catalog import norm_text, words_in
+    rows = [p for p in catalog if p.get("slug") and p.get("name")]
+    said = (kind, vernacular.to_hub(kind))
+    rng = next((r for r in (_range_for(q) for q in said) if r), None)
+    if rng:
+        slugs = {p.get("slug") for p in rows}
+        return [p for p in _range_members(rng, catalog) if p.get("slug") in slugs]
+
+    def _head(name: str) -> str:
+        return norm_text(re.split(r"\(|\s[-—–]", name, maxsplit=1)[0])
+
+    def _kes(p: dict):
+        try:
+            v = float(p.get("price") or 0)
+        except (TypeError, ValueError):
+            v = 0.0
+        return (0, v) if v > 0 else (1, 0.0)
+    for q in said:
+        word = norm_text(_canonical(q or ""))
+        for w in dict.fromkeys((word, word[:-1] if word.endswith("s") else "",
+                                word[:-2] if word.endswith("es") else "")):
+            if len(w) < 3:
+                continue
+            found = [p for p in rows if words_in(w, _head(p["name"]))]
+            if found:
+                return sorted(found, key=_kes)
+    return []
+
+
 # Words that make two catalogue names the SAME item in another finish or
 # colour: "Golden Communion Tray" and "Silver Communion Tray" are both a
 # "communion tray". Sizes and pack counts are not here: those are other items.
@@ -3697,13 +3745,16 @@ async def _send_product_cards(args: dict, ctx: ToolContext) -> dict:
     """Show the customer product cards; see `_send_cards` for the sending.
     Anything the chosen-item guard held back is said in the result."""
     held: list = []
-    out = await _send_cards(args, ctx, held)
+    more: dict = {}
+    out = await _send_cards(args, ctx, held, more)
+    if isinstance(out, dict) and not out.get("error"):
+        out.update(more)
     if held and isinstance(out, dict):
         out.update(_held_note(held, bool(str(args.get("customer_asked") or "").strip())))
     return out
 
 
-async def _send_cards(args: dict, ctx: ToolContext, held: list) -> dict:
+async def _send_cards(args: dict, ctx: ToolContext, held: list, more: dict) -> dict:
     """Show the customer product cards (photo + name + price + a View link to the
     product page). On WhatsApp these go out as rich interactive cards immediately;
     on other channels (or if no photo/host is available) the card details are
@@ -3714,14 +3765,32 @@ async def _send_cards(args: dict, ctx: ToolContext, held: list) -> dict:
     if isinstance(raw, str):
         raw = [raw]
     names = [str(n).strip() for n in (raw or []) if str(n).strip()][:6]   # cap to 6 cards
-    if not names:
+    kind = str(args.get("all_of") or "").strip()
+    if not names and not kind:
         return {"error": "no products given — pass the exact product names to show"}
 
     catalog = await svc.catalog_items(ctx.db, ctx.redis)
 
+    picked: list = []
+    if kind:
+        # A general question about one kind: every one we have, main photo
+        # each, cheapest first; never more than one carousel holds.
+        members = _kind_members(kind, catalog)
+        if not members and not names:
+            return {"error": f"no product of the kind \"{kind}\" was found in the catalogue",
+                    "hint": "call search_catalog, then pass the exact product names in `products`"}
+        limit = max(1, int(getattr(settings, "product_range_max", 10) or 10))
+        if len(members) > limit:
+            more["more_of_this_kind"] = len(members) - limit
+            more["more_note"] = (
+                f"{len(members) - limit} more of this kind were not shown (the dearer ones). "
+                "Ask what they are looking for (finish, size, budget) before showing more.")
+        picked = members[:limit]
+    if not picked:
+        picked = [_match_product(q, catalog) for q in names]
+
     cards, seen = [], set()
-    for q in names:
-        p = _match_product(q, catalog)
+    for p in picked:
         if not p or p.get("slug") in seen:
             continue
         seen.add(p.get("slug"))
@@ -3766,9 +3835,10 @@ async def _send_cards(args: dict, ctx: ToolContext, held: list) -> dict:
     # gallery as consecutive images — chat apps group those into an album, so
     # the customer sees the garment from every angle the owner photographed.
     # Never for multi-product comparisons (six galleries at once is a flood).
-    # At most THREE photos of the product in all (owner, 2026-12-14: "maximum
-    # 3", the primary and then 1 and 2): the hub's primary, then the next ones
-    # in the hub's own order, so the order staff set there chooses the angles.
+    # At most FOUR photos of the product in all (owner, 2026-12-14: first
+    # "maximum 3", then "make it four": the tray covered, half open, with its
+    # cups, lid off): the hub's primary, then the next ones in the hub's own
+    # order, so the order staff set there chooses the angles.
     _extras: list[str] = []
     if len(cards) == 1 and len(cards[0]["gallery"]) > 1:
         # gallery[0] IS the primary the card already shows (the card uses its
@@ -3778,7 +3848,7 @@ async def _send_cards(args: dict, ctx: ToolContext, held: list) -> dict:
             if u and u not in _seen_urls:
                 _seen_urls.add(u)
                 _extras.append(u)
-        _extras = _extras[:max(0, int(getattr(settings, "product_photos_max", 3) or 3) - 1)]
+        _extras = _extras[:max(0, int(getattr(settings, "product_photos_max", 4) or 4) - 1)]
 
     # AFTER THE CHECK (audit H2): in a live turn the cards are queued and go
     # out with the reply once it has passed; a held reply withholds them.
