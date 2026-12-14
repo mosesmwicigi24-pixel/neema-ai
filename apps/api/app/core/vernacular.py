@@ -123,8 +123,9 @@ WORDS: tuple[tuple[str, str], ...] = (
     # kettle only in the catalogue. Shown its picture, Neema called it a
     # "pouring jug" and the description step a "gooseneck teapot", and both
     # words found nothing; a customer once asked for "a metal jug". The only
-    # vessel of that shape we sell is the refiller kettle.
-    (r"teapots?|tea\s+pots?|jugs?|pitchers?|kettles", "kettle"),
+    # vessels of that kind we sell are the refillers (the kettles and the
+    # bottles), so these words search the refiller range.
+    (r"teapots?|tea\s+pots?|jugs?|pitchers?", "refiller"),
     (r"sinia|siniya|kisinia|lisinia|visinia", "tray"),
     (r"trei|trey|treyi", "tray"),                                 # trey 23, trei 7
     (r"vikombe|bikombe|vikomb|vikombo", "communion cups"),        # vikombe 67

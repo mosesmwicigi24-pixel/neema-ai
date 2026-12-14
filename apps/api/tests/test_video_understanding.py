@@ -724,13 +724,13 @@ def test_the_describer_is_given_the_shop_words_and_survives_without_them(monkeyp
 
 # ── the search knows the everyday words for the kettle ──────────────────────
 
-def test_a_teapot_or_a_jug_is_searched_as_the_kettle(monkeypatch):
+def test_a_teapot_or_a_jug_is_searched_in_the_refiller_range(monkeypatch):
     from app.agent import tools as t
     from app.core import vernacular
     from app.services import promotions
     for said in ("teapot", "gooseneck teapot", "tea pot", "a metal jug", "pouring jug", "steel pitcher"):
-        assert "kettle" in vernacular.to_hub(said), said
-    assert vernacular.to_hub("kettles") == "kettle"
+        assert "refiller" in vernacular.to_hub(said), said
+    assert vernacular.to_hub("kettle") == "kettle"                        # the catalogue's own word: untouched
     assert vernacular.to_hub("communion tray") == "communion tray"        # nothing else moves
 
     rows = [{"id": i + 1, "name": n, "slug": n.lower().replace(" ", "-"), "category": "Communion Items",
@@ -750,9 +750,10 @@ def test_a_teapot_or_a_jug_is_searched_as_the_kettle(monkeypatch):
     def found(query):
         ctx = t.ToolContext(db=None, redis=None, wa_id="15550009880", currency="KES", channel="whatsapp")
         return [r["name"] for r in asyncio.run(t._search_catalog({"query": query}, ctx))["results"]]
-    kettles = ["Communion Refiller Kettle (Silver)", "Communion Refiller Kettle (Gold)"]
+    kettles = {"Communion Refiller Kettle (Silver)", "Communion Refiller Kettle (Gold)"}
     for query in ("teapot", "gooseneck teapot", "jug", "pouring jug", "metal jug"):
-        assert sorted(found(query)) == sorted(kettles), query
-    assert sorted(found("kettle")) == sorted(kettles)                      # as asked, as before
+        got = set(found(query))
+        assert kettles <= got and got <= kettles | {"Refiller Bottle 500ML"}, (query, got)   # found nothing before
+    assert set(found("kettle")) == kettles                                # as asked, as before
     assert "Communion Refiller Kettle (Silver)" in found("steel jug with long spout")
     assert found("golden communion tray") == ["Golden Communion Tray"]
