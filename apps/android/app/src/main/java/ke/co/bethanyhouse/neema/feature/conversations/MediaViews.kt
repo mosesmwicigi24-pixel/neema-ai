@@ -74,7 +74,7 @@ internal fun RevealToggle(open: Boolean, showLabel: String, hideLabel: String, i
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val c = if (inbound) InboundTint else Color.White.copy(alpha = 0.8f)
-        Text(if (open) hideLabel else showLabel, fontSize = 8.sp, fontWeight = FontWeight.Medium, color = c)
+        Text(if (open) hideLabel else showLabel, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c)
         Icon(Icons.Filled.ExpandMore, null, tint = c, modifier = Modifier.size(12.dp).rotate(if (open) 180f else 0f))
     }
 }
@@ -106,7 +106,7 @@ internal fun MediaFallback(kind: String, messageId: String?, inbound: Boolean, o
                 why != null -> "Couldn't fetch it — $why"
                 else -> "Preview link expired."
             },
-            fontSize = 9.sp, color = if (inbound && !dark) Color.Black.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.7f),
+            fontSize = 10.sp, color = if (inbound && !dark) Color.Black.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.7f),
         )
         if (messageId != null && state != "gone") {
             Text(
@@ -124,7 +124,7 @@ internal fun MediaFallback(kind: String, messageId: String?, inbound: Boolean, o
                         }
                     }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
-                fontSize = 8.sp, fontWeight = FontWeight.Medium,
+                fontSize = 10.sp, fontWeight = FontWeight.Medium,
                 color = if (inbound) ink(Palette.Moss700) else Color.White,
             )
         }
@@ -155,14 +155,14 @@ internal fun ImageBubble(
         if (!analysis.isNullOrBlank()) {
             RevealToggle(open, "Show image analysis", "Hide image analysis", inbound) { open = !open }
             if (open) Text(
-                analysis, fontSize = 9.sp, lineHeight = 14.sp, fontStyle = if (inbound) FontStyle.Italic else FontStyle.Normal,
+                analysis, fontSize = 10.sp, lineHeight = 14.sp, fontStyle = if (inbound) FontStyle.Italic else FontStyle.Normal,
                 color = if (inbound) revealInk() else Color.White.copy(alpha = 0.8f),
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
         if (!caption.isNullOrBlank() && !caption.startsWith("[")) {
             Text(
-                caption, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(horizontal = 4.dp),
+                caption, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(horizontal = 4.dp),
                 color = if (inbound) (if (ke.co.bethanyhouse.neema.core.ui.theme.Neema.colors.isDark) ke.co.bethanyhouse.neema.core.ui.theme.Neema.colors.text else Palette.ForestText) else Color.White.copy(alpha = 0.9f),
             )
         }
@@ -193,7 +193,7 @@ internal fun VideoBubble(
                 PlayBadge(loading = false, video = true)
             }
         }
-        if (!caption.isNullOrBlank()) Text(rememberWa(caption), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        if (!caption.isNullOrBlank()) Text(rememberWa(caption), fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
     }
 }
 
@@ -255,21 +255,21 @@ internal fun AudioBubble(src: String, transcription: String?, cartText: String?,
             )
             Text(
                 ke.co.bethanyhouse.neema.core.util.Fmt.duration(((if (playing || pos > 0) pos else dur) / 1000).toInt()),
-                fontSize = 8.sp, color = fg.copy(alpha = 0.8f), modifier = Modifier.padding(start = 6.dp),
+                fontSize = 10.sp, color = fg.copy(alpha = 0.8f), modifier = Modifier.padding(start = 6.dp),
             )
         }
-        if (failed) Text("Couldn't play this audio.", fontSize = 8.sp, color = fg.copy(alpha = 0.7f))
+        if (failed) Text("Couldn't play this audio.", fontSize = 10.sp, color = fg.copy(alpha = 0.7f))
         if (!transcription.isNullOrBlank()) {
             RevealToggle(open, "Show transcript", "Hide transcript", inbound) { open = !open }
             if (open) Text(
-                transcription, fontSize = 9.sp, lineHeight = 14.sp, fontStyle = if (inbound) FontStyle.Italic else FontStyle.Normal,
+                transcription, fontSize = 10.sp, lineHeight = 14.sp, fontStyle = if (inbound) FontStyle.Italic else FontStyle.Normal,
                 color = if (inbound) revealInk() else Color.White.copy(alpha = 0.8f),
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
         if (!inbound && !cartText.isNullOrBlank()) {
             Text(
-                cartText, fontSize = 9.sp, fontWeight = FontWeight.Medium, lineHeight = 14.sp,
+                cartText, fontSize = 10.sp, fontWeight = FontWeight.Medium, lineHeight = 14.sp,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
@@ -408,11 +408,11 @@ internal fun CommentContextCard(
             .padding(8.dp),
     ) {
         Text(
-            (heading ?: "Commented on your post").uppercase(), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
+            (heading ?: "Commented on your post").uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
             color = if (inbound) InboundTint else Color.White.copy(alpha = 0.7f),
         )
         Spacer(Modifier.height(4.dp))
-        Text(title, fontSize = 9.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (dark) ke.co.bethanyhouse.neema.core.ui.theme.Neema.colors.text else if (inbound) Palette.ForestInk else Color.White.copy(alpha = 0.9f))
+        Text(title, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (dark) ke.co.bethanyhouse.neema.core.ui.theme.Neema.colors.text else if (inbound) Palette.ForestInk else Color.White.copy(alpha = 0.9f))
         Spacer(Modifier.height(6.dp))
         if (thumb.isNotEmpty() && thumbOk) {
             Box(
@@ -444,7 +444,7 @@ internal fun CommentContextCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val c = if (inbound) InboundTint else Color.White
-                Text(if (loading) "Opening…" else "▶ Play the video here", fontSize = 9.sp, fontWeight = FontWeight.Medium, color = c)
+                Text(if (loading) "Opening…" else "▶ Play the video here", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c)
             }
         }
         if (permalink.isNotEmpty()) {
@@ -453,7 +453,7 @@ internal fun CommentContextCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val c = if (inbound) InboundTint else Color.White.copy(alpha = 0.7f)
-                Text("View on Facebook", fontSize = 8.sp, fontWeight = FontWeight.Medium, color = c)
+                Text("View on Facebook", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c)
                 Spacer(Modifier.width(3.dp))
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = c, modifier = Modifier.size(10.dp))
             }
@@ -500,12 +500,12 @@ internal fun ViewerDialog(viewer: Viewer, onClose: () -> Unit, onVideoError: (St
                                 },
                             )
                             viewer.items[page].caption?.let {
-                                Text(it, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
+                                Text(it, color = Color.White.copy(alpha = 0.9f), fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
                             }
                         }
                     }
                     Text(
-                        "${pager.currentPage + 1} / ${viewer.items.size}", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
+                        "${pager.currentPage + 1} / ${viewer.items.size}", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp,
                         modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 16.dp),
                     )
                     if (viewer.items.size > 1) {

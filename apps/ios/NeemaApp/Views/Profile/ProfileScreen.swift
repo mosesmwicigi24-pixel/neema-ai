@@ -439,7 +439,7 @@ struct StatTile: View {
             Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.muted).lineLimit(2).minimumScaleFactor(0.66)
             Text(value).font(NeemaFont.manrope(20, .extrabold)).monospacedDigit().foregroundColor(accent ?? c.text)
                 .lineLimit(1).minimumScaleFactor(0.55).padding(.top, 4)
-            if let h = hint { Text(h).font(NeemaFont.manrope(9)).foregroundColor(c.muted).lineLimit(2) }
+            if let h = hint { Text(h).font(NeemaFont.manrope(10)).foregroundColor(c.muted).lineLimit(2) }
         }
     }
 }

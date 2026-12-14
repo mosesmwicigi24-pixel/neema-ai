@@ -50,7 +50,7 @@ struct OrderRowView: View {
     /// The REAL hub order number — never a slice of a timestamp.
     private var hubNumber: some View {
         Text(order.hubOrderNumber.flatMap { $0.isEmpty ? nil : $0 } ?? "not in hub")
-            .font(NeemaFont.mono(8, medium: true)).foregroundColor(c.gold2).lineLimit(1)
+            .font(NeemaFont.mono(10, medium: true)).foregroundColor(c.gold2).lineLimit(1)
             .padding(.horizontal, 4).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(c.bg3))
     }
@@ -58,7 +58,7 @@ struct OrderRowView: View {
     @ViewBuilder private var hubLink: some View {
         if let href = hubHref {
             Button { if let u = URL(string: href) { openURL(u) } } label: {
-                Text("Open in hub ↗").font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.gold2).lineLimit(1)
+                Text("Open in hub ↗").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2).lineLimit(1)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(c.isDark ? c.border : Palette.hubLinkBorder))
             }
@@ -130,7 +130,7 @@ struct OrderRowView: View {
                 .padding(.top, 4)
             }
             // Row 4: time
-            Text(ago).font(NeemaFont.manrope(8)).foregroundColor(c.textDim).padding(.top, 2)
+            Text(ago).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 2)
         }
     }
 
@@ -155,12 +155,12 @@ struct OrderRowView: View {
                 }
                 .padding(.top, 3)
                 // Row 3: time
-                Text(ago).font(NeemaFont.manrope(8)).foregroundColor(c.textDim).padding(.top, 2)
+                Text(ago).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 2)
             }
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
                 amount
-                Text(order.currency.isEmpty ? "KES" : order.currency).font(NeemaFont.manrope(8)).foregroundColor(c.textDim)
+                Text(order.currency.isEmpty ? "KES" : order.currency).font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
                 spinner.padding(.top, 2)
             }
         }

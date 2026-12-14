@@ -438,7 +438,7 @@ private fun PasswordForm(vm: ProfileViewModel, saving: Boolean, onSubmit: (Strin
 @Composable
 private fun RoleChip(name: String, fill: Color) {
     Text(
-        name, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = contentOn(fill), maxLines = 1,
+        name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = contentOn(fill), maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }

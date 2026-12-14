@@ -61,7 +61,7 @@ struct LoginView: View {
             logo.frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Neema").font(NeemaFont.manrope(14, .bold)).foregroundColor(.white)
-                Text("ADMIN").font(NeemaFont.fixed(8)).tracking(1).foregroundColor(Self.willow)
+                Text("ADMIN").font(NeemaFont.fixed(10)).tracking(1).foregroundColor(Self.willow)
             }
         }
     }
@@ -72,7 +72,7 @@ struct LoginView: View {
                 logo.frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Neema").font(NeemaFont.manrope(16, .extrabold)).foregroundColor(Self.parchment)
-                    Text("BETHANY HOUSE · ADMIN").font(NeemaFont.fixed(8, .semibold)).tracking(1.2).foregroundColor(Self.willow)
+                    Text("BETHANY HOUSE · ADMIN").font(NeemaFont.fixed(10, .semibold)).tracking(1.2).foregroundColor(Self.willow)
                 }
             }
             Spacer()

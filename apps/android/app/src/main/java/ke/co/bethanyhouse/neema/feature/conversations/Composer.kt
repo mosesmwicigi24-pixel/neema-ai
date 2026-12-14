@@ -80,7 +80,7 @@ internal fun Composer(
                 Text("🤖", fontSize = 12.sp)
                 Spacer(Modifier.width(8.dp))
                 Text("Neema has a draft ready", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = blue.fg, modifier = Modifier.weight(1f))
-                Text("Tap to review ↑", fontSize = 8.sp, color = ink(Palette.Blue500))
+                Text("Tap to review ↑", fontSize = 10.sp, color = ink(Palette.Blue500))
             }
         }
         if (state.draftVisible && state.draftExpanded) DraftPanel(vm, state)
@@ -111,7 +111,7 @@ internal fun Composer(
                     Text(
                         (if (q.msgId != null) "Replying to ${when (q.sender) { "user" -> "Customer"; "ai" -> "Neema"; else -> "you" }}"
                         else "Replying to ${channelLabel(q.channel)}").uppercase(),
-                        fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Amber, letterSpacing = 0.5.sp,
+                        fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Amber, letterSpacing = 0.5.sp,
                     )
                     Text(
                         when {
@@ -135,12 +135,12 @@ internal fun Composer(
                 val tx = if (txOn) tint(Palette.Willow100, Palette.Moss700, Palette.Moss700.copy(alpha = 0.3f)) else tint(Palette.Stone100, Palette.Stone500, Palette.Stone200)
                 Text(
                     "🌐 " + if (txOn) "Sending in ${state.txPreview?.lang ?: threadLang ?: "their language"}" else "Translate: off",
-                    fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = tx.fg,
+                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = tx.fg,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(tx.bg)
                         .border(1.dp, tx.border, RoundedCornerShape(50))
                         .clickable(onClick = vm::toggleTx).padding(horizontal = 10.dp, vertical = 4.dp),
                 )
-                if (txOn && state.txBusy) Text("translating…", fontSize = 8.sp, color = Palette.Stone400, modifier = Modifier.padding(start = 8.dp))
+                if (txOn && state.txBusy) Text("translating…", fontSize = 10.sp, color = Palette.Stone400, modifier = Modifier.padding(start = 8.dp))
             }
         }
         if (txOn && state.txPreview != null && state.replyText.trim().length > 1) {
@@ -150,7 +150,7 @@ internal fun Composer(
             ) {
                 Text(
                     ("They will receive" + (state.txPreview.lang?.let { " — $it" } ?: "")).uppercase(),
-                    fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Palette.Stone400, letterSpacing = 0.5.sp,
+                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Palette.Stone400, letterSpacing = 0.5.sp,
                 )
                 Text(state.txPreview.text, fontSize = 10.sp, fontStyle = FontStyle.Italic, color = if (c.isDark) c.textMid else Palette.Stone600)
             }
@@ -221,7 +221,7 @@ private fun DraftPanel(vm: ConversationsViewModel, state: ComposerUi) {
             Text("🤖", fontSize = 12.sp); Spacer(Modifier.width(6.dp))
             Text("Neema's draft", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = blue.fg, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (state.draftEditing) "Preview" else "Edit", fontSize = 8.sp, color = soft, maxLines = 1,
+                if (state.draftEditing) "Preview" else "Edit", fontSize = 10.sp, color = soft, maxLines = 1,
                 modifier = Modifier.clip(RoundedCornerShape(4.dp)).border(1.dp, blue.border, RoundedCornerShape(4.dp)).clickable(onClick = vm::toggleDraftEditing).padding(horizontal = 8.dp, vertical = 2.dp),
             )
             // Web-sized (28 dp) glyph buttons; Compose widens their hit area to 48 dp.
@@ -294,8 +294,8 @@ internal fun WindowStrip(win: ConversationWindow) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(icon, fontSize = 9.sp); Spacer(Modifier.width(8.dp))
-        Text(text, fontSize = 9.sp, fontWeight = FontWeight.Medium, color = fg, lineHeight = 13.sp)
+        Text(icon, fontSize = 10.sp); Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = fg, lineHeight = 13.sp)
     }
 }
 
@@ -354,11 +354,11 @@ private fun LostMediaNote(names: List<String>, onDismiss: () -> Unit) {
             .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("📎", fontSize = 9.sp); Spacer(Modifier.width(8.dp))
+        Text("📎", fontSize = 10.sp); Spacer(Modifier.width(8.dp))
         val list = names.take(3).joinToString(", ") + if (names.size > 3) " and ${names.size - 3} more" else ""
         Text(
             "The app closed before ${if (names.size == 1) "this file was" else "these files were"} sent — attach again: $list",
-            fontSize = 9.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, color = t.fg, modifier = Modifier.weight(1f),
+            fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, color = t.fg, modifier = Modifier.weight(1f),
         )
         IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
             Icon(Icons.Filled.Close, "Dismiss", tint = t.fg, modifier = Modifier.size(14.dp))
@@ -399,7 +399,7 @@ private fun MediaTray(vm: ConversationsViewModel, state: ComposerUi, modifier: M
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(if (it.mime.startsWith("video/")) Icons.Filled.Movie else Icons.Filled.Description, null, tint = Palette.Sage400, modifier = Modifier.size(20.dp))
-                        Text(it.name, fontSize = 8.sp, color = if (nc0.isDark) nc0.textMid else Palette.SageCaption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(it.name, fontSize = 10.sp, color = if (nc0.isDark) nc0.textMid else Palette.SageCaption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(
                         Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(20.dp).clip(CircleShape).background(Palette.Ink)
@@ -427,7 +427,7 @@ private fun MediaTray(vm: ConversationsViewModel, state: ComposerUi, modifier: M
             // A file that didn't go says why, under its own row; it stays for a retry.
             it.error?.let { why ->
                 Text(
-                    "⚠ Not sent — $why", fontSize = 9.sp, lineHeight = 13.sp, color = if (nc0.isDark) Palette.Red400 else Palette.Red700,
+                    "⚠ Not sent — $why", fontSize = 10.sp, lineHeight = 13.sp, color = if (nc0.isDark) Palette.Red400 else Palette.Red700,
                     modifier = Modifier.padding(start = 66.dp),
                 )
             }
@@ -463,7 +463,7 @@ private fun MediaTray(vm: ConversationsViewModel, state: ComposerUi, modifier: M
             OutlinedButton(onClick = vm::clearMedia, enabled = !state.uploading, modifier = Modifier.webHeight(28.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(8.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (nc0.isDark) nc0.border else Palette.Hairline)) {
                 Text("Cancel", fontSize = 10.sp, color = Palette.Sage400)
             }
-            Text("Images up to 5 MB each", fontSize = 8.sp, color = Palette.Sage400, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
+            Text("Images up to 5 MB each", fontSize = 10.sp, color = Palette.Sage400, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
         }
     }
 }

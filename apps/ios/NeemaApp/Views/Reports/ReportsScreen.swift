@@ -357,7 +357,7 @@ struct OverviewTab: View {
                         ForEach(Array(line.enumerated()), id: \.offset) { _, item in
                             VStack(spacing: 0) {
                                 BigNumber(text: String(item.2), color: item.1, max: 20)
-                                Text(item.0).font(NeemaFont.manrope(9)).foregroundColor(c.muted).lineLimit(1)
+                                Text(item.0).font(NeemaFont.manrope(10)).foregroundColor(c.muted).lineLimit(1)
                                 ThinBar(fraction: r.orders.isEmpty ? 0 : Double(item.2) / Double(r.orders.count), color: item.1)
                                     .frame(height: 4).padding(.top, 8)
                             }
@@ -374,6 +374,6 @@ private struct ChartTitle: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text.uppercased()).font(NeemaFont.manrope(9, .bold)).tracking(0.6).foregroundColor(c.muted).padding(.bottom, 8)
+        Text(text.uppercased()).font(NeemaFont.manrope(10, .bold)).tracking(0.6).foregroundColor(c.muted).padding(.bottom, 8)
     }
 }

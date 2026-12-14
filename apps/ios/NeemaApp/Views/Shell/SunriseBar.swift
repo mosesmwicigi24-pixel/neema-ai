@@ -31,7 +31,7 @@ struct SunriseHeader: View {
                 ZStack(alignment: .topTrailing) {
                     tile(WebIcons.bell, app.unreadBell > 0 ? "Notifications, \(app.unreadBell) unread" : "Notifications", s, size: 33, bordered: s.dark) { app.bellOpen = true }
                     if app.unreadBell > 0 {
-                        Text(app.unreadBell > 9 ? "9+" : String(app.unreadBell)).font(NeemaFont.capped(8, .semibold, maxScale: 1.2)).foregroundColor(.white)
+                        Text(app.unreadBell > 9 ? "9+" : String(app.unreadBell)).font(NeemaFont.capped(10, .semibold, maxScale: 1.2)).foregroundColor(.white)
                             .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                             .background(Capsule().fill(Palette.red500))
                             .offset(x: 4, y: -4)
@@ -102,13 +102,13 @@ struct SunriseDock: View {
                         .background(Capsule().fill(active ? s.accentSurface : Color.clear))
                         .overlay(Capsule().stroke(active && s.dark ? s.accentOutline : Color.clear))
                     if badge > 0 {
-                        Text(badge > 99 ? "99+" : String(badge)).font(NeemaFont.fixed(8, .bold)).foregroundColor(s.ink)
+                        Text(badge > 99 ? "99+" : String(badge)).font(NeemaFont.fixed(10, .bold)).foregroundColor(s.ink)
                             .padding(.horizontal, 4).frame(minHeight: 13)
                             .background(Capsule().fill(s.subtle))
                             .offset(x: 6, y: -3)
                     }
                 }
-                Text(label).font(NeemaFont.capped(9, active ? .semibold : .medium, maxScale: 1.3)).foregroundColor(tint).lineLimit(1)
+                Text(label).font(NeemaFont.capped(10, active ? .semibold : .medium, maxScale: 1.3)).foregroundColor(tint).lineLimit(1)
             }
             .padding(.top, 7).padding(.bottom, 8)
             .frame(maxWidth: .infinity, minHeight: 58)

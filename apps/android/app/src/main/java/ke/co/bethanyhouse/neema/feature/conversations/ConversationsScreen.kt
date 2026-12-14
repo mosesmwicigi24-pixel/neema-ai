@@ -190,7 +190,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("💬", fontSize = 34.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("Select a conversation", fontSize = 12.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.SagePale)
+                    Text("Select a conversation", fontSize = 10.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.SagePale)
                 }
             }
         } else {
@@ -247,7 +247,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         if (active != null) {
             SideSheet(customerSheet, panes.customerWidth.dp, "Customer profile", onDismiss = { customerSheet = false }) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Customer Profile", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("Customer Profile", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     IconButton(onClick = { customerSheet = false }) { Icon(Icons.Filled.Close, "Close", tint = Palette.Moss600) }
                 }
                 HorizontalDivider(color = hairline())
@@ -273,7 +273,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         // The web's mobile CRM drawer backdrop: bg-black/40.
         ModalBottomSheet(onDismissRequest = { customerSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), scrimColor = Color.Black.copy(alpha = 0.4f)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Customer Profile", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Customer Profile", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { customerSheet = false }) { Icon(Icons.Filled.Close, "Close", tint = Palette.Moss600) }
             }
             HorizontalDivider(color = hairline())
@@ -304,7 +304,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         text = {
             Text(
                 "This will permanently delete all messages in this conversation. The conversation record and customer profile will be kept. This cannot be undone.",
-                fontSize = 12.sp, color = if (Neema.colors.isDark) Neema.colors.textMid else Palette.Stone600, // text-sm text-stone-600
+                fontSize = 10.sp, color = if (Neema.colors.isDark) Neema.colors.textMid else Palette.Stone600, // text-sm text-stone-600
             )
         },
         // <Btn variant="danger"> then <Btn variant="outline">, medium size, as on the web.
@@ -582,7 +582,7 @@ private fun ThreadPane(
 private fun DropHint(modifier: Modifier) {
     val shape = RoundedCornerShape(16.dp)
     Box(modifier.padding(12.dp).clip(shape).background(Palette.Moss600.copy(alpha = 0.10f)).border(2.dp, Palette.Moss600, shape), contentAlignment = Alignment.Center) {
-        Text("Drop to attach to your reply", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Moss700)
+        Text("Drop to attach to your reply", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Palette.Moss700)
     }
 }
 
@@ -600,11 +600,11 @@ private fun SideRail(label: String, count: Int = 0, flipArrow: Boolean = false, 
         Icon(if (flipArrow) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight, "Show ${label.lowercase()}", tint = Palette.SagePale)
         Spacer(Modifier.height(4.dp))
         Spacer(Modifier.height(8.dp))
-        Text(label.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.SagePale, maxLines = 1, softWrap = false, modifier = Modifier.verticalLabel())
+        Text(label.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = if (Neema.colors.isDark) Neema.colors.muted else Palette.SagePale, maxLines = 1, softWrap = false, modifier = Modifier.verticalLabel())
         if (count > 0) {
             Spacer(Modifier.height(12.dp))
             Box(Modifier.size(18.dp).clip(CircleShape).background(Palette.Amber100).border(1.dp, Palette.Amber300, CircleShape), contentAlignment = Alignment.Center) {
-                Text(if (count > 20) "20+" else "$count", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Palette.Amber700)
+                Text(if (count > 20) "20+" else "$count", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Palette.Amber700)
             }
         }
     }
@@ -636,7 +636,7 @@ internal fun TransferDialog(dash: DashboardViewModel, conv: Conversation?, busy:
         title = { WebModalDim(); Text("Transfer Conversation") },
         text = {
             Column {
-                Text("Select an agent to transfer this conversation to:", fontSize = 12.sp, color = Palette.Sage400)
+                Text("Select an agent to transfer this conversation to:", fontSize = 10.sp, color = Palette.Sage400)
                 Spacer(Modifier.height(12.dp))
                 LazyColumn(Modifier.heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(available, key = { it.id }) { a ->
@@ -648,13 +648,13 @@ internal fun TransferDialog(dash: DashboardViewModel, conv: Conversation?, busy:
                             Avatar(a.name, a.avatarUrl, size = 32.dp)
                             Spacer(Modifier.width(12.dp))
                             Column {
-                                Text(a.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.text)
+                                Text(a.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.text)
                                 Text("${a.activeConvs} active conversations", fontSize = 10.sp, color = Palette.Sage300)
                             }
                         }
                     }
                     if (agents.none { it.isAvailable }) item {
-                        Text("No available agents", fontSize = 12.sp, color = Palette.Sage300, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
+                        Text("No available agents", fontSize = 10.sp, color = Palette.Sage300, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
                     }
                 }
             }
@@ -695,7 +695,7 @@ internal fun NoteDialog(text: String, onText: (String) -> Unit, onSave: () -> Un
 private fun ResultBox(text: String) {
     val c = Neema.colors
     Text(
-        text, fontSize = 11.sp, color = c.text,
+        text, fontSize = 10.sp, color = c.text,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (c.isDark) c.bg3 else Palette.SageResult)
             .border(1.dp, if (c.isDark) c.border else Palette.SageResultRim, RoundedCornerShape(8.dp)).padding(10.dp),
     )
@@ -797,7 +797,7 @@ internal fun InviteDialog(dash: DashboardViewModel, vm: ConversationsViewModel, 
         title = { WebModalDim(); Text("Invite to WhatsApp") },
         text = {
             Column {
-                Text("Send this customer a WhatsApp invite (delivers the approved template to their number).", fontSize = 11.sp, color = Palette.Sage400)
+                Text("Send this customer a WhatsApp invite (delivers the approved template to their number).", fontSize = 10.sp, color = Palette.Sage400)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(phone, { phone = it }, label = { Text("Phone (with country code)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }

@@ -201,7 +201,7 @@ private fun Field(label: String, hint: String? = null, hintColor: Color? = null,
         Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Neema.colors.let { if (it.isDark) it.textMid else Stone600 })
         Spacer(Modifier.height(5.dp))
         content()
-        if (hint != null) Text(hint, fontSize = 9.sp, lineHeight = 13.sp, color = hintColor ?: Neema.colors.muted, modifier = Modifier.padding(top = 3.dp))
+        if (hint != null) Text(hint, fontSize = 10.sp, lineHeight = 13.sp, color = hintColor ?: Neema.colors.muted, modifier = Modifier.padding(top = 3.dp))
     }
 }
 
@@ -280,7 +280,7 @@ private fun StandingOrdersCard(vm: SettingsViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("${text.length}/$max", fontSize = 9.sp,
+            Text("${text.length}/$max", fontSize = 10.sp,
                 color = if (text.length >= max) Amber700 else Neema.colors.muted,
                 modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp))
             SaveButton("Save standing orders", saving, enabled = loaded, onClick = vm::saveDirectives)
@@ -327,7 +327,7 @@ private fun TranslationCard(vm: SettingsViewModel) {
                         s.calls30d > 0 -> "${money(s.spend30dUsd)} over the last 30 days · ${s.calls30d} call${if (s.calls30d == 1) "" else "s"}"
                         else -> "Nothing spent in the last 30 days"
                     },
-                    fontSize = 9.sp, color = c.muted,
+                    fontSize = 10.sp, color = c.muted,
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -339,7 +339,7 @@ private fun TranslationCard(vm: SettingsViewModel) {
         if (state != null && state?.enabled == false) {
             Text(
                 "Translations already saved stay visible — turning this off only stops new ones being bought.",
-                fontSize = 9.sp, color = c.muted, modifier = Modifier.padding(top = 12.dp),
+                fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(top = 12.dp),
             )
         }
     }
@@ -395,7 +395,7 @@ private fun OfferCard(vm: SettingsViewModel, dash: DashboardViewModel) {
             Text(
                 if (startsLater) "This offer starts on ${Fmt.date(campaign.startsOn)} — it is saved, and Neema begins mentioning it that day."
                 else "This offer has passed its end date — it is saved, but Neema is not mentioning it.",
-                fontSize = 9.sp, color = Amber700, modifier = Modifier.padding(bottom = 12.dp),
+                fontSize = 10.sp, color = Amber700, modifier = Modifier.padding(bottom = 12.dp),
             )
         }
 
@@ -474,7 +474,7 @@ private fun OfferCard(vm: SettingsViewModel, dash: DashboardViewModel) {
 
         Text(
             "Orders still reach the hub at the list price with the offer noted on them — a person applies it before payment.",
-            fontSize = 9.sp, color = c.muted, lineHeight = 13.sp, modifier = Modifier.padding(bottom = 12.dp),
+            fontSize = 10.sp, color = c.muted, lineHeight = 13.sp, modifier = Modifier.padding(bottom = 12.dp),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SaveButton(if (campaign != null) "Update offer" else "Start offer", saving) { vm.saveOffer(draft) }
@@ -537,7 +537,7 @@ private fun CategoryPicker(known: List<String>, selected: List<String>, onChange
         }
     }
     if (known.isEmpty()) {
-        Text("The catalogue hasn't loaded — type the categories instead.", fontSize = 9.sp, color = Neema.colors.muted)
+        Text("The catalogue hasn't loaded — type the categories instead.", fontSize = 10.sp, color = Neema.colors.muted)
     }
     Spacer(Modifier.height(6.dp))
     AddTextRow("Add a category") { v -> if (selected.none { it.equals(v, true) }) onChange(selected + v) }
@@ -587,7 +587,7 @@ private fun SkuPickerDialog(catalog: List<CatalogItem>, selected: List<String>, 
             Column {
                 SearchField(query, { query = it }, placeholder = "Search name or SKU…")
                 Spacer(Modifier.height(8.dp))
-                Text("${picked.size} selected", fontSize = 9.sp, color = c.muted)
+                Text("${picked.size} selected", fontSize = 10.sp, color = c.muted)
                 if (rows.isEmpty()) {
                     Text("The catalogue hasn't loaded yet — type SKUs on the form instead.", fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(top = 12.dp))
                 } else if (shown.isEmpty()) {
@@ -606,7 +606,7 @@ private fun SkuPickerDialog(catalog: List<CatalogItem>, selected: List<String>, 
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(name, fontSize = 11.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text("$sku · $cat", fontSize = 9.sp, color = c.muted, maxLines = 1)
+                                Text("$sku · $cat", fontSize = 10.sp, color = c.muted, maxLines = 1)
                             }
                         }
                     }
@@ -688,7 +688,7 @@ private fun PipelineStagesCard(vm: SettingsViewModel) {
         // The order a lead moves through, customs in place.
         Text(
             (CANONICAL_BEFORE + list + listOf("Won")).joinToString(" → ") + " / Lost",
-            fontSize = 9.sp, color = c.textMid, modifier = Modifier.padding(bottom = 10.dp),
+            fontSize = 10.sp, color = c.textMid, modifier = Modifier.padding(bottom = 10.dp),
         )
         if (list.isEmpty()) {
             Text("No custom stages yet.", fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(bottom = 8.dp))
@@ -718,7 +718,7 @@ private fun PipelineStagesCard(vm: SettingsViewModel) {
                     keyboardActions = KeyboardActions(onDone = { add() }),
                     shape = RoundedCornerShape(10.dp),
                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                    supportingText = { Text("${newStage.length}/$PIPELINE_LABEL_MAX", fontSize = 8.sp) },
+                    supportingText = { Text("${newStage.length}/$PIPELINE_LABEL_MAX", fontSize = 10.sp) },
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -730,7 +730,7 @@ private fun PipelineStagesCard(vm: SettingsViewModel) {
                 ) { Text("Add", maxLines = 1) }
             }
         } else {
-            Text("That's the most custom stages — remove one to add another.", fontSize = 9.sp, color = c.muted)
+            Text("That's the most custom stages — remove one to add another.", fontSize = 10.sp, color = c.muted)
         }
     }
 }
@@ -789,7 +789,7 @@ private fun AiCard(vm: SettingsViewModel) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Require draft approval", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = c.text)
-                Text("Neema's drafts need agent approval before sending", fontSize = 9.sp, color = c.muted)
+                Text("Neema's drafts need agent approval before sending", fontSize = 10.sp, color = c.muted)
             }
             Spacer(Modifier.width(8.dp))
             Switch(checked = ai.draftApproval, onCheckedChange = null, colors = neemaSwitchColors())
@@ -859,9 +859,9 @@ private fun IntegrationsCard(vm: SettingsViewModel, twoCols: Boolean) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(6.dp).clip(CircleShape).background(if (integ.connected) c.gold else Palette.Stone300))
                                 Spacer(Modifier.width(5.dp))
-                                Text(if (integ.connected) "Connected" else "Not connected", fontSize = 9.sp, fontWeight = FontWeight.Medium,
+                                Text(if (integ.connected) "Connected" else "Not connected", fontSize = 10.sp, fontWeight = FontWeight.Medium,
                                     color = if (integ.connected) c.gold else c.muted, maxLines = 1)
-                                Text(" · ${integ.description}", fontSize = 9.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(" · ${integ.description}", fontSize = 10.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (!stacked) {
@@ -909,7 +909,7 @@ private fun IntegrationsCard(vm: SettingsViewModel, twoCols: Boolean) {
 private fun SmallPillButton(text: String, fg: Color, bg: Color, border: Color, onClick: () -> Unit) {
     // 32dp drawn (the web's px-2.5 py-1.5); Compose widens the touch area to 48dp.
     Text(
-        text, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
+        text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
         modifier = Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, border, RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick).wrapContentHeight(Alignment.CenterVertically)
             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -941,7 +941,7 @@ private fun DangerZoneCard(vm: SettingsViewModel) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = labelColor)
-                    Text(sub, fontSize = 9.sp, color = subColor)
+                    Text(sub, fontSize = 10.sp, color = subColor)
                 }
                 Spacer(Modifier.width(8.dp))
                 SmallPillButton(action, btnText, btnFill, btnEdge, vm::dangerAction)
@@ -988,7 +988,7 @@ fun WhatsAppCallingCard(m: CallingSettingsModel) {
                 ) {
                     Text("WhatsApp restricts calling on this number", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = red)
                     d.restrictions.forEach { Text(CallingSettingsModel.restrictionWords(it), fontSize = 10.sp, color = c.textMid, lineHeight = 15.sp) }
-                    Text("Calls you place may fail until it lifts.", fontSize = 9.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp))
+                    Text("Calls you place may fail until it lifts.", fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp))
                 }
             }
             if (u.changedElsewhere) {
@@ -1055,7 +1055,7 @@ private fun CallingToggle(title: String, explanation: String, checked: Boolean, 
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-            Text(explanation, fontSize = 9.sp, color = c.muted, lineHeight = 13.sp)
+            Text(explanation, fontSize = 10.sp, color = c.muted, lineHeight = 13.sp)
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = null, colors = neemaSwitchColors())
@@ -1106,11 +1106,11 @@ private fun CallHoursEditor(
                     placeholder = "17:00", isError = err != null, modifier = Modifier.width(92.dp))
             } else Text("Closed", fontSize = 10.sp, color = c.muted, modifier = Modifier.align(Alignment.CenterVertically))
         }
-        err?.let { Text(it, fontSize = 9.sp, color = red) }
+        err?.let { Text(it, fontSize = 10.sp, color = red) }
     }
     Spacer(Modifier.height(10.dp))
     Text("Holidays (closed)", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.textMid)
-    errors["holidays"]?.let { Text(it, fontSize = 9.sp, color = red) }
+    errors["holidays"]?.let { Text(it, fontSize = 10.sp, color = red) }
     h.holidays.forEachIndexed { i, x ->
         val err = errors["holiday.$i"]
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1123,7 +1123,7 @@ private fun CallHoursEditor(
                 Icon(Icons.Filled.Close, "Remove holiday ${x.date.orEmpty()}", tint = c.muted)
             }
         }
-        err?.let { Text(it, fontSize = 9.sp, color = red) }
+        err?.let { Text(it, fontSize = 10.sp, color = red) }
     }
     if (h.holidays.size < 20) TextButton(
         onClick = { edit { it.copy(holidays = it.holidays + ke.co.bethanyhouse.neema.core.model.CallHoliday("", "0000", "2359")) } },
@@ -1144,7 +1144,7 @@ private fun CallTemplateStatus(u: CallingSettingsUi, onCreate: () -> Unit, red: 
     Text("Call-request template", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.text)
     Text(
         "A customer who hasn't messaged in 24 hours can only be asked for call permission with an approved template.",
-        fontSize = 9.sp, color = c.muted, lineHeight = 13.sp,
+        fontSize = 10.sp, color = c.muted, lineHeight = 13.sp,
     )
     Spacer(Modifier.height(6.dp))
     val (line, tone) = when {

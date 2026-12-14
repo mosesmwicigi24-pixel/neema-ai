@@ -177,7 +177,7 @@ fun CustomerJourney(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            val small = 8.sp
+            val small = 10.sp
             Text("Key updates across channels", fontSize = small, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically))
             if (ledger?.failed == true) LinkText("Activity unavailable · Retry", onClick = journey::retry)
             if (loading) Text("Loading activity…", fontSize = small, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically))
@@ -193,7 +193,7 @@ fun CustomerJourney(
             if (entries.isNotEmpty() && (atEnd || list.firstVisibleItemIndex == 0)) list.scrollToItem(entries.size - 1)
         }
         if (entries.isEmpty() && !loading) {
-            Text("No activity recorded yet.", fontSize = 9.sp, color = Sunrise.mutedInk, modifier = Modifier.padding(16.dp))
+            Text("No activity recorded yet.", fontSize = 10.sp, color = Sunrise.mutedInk, modifier = Modifier.padding(16.dp))
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 15.dp)) {
             items(entries.size, key = { entries[it].key }) { i ->
@@ -201,7 +201,7 @@ fun CustomerJourney(
                 val at = entry.at?.takeIf { evidenceMillis(it) != null }
                 val prevAt = if (i > 0) entries[i - 1].at else null
                 if (at != null && (i == 0 || Fmt.dayLabel(prevAt) != Fmt.dayLabel(at))) {
-                    Text(Fmt.dayLabel(at), fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Sunrise.mutedInk,
+                    Text(Fmt.dayLabel(at), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Sunrise.mutedInk,
                         modifier = Modifier.padding(vertical = 10.dp).semantics { heading() })
                 }
                 JourneyRow(entry, at, last = i == entries.size - 1, ordersAllowed, conversation.id,
@@ -236,7 +236,7 @@ private fun JourneyRow(
         }.padding(top = 8.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
-        Text(if (at != null) Fmt.time(at) else "—", fontSize = 8.sp, color = Sunrise.mutedInk,
+        Text(if (at != null) Fmt.time(at) else "—", fontSize = 10.sp, color = Sunrise.mutedInk,
             modifier = Modifier.width(timeWidth).padding(top = 7.dp))
         Box(
             Modifier.size(marker).clip(CircleShape).background(if (fromNeema) Sunrise.neemaMarker else Sunrise.subtle)
@@ -258,24 +258,24 @@ private fun JourneyRow(
             val ink = when { pay != null -> if (paid) Sunrise.teal else Sunrise.amber; fromNeema -> Sunrise.amber; else -> Sunrise.ink }
             if (event != null) {
                 val title = (if (event.kind == "order") "Order history · " else "") + event.label + ((event.count ?: 1).takeIf { it > 1 }?.let { " ×$it" } ?: "")
-                Text(title, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = ink,
+                Text(title, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ink,
                     modifier = if (fromNeema) Modifier.semantics { contentDescription = "Neema · $title" } else Modifier)
-                event.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 9.sp, lineHeight = 15.sp, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 4.dp)) }
+                event.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 10.sp, lineHeight = 14.sp, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 4.dp)) }
                 if (customerHref != null) JourneyLink("Hub customer #${event.hubCustomerId}") { onOpenUrl(customerHref) }
                 if (orderHref != null) JourneyLink("Hub order ${event.hubOrderNumber?.ifEmpty { null } ?: "#${event.hubOrderId}"}") { onOpenUrl(orderHref) }
             }
             if (pay != null) {
-                Text(if (paid) "Staff confirmed in Hub" else "Customer reported payment", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = ink)
+                Text(if (paid) "Staff confirmed in Hub" else "Customer reported payment", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ink)
                 if (hubOrderHref(pay) != null) {
                     val paidAmount = if (paid) listOfNotNull(pay.currency, pay.amount).filter { it.isNotEmpty() }.joinToString(" ") else ""
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         HubOrderLink(pay, onOpenUrl, color = ink)
-                        if (paidAmount.isNotEmpty()) Text(" · $paidAmount", fontSize = 9.sp, color = ink)
+                        if (paidAmount.isNotEmpty()) Text(" · $paidAmount", fontSize = 10.sp, color = ink)
                     }
-                } else Text(evidenceDescription(pay), fontSize = 9.sp, lineHeight = 15.sp, color = ink, modifier = Modifier.padding(top = 4.dp))
+                } else Text(evidenceDescription(pay), fontSize = 10.sp, lineHeight = 14.sp, color = ink, modifier = Modifier.padding(top = 4.dp))
                 if (paid) {
                     var open by rememberSaveable(entry.key) { mutableStateOf(false) }
-                    Text("Review details", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = ink,
+                    Text("Review details", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ink,
                         modifier = Modifier.padding(top = 7.dp).clickable(role = Role.Button, onClickLabel = if (open) "Hide details" else "Show details") { open = !open })
                     if (open) EvidenceDetail(pay, onOpenUrl, compact = true)
                 }
@@ -291,7 +291,7 @@ private fun JourneyLink(text: String, onClick: () -> Unit) {
         Modifier.padding(top = 5.dp).heightIn(min = 24.dp).clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Sunrise.teal, textDecoration = TextDecoration.Underline)
+        Text(text, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Sunrise.teal, textDecoration = TextDecoration.Underline)
         Spacer(Modifier.width(4.dp))
         Icon(Icons.Outlined.NorthEast, null, tint = Sunrise.teal, modifier = Modifier.size(13.dp))
     }
@@ -300,7 +300,7 @@ private fun JourneyLink(text: String, onClick: () -> Unit) {
 @Composable
 internal fun LinkText(text: String, color: Color = Sunrise.teal, onClick: () -> Unit) {
     Box(Modifier.heightIn(min = 36.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-        Text(text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = color)
+        Text(text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 
@@ -313,13 +313,13 @@ internal fun LinkText(text: String, color: Color = Sunrise.teal, onClick: () -> 
 internal fun HubOrderLink(row: PaymentEvidence, onOpenUrl: (String) -> Unit, color: Color = Sunrise.teal) {
     val href = if (!row.order.isNullOrEmpty()) hubReceiptHref(row) else hubOrderHref(row)
     val label = hubOrderLabel(row)
-    if (href == null) { Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink); return }
+    if (href == null) { Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink); return }
     Row(
         Modifier.heightIn(min = 36.dp).clickable(role = Role.Button, onClickLabel = "Open order in Hub") { onOpenUrl(href) }
             .semantics { contentDescription = "$label · Open order in Hub" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = color, textDecoration = TextDecoration.Underline)
+        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color, textDecoration = TextDecoration.Underline)
         Spacer(Modifier.width(6.dp))
         Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = color, modifier = Modifier.size(13.dp))
     }
@@ -328,12 +328,12 @@ internal fun HubOrderLink(row: PaymentEvidence, onOpenUrl: (String) -> Unit, col
 /** `EvidenceDetail`: what the customer said or which order, beside what the Hub says about it. */
 @Composable
 internal fun EvidenceDetail(row: PaymentEvidence, onOpenUrl: (String) -> Unit, compact: Boolean = false) {
-    val size = if (compact) 8.sp else 9.sp
+    val size = 10.sp
     val order = !row.order.isNullOrEmpty()
     @Composable fun Heading(icon: ImageVector, text: String) = Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Sunrise.ink, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text(text, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink)
+        Text(text, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink)
     }
     @Composable fun Body(text: String) = Text(text, fontSize = size, lineHeight = 15.sp, color = Sunrise.ink, modifier = Modifier.padding(top = 4.dp))
     @Composable fun Muted(text: String) = Text(text, fontSize = size, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 4.dp))
@@ -383,11 +383,11 @@ fun ThreadPayments(dash: DashboardViewModel, conversation: Conversation, modifie
             Icon(if (paid) Icons.Outlined.Verified else Icons.Outlined.Schedule, null, tint = tint, modifier = Modifier.size(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (paid) "Hub confirmed · ${rows[0].order}" else "Payment reported · ${hubStatus(rows[0])}",
-                    fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = tint)
-                if (pay.partial) Text("Partial list", fontSize = 8.sp, color = tint)
+                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = tint)
+                if (pay.partial) Text("Partial list", fontSize = 10.sp, color = tint)
             }
             Text((if (expanded) "Close" else "Review") + (if (rows.size > 1) " (${rows.size})" else ""),
-                fontSize = 8.sp, fontWeight = FontWeight.Bold, color = tint)
+                fontSize = 10.sp, fontWeight = FontWeight.Bold, color = tint)
             Icon(Icons.Outlined.KeyboardArrowDown, null, tint = tint, modifier = Modifier.size(14.dp).rotate(if (expanded) 180f else 0f))
         }
         if (expanded) {
@@ -395,7 +395,7 @@ fun ThreadPayments(dash: DashboardViewModel, conversation: Conversation, modifie
                 items(rows.size) { i ->
                     val row = rows[i]
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
-                        Text(Fmt.dateTime(row.at), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.mutedInk)
+                        Text(Fmt.dateTime(row.at), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.mutedInk)
                         EvidenceDetail(row, { url -> runCatching { uri.openUri(url) } })
                     }
                     HorizontalDivider(color = Sunrise.line)

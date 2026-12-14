@@ -200,7 +200,7 @@ fun CrmSection(
                     contentAlignment = Alignment.Center,
                 ) { Icon(cardIcon, null, tint = if (dark) Color(0xFF75E5BD) else Color(0xFF007761), modifier = Modifier.size(15.dp)) }
                 Spacer(Modifier.width(8.dp))
-                Text(title, modifier = Modifier.weight(1f).semantics { heading() }, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                Text(title, modifier = Modifier.weight(1f).semantics { heading() }, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     color = if (dark) Color(0xFFF3FAF6) else Color(0xFF18332B))
                 action?.invoke()
             }
@@ -212,7 +212,7 @@ fun CrmSection(
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title.uppercase(), modifier = Modifier.weight(1f),
-                fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Neema.colors.textMid,
+                fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Neema.colors.textMid,
             )
             action?.invoke()
         }
@@ -237,8 +237,8 @@ fun KvRow(label: String, value: String) {
 fun InfoRow(label: String, value: String, hint: String? = null) {
     Hint(hint) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-            Text(label, fontSize = 8.sp, color = Neema.colors.muted, modifier = Modifier.width(80.dp).padding(top = 1.dp))
-            Text(value, fontSize = 9.sp, color = Neema.colors.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            Text(label, fontSize = 10.sp, color = Neema.colors.muted, modifier = Modifier.width(80.dp).padding(top = 1.dp))
+            Text(value, fontSize = 10.sp, color = Neema.colors.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
     }
     Hairline()
@@ -310,7 +310,7 @@ fun EditableField(
         }
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 8.sp, color = c.textMid, modifier = Modifier.width(64.dp))
+        Text(label, fontSize = 10.sp, color = c.textMid, modifier = Modifier.width(64.dp))
         if (editing) {
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             val commit = { onSave(draft); editing = false }
@@ -379,7 +379,7 @@ fun TintButton(
         contentAlignment = Alignment.Center,
     ) {
         // Grows (and wraps) with the font scale rather than clipping the label.
-        Text(text, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else color, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else color, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -399,7 +399,7 @@ fun NeutralButton(
             .border(1.dp, c.border, RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = textColor.takeOrElse { c.text }, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = textColor.takeOrElse { c.text }, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

@@ -42,7 +42,7 @@ struct PanelTitle: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text.uppercased()).font(NeemaFont.manrope(9, .semibold)).tracking(0.6).foregroundColor(c.muted)
+        Text(text.uppercased()).font(NeemaFont.manrope(10, .semibold)).tracking(0.6).foregroundColor(c.muted)
     }
 }
 

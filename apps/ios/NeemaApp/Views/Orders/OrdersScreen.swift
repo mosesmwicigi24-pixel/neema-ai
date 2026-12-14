@@ -413,9 +413,9 @@ struct OrderChannelPill: View {
             if ch == "whatsapp" || ch == "messenger" {
                 ChannelGlyph(channel: ch, size: 10, waTint: .white)
             } else if let g = glyph {
-                Text(g).font(NeemaFont.fixed(8, .bold)).foregroundColor(.white)
+                Text(g).font(NeemaFont.fixed(10, .bold)).foregroundColor(.white)
             }
-            Text(ch.prefix(1).uppercased() + ch.dropFirst()).font(NeemaFont.manrope(8, .medium)).foregroundColor(.white).lineLimit(1)
+            Text(ch.prefix(1).uppercased() + ch.dropFirst()).font(NeemaFont.manrope(10, .medium)).foregroundColor(.white).lineLimit(1)
         }
         .padding(.horizontal, 6).padding(.vertical, 2)
         .background(Capsule().fill(bg))

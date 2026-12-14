@@ -253,7 +253,7 @@ fun NeemaSidebar(
                         // text-transform: capitalize — each word's first letter.
                         Text(
                             userRole.ifBlank { userEmail }.ifBlank { "—" }.split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } },
-                            color = Brand.TextMuted, fontSize = 8.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = Brand.TextMuted, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 1.dp),
                         )
                     }
@@ -395,9 +395,9 @@ private fun AccountCard(
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(name.ifBlank { "—" }, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(email.ifBlank { "—" }, fontSize = 9.sp, lineHeight = 13.sp, color = Palette.Sage500, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(email.ifBlank { "—" }, fontSize = 10.sp, lineHeight = 13.sp, color = Palette.Sage500, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 Text(
-                    role.uppercase(), fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.72.sp, color = Brand.Moss,
+                    role.uppercase(), fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.72.sp, color = Brand.Moss,
                     modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(Palette.Moss50)
                         .border(1.dp, Palette.Moss200, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
                 )

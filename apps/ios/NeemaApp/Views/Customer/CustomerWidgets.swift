@@ -123,7 +123,7 @@ struct CrmSection<Content: View, Action: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(title.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(1.2).foregroundColor(c.textMid)
+                Text(title.uppercased()).font(NeemaFont.manrope(11, .bold)).tracking(1.2).foregroundColor(c.textMid)
                 Spacer()
                 action()
             }
@@ -169,9 +169,9 @@ struct InfoRow: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
-                Text(label).font(NeemaFont.manrope(8)).foregroundColor(c.muted).frame(width: 80, alignment: .leading).padding(.top, 1)
+                Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.muted).frame(width: 80, alignment: .leading).padding(.top, 1)
                 Spacer()
-                Text(value).font(NeemaFont.manrope(9)).foregroundColor(c.text).multilineTextAlignment(.trailing)
+                Text(value).font(NeemaFont.manrope(10)).foregroundColor(c.text).multilineTextAlignment(.trailing)
             }
             .padding(.vertical, 6)
             .accessibilityElement(children: .combine)
@@ -228,7 +228,7 @@ struct EditableField: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Text(label).font(NeemaFont.manrope(8)).foregroundColor(c.textMid).frame(width: 64, alignment: .leading)
+                Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.textMid).frame(width: 64, alignment: .leading)
                 if editing {
                     SmallInput(value: $draft, placeholder: placeholder, keyboard: keyboard, onDone: commit, focused: $focused)
                     Button(action: commit) { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundColor(Palette.emerald600).frame(width: 32, height: 32) }
@@ -309,7 +309,7 @@ struct TintButton: View {
     var body: some View {
         Button(action: action) {
             // Grows (and wraps) with the font scale rather than clipping the label.
-            Text(text).font(NeemaFont.manrope(9, .semibold)).foregroundColor(filled ? .white : color).lineLimit(2).multilineTextAlignment(.center)
+            Text(text).font(NeemaFont.manrope(10, .semibold)).foregroundColor(filled ? .white : color).lineLimit(2).multilineTextAlignment(.center)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .frame(maxWidth: .infinity, minHeight: height)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(filled ? (enabled ? color : color.opacity(0.55)) : color.dim(0.1)))
@@ -333,7 +333,7 @@ struct NeutralButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(text).font(NeemaFont.manrope(9, .semibold)).foregroundColor(textColor ?? c.text).lineLimit(2).multilineTextAlignment(.center)
+            Text(text).font(NeemaFont.manrope(10, .semibold)).foregroundColor(textColor ?? c.text).lineLimit(2).multilineTextAlignment(.center)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.surface))
@@ -450,7 +450,7 @@ struct PipelineStepper: View {
                 }
                 .frame(width: 24, height: 24)
                 // The label hangs under the node and may be wider than it; a long label in a crowded row steps down rather than running into its neighbour.
-                Text(CustomerWords.stageLabel(stage)).font(NeemaFont.fixed(8, state == .active ? .bold : .semibold)).foregroundColor(labelColor)
+                Text(CustomerWords.stageLabel(stage)).font(NeemaFont.fixed(10, state == .active ? .bold : .semibold)).foregroundColor(labelColor)
                     .lineLimit(1).minimumScaleFactor(0.75)
                     .frame(width: max(slot, 24))
                     .fixedSize(horizontal: true, vertical: false)

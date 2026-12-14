@@ -159,15 +159,15 @@ struct ConversationListView: View {
                     }, s: s) { vm.setChannel($0) }
                     if listUi.selectMode {
                         HStack(spacing: 0) {
-                            Text("\(listUi.selected.count) selected").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.text)
+                            Text("\(listUi.selected.count) selected").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text)
                             Spacer()
                             Button { vm.selectAllOrClear() } label: {
                                 Text(listUi.selected.count == rows.count && !rows.isEmpty ? "Clear" : "Select all")
-                                    .font(NeemaFont.manrope(9, .medium)).foregroundColor(c.isDark ? Palette.moss600 : Palette.moss700).padding(8)
+                                    .font(NeemaFont.manrope(10, .medium)).foregroundColor(c.isDark ? Palette.moss600 : Palette.moss700).padding(8)
                             }
                             .buttonStyle(.plain)
                             Button { vm.exitSelect() } label: {
-                                Text("Cancel").font(NeemaFont.manrope(9, .medium)).foregroundColor(c.muted).padding(8)
+                                Text("Cancel").font(NeemaFont.manrope(10, .medium)).foregroundColor(c.muted).padding(8)
                             }
                             .buttonStyle(.plain)
                         }
@@ -230,7 +230,7 @@ struct ConversationListView: View {
                         } else if inbox.loadError {
                             HStack(spacing: 0) {
                                 EmptyText(text: "Couldn't load — ")
-                                Button { vm.refresh() } label: { Text("Retry").font(NeemaFont.manrope(12, .medium)).foregroundColor(Palette.moss600).padding(.horizontal, 4).padding(.vertical, 2) }
+                                Button { vm.refresh() } label: { Text("Retry").font(NeemaFont.manrope(10, .medium)).foregroundColor(Palette.moss600).padding(.horizontal, 4).padding(.vertical, 2) }
                                     .accessibilityLabel("Retry loading conversations")
                             }
                             if let e = inbox.errorText {
@@ -242,7 +242,7 @@ struct ConversationListView: View {
                             // An empty list under a search says why, and how to undo it.
                             EmptyText(text: "No chats match “\(f.q.trimmingCharacters(in: .whitespaces))”")
                             Button { vm.setSearch(""); searchOpen = false } label: {
-                                Text("Clear search").font(NeemaFont.manrope(12, .medium)).foregroundColor(Palette.moss700)
+                                Text("Clear search").font(NeemaFont.manrope(10, .medium)).foregroundColor(Palette.moss700)
                                     .padding(.horizontal, 12).padding(.vertical, 6)
                                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0xEEF5E8)))
                             }
@@ -302,9 +302,9 @@ struct ConversationListView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(listUi.selected.isEmpty ? "Tap chats to select" : "\(listUi.selected.count) chat\(listUi.selected.count == 1 ? "" : "s") selected")
-                        .font(NeemaFont.manrope(9, .medium)).foregroundColor(c.isDark ? c.text : Palette.sageDeep)
+                        .font(NeemaFont.manrope(10, .medium)).foregroundColor(c.isDark ? c.text : Palette.sageDeep)
                     if !listUi.selected.isEmpty {
-                        Text(heldIds.isEmpty ? "none are human-held" : "\(heldIds.count) to hand back to Neema").font(NeemaFont.manrope(8)).foregroundColor(c.muted)
+                        Text(heldIds.isEmpty ? "none are human-held" : "\(heldIds.count) to hand back to Neema").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                     }
                 }
                 Spacer()
@@ -331,7 +331,7 @@ private struct InboxScrollOffset: PreferenceKey {
 private struct EmptyText: View {
     let text: String
     @Environment(\.neema) private var c
-    var body: some View { Text(text).font(NeemaFont.manrope(12)).foregroundColor(c.isDark ? c.muted : Palette.sage300) }
+    var body: some View { Text(text).font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.muted : Palette.sage300) }
 }
 
 private struct FilterPill: View {

@@ -280,7 +280,7 @@ fun NotificationsPanel(
             Spacer(Modifier.weight(1f))
             if (onMute != null) MuteControl(muteStatus, onMute, onUnmute, c.action, c.faint)
             if (unread > 0) Text(
-                "Mark all read", color = c.action, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+                "Mark all read", color = c.action, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onMarkAllRead)
                     .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
             )
@@ -324,11 +324,11 @@ fun NotificationsPanel(
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         Fmt.timeAgo(java.time.Instant.ofEpochMilli(n.at).toString(), now),
-                                        fontSize = 8.sp, color = c.faint, maxLines = 1, modifier = Modifier.padding(top = 2.dp),
+                                        fontSize = 10.sp, color = c.faint, maxLines = 1, modifier = Modifier.padding(top = 2.dp),
                                     )
                                 }
                                 if (n.body.isNotBlank()) Text(
-                                    n.body, fontSize = 9.sp, lineHeight = 14.sp, color = c.body,
+                                    n.body, fontSize = 10.sp, lineHeight = 14.sp, color = c.body,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
                                 )
                             }
@@ -349,10 +349,10 @@ fun NotificationsPanel(
             ) {
                 Text(
                     "${items.size} notification${if (items.size != 1) "s" else ""}",
-                    fontSize = 9.sp, color = c.faint, modifier = Modifier.weight(1f),
+                    fontSize = 10.sp, color = c.faint, modifier = Modifier.weight(1f),
                 )
                 Text(
-                    "Clear all", fontSize = 9.sp, color = c.faint, fontWeight = FontWeight.Medium,
+                    "Clear all", fontSize = 10.sp, color = c.faint, fontWeight = FontWeight.Medium,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClear)
                         .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
                 )

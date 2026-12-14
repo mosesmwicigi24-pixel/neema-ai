@@ -66,9 +66,9 @@ internal fun MessageKindCard(view: KindView, inbound: Boolean) {
         Row(verticalAlignment = Alignment.Top) {
             Text(view.icon, fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.clearAndSetSemantics { })
             Spacer(Modifier.width(8.dp))
-            Text(view.title, fontSize = 10.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = titleInk)
+            Text(view.title, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = titleInk)
         }
-        view.lines.forEach { l -> Text(l, fontSize = 10.sp, lineHeight = 16.sp, color = lineInk, modifier = Modifier.padding(start = 28.dp)) }
+        view.lines.forEach { l -> Text(l, fontSize = 10.sp, lineHeight = 14.sp, color = lineInk, modifier = Modifier.padding(start = 28.dp)) }
         view.link?.let { link ->
             Row(
                 Modifier.padding(start = 28.dp).height(32.dp).clip(RoundedCornerShape(50)).background(Color.White)
@@ -81,7 +81,7 @@ internal fun MessageKindCard(view: KindView, inbound: Boolean) {
                 Text("↗", fontSize = 10.sp, color = Color(0xFF128C4B))
             }
         }
-        view.details?.let { Text(it, fontSize = 8.sp, lineHeight = 11.sp, color = if (dark) Neema.colors.muted else Color(0xFF78716C), modifier = Modifier.padding(start = 28.dp)) }
+        view.details?.let { Text(it, fontSize = 10.sp, lineHeight = 14.sp, color = if (dark) Neema.colors.muted else Color(0xFF78716C), modifier = Modifier.padding(start = 28.dp)) }
     }
 }
 
@@ -101,11 +101,11 @@ internal fun MessageKindPill(view: KindView, at: String?) {
             spacing = 6.dp,
         ) {
             Text(view.icon, fontSize = 10.sp)
-            Text(view.title, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = look.fg)
-            view.lines.forEach { Text("· $it", fontSize = 8.sp, color = sub) }
+            Text(view.title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = look.fg)
+            view.lines.forEach { Text("· $it", fontSize = 10.sp, color = sub) }
             at?.let { Fmt.millis(it) }?.let { ms ->
                 val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
-                Text("· $clock", fontSize = 8.sp, color = sub)
+                Text("· $clock", fontSize = 10.sp, color = sub)
             }
         }
         HorizontalDivider(Modifier.weight(1f), color = rule)
@@ -120,7 +120,7 @@ internal fun badgeInk(ai: Boolean, warn: Boolean): Color =
 @Composable
 internal fun OutreachLine(badge: OutreachBadge, ai: Boolean) {
     Text(
-        badge.label + (badge.detail?.let { " · $it" } ?: ""), fontSize = 9.sp, lineHeight = 13.sp,
+        badge.label + (badge.detail?.let { " · $it" } ?: ""), fontSize = 10.sp, lineHeight = 14.sp,
         color = badgeInk(ai, badge.warn), modifier = Modifier.padding(top = 4.dp),
     )
 }
@@ -144,14 +144,14 @@ internal fun TemplateBubble(summary: TemplateSummary, badge: OutreachBadge?, ai:
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(Icons.Filled.AccountBalanceWallet, null, Modifier.padding(top = 2.dp).size(15.dp), tint = fg.copy(alpha = 0.8f))
-                    Spacer(Modifier.width(8.dp)); Text(lines[0], fontSize = 11.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.width(8.dp)); Text(lines[0], fontSize = 10.sp, lineHeight = 14.sp)
                 }
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(Icons.Filled.Inventory2, null, Modifier.padding(top = 2.dp).size(15.dp), tint = fg.copy(alpha = 0.8f))
-                    Spacer(Modifier.width(8.dp)); Text(lines[1] + ".", fontSize = 11.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.width(8.dp)); Text(lines[1] + ".", fontSize = 10.sp, lineHeight = 14.sp)
                 }
             }
-        } else summary.status?.let { Text(it, fontSize = 11.sp, lineHeight = 18.sp) }
+        } else summary.status?.let { Text(it, fontSize = 10.sp, lineHeight = 14.sp) }
         summary.receipt?.let { href ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.1f))
@@ -173,18 +173,18 @@ internal fun TemplateBubble(summary: TemplateSummary, badge: OutreachBadge?, ai:
                         .clickable(onClickLabel = if (open) "Hide saved details" else "Show saved details") { open = !open },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Saved details", fontSize = 9.sp)
+                    Text("Saved details", fontSize = 10.sp)
                     Icon(Icons.Filled.ExpandMore, null, Modifier.size(14.dp).rotate(if (open) 180f else 0f), tint = fg)
                 }
                 Spacer(Modifier.weight(1f))
                 badge?.let { b ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (b.warn) { Icon(Icons.Filled.WarningAmber, null, Modifier.size(13.dp), tint = badgeInk(ai, true)); Spacer(Modifier.width(4.dp)) }
-                        if (b.label.isNotEmpty()) Text(b.label.replaceFirstChar { it.uppercaseChar() }, fontSize = 9.sp, color = badgeInk(ai, b.warn))
+                        if (b.label.isNotEmpty()) Text(b.label.replaceFirstChar { it.uppercaseChar() }, fontSize = 10.sp, color = badgeInk(ai, b.warn))
                     }
                 }
             }
-            badge?.detail?.let { Text(it, fontSize = 9.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth()) }
+            badge?.detail?.let { Text(it, fontSize = 10.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth()) }
             if (open) Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 DetailRow("Template", summary.template)
                 DetailRow("First name", summary.name)
@@ -197,8 +197,8 @@ internal fun TemplateBubble(summary: TemplateSummary, badge: OutreachBadge?, ai:
 @Composable
 private fun DetailRow(k: String, v: String) {
     Row {
-        Text(k, fontSize = 9.sp, lineHeight = 15.sp, modifier = Modifier.width(76.dp), color = LocalContentColor.current.copy(alpha = 0.8f))
-        Text(v, fontSize = 9.sp, lineHeight = 15.sp)
+        Text(k, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.width(76.dp), color = LocalContentColor.current.copy(alpha = 0.8f))
+        Text(v, fontSize = 10.sp, lineHeight = 14.sp)
     }
 }
 
@@ -226,13 +226,13 @@ internal fun PrivateCommentReplyCard(reply: PrivateReply, onOpenThread: (String)
             Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = sub)
         }
         if (open) {
-            Text(reply.statusLabel, fontSize = 9.sp, fontWeight = FontWeight.Medium, color = sub)
-            Text(reply.text, fontSize = 10.sp, lineHeight = 16.sp, color = fg, modifier = Modifier.padding(vertical = 8.dp))
+            Text(reply.statusLabel, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = sub)
+            Text(reply.text, fontSize = 10.sp, lineHeight = 14.sp, color = fg, modifier = Modifier.padding(vertical = 8.dp))
             reply.translation?.let { tr ->
                 HorizontalDivider(color = bd)
                 Column(Modifier.padding(vertical = 8.dp)) {
-                    Text("English translation", fontSize = 9.sp, fontWeight = FontWeight.Medium, color = sub)
-                    Text(tr, fontSize = 10.sp, lineHeight = 16.sp, color = fg)
+                    Text("English translation", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = sub)
+                    Text(tr, fontSize = 10.sp, lineHeight = 14.sp, color = fg)
                 }
             }
             if (reply.status == "accepted") {

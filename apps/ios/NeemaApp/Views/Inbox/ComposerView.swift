@@ -78,7 +78,7 @@ struct ComposerView: View {
                                 Text("🤖").font(.system(size: 12))
                                 Text("Neema has a draft ready").font(NeemaFont.manrope(10, .semibold)).foregroundColor(blue.fg)
                                 Spacer()
-                                Text("Tap to review ↑").font(NeemaFont.manrope(8)).foregroundColor(ink(Palette.blue500, dark: c.isDark))
+                                Text("Tap to review ↑").font(NeemaFont.manrope(10)).foregroundColor(ink(Palette.blue500, dark: c.isDark))
                             }
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(blue.bg))
@@ -117,7 +117,7 @@ struct ComposerView: View {
                             Rectangle().fill(Amber).frame(width: 2)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text((q.msgId != nil ? "Replying to \(q.sender == "user" ? "Customer" : q.sender == "ai" ? "Neema" : "you")" : "Replying to \(Inbox.channelLabel(q.channel))").uppercased())
-                                    .font(NeemaFont.manrope(8, .semibold)).tracking(0.5).foregroundColor(Amber)
+                                    .font(NeemaFont.manrope(10, .semibold)).tracking(0.5).foregroundColor(Amber)
                                 Text(!q.text.trimmingCharacters(in: .whitespaces).isEmpty && q.text.trimmingCharacters(in: .whitespaces) != "[image]" ? q.text : q.mediaUrl != nil ? "📷 Photo" : q.mediaType.map { "[\($0)]" } ?? q.text)
                                     .font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.textMid : Palette.slate600).lineLimit(1)
                             }
@@ -143,19 +143,19 @@ struct ComposerView: View {
                             let tx = txOn ? tintOf(Palette.willow100, Palette.moss700, Palette.moss700.opacity(0.3), dark: c.isDark) : tintOf(Palette.stone100, Palette.stone500, Palette.stone200, dark: c.isDark)
                             Button { vm.toggleTx() } label: {
                                 Text("🌐 " + (txOn ? "Sending in \(state.txPreview?.lang ?? threadLang ?? "their language")" : "Translate: off"))
-                                    .font(NeemaFont.manrope(9, .semibold)).foregroundColor(tx.fg)
+                                    .font(NeemaFont.manrope(10, .semibold)).foregroundColor(tx.fg)
                                     .padding(.horizontal, 10).padding(.vertical, 4)
                                     .background(Capsule().fill(tx.bg)).overlay(Capsule().stroke(tx.border))
                             }
                             .buttonStyle(.plain)
-                            if txOn && state.txBusy { Text("translating…").font(NeemaFont.manrope(8)).foregroundColor(Palette.stone400) }
+                            if txOn && state.txBusy { Text("translating…").font(NeemaFont.manrope(10)).foregroundColor(Palette.stone400) }
                             Spacer()
                         }
                         .padding(.bottom, 8)
                     }
                     if txOn, let p = state.txPreview, state.replyText.trimmingCharacters(in: .whitespaces).count > 1 {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(("They will receive" + (p.lang.map { " — \($0)" } ?? "")).uppercased()).font(NeemaFont.manrope(8, .semibold)).tracking(0.5).foregroundColor(Palette.stone400)
+                            Text(("They will receive" + (p.lang.map { " — \($0)" } ?? "")).uppercased()).font(NeemaFont.manrope(10, .semibold)).tracking(0.5).foregroundColor(Palette.stone400)
                             Text(p.text).font(NeemaFont.manrope(10)).italic().foregroundColor(c.isDark ? c.textMid : Palette.stone600)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -287,7 +287,7 @@ private struct DraftPanel: View {
                 Text("Neema's draft").font(NeemaFont.manrope(10, .semibold)).foregroundColor(blue.fg).lineLimit(1)
                 Spacer()
                 Button { vm.toggleDraftEditing() } label: {
-                    Text(state.draftEditing ? "Preview" : "Edit").font(NeemaFont.manrope(8)).foregroundColor(soft).lineLimit(1)
+                    Text(state.draftEditing ? "Preview" : "Edit").font(NeemaFont.manrope(10)).foregroundColor(soft).lineLimit(1)
                         .padding(.horizontal, 8).padding(.vertical, 2).roundedBorder(blue.border, radius: 4)
                 }
                 .buttonStyle(.plain)
@@ -365,7 +365,7 @@ struct WindowStrip: View {
             }()
             HStack(spacing: 8) {
                 Text(icon).font(.system(size: 9))
-                Text(text).font(NeemaFont.manrope(9, .medium)).foregroundColor(t.fg).lineSpacing(2)
+                Text(text).font(NeemaFont.manrope(10, .medium)).foregroundColor(t.fg).lineSpacing(2)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
@@ -469,7 +469,7 @@ private struct LostMediaNote: View {
         HStack(spacing: 8) {
             Text("📎").font(.system(size: 9))
             Text("The app closed before \(names.count == 1 ? "this file was" : "these files were") sent — attach again: \(list)")
-                .font(NeemaFont.manrope(9, .medium)).lineSpacing(2).foregroundColor(t.fg)
+                .font(NeemaFont.manrope(10, .medium)).lineSpacing(2).foregroundColor(t.fg)
             Spacer(minLength: 0)
             Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 10)).foregroundColor(t.fg).frame(width: 32, height: 32) }
                 .accessibilityLabel("Dismiss")
@@ -524,7 +524,7 @@ private struct MediaTray: View {
                                         } else {
                                             VStack(spacing: 2) {
                                                 Image(systemName: m.mime.hasPrefix("video/") ? "film" : "doc.text").font(.system(size: 16)).foregroundColor(Palette.sage400)
-                                                Text(m.name).font(NeemaFont.fixed(8)).foregroundColor(c.isDark ? c.textMid : Palette.sageCaption).lineLimit(1)
+                                                Text(m.name).font(NeemaFont.fixed(10)).foregroundColor(c.isDark ? c.textMid : Palette.sageCaption).lineLimit(1)
                                             }
                                             .padding(2)
                                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -553,7 +553,7 @@ private struct MediaTray: View {
                             }
                             // A file that didn't go says why, under its own row; it stays for a retry.
                             if let why = m.error {
-                                Text("⚠ Not sent — \(why)").font(NeemaFont.manrope(9)).lineSpacing(2).foregroundColor(c.isDark ? Palette.red400 : Palette.red700).padding(.leading, 66)
+                                Text("⚠ Not sent — \(why)").font(NeemaFont.manrope(10)).lineSpacing(2).foregroundColor(c.isDark ? Palette.red400 : Palette.red700).padding(.leading, 66)
                             }
                         }
                     }
@@ -593,7 +593,7 @@ private struct MediaTray: View {
                 }
                 .disabled(state.uploading)
                 Spacer()
-                Text("Images up to 5 MB each").font(NeemaFont.manrope(8)).foregroundColor(Palette.sage400).multilineTextAlignment(.trailing)
+                Text("Images up to 5 MB each").font(NeemaFont.manrope(10)).foregroundColor(Palette.sage400).multilineTextAlignment(.trailing)
             }
         }
         .padding(10)

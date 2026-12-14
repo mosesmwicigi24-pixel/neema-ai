@@ -390,7 +390,7 @@ private fun OfflineDot(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(Palette.Amber600))
-        Text("  Reconnecting…", fontSize = 8.sp.scaledAtMost(1.3f), color = Palette.Amber800, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text("  Reconnecting…", fontSize = 10.sp.scaledAtMost(1.3f), color = Palette.Amber800, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

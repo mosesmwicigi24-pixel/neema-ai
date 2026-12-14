@@ -338,7 +338,7 @@ private fun StageColumn(
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Column(horizontalAlignment = Alignment.End) {
                 Text(stageLeads.size.toString(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = stage.textC(), style = Tabular)
-                if (stageValue > 0) Text(money(stageValue), fontSize = 8.sp, color = stage.textC().copy(alpha = 0.7f), style = Tabular, maxLines = 1)
+                if (stageValue > 0) Text(money(stageValue), fontSize = 10.sp, color = stage.textC().copy(alpha = 0.7f), style = Tabular, maxLines = 1)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -381,10 +381,10 @@ private fun LeadCard(
                 } else {
                     Text("Unknown", fontSize = 10.sp, fontStyle = FontStyle.Italic, color = if (c.isDark) c.muted else Palette.Stone400)
                 }
-                Text(Fmt.formatPhone(lead.handle), fontSize = 8.sp, fontFamily = NeemaMono, color = c.textDim,
+                Text(Fmt.formatPhone(lead.handle), fontSize = 10.sp, fontFamily = NeemaMono, color = c.textDim,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text("${lead.leadScore}/100", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = c.textDim, style = Tabular, maxLines = 1)
+            Text("${lead.leadScore}/100", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = c.textDim, style = Tabular, maxLines = 1)
         }
         Spacer(Modifier.height(8.dp))
 
@@ -405,21 +405,21 @@ private fun LeadCard(
             }
             val spent = lead.totalSpent
             if (spent != null && spent > 0) {
-                Text(money(spent), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = c.gold2, style = Tabular, maxLines = 1)
+                Text(money(spent), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2, style = Tabular, maxLines = 1)
             }
         }
 
         if (lead.tags.isNotEmpty()) {
             FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 lead.tags.take(3).forEach { tag ->
-                    Text(tag, fontSize = 8.sp, color = c.gold2,
+                    Text(tag, fontSize = 10.sp, color = c.gold2,
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.bg3).padding(horizontal = 4.dp, vertical = 2.dp))
                 }
             }
         }
 
         if (!lead.lastSeenAt.isNullOrBlank()) {
-            Text(liveAgo(lead.lastSeenAt), fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 6.dp))
+            Text(liveAgo(lead.lastSeenAt), fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 6.dp))
         }
 
         // Stage moves. Hover-only on the web; always shown on a touch screen.
@@ -453,7 +453,7 @@ private fun MoveButton(label: String, bg: Color, fg: Color, modifier: Modifier, 
             .border(1.dp, Neema.colors.border, shape)
             .pressedOn(press).wrapContentHeight(Alignment.CenterVertically)
             .padding(horizontal = 4.dp, vertical = 6.dp),
-        fontSize = 9.sp, lineHeight = 13.sp, color = fg.copy(alpha = if (enabled) 1f else 0.45f), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        fontSize = 10.sp, lineHeight = 13.sp, color = fg.copy(alpha = if (enabled) 1f else 0.45f), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -505,7 +505,7 @@ internal fun LeadDetail(
                 Text(lead.name?.takeIf { it.isNotBlank() } ?: "Unknown customer", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text)
                 Text(Fmt.formatPhone(lead.handle).unbroken(), fontSize = 10.sp, fontFamily = NeemaMono, color = c.textDim)
                 val extra = listOfNotNull(lead.email?.takeIf { it.isNotBlank() }, lead.location?.takeIf { it.isNotBlank() })
-                if (extra.isNotEmpty()) Text(extra.joinToString(" · "), fontSize = 9.sp, color = c.muted)
+                if (extra.isNotEmpty()) Text(extra.joinToString(" · "), fontSize = 10.sp, color = c.muted)
                 TextButton(
                     onClick = onOpenChat, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = c.gold2),
@@ -575,7 +575,7 @@ internal fun LeadDetail(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { (label, value) ->
                         Column(Modifier.weight(1f)) {
-                            Text(label, fontSize = 8.sp, color = c.textDim)
+                            Text(label, fontSize = 10.sp, color = c.textDim)
                             Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text, style = Tabular)
                         }
                     }
@@ -588,7 +588,7 @@ internal fun LeadDetail(
                 if (rhythm?.overdue == true) "overdue" else null,
             )
             if (facts.isNotEmpty()) {
-                Text(facts.joinToString(" · "), fontSize = 9.sp, color = c.textMid)
+                Text(facts.joinToString(" · "), fontSize = 10.sp, color = c.textMid)
             }
         }
         Spacer(Modifier.height(12.dp))

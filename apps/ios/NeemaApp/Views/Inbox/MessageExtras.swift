@@ -54,7 +54,7 @@ struct MessageKindCard: View {
                 .padding(.leading, 28)
             }
             if let d = view.details {
-                Text(d).font(NeemaFont.manrope(8)).foregroundColor(c.isDark ? c.muted : Color(hex: 0x78716C)).padding(.leading, 28)
+                Text(d).font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.muted : Color(hex: 0x78716C)).padding(.leading, 28)
             }
         }
         .frame(minWidth: 180, maxWidth: 320, alignment: .leading)
@@ -76,12 +76,12 @@ struct MessageKindPill: View {
             Rectangle().fill(rule).frame(height: 1)
             FlowLayout(spacing: 6, lineSpacing: 2) {
                 Text(view.icon).font(.system(size: 10)).accessibilityHidden(true)
-                Text(view.title).font(NeemaFont.manrope(9, .semibold)).foregroundColor(look.fg)
+                Text(view.title).font(NeemaFont.manrope(10, .semibold)).foregroundColor(look.fg)
                 ForEach(Array(view.lines.enumerated()), id: \.offset) { _, l in
-                    Text("· \(l)").font(NeemaFont.manrope(8)).foregroundColor(sub)
+                    Text("· \(l)").font(NeemaFont.manrope(10)).foregroundColor(sub)
                 }
                 if let ms = Fmt.millis(at) {
-                    Text("· \(Self.clock.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)))").font(NeemaFont.manrope(8)).foregroundColor(sub)
+                    Text("· \(Self.clock.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)))").font(NeemaFont.manrope(10)).foregroundColor(sub)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 4)
@@ -110,7 +110,7 @@ struct OutreachLine: View {
     let ai: Bool
     var body: some View {
         Text(badge.label + (badge.detail.map { " · \($0)" } ?? ""))
-            .font(NeemaFont.manrope(9)).foregroundColor(badgeInk(ai: ai, warn: badge.warn)).padding(.top, 4)
+            .font(NeemaFont.manrope(10)).foregroundColor(badgeInk(ai: ai, warn: badge.warn)).padding(.top, 4)
     }
 }
 
@@ -136,15 +136,15 @@ struct TemplateBubble: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "wallet.pass").font(.system(size: 11)).opacity(0.8).frame(width: 15)
-                        Text(lines[0]).font(NeemaFont.manrope(11))
+                        Text(lines[0]).font(NeemaFont.manrope(10))
                     }
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "shippingbox").font(.system(size: 11)).opacity(0.8).frame(width: 15)
-                        Text(lines[1] + ".").font(NeemaFont.manrope(11))
+                        Text(lines[1] + ".").font(NeemaFont.manrope(10))
                     }
                 }
             } else if let st = summary.status {
-                Text(st).font(NeemaFont.manrope(11)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                Text(st).font(NeemaFont.manrope(10)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
             if let r = summary.receipt, let u = URL(string: r) {
                 Button { openURL(u) } label: {
@@ -164,7 +164,7 @@ struct TemplateBubble: View {
             HStack(alignment: .center, spacing: 8) {
                 Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
                     HStack(spacing: 2) {
-                        Text("Saved details").font(NeemaFont.manrope(9))
+                        Text("Saved details").font(NeemaFont.manrope(10))
                         Image(systemName: "chevron.down").font(.system(size: 8)).rotationEffect(.degrees(open ? 180 : 0))
                     }
                     .foregroundColor(fg).frame(minHeight: 32)
@@ -174,12 +174,12 @@ struct TemplateBubble: View {
                 if let b = badge {
                     HStack(spacing: 4) {
                         if b.warn { Image(systemName: "exclamationmark.triangle").font(.system(size: 9)) }
-                        if !b.label.isEmpty { Text(String(b.label.prefix(1)).uppercased() + String(b.label.dropFirst())).font(NeemaFont.manrope(9)) }
+                        if !b.label.isEmpty { Text(String(b.label.prefix(1)).uppercased() + String(b.label.dropFirst())).font(NeemaFont.manrope(10)) }
                     }
                     .foregroundColor(badgeInk(ai: ai, warn: b.warn))
                 }
             }
-            if let d = badge?.detail { Text(d).font(NeemaFont.manrope(9)).frame(maxWidth: .infinity, alignment: .trailing) }
+            if let d = badge?.detail { Text(d).font(NeemaFont.manrope(10)).frame(maxWidth: .infinity, alignment: .trailing) }
             if open {
                 VStack(alignment: .leading, spacing: 4) {
                     detail("Template", summary.template)
@@ -194,8 +194,8 @@ struct TemplateBubble: View {
 
     private func detail(_ k: String, _ v: String) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            Text(k).font(NeemaFont.manrope(9)).opacity(0.8).frame(width: 76, alignment: .leading)
-            Text(v).font(NeemaFont.manrope(9))
+            Text(k).font(NeemaFont.manrope(10)).opacity(0.8).frame(width: 76, alignment: .leading)
+            Text(v).font(NeemaFont.manrope(10))
         }
     }
 }
@@ -225,13 +225,13 @@ struct PrivateCommentReplyCard: View {
             }
             .buttonStyle(.plain)
             if open {
-                Text(reply.statusLabel).font(NeemaFont.manrope(9, .medium)).foregroundColor(sub)
+                Text(reply.statusLabel).font(NeemaFont.manrope(10, .medium)).foregroundColor(sub)
                 Text(reply.text).font(NeemaFont.manrope(10)).lineSpacing(3).foregroundColor(fg).padding(.vertical, 8)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if let tr = reply.translation {
                     Rectangle().fill(bd).frame(height: 1)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("English translation").font(NeemaFont.manrope(9, .medium)).foregroundColor(sub)
+                        Text("English translation").font(NeemaFont.manrope(10, .medium)).foregroundColor(sub)
                         Text(tr).font(NeemaFont.manrope(10)).foregroundColor(fg).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 8)

@@ -244,7 +244,7 @@ struct StockBadge: View {
         let fg = item.inStock ? (dark ? Palette.emerald400 : Palette.emerald600) : (dark ? Palette.red400 : Palette.red500)
         let bg = dark ? fg.opacity(0.12) : (item.inStock ? Palette.emerald50 : Palette.red50)
         let line = dark ? fg.opacity(0.35) : (item.inStock ? Palette.emerald200 : Palette.red200)
-        Text(CatalogRules.stockText(item)).font(NeemaFont.manrope(8, .semibold)).foregroundColor(fg).lineLimit(1)
+        Text(CatalogRules.stockText(item)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(fg).lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(bg))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(line))
@@ -255,7 +255,7 @@ struct AliasChip: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text).font(NeemaFont.manrope(8)).foregroundColor(c.textDim).lineLimit(1)
+        Text(text).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(c.bg))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(c.bg3))
@@ -297,7 +297,7 @@ struct ProductCard: View {
                     Text(CatalogRules.unbroken(CatalogRules.priceText(item))).font(NeemaFont.manrope(12, .bold))
                         .foregroundColor(c.isDark ? c.gold2 : Palette.moss800).monospacedDigit().padding(.top, hasDescription ? 8 : 4)
                     if !item.variants.isEmpty {
-                        Text("\(item.variants.count) variants").font(NeemaFont.manrope(8)).foregroundColor(c.textDim).padding(.top, 2)
+                        Text("\(item.variants.count) variants").font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 2)
                     }
                     if !item.aliases.isEmpty {
                         FlowLayout(spacing: 4, lineSpacing: 4) {
@@ -306,9 +306,9 @@ struct ProductCard: View {
                         .padding(.top, 8)
                     }
                     HStack(spacing: 4) {
-                        Text(item.sku).font(NeemaFont.mono(8)).foregroundColor(c.muted).lineLimit(1)
+                        Text(item.sku).font(NeemaFont.mono(10)).foregroundColor(c.muted).lineLimit(1)
                         Spacer(minLength: 0)
-                        if let id = item.hubProductId { Text("#\(id)").font(NeemaFont.mono(8)).foregroundColor(c.muted) }
+                        if let id = item.hubProductId { Text("#\(id)").font(NeemaFont.mono(10)).foregroundColor(c.muted) }
                     }
                     .padding(.top, 8)
                 }

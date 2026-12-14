@@ -68,19 +68,19 @@ internal fun ProductDetail(item: CatalogItem) {
 
         if (item.variants.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            Text("${item.variants.size} VARIANTS", fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = c.muted)
+            Text("${item.variants.size} VARIANTS", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = c.muted)
             Spacer(Modifier.height(6.dp))
             item.variants.forEach { v ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(v.label ?: v.name ?: v.sku ?: "—", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = c.text)
                         val attrs = v.attributes.entries.joinToString(" · ") { "${it.key}: ${it.value}" }
-                        if (attrs.isNotEmpty()) Text(attrs, fontSize = 9.sp, color = c.muted)
-                        if (!v.sku.isNullOrBlank()) Text(v.sku, fontSize = 8.sp, fontFamily = NeemaMono, color = faint())
+                        if (attrs.isNotEmpty()) Text(attrs, fontSize = 10.sp, color = c.muted)
+                        if (!v.sku.isNullOrBlank()) Text(v.sku, fontSize = 10.sp, fontFamily = NeemaMono, color = faint())
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(v.priceKes?.let { Fmt.currency(it) } ?: "—", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                        v.priceUsd?.let { Text(usd(it), fontSize = 9.sp, color = c.textDim) }
+                        v.priceUsd?.let { Text(usd(it), fontSize = 10.sp, color = c.textDim) }
                     }
                 }
                 HorizontalDivider(color = c.bg3)
@@ -89,7 +89,7 @@ internal fun ProductDetail(item: CatalogItem) {
 
         if (item.aliases.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            Text("ALIASES", fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = c.muted)
+            Text("ALIASES", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = c.muted)
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item.aliases.forEach { AliasChip(it) }
@@ -98,11 +98,11 @@ internal fun ProductDetail(item: CatalogItem) {
 
         Spacer(Modifier.height(16.dp))
         Row {
-            Text(item.sku, fontSize = 9.sp, fontFamily = NeemaMono, color = faint(), modifier = Modifier.weight(1f))
-            item.hubProductId?.let { Text("#$it", fontSize = 9.sp, fontFamily = NeemaMono, color = faint()) }
+            Text(item.sku, fontSize = 10.sp, fontFamily = NeemaMono, color = faint(), modifier = Modifier.weight(1f))
+            item.hubProductId?.let { Text("#$it", fontSize = 10.sp, fontFamily = NeemaMono, color = faint()) }
         }
-        item.productType?.let { Text("Type: $it", fontSize = 9.sp, color = c.muted) }
-        if (item.updatedAt != null) Text("Updated ${Fmt.timeAgo(item.updatedAt)}", fontSize = 9.sp, color = c.muted)
+        item.productType?.let { Text("Type: $it", fontSize = 10.sp, color = c.muted) }
+        if (item.updatedAt != null) Text("Updated ${Fmt.timeAgo(item.updatedAt)}", fontSize = 10.sp, color = c.muted)
 
         if (item.isHub) {
             Spacer(Modifier.height(16.dp))

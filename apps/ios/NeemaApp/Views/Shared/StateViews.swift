@@ -142,7 +142,7 @@ struct SectionLabel: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(1).foregroundColor(c.textDim)
+        Text(text.uppercased()).font(NeemaFont.manrope(10, .bold)).tracking(1).foregroundColor(c.textDim)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
     }
 }
@@ -154,7 +154,7 @@ struct MetaCell: View {
     @Environment(\.neema) private var c
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased()).font(NeemaFont.manrope(8, .bold)).tracking(0.8).foregroundColor(c.textDim)
+            Text(label.uppercased()).font(NeemaFont.manrope(10, .bold)).tracking(0.8).foregroundColor(c.textDim)
             Text(value).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

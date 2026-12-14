@@ -167,7 +167,7 @@ fun DealsScreen(dash: DashboardViewModel) {
                     QueueSlice(first = true, last = rows.isEmpty()) {
                         Text(
                             "PLANNED ACTIONS — NEEMA'S NEXT MOVES",
-                            fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.275.sp, color = c.muted,
+                            fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.275.sp, color = c.muted,
                         )
                         Spacer(Modifier.height(8.dp))
                         when {
@@ -330,7 +330,7 @@ private fun ActionRow(
         if (!a.draft.isNullOrBlank()) {
             Text(
                 "“${a.draft}”",
-                fontSize = 9.sp, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                fontSize = 10.sp, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
                     .background(c.bg2).border(1.dp, if (c.isDark) c.hairline else Palette.Stone100, RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -352,7 +352,7 @@ private fun ActionRow(
                 CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = slate())
                 Text(
                     if (checking) "No answer yet — checking whether it went…" else "Working…",
-                    fontSize = 9.sp, color = slate(), modifier = Modifier.padding(start = 6.dp),
+                    fontSize = 10.sp, color = slate(), modifier = Modifier.padding(start = 6.dp),
                 )
             }
         }
@@ -416,7 +416,7 @@ private fun StageColumn(stage: Stage, col: List<Deal>, modifier: Modifier, card:
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             col.forEach { d -> key(d.id) { card(d) } }
             if (col.isEmpty()) {
-                Text("—", fontSize = 9.sp, color = if (c.isDark) c.border else Palette.Stone300, textAlign = TextAlign.Center,
+                Text("—", fontSize = 10.sp, color = if (c.isDark) c.border else Palette.Stone300, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
             }
         }
@@ -432,7 +432,7 @@ private fun StageHeader(stage: Stage, count: Int) {
         Spacer(Modifier.width(8.dp))
         Text(stage.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         Spacer(Modifier.width(8.dp))
-        Text(count.toString(), fontSize = 8.sp, color = c.muted)
+        Text(count.toString(), fontSize = 10.sp, color = c.muted)
     }
 }
 
@@ -465,29 +465,29 @@ private fun DealCard(
                 modifier = Modifier.weight(1f).clickable(enabled = canOpen, onClick = onOpen),
             )
             Spacer(Modifier.width(8.dp))
-            Text(liveAgo(d.updatedAt), fontSize = 8.sp, color = if (c.isDark) c.muted else Palette.Sage300)
+            Text(liveAgo(d.updatedAt), fontSize = 10.sp, color = if (c.isDark) c.muted else Palette.Sage300)
         }
         if (!d.title.isNullOrBlank()) {
-            Text(d.title, fontSize = 9.sp, color = if (c.isDark) c.textMid else Palette.Slate600,
+            Text(d.title, fontSize = 10.sp, color = if (c.isDark) c.textMid else Palette.Slate600,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
         if (!d.blocking.isNullOrBlank()) {
-            Text("⛔ ${d.blocking}", fontSize = 8.sp, color = if (c.isDark) Palette.Amber500 else Palette.Amber700,
+            Text("⛔ ${d.blocking}", fontSize = 10.sp, color = if (c.isDark) Palette.Amber500 else Palette.Amber700,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         }
         d.nextAction?.dueAt?.takeIf { it.isNotBlank() }?.let { due ->
             Text(
                 "→ ${if (d.nextAction.owner == "ai") "Neema" else "You"} · ${fmtDue(due)}",
-                fontSize = 8.sp, color = if (c.isDark) c.green else Palette.Moss600, modifier = Modifier.padding(top = 4.dp),
+                fontSize = 10.sp, color = if (c.isDark) c.green else Palette.Moss600, modifier = Modifier.padding(top = 4.dp),
             )
         }
         if (isEditing) {
             OutlinedTextField(
                 value = guidanceDraft, onValueChange = onGuidanceDraft,
-                placeholder = { Text("e.g. \"No discount on this one\"", fontSize = 9.sp) },
+                placeholder = { Text("e.g. \"No discount on this one\"", fontSize = 10.sp) },
                 textStyle = LocalTextStyle.current.copy(fontSize = 10.sp),
                 minLines = 2, maxLines = 5,
-                supportingText = { Text("${guidanceDraft.length}/400", fontSize = 8.sp) },
+                supportingText = { Text("${guidanceDraft.length}/400", fontSize = 10.sp) },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             if (guidanceError != null) InlineError(guidanceError, Modifier.padding(top = 4.dp))
@@ -499,7 +499,7 @@ private fun DealCard(
         } else {
             // The web shows the guidance as a hover title; on a phone it is printed.
             if (!d.guidance.isNullOrBlank()) {
-                Text("📌 ${d.guidance}", fontSize = 8.sp, fontStyle = FontStyle.Italic, color = c.textMid,
+                Text("📌 ${d.guidance}", fontSize = 10.sp, fontStyle = FontStyle.Italic, color = c.textMid,
                     maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             }
             // A flow, not a row: a narrow column wraps Lost instead of crushing it.

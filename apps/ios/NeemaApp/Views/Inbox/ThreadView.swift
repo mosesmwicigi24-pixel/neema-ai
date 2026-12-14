@@ -211,7 +211,7 @@ struct ThreadMessagesView: View {
                 ProgressView().tint(c.gold).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if error && messages.isEmpty {
                 VStack(spacing: 8) {
-                    Text("Couldn't load this conversation.").font(NeemaFont.manrope(12)).foregroundColor(Palette.amber700)
+                    Text("Couldn't load this conversation.").font(NeemaFont.manrope(10)).foregroundColor(Palette.amber700)
                     if let e = errorText, e != "Couldn't load this conversation." {
                         Text(e).font(NeemaFont.manrope(10)).foregroundColor(c.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
                     }
@@ -222,7 +222,7 @@ struct ThreadMessagesView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if messages.isEmpty {
-                Text("No messages yet").font(NeemaFont.manrope(12)).foregroundColor(Palette.sagePale).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("No messages yet").font(NeemaFont.manrope(10)).foregroundColor(Palette.sagePale).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 // As WhatsApp (owner, 2026-11-20): oldest at the top, newest at the bottom,
                 // and a SHORT thread starts right under the header. The list is flipped,
@@ -243,12 +243,12 @@ struct ThreadMessagesView: View {
                                     ProgressView().tint(Palette.sagePale).scaleEffect(0.8)
                                 } else if olderError {
                                     Button(action: cb.onLoadOlder) {
-                                        Text("Couldn't load older messages — tap to retry").font(NeemaFont.manrope(9, .medium)).foregroundColor(Palette.amber700)
+                                        Text("Couldn't load older messages — tap to retry").font(NeemaFont.manrope(10, .medium)).foregroundColor(Palette.amber700)
                                             .padding(.horizontal, 10).padding(.vertical, 4)
                                     }
                                     .accessibilityLabel("Retry loading older messages")
                                 } else {
-                                    Text("↑ scroll for older messages").font(NeemaFont.manrope(8)).foregroundColor(Palette.stone400)
+                                    Text("↑ scroll for older messages").font(NeemaFont.manrope(10)).foregroundColor(Palette.stone400)
                                 }
                             }
                             .frame(maxWidth: .infinity).padding(4)
@@ -298,15 +298,15 @@ private struct ThreadRowView: View {
                     Rectangle().fill(rule).frame(height: 1)
                     HStack(spacing: 6) {
                         Circle().fill(Palette.amber400).frame(width: 6, height: 6)
-                        (Text("Escalated to agent") + (msg.createdAt != nil ? Text(" · \(Fmt.timeAgo(msg.createdAt))").font(NeemaFont.manrope(8)).foregroundColor(ink(Palette.amber600, dark: c.isDark)) : Text("")))
-                            .font(NeemaFont.manrope(8, .semibold)).foregroundColor(t.fg).multilineTextAlignment(.center)
+                        (Text("Escalated to agent") + (msg.createdAt != nil ? Text(" · \(Fmt.timeAgo(msg.createdAt))").font(NeemaFont.manrope(10)).foregroundColor(ink(Palette.amber600, dark: c.isDark)) : Text("")))
+                            .font(NeemaFont.manrope(10, .semibold)).foregroundColor(t.fg).multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(t.bg)).overlay(Capsule().stroke(t.border))
                     .padding(.horizontal, 8)
                     Rectangle().fill(rule).frame(height: 1)
                 }
-                Text(reason).font(NeemaFont.manrope(8)).foregroundColor(ink(Palette.amber600, dark: c.isDark)).multilineTextAlignment(.center).lineSpacing(2)
+                Text(reason).font(NeemaFont.manrope(10)).foregroundColor(ink(Palette.amber600, dark: c.isDark)).multilineTextAlignment(.center).lineSpacing(2)
                     .frame(maxWidth: 360)
             }
             .padding(.vertical, 4)
@@ -327,12 +327,12 @@ private struct ThreadRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text("📝").font(.system(size: 10))
-                    Text("INTERNAL NOTE").font(NeemaFont.manrope(8, .semibold)).tracking(0.5).foregroundColor(ink(Palette.amber600, dark: c.isDark))
+                    Text("INTERNAL NOTE").font(NeemaFont.manrope(10, .semibold)).tracking(0.5).foregroundColor(ink(Palette.amber600, dark: c.isDark))
                 }
                 Text(msg.body).font(NeemaFont.manrope(10)).lineSpacing(3).foregroundColor(t.fg).textSelection(.enabled)
                 HStack(spacing: 4) {
                     if msg.sendState == "sending" { Image(systemName: "clock").font(.system(size: 8)).foregroundColor(Palette.amber400) }
-                    Text(msg.sendState == "sending" ? "Saving…" : (msg.createdAt.map { Fmt.timeAgo($0) } ?? "")).font(NeemaFont.manrope(8)).foregroundColor(Palette.amber400)
+                    Text(msg.sendState == "sending" ? "Saving…" : (msg.createdAt.map { Fmt.timeAgo($0) } ?? "")).font(NeemaFont.manrope(10)).foregroundColor(Palette.amber400)
                 }
                 if msg.sendState == "failed" { FailedLine(msg: msg, color: Palette.red700, cb: cb) }
             }
@@ -364,7 +364,7 @@ private struct DividerPill: View {
         let rule = c.isDark ? c.border : line
         HStack(spacing: 0) {
             Rectangle().fill(rule).frame(height: 1)
-            Text(text).font(NeemaFont.manrope(8, .semibold)).foregroundColor(t.fg).lineLimit(3).multilineTextAlignment(.center)
+            Text(text).font(NeemaFont.manrope(10, .semibold)).foregroundColor(t.fg).lineLimit(3).multilineTextAlignment(.center)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .frame(maxWidth: 280)
                 .background(Capsule().fill(t.bg))
@@ -408,7 +408,7 @@ private struct MessageBubble: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if !inbound {
                             Text((msg.sender == "ai" ? "Neema" : (msg.agentName ?? "Agent")).uppercased())
-                                .font(NeemaFont.manrope(8, .medium)).tracking(0.5).foregroundColor(fg.opacity(0.7))
+                                .font(NeemaFont.manrope(10, .medium)).tracking(0.5).foregroundColor(fg.opacity(0.7))
                                 .padding(.bottom, 4).padding(.leading, isMedia ? 4 : 0)
                         }
                         if let q = msg.replyTo { QuoteStrip(q: q, inbound: inbound, fg: fg) }
@@ -422,10 +422,10 @@ private struct MessageBubble: View {
                             let line: Color = inbound ? (c.isDark ? c.border : Palette.stone200) : msg.sender == "ai" ? Color.white.opacity(0.25) : Palette.bubbleInk.opacity(0.25)
                             DashedRule(color: line).padding(.top, 6)
                             HStack(alignment: .top, spacing: 0) {
-                                Text("🌐 ").font(NeemaFont.manrope(9))
-                                Text(tr).font(NeemaFont.manrope(9)).italic().lineSpacing(3).foregroundColor(tc)
+                                Text("🌐 ").font(NeemaFont.manrope(10))
+                                Text(tr).font(NeemaFont.manrope(10)).italic().lineSpacing(3).foregroundColor(tc)
                                 if let from = msg.translatedFrom {
-                                    Text(" \(from.uppercased())").font(NeemaFont.manrope(8)).tracking(0.5).foregroundColor(tc.opacity(0.6))
+                                    Text(" \(from.uppercased())").font(NeemaFont.manrope(10)).tracking(0.5).foregroundColor(tc.opacity(0.6))
                                 }
                             }
                             .padding(.top, 4)
@@ -438,12 +438,12 @@ private struct MessageBubble: View {
                                 Image(systemName: "clock").font(.system(size: 8)).foregroundColor(fg.opacity(0.6)).accessibilityLabel("Sending")
                             }
                             Text(msg.sendState == "sending" ? "Sending…" : msg.sendState == "failed" ? "Not sent" : (msg.createdAt.map { Fmt.timeAgo($0) } ?? ""))
-                                .font(NeemaFont.manrope(8, msg.sendState == "failed" ? .semibold : .regular))
+                                .font(NeemaFont.manrope(10, msg.sendState == "failed" ? .semibold : .regular))
                                 .foregroundColor(msg.sendState == "failed" ? (msg.sender == "ai" ? Palette.red300 : Palette.red800) : inbound ? (c.isDark ? c.muted : Palette.sage300) : fg.opacity(0.6))
                             // Reply to this message — a threaded quote (native on WhatsApp).
                             if inbound && !msg.body.trimmingCharacters(in: .whitespaces).isEmpty {
                                 Button { cb.onReply(msg) } label: {
-                                    Text("↩ Reply").font(NeemaFont.manrope(8, .medium)).foregroundColor(c.isDark ? c.textMid : Palette.sage300)
+                                    Text("↩ Reply").font(NeemaFont.manrope(10, .medium)).foregroundColor(c.isDark ? c.textMid : Palette.sage300)
                                 }
                                 .accessibilityLabel("Reply to this message")
                             }
@@ -507,7 +507,7 @@ private struct FailedLine: View {
     var body: some View {
         HStack(spacing: 8) {
             if end { Spacer(minLength: 0) }
-            Text(msg.sendError ?? "Not sent").font(NeemaFont.manrope(9)).lineSpacing(2).foregroundColor(color).multilineTextAlignment(end ? .trailing : .leading)
+            Text(msg.sendError ?? "Not sent").font(NeemaFont.manrope(10)).lineSpacing(2).foregroundColor(color).multilineTextAlignment(end ? .trailing : .leading)
             Button { cb.onRetrySend(msg.id) } label: { Text("Retry").font(NeemaFont.manrope(10, .semibold)).foregroundColor(Palette.moss600).padding(.horizontal, 6).padding(.vertical, 4) }
                 .accessibilityLabel("Send it again")
             Button { cb.onEditFailed(msg.id) } label: { Text("Edit").font(NeemaFont.manrope(10, .medium)).foregroundColor(c.muted).padding(.horizontal, 6).padding(.vertical, 4) }
@@ -533,8 +533,8 @@ private struct QuoteStrip: View {
         HStack(spacing: 0) {
             Rectangle().fill(inbound ? Palette.moss600 : Color.white.opacity(0.55)).frame(width: 2, height: 40)
             VStack(alignment: .leading, spacing: 1) {
-                Text(q.sender == "user" ? "CUSTOMER" : q.sender == "ai" ? "NEEMA" : "YOU").font(NeemaFont.manrope(8, .semibold)).tracking(0.5).foregroundColor(fg.opacity(0.7))
-                Text(text).font(NeemaFont.manrope(9)).lineLimit(2).foregroundColor(fg.opacity(0.8))
+                Text(q.sender == "user" ? "CUSTOMER" : q.sender == "ai" ? "NEEMA" : "YOU").font(NeemaFont.manrope(10, .semibold)).tracking(0.5).foregroundColor(fg.opacity(0.7))
+                Text(text).font(NeemaFont.manrope(10)).lineLimit(2).foregroundColor(fg.opacity(0.8))
             }
             .padding(.horizontal, 6).padding(.vertical, 2)
             if let i = img, let u = URL(string: i) {

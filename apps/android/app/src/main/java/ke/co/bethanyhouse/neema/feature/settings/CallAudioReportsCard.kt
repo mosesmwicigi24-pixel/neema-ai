@@ -155,7 +155,7 @@ internal fun CallAudioReportsCard(dash: DashboardViewModel) {
                         }
                         if (expanded) SelectionContainer {
                             Text(
-                                callAudioReportText(r), fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = c.textDim, lineHeight = 13.sp,
+                                callAudioReportText(r), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = c.textDim, lineHeight = 13.sp,
                                 modifier = Modifier.padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.bg)
                                     .border(1.dp, c.hairline, RoundedCornerShape(8.dp)).heightIn(max = 320.dp)
                                     .verticalScroll(rememberScrollState()).padding(12.dp),

@@ -47,7 +47,7 @@ struct RevealToggle: View {
         let col = inbound ? inboundTint(c) : Color.white.opacity(0.8)
         Button(action: action) {
             HStack(spacing: 2) {
-                Text(open ? hideLabel : showLabel).font(NeemaFont.manrope(8, .medium)).foregroundColor(col)
+                Text(open ? hideLabel : showLabel).font(NeemaFont.manrope(10, .medium)).foregroundColor(col)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundColor(col).rotationEffect(.degrees(open ? 180 : 0))
             }
             .padding(.horizontal, 8).padding(.vertical, 3)
@@ -79,7 +79,7 @@ struct MediaFallback: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(kind == "video" ? "🎬" : "📷") \(label) sent").font(NeemaFont.manrope(10, .medium))
             Text(state == "gone" ? "Meta no longer has this file — ask the customer to resend." : why.map { "Couldn't fetch it — \($0)" } ?? "Preview link expired.")
-                .font(NeemaFont.manrope(9)).foregroundColor(light ? Color.black.opacity(0.5) : Color.white.opacity(0.7))
+                .font(NeemaFont.manrope(10)).foregroundColor(light ? Color.black.opacity(0.5) : Color.white.opacity(0.7))
             if let id = messageId, state != "gone" {
                 Button {
                     state = "loading"; why = nil
@@ -92,7 +92,7 @@ struct MediaFallback: View {
                     }
                 } label: {
                     Text(state == "loading" ? "Fetching…" : why != nil ? "Try again" : "Recover from Meta")
-                        .font(NeemaFont.manrope(8, .medium)).foregroundColor(inbound ? ink(Palette.moss700, dark: c.isDark) : .white)
+                        .font(NeemaFont.manrope(10, .medium)).foregroundColor(inbound ? ink(Palette.moss700, dark: c.isDark) : .white)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Capsule().fill(inbound ? inboundTintBg(c) : Color.white.opacity(0.2)))
                         .opacity(state == "loading" ? 0.6 : 1)
@@ -142,7 +142,7 @@ struct ImageBubble: View {
             if let a = analysis, !a.trimmingCharacters(in: .whitespaces).isEmpty {
                 RevealToggle(open: open, showLabel: "Show image analysis", hideLabel: "Hide image analysis", inbound: inbound) { open.toggle() }
                 if open {
-                    Text(a).font(NeemaFont.manrope(9)).italic(inbound).lineSpacing(3)
+                    Text(a).font(NeemaFont.manrope(10)).italic(inbound).lineSpacing(3)
                         .foregroundColor(inbound ? revealInk(c) : Color.white.opacity(0.8)).padding(.horizontal, 4)
                 }
             }
@@ -307,19 +307,19 @@ struct AudioBubble: View {
                     .tint(fg)
                     .frame(height: 24)
                 Text(Fmt.duration(Int((clip.playing || clip.position > 0) ? clip.position : clip.duration)))
-                    .font(NeemaFont.manrope(8)).foregroundColor(fg.opacity(0.8)).padding(.leading, 6)
+                    .font(NeemaFont.manrope(10)).foregroundColor(fg.opacity(0.8)).padding(.leading, 6)
             }
             .frame(minWidth: 220)
-            if clip.failed { Text("Couldn't play this audio.").font(NeemaFont.manrope(8)).foregroundColor(fg.opacity(0.7)) }
+            if clip.failed { Text("Couldn't play this audio.").font(NeemaFont.manrope(10)).foregroundColor(fg.opacity(0.7)) }
             if let t = transcription, !t.trimmingCharacters(in: .whitespaces).isEmpty {
                 RevealToggle(open: open, showLabel: "Show transcript", hideLabel: "Hide transcript", inbound: inbound) { open.toggle() }
                 if open {
-                    Text(t).font(NeemaFont.manrope(9)).italic(inbound).lineSpacing(3)
+                    Text(t).font(NeemaFont.manrope(10)).italic(inbound).lineSpacing(3)
                         .foregroundColor(inbound ? revealInk(c) : Color.white.opacity(0.8)).padding(.horizontal, 4)
                 }
             }
             if !inbound, let cart = cartText, !cart.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(cart).font(NeemaFont.manrope(9, .medium)).lineSpacing(3).foregroundColor(.white)
+                Text(cart).font(NeemaFont.manrope(10, .medium)).lineSpacing(3).foregroundColor(.white)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8).padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.2)))
@@ -401,7 +401,7 @@ private struct AlbumCell: View {
                 if more {
                     ZStack {
                         Color.black.opacity(0.55)
-                        Text("+\(extra)").font(NeemaFont.manrope(18, .semibold)).foregroundColor(.white)
+                        Text("+\(extra)").font(NeemaFont.manrope(10, .semibold)).foregroundColor(.white)
                     }
                 }
             })
@@ -467,10 +467,10 @@ struct CommentContextCard: View {
             }
         }
         VStack(alignment: .leading, spacing: 0) {
-            Text((heading ?? "Commented on your post").uppercased()).font(NeemaFont.manrope(8, .semibold)).tracking(0.4)
+            Text((heading ?? "Commented on your post").uppercased()).font(NeemaFont.manrope(10, .semibold)).tracking(0.4)
                 .foregroundColor(inbound ? inboundTint(c) : Color.white.opacity(0.7))
             Spacer().frame(height: 4)
-            Text(title.isEmpty ? "a post" : title).font(NeemaFont.manrope(9)).lineLimit(2).lineSpacing(2)
+            Text(title.isEmpty ? "a post" : title).font(NeemaFont.manrope(10)).lineLimit(2).lineSpacing(2)
                 .foregroundColor(dark ? c.text : inbound ? Palette.forestInk : Color.white.opacity(0.9))
             Spacer().frame(height: 6)
             if !thumb.isEmpty && thumbOk {
@@ -494,7 +494,7 @@ struct CommentContextCard: View {
             } else if !postId.isEmpty && maybeVideo {
                 // No picture to show, but a reel can still be played here.
                 Button(action: open) {
-                    Text(loading ? "Opening…" : "▶ Play the video here").font(NeemaFont.manrope(9, .medium))
+                    Text(loading ? "Opening…" : "▶ Play the video here").font(NeemaFont.manrope(10, .medium))
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Capsule().fill(inbound ? (dark ? Color.clear : Color.white) : Color.white.opacity(0.2)))
                         .overlay(Capsule().stroke(inbound ? (dark ? c.border : Palette.sageRing) : Color.clear))
@@ -504,7 +504,7 @@ struct CommentContextCard: View {
             if !permalink.isEmpty, let u = URL(string: permalink) {
                 Button { openURL(u) } label: {
                     HStack(spacing: 3) {
-                        Text("View on Facebook").font(NeemaFont.manrope(8, .medium))
+                        Text("View on Facebook").font(NeemaFont.manrope(10, .medium))
                         Image(systemName: "arrow.up.right.square").font(.system(size: 8))
                     }
                     .foregroundColor(inbound ? inboundTint(c) : Color.white.opacity(0.7))
@@ -558,7 +558,7 @@ struct ViewerScreen: View {
                                 .scaleEffect(page == i ? grow : 1)
                                 .opacity(page == i ? Double((grow - 0.82) / 0.18) : 1)
                             if let cap = it.caption {
-                                Text(cap).font(NeemaFont.manrope(12)).foregroundColor(Color.white.opacity(0.9)).multilineTextAlignment(.center).padding(16)
+                                Text(cap).font(NeemaFont.manrope(10)).foregroundColor(Color.white.opacity(0.9)).multilineTextAlignment(.center).padding(16)
                             }
                         }
                         .tag(i)
@@ -590,7 +590,7 @@ struct ViewerScreen: View {
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, 12)
                 }
-                Text("\(page + 1) / \(items.count)").font(NeemaFont.manrope(12)).foregroundColor(Color.white.opacity(0.7))
+                Text("\(page + 1) / \(items.count)").font(NeemaFont.manrope(10)).foregroundColor(Color.white.opacity(0.7))
                     .frame(maxWidth: .infinity).padding(.top, 16)
                 if items.count > 1 {
                     HStack {

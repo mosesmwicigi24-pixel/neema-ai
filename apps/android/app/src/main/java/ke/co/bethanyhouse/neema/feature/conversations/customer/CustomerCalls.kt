@@ -86,13 +86,13 @@ internal fun CallsSection(vm: CustomerViewModel, dash: DashboardViewModel) {
     Column(Modifier.fillMaxWidth().background(c.bg2).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "CALLS", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.muted,
+                "CALLS", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.muted,
                 modifier = Modifier.semantics { heading() },
             )
             if (open > 0) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "$open to call back", fontSize = 8.sp, fontWeight = FontWeight.SemiBold,
+                    "$open to call back", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
                     color = if (c.isDark) Palette.Red300 else Palette.Red700,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Palette.Red500.copy(alpha = 0.12f))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -104,7 +104,7 @@ internal fun CallsSection(vm: CustomerViewModel, dash: DashboardViewModel) {
                     .clickable(role = Role.Button) { dash.callsFocusKey.value = key; dash.navigate(ViewId.Calls) }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text("All calls", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = if (c.isDark) Palette.Emerald300 else Palette.Emerald700) }
+            ) { Text("All calls", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (c.isDark) Palette.Emerald300 else Palette.Emerald700) }
         }
         CallPermissionBlock(
             permission, request, first = firstNameOf(vm.displayNameForCalls()) ?: "them",
@@ -142,20 +142,20 @@ internal fun CallPermissionBlock(
     if (lines.isEmpty() && !needsRequest && !request.sent && !request.alreadyAllowed && request.error == null) return
     val link = if (c.isDark) Palette.Emerald300 else Palette.Emerald700
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp, end = 8.dp)) {
-        lines.forEach { Text(it, fontSize = 10.sp, color = c.textMid, lineHeight = 15.sp) }
+        lines.forEach { Text(it, fontSize = 10.sp, color = c.textMid, lineHeight = 14.sp) }
         when {
             request.alreadyAllowed -> {
-                Text("$first already allows calls", fontSize = 10.sp, color = link, lineHeight = 15.sp)
+                Text("$first already allows calls", fontSize = 10.sp, color = link, lineHeight = 14.sp)
                 SmallPill("Call now", filled = true, onClick = onCallNow)
             }
-            request.sent -> Text("Call request sent — you'll be told when $first taps Allow", fontSize = 10.sp, color = link, lineHeight = 15.sp)
+            request.sent -> Text("Call request sent — you'll be told when $first taps Allow", fontSize = 10.sp, color = link, lineHeight = 14.sp)
             needsRequest -> {
                 val blocked = p?.canRequest == false
                 SmallPill(if (request.busy) "Sending…" else "Send call request", filled = true, enabled = !blocked && !request.busy, onClick = onSend)
             }
         }
         request.error?.let {
-            Text(it, fontSize = 10.sp, color = if (c.isDark) Palette.Red300 else Palette.Red700, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(it, fontSize = 10.sp, color = if (c.isDark) Palette.Red300 else Palette.Red700, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp))
             if (request.adminCanFix) SmallPill("Open WhatsApp calling settings", filled = false, onClick = onSettings)
         }
     }
@@ -178,7 +178,7 @@ private fun SmallPill(text: String, filled: Boolean, enabled: Boolean = true, on
                 Icon(CallIcons.Phone, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else c.text)
+            Text(text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else c.text)
         }
     }
 }
@@ -198,7 +198,7 @@ private fun CallLine(call: Call, showChannel: Boolean = false) {
         Spacer(Modifier.width(8.dp))
         // Which app the call was on (both show here for a customer we know on both).
         if (showChannel) {
-            CallChannelBadge(call.channel, onDark = c.isDark, fontSize = 8.sp)
+            CallChannelBadge(call.channel, onDark = c.isDark, fontSize = 10.sp)
             Spacer(Modifier.width(6.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -206,16 +206,16 @@ private fun CallLine(call: Call, showChannel: Boolean = false) {
                 listOfNotNull(w.label, callDuration(call.duration).ifEmpty { null }, agentFirst(call.agentName)).joinToString(" · "),
                 fontSize = 10.sp, color = tone, fontWeight = FontWeight.Medium, maxLines = 1,
             )
-            call.summary?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 9.sp, color = c.textMid, maxLines = 2) }
-            if (call.hasVoicemail) Text("Voicemail — open the chat to listen", fontSize = 9.sp, color = c.textMid, maxLines = 1)
+            call.summary?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 10.sp, color = c.textMid, maxLines = 2) }
+            if (call.hasVoicemail) Text("Voicemail — open the chat to listen", fontSize = 10.sp, color = c.textMid, maxLines = 1)
         }
         if (call.followUpOpen) {
             Text(
-                "Follow up", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = if (c.isDark) Palette.Amber300 else Palette.Amber700,
+                "Follow up", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (c.isDark) Palette.Amber300 else Palette.Amber700,
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
-        Text(liveAgo(call.startedAt), fontSize = 9.sp, color = c.muted, maxLines = 1)
+        Text(liveAgo(call.startedAt), fontSize = 10.sp, color = c.muted, maxLines = 1)
     }
 }
 
@@ -317,14 +317,14 @@ fun CallOnWhatsAppContent(
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                cantCallWhy(platform.title), color = Color.White, fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, modifier = Modifier.semantics { heading() },
+                cantCallWhy(platform.title), color = Color.White, fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold, lineHeight = 15.sp, modifier = Modifier.semantics { heading() },
             )
         }
         Spacer(Modifier.height(14.dp))
         Text(
             if (phone != null) "Call $who on WhatsApp instead." else "Call $who on WhatsApp instead — ask for their WhatsApp number first.",
-            fontSize = 12.sp, color = c.text, lineHeight = 18.sp,
+            fontSize = 10.sp, color = c.text, lineHeight = 14.sp,
         )
         Spacer(Modifier.height(16.dp))
         if (phone != null) {
@@ -358,7 +358,7 @@ private fun SheetButton(text: String, filled: Boolean, onClick: () -> Unit) {
                 Icon(CallIcons.Phone, null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else c.text)
+            Text(text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else c.text)
         }
     }
 }

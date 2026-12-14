@@ -37,7 +37,7 @@ struct SessionExpiredView: View {
                     .font(NeemaFont.bodyMedium).foregroundColor(Palette.stone500).multilineTextAlignment(.center)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Signed in as").font(NeemaFont.fixed(9, .semibold)).foregroundColor(Palette.stone500)
+                    Text("Signed in as").font(NeemaFont.fixed(10, .semibold)).foregroundColor(Palette.stone500)
                     Text(app.session?.email ?? app.container.sessionStore.lastEmail ?? "")
                         .font(NeemaFont.bodyMedium).foregroundColor(Palette.stone900)
                         .padding(10)
@@ -47,7 +47,7 @@ struct SessionExpiredView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Password").font(NeemaFont.fixed(9, .semibold)).foregroundColor(Palette.stone500)
+                    Text("Password").font(NeemaFont.fixed(10, .semibold)).foregroundColor(Palette.stone500)
                     SecureField("••••••••", text: $password)
                         .textContentType(.password)
                         .submitLabel(.done)

@@ -447,13 +447,13 @@ private fun AgentCard(
                 )
                 Text(
                     if (available) "Online now" else "Last seen ${Fmt.timeAgo(agent.lastSeenAt, now).let { if (it == "—") "never" else it }}",
-                    fontSize = 9.sp, color = if (available) c.gold else c.muted,
+                    fontSize = 10.sp, color = if (available) c.gold else c.muted,
                 )
                 if (roleName != null && rolePermCount != null) {
                     Text(
                         if (agent.customPermissions != null) "${agent.customPermissions.size} permissions (custom for this agent)"
                         else "$rolePermCount permissions assigned",
-                        fontSize = 9.sp, color = fainter,
+                        fontSize = 10.sp, color = fainter,
                     )
                 }
             }
@@ -534,7 +534,7 @@ private fun RoleCard(role: CustomRole, agentCount: Int, onEdit: () -> Unit, onDe
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(role.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.align(Alignment.CenterVertically))
                 if (role.protected) ProtectedTag(Modifier.align(Alignment.CenterVertically))
-                Text("$agentCount agent${if (agentCount != 1) "s" else ""}", fontSize = 9.sp, color = c.textDim,
+                Text("$agentCount agent${if (agentCount != 1) "s" else ""}", fontSize = 10.sp, color = c.textDim,
                     modifier = Modifier.align(Alignment.CenterVertically))
             }
             if (!role.protected) {
@@ -553,11 +553,11 @@ private fun RoleCard(role: CustomRole, agentCount: Int, onEdit: () -> Unit, onDe
                     PermissionLabel(p)?.let { label -> PermChip(label) }
                 }
                 if (role.permissions.size > 8) {
-                    Text("+${role.permissions.size - 8} more", fontSize = 8.sp, color = c.textDim,
+                    Text("+${role.permissions.size - 8} more", fontSize = 10.sp, color = c.textDim,
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.bg3).padding(horizontal = 6.dp, vertical = 2.dp))
                 }
                 if (role.permissions.isEmpty()) {
-                    Text("No permissions assigned", fontSize = 8.sp, fontStyle = FontStyle.Italic, color = faint)
+                    Text("No permissions assigned", fontSize = 10.sp, fontStyle = FontStyle.Italic, color = faint)
                 }
             }
         }
@@ -570,7 +570,7 @@ private fun PermissionLabel(key: String): String? = PermissionCatalog.label(key)
 private fun PermChip(label: String) {
     val c = Neema.colors
     Text(
-        label, fontSize = 8.sp, fontWeight = FontWeight.Medium, color = c.gold2,
+        label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c.gold2,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.goldDim)
             .border(1.dp, c.border, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
@@ -586,12 +586,12 @@ private fun ProtectedTag(modifier: Modifier = Modifier, compact: Boolean = false
     val fill = if (c.isDark) c.goldDim else c.bg3
     if (compact) {
         Text(
-            "Protected", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
+            "Protected", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
             modifier = modifier.clip(RoundedCornerShape(4.dp)).background(fill).padding(horizontal = 4.dp, vertical = 2.dp),
         )
     } else {
         Text(
-            "PROTECTED", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = c.gold2,
+            "PROTECTED", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = c.gold2,
             modifier = modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
@@ -601,7 +601,7 @@ private fun ProtectedTag(modifier: Modifier = Modifier, compact: Boolean = false
 @Composable
 private fun RoleBadge(text: String, fill: Color, content: Color, modifier: Modifier = Modifier) {
     Text(
-        text, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = content, maxLines = 1,
+        text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = content, maxLines = 1,
         modifier = modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 7.dp, vertical = 2.dp),
     )
 }
@@ -654,8 +654,8 @@ private fun AssignRoleDialog(
                         Text(role.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.align(Alignment.CenterVertically))
                         if (role.protected) ProtectedTag(Modifier.align(Alignment.CenterVertically), compact = true)
                     }
-                    if (role.description.isNotBlank()) Text(role.description, fontSize = 9.sp, color = c.textDim)
-                    Text("${role.permissions.size} permission${if (role.permissions.size != 1) "s" else ""}", fontSize = 9.sp, color = fainter)
+                    if (role.description.isNotBlank()) Text(role.description, fontSize = 10.sp, color = c.textDim)
+                    Text("${role.permissions.size} permission${if (role.permissions.size != 1) "s" else ""}", fontSize = 10.sp, color = fainter)
                 }
                 if (sel) Icon(Icons.Default.Check, "Selected", tint = c.gold, modifier = Modifier.padding(start = 8.dp).size(18.dp))
             }
@@ -670,7 +670,7 @@ private fun AssignRoleDialog(
                 Text(
                     if (override) "This agent gets exactly the permissions ticked below, instead of the role's."
                     else "Off — the agent gets the role's permissions.",
-                    fontSize = 9.sp, color = c.textDim,
+                    fontSize = 10.sp, color = c.textDim,
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -686,7 +686,7 @@ private fun AssignRoleDialog(
                 Text(
                     "With nothing ticked, the agent falls back to the default permissions of their base role " +
                         "(${agent.role.replaceFirstChar { it.uppercase() }}) — not to none.",
-                    fontSize = 9.sp, color = c.amber, lineHeight = 13.sp,
+                    fontSize = 10.sp, color = c.amber, lineHeight = 13.sp,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.amberDim)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 )
@@ -727,7 +727,7 @@ private fun CreateAgentDialog(forms: TeamForms, saving: Boolean, onDismiss: () -
         )
         Text(
             "Assign a detailed custom role after creating the agent using the Role button.",
-            fontSize = 9.sp, color = faint, modifier = Modifier.padding(top = 4.dp),
+            fontSize = 10.sp, color = faint, modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -846,11 +846,11 @@ private fun PermissionPicker(selected: List<String>, onChange: (List<String>) ->
         val gp = PermissionCatalog.inGroup(group)
         val allSel = gp.all { it.key in selected }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(group.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = c.gold2, modifier = Modifier.weight(1f))
+            Text(group.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = c.gold2, modifier = Modifier.weight(1f))
             TextButton(onClick = {
                 onChange(if (allSel) selected.filter { k -> gp.none { it.key == k } } else (selected + gp.map { it.key }).distinct())
             }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text(if (allSel) "Deselect" else "Select all", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = c.gold)
+                Text(if (allSel) "Deselect" else "Select all", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold)
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -889,6 +889,6 @@ private fun PermissionPicker(selected: List<String>, onChange: (List<String>) ->
     }
     Text(
         "${selected.count { it in all }} of ${all.size} permissions selected",
-        fontSize = 9.sp, color = c.textDim, modifier = Modifier.padding(top = 4.dp),
+        fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 4.dp),
     )
 }

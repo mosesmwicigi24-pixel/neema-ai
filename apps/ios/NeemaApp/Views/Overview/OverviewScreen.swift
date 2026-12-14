@@ -224,7 +224,7 @@ struct AttributionPanel: View {
     var body: some View {
         PanelCard {
             PanelHeadline(title: { PanelTitle(text: "Where Sales Come From") },
-                        trailing: { Text("\(a.totals.leads) attributed lead\(a.totals.leads == 1 ? "" : "s")").font(NeemaFont.manrope(9)).foregroundColor(c.muted) })
+                        trailing: { Text("\(a.totals.leads) attributed lead\(a.totals.leads == 1 ? "" : "s")").font(NeemaFont.manrope(10)).foregroundColor(c.muted) })
                 .padding(.bottom, 10)
             if wide { table } else { cards }
         }
@@ -234,7 +234,7 @@ struct AttributionPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(Array(["Source", "Post", "Leads", "Orders", "Revenue (KES)"].enumerated()), id: \.offset) { i, h in
-                    Text(h.uppercased()).font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.muted)
+                    Text(h.uppercased()).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.muted)
                         .frame(width: col(i), alignment: i >= 2 ? .trailing : .leading)
                 }
             }
@@ -267,7 +267,7 @@ struct AttributionPanel: View {
 
     private func postText(_ r: AttributionRow) -> some View {
         let mono = (r.postTitle ?? "").isEmpty
-        return Text(r.postTitle ?? r.post ?? "—").font(mono ? NeemaFont.mono(8) : NeemaFont.manrope(8)).foregroundColor(Palette.slate500).lineLimit(1)
+        return Text(r.postTitle ?? r.post ?? "—").font(mono ? NeemaFont.mono(10) : NeemaFont.manrope(10)).foregroundColor(Palette.slate500).lineLimit(1)
     }
 
     private var cards: some View {
@@ -301,8 +301,8 @@ private struct AttributionCard: View {
                 Text(source).font(NeemaFont.manrope(11, dim ? .regular : .semibold)).italic(dim).foregroundColor(fg).frame(maxWidth: .infinity, alignment: .leading)
                 Text(revenue).font(NeemaFont.manrope(11, dim ? .regular : .semibold)).foregroundColor(fg)
             }
-            Text(post).font(mono ? NeemaFont.mono(9) : NeemaFont.manrope(9)).foregroundColor(dim ? fg : Palette.slate500).lineLimit(1)
-            Text("Leads \(leads)  ·  Orders \(orders)").font(NeemaFont.manrope(9)).foregroundColor(dim ? fg : c.muted).padding(.top, 4)
+            Text(post).font(mono ? NeemaFont.mono(10) : NeemaFont.manrope(10)).foregroundColor(dim ? fg : Palette.slate500).lineLimit(1)
+            Text("Leads \(leads)  ·  Orders \(orders)").font(NeemaFont.manrope(10)).foregroundColor(dim ? fg : c.muted).padding(.top, 4)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -326,7 +326,7 @@ struct RevenueChart: View {
         PanelCard {
             PanelHeadline(title: { PanelTitle(text: "7-Day Revenue (KES)") },
                         trailing: { Text(Fmt.currency(bars.reduce(0) { $0 + $1.value })).font(NeemaFont.manrope(10, .bold)).foregroundColor(strong(c)).monospacedDigit() })
-            Text(picked.map { "\(bars[$0].label): \(Fmt.currency(bars[$0].value))" } ?? " ").font(NeemaFont.manrope(9)).foregroundColor(c.textDim).padding(.top, 8)
+            Text(picked.map { "\(bars[$0].label): \(Fmt.currency(bars[$0].value))" } ?? " ").font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 8)
             GeometryReader { g in
                 HStack(alignment: .bottom, spacing: 8) {
                     ForEach(Array(bars.enumerated()), id: \.offset) { i, d in
@@ -446,7 +446,7 @@ struct ActivityPanel: View {
                         .frame(width: 28, height: 28)
                         line(e).font(NeemaFont.manrope(10)).foregroundColor(c.gold2).lineLimit(lines)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(Fmt.timeAgo(e.at, now: now)).font(NeemaFont.manrope(8)).foregroundColor(c.muted)
+                        Text(Fmt.timeAgo(e.at, now: now)).font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                     }
                     .padding(.vertical, 10)
                 }
@@ -489,7 +489,7 @@ struct TopProductsPanel: View {
                             }
                             ThinBar(fraction: p.revenue / maxRev, color: c.gold)
                         }
-                        Text("×\(OverviewRules.qtyText(p.qty))").font(NeemaFont.manrope(8)).foregroundColor(c.muted).frame(width: 44, alignment: .trailing)
+                        Text("×\(OverviewRules.qtyText(p.qty))").font(NeemaFont.manrope(10)).foregroundColor(c.muted).frame(width: 44, alignment: .trailing)
                     }
                 }
             }
