@@ -120,9 +120,10 @@ class ShellMatrixScreenshotTest {
     }
 
     /**
-     * The launcher icon (moss disc, white bubble inside the 66dp safe zone,
-     * shown under circle and squircle masks), the Android 13 themed icon (the
-     * monochrome layer, dots cut out) and the splash (disc on the login's night).
+     * The launcher icon (Neema's favicon: the white and orange bubbles on indigo,
+     * inside the 66dp safe zone, shown under circle and squircle masks), the
+     * Android 13 themed icon (the monochrome layer) and the splash (disc on the
+     * login's night).
      */
     @Test
     fun appIcon() = paparazzi.snapshot {
@@ -135,7 +136,7 @@ class ShellMatrixScreenshotTest {
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     listOf(CircleShape, RoundedCornerShape(30)).forEach { shape ->
-                        Image(fg, null, Modifier.size(96.dp).clip(shape).background(Palette.Moss600))
+                        Image(fg, null, Modifier.size(96.dp).clip(shape).background(androidx.compose.ui.res.colorResource(ke.co.bethanyhouse.neema.R.color.neema_icon_indigo)))
                     }
                     // Themed icon: the system tints the monochrome layer on a pale disc.
                     Image(
@@ -146,7 +147,7 @@ class ShellMatrixScreenshotTest {
                 }
                 // Splash: a 240dp icon canvas whose moss background is masked to a 160dp disc.
                 Box(Modifier.fillMaxWidth().height(320.dp).background(Palette.Prussian950), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(160.dp).clip(CircleShape).background(Palette.Moss600), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(160.dp).clip(CircleShape).background(androidx.compose.ui.res.colorResource(ke.co.bethanyhouse.neema.R.color.neema_icon_indigo)), contentAlignment = Alignment.Center) {
                         Image(fg, null, Modifier.requiredSize(240.dp))
                     }
                 }

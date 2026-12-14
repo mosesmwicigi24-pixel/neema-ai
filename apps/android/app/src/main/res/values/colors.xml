@@ -1,5 +1,7 @@
 <resources>
     <color name="neema_moss">#589B31</color>
     <color name="neema_night">#070D1C</color>
+    <!-- The app icon's indigo: Neema's favicon (apps/web/src/app/favicon.ico). -->
+    <color name="neema_icon_indigo">#210280</color>
     <color name="neema_parchment">#F7F8F5</color>
 </resources>
