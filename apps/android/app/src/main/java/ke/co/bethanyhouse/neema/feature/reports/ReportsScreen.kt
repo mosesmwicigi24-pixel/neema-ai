@@ -72,7 +72,7 @@ private fun Badge(text: String, hue: Hue) {
     val dark = Neema.colors.isDark
     val fg = if (dark) hue.nightText else hue.text
     Text(
-        text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
+        text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (dark) fg.copy(alpha = 0.14f) else hue.bg)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
@@ -563,7 +563,7 @@ private fun OverviewTab(r: Report, wide: Boolean) {
                             line.forEach { (label, color, count) ->
                                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                     BigNumber(count.toString(), color, max = 18.sp)
-                                    Text(label, fontSize = 9.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(label, fontSize = 10.sp, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Spacer(Modifier.height(8.dp))
                                     val frac = if (r.orders.isNotEmpty()) count.toFloat() / r.orders.size else 0f
                                     Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(c.bg3)) {
@@ -583,7 +583,7 @@ private fun OverviewTab(r: Report, wide: Boolean) {
 @Composable
 private fun ChartTitle(text: String) {
     Text(
-        text.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
+        text.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
         color = Neema.colors.muted, modifier = Modifier.padding(bottom = 8.dp),
     )
 }
@@ -640,7 +640,7 @@ private fun agentRow(s: AgentStat): List<Cell> = listOf(
         val c = Neema.colors
         Text(
             capitalizeWords(s.agent.role),
-            fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
+            fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
             modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.goldDim)
                 .border(1.dp, c.border, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
@@ -653,7 +653,7 @@ private fun agentRow(s: AgentStat): List<Cell> = listOf(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(if (on) c.gold else Palette.Stone300))
             Spacer(Modifier.width(4.dp))
-            Text(if (on) "Online" else "Offline", fontSize = 8.sp, fontWeight = FontWeight.Medium, color = if (on) c.gold else c.border2)
+            Text(if (on) "Online" else "Offline", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = if (on) c.gold else c.border2)
         }
     },
 )

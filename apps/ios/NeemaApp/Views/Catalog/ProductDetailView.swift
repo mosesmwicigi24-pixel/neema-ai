@@ -33,19 +33,19 @@ struct ProductDetailView: View {
                     Text(d).font(NeemaFont.manrope(11)).foregroundColor(c.text).padding(.top, 12)
                 }
                 if !item.variants.isEmpty {
-                    Text("\(item.variants.count) VARIANTS").font(NeemaFont.manrope(9, .bold)).tracking(0.6).foregroundColor(c.muted).padding(.top, 16).padding(.bottom, 6)
+                    Text("\(item.variants.count) VARIANTS").font(NeemaFont.manrope(10, .bold)).tracking(0.6).foregroundColor(c.muted).padding(.top, 16).padding(.bottom, 6)
                     ForEach(Array(item.variants.enumerated()), id: \.offset) { _, v in
                         HStack(alignment: .center, spacing: 8) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(v.label ?? v.name ?? v.sku ?? "—").font(NeemaFont.manrope(11, .medium)).foregroundColor(c.text)
                                 let attrs = v.attributes.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: " · ")
-                                if !attrs.isEmpty { Text(attrs).font(NeemaFont.manrope(9)).foregroundColor(c.muted) }
-                                if let sku = v.sku, !sku.isEmpty { Text(sku).font(NeemaFont.mono(8)).foregroundColor(c.muted) }
+                                if !attrs.isEmpty { Text(attrs).font(NeemaFont.manrope(10)).foregroundColor(c.muted) }
+                                if let sku = v.sku, !sku.isEmpty { Text(sku).font(NeemaFont.mono(10)).foregroundColor(c.muted) }
                             }
                             Spacer(minLength: 8)
                             VStack(alignment: .trailing, spacing: 1) {
                                 Text(v.priceKes.map { Fmt.currency($0) } ?? "—").font(NeemaFont.manrope(11, .semibold)).foregroundColor(c.text).monospacedDigit()
-                                if let usd = v.priceUsd { Text(CatalogRules.usd(usd)).font(NeemaFont.manrope(9)).foregroundColor(c.textDim).monospacedDigit() }
+                                if let usd = v.priceUsd { Text(CatalogRules.usd(usd)).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).monospacedDigit() }
                             }
                         }
                         .padding(.vertical, 6)
@@ -53,19 +53,19 @@ struct ProductDetailView: View {
                     }
                 }
                 if !item.aliases.isEmpty {
-                    Text("ALIASES").font(NeemaFont.manrope(9, .bold)).tracking(0.6).foregroundColor(c.muted).padding(.top, 16).padding(.bottom, 6)
+                    Text("ALIASES").font(NeemaFont.manrope(10, .bold)).tracking(0.6).foregroundColor(c.muted).padding(.top, 16).padding(.bottom, 6)
                     FlowLayout(spacing: 4, lineSpacing: 4) {
                         ForEach(item.aliases, id: \.self) { AliasChip(text: $0) }
                     }
                 }
                 HStack {
-                    Text(item.sku).font(NeemaFont.mono(9)).foregroundColor(c.muted)
+                    Text(item.sku).font(NeemaFont.mono(10)).foregroundColor(c.muted)
                     Spacer()
-                    if let id = item.hubProductId { Text("#\(id)").font(NeemaFont.mono(9)).foregroundColor(c.muted) }
+                    if let id = item.hubProductId { Text("#\(id)").font(NeemaFont.mono(10)).foregroundColor(c.muted) }
                 }
                 .padding(.top, 16)
-                if let t = item.productType { Text("Type: \(t)").font(NeemaFont.manrope(9)).foregroundColor(c.muted) }
-                if let u = item.updatedAt { Text("Updated \(Fmt.timeAgo(u))").font(NeemaFont.manrope(9)).foregroundColor(c.muted) }
+                if let t = item.productType { Text("Type: \(t)").font(NeemaFont.manrope(10)).foregroundColor(c.muted) }
+                if let u = item.updatedAt { Text("Updated \(Fmt.timeAgo(u))").font(NeemaFont.manrope(10)).foregroundColor(c.muted) }
                 if item.isHub {
                     HStack(spacing: 6) {
                         Image(systemName: "lock").font(.system(size: 10)).foregroundColor(c.muted)

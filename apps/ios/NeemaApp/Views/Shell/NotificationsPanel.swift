@@ -52,7 +52,7 @@ struct NotificationsPanel: View {
             HStack(spacing: 8) {
                 Text("Notifications").font(NeemaFont.manrope(12, .semibold)).foregroundColor(c.title).accessibilityAddTraits(.isHeader)
                 if unread > 0 {
-                    Text("\(unread)").font(NeemaFont.capped(8, .bold, maxScale: 1.3)).foregroundColor(.white)
+                    Text("\(unread)").font(NeemaFont.capped(10, .bold, maxScale: 1.3)).foregroundColor(.white)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(Palette.red500))
                         .accessibilityLabel("\(unread) unread")
                 }
@@ -60,7 +60,7 @@ struct NotificationsPanel: View {
                 if let onMute = onMute { MuteControl(status: muteStatus, onMute: onMute, onUnmute: onUnmute, active: c.action, idle: c.faint) }
                 if unread > 0 {
                     Button(action: onMarkAllRead) {
-                        Text("Mark all read").font(NeemaFont.manrope(9, .semibold)).foregroundColor(c.action).padding(.horizontal, 8).frame(minHeight: 48)
+                        Text("Mark all read").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.action).padding(.horizontal, 8).frame(minHeight: 48)
                     }
                     .buttonStyle(.plain)
                 }
@@ -95,10 +95,10 @@ struct NotificationsPanel: View {
                                             HStack(alignment: .top, spacing: 8) {
                                                 Text(n.title).font(NeemaFont.manrope(10, .semibold)).foregroundColor(n.read ? c.readTitle : c.title)
                                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                                Text(Fmt.timeAgo(isoOf(n.at), now: now)).font(NeemaFont.manrope(8)).foregroundColor(c.faint).lineLimit(1).padding(.top, 2)
+                                                Text(Fmt.timeAgo(isoOf(n.at), now: now)).font(NeemaFont.manrope(10)).foregroundColor(c.faint).lineLimit(1).padding(.top, 2)
                                             }
                                             if !n.body.trimmingCharacters(in: .whitespaces).isEmpty {
-                                                Text(n.body).font(NeemaFont.manrope(9)).lineSpacing(3).foregroundColor(c.body).lineLimit(2)
+                                                Text(n.body).font(NeemaFont.manrope(10)).lineSpacing(3).foregroundColor(c.body).lineLimit(2)
                                             }
                                         }
                                     }
@@ -121,10 +121,10 @@ struct NotificationsPanel: View {
                 .frame(maxHeight: listMaxHeight)
                 Hairline(color: c.divider)
                 HStack {
-                    Text("\(items.count) notification\(items.count == 1 ? "" : "s")").font(NeemaFont.manrope(9)).foregroundColor(c.faint)
+                    Text("\(items.count) notification\(items.count == 1 ? "" : "s")").font(NeemaFont.manrope(10)).foregroundColor(c.faint)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button(action: onClear) {
-                        Text("Clear all").font(NeemaFont.manrope(9, .medium)).foregroundColor(c.faint).padding(.horizontal, 8).frame(minHeight: 48)
+                        Text("Clear all").font(NeemaFont.manrope(10, .medium)).foregroundColor(c.faint).padding(.horizontal, 8).frame(minHeight: 48)
                     }
                     .buttonStyle(.plain)
                 }

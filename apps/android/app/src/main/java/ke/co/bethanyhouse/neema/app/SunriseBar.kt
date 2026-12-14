@@ -146,7 +146,7 @@ private fun DockTab(icon: ImageVector, label: String, badge: Int, active: Boolea
             ) {
                 Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
                 if (badge > 0) Text(
-                    if (badge > 99) "99+" else "$badge", fontSize = 8.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, color = s.ink, maxLines = 1,
+                    if (badge > 99) "99+" else "$badge", fontSize = 10.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, color = s.ink, maxLines = 1,
                     modifier = Modifier.align(Alignment.TopEnd).offset(6.dp, (-3).dp).clip(RoundedCornerShape(50)).background(s.subtle).padding(horizontal = 4.dp),
                 )
             }

@@ -138,7 +138,7 @@ internal fun LoginContent(
                             MossLogo(36.dp, iconSize = 20.dp)
                             Column(Modifier.padding(start = 10.dp)) {
                                 Text("Neema", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("ADMIN", color = Willow, fontSize = 8.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 2.dp))
+                                Text("ADMIN", color = Willow, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 2.dp))
                             }
                         }
                         Spacer(Modifier.height(32.dp))
@@ -261,7 +261,7 @@ private fun BrandPanel(modifier: Modifier, year: Int) {
             Column(Modifier.padding(start = 12.dp)) {
                 Text("Neema", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 16.sp, letterSpacing = (-0.45).sp)
                 Text(
-                    "BETHANY HOUSE · ADMIN", color = Willow, fontSize = 8.sp, fontWeight = FontWeight.Medium,
+                    "BETHANY HOUSE · ADMIN", color = Willow, fontSize = 10.sp, fontWeight = FontWeight.Medium,
                     letterSpacing = 1.sp, modifier = Modifier.padding(top = 2.dp),
                 )
             }

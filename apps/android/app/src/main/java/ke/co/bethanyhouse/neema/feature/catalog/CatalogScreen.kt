@@ -374,7 +374,7 @@ internal fun StockBadge(item: CatalogItem) {
     val bg = if (dark) fg.copy(alpha = 0.12f) else if (item.inStock) Palette.Emerald50 else Palette.Red50
     val line = if (dark) fg.copy(alpha = 0.35f) else if (item.inStock) Palette.Emerald200 else Palette.Red200
     Text(
-        text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
+        text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(bg)
             .border(1.dp, line, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
@@ -409,7 +409,7 @@ private fun ProductCard(item: CatalogItem, onOpen: () -> Unit, modifier: Modifie
             }
             Text(unbroken(priceText(item)), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (c.isDark) c.gold2 else Palette.Moss800, style = ke.co.bethanyhouse.neema.feature.reports.tabular, modifier = Modifier.padding(top = if (hasDescription) 8.dp else 4.dp))
             if (item.variants.isNotEmpty()) {
-                Text("${item.variants.size} variants", fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+                Text("${item.variants.size} variants", fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
             }
             if (item.aliases.isNotEmpty()) {
                 @OptIn(ExperimentalLayoutApi::class)
@@ -418,8 +418,8 @@ private fun ProductCard(item: CatalogItem, onOpen: () -> Unit, modifier: Modifie
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text(item.sku, fontSize = 8.sp, fontFamily = NeemaMono, color = faint(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                item.hubProductId?.let { Text("#$it", fontSize = 8.sp, fontFamily = NeemaMono, color = faint()) }
+                Text(item.sku, fontSize = 10.sp, fontFamily = NeemaMono, color = faint(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                item.hubProductId?.let { Text("#$it", fontSize = 10.sp, fontFamily = NeemaMono, color = faint()) }
             }
         }
         }
@@ -430,7 +430,7 @@ private fun ProductCard(item: CatalogItem, onOpen: () -> Unit, modifier: Modifie
 internal fun AliasChip(text: String) {
     val c = Neema.colors
     Text(
-        text, fontSize = 8.sp, color = c.textDim,
+        text, fontSize = 10.sp, color = c.textDim,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.bg).border(1.dp, c.bg3, RoundedCornerShape(4.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )

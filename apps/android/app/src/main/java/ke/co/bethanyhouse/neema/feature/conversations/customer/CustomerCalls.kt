@@ -1,5 +1,7 @@
 package ke.co.bethanyhouse.neema.feature.conversations.customer
 
+import ke.co.bethanyhouse.neema.feature.conversations.ChatType
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -86,13 +88,13 @@ internal fun CallsSection(vm: CustomerViewModel, dash: DashboardViewModel) {
     Column(Modifier.fillMaxWidth().background(c.bg2).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "CALLS", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.muted,
+                "CALLS", fontSize = ChatType.name, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.muted,
                 modifier = Modifier.semantics { heading() },
             )
             if (open > 0) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "$open to call back", fontSize = 8.sp, fontWeight = FontWeight.SemiBold,
+                    "$open to call back", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold,
                     color = if (c.isDark) Palette.Red300 else Palette.Red700,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Palette.Red500.copy(alpha = 0.12f))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -104,7 +106,7 @@ internal fun CallsSection(vm: CustomerViewModel, dash: DashboardViewModel) {
                     .clickable(role = Role.Button) { dash.callsFocusKey.value = key; dash.navigate(ViewId.Calls) }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text("All calls", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = if (c.isDark) Palette.Emerald300 else Palette.Emerald700) }
+            ) { Text("All calls", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = if (c.isDark) Palette.Emerald300 else Palette.Emerald700) }
         }
         CallPermissionBlock(
             permission, request, first = firstNameOf(vm.displayNameForCalls()) ?: "them",
@@ -112,7 +114,7 @@ internal fun CallsSection(vm: CustomerViewModel, dash: DashboardViewModel) {
             onSettings = { dash.navigate(ViewId.Settings) },
         )
         if (list.isEmpty()) {
-            Text("No calls with this customer yet.", fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(vertical = 6.dp))
+            Text("No calls with this customer yet.", fontSize = ChatType.text, color = c.muted, modifier = Modifier.padding(vertical = 6.dp))
         }
         // Both apps in the list: each line says which.
         val mixed = list.any { ke.co.bethanyhouse.neema.feature.calls.channelOf(it.channel) == ke.co.bethanyhouse.neema.feature.calls.MESSENGER }
@@ -142,20 +144,20 @@ internal fun CallPermissionBlock(
     if (lines.isEmpty() && !needsRequest && !request.sent && !request.alreadyAllowed && request.error == null) return
     val link = if (c.isDark) Palette.Emerald300 else Palette.Emerald700
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp, end = 8.dp)) {
-        lines.forEach { Text(it, fontSize = 10.sp, color = c.textMid, lineHeight = 15.sp) }
+        lines.forEach { Text(it, fontSize = ChatType.text, color = c.textMid, lineHeight = ChatType.textLine) }
         when {
             request.alreadyAllowed -> {
-                Text("$first already allows calls", fontSize = 10.sp, color = link, lineHeight = 15.sp)
+                Text("$first already allows calls", fontSize = ChatType.text, color = link, lineHeight = ChatType.textLine)
                 SmallPill("Call now", filled = true, onClick = onCallNow)
             }
-            request.sent -> Text("Call request sent — you'll be told when $first taps Allow", fontSize = 10.sp, color = link, lineHeight = 15.sp)
+            request.sent -> Text("Call request sent — you'll be told when $first taps Allow", fontSize = ChatType.text, color = link, lineHeight = ChatType.textLine)
             needsRequest -> {
                 val blocked = p?.canRequest == false
                 SmallPill(if (request.busy) "Sending…" else "Send call request", filled = true, enabled = !blocked && !request.busy, onClick = onSend)
             }
         }
         request.error?.let {
-            Text(it, fontSize = 10.sp, color = if (c.isDark) Palette.Red300 else Palette.Red700, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(it, fontSize = ChatType.text, color = if (c.isDark) Palette.Red300 else Palette.Red700, lineHeight = ChatType.textLine, modifier = Modifier.padding(top = 4.dp))
             if (request.adminCanFix) SmallPill("Open WhatsApp calling settings", filled = false, onClick = onSettings)
         }
     }
@@ -178,7 +180,7 @@ private fun SmallPill(text: String, filled: Boolean, enabled: Boolean = true, on
                 Icon(CallIcons.Phone, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else c.text)
+            Text(text, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else c.text)
         }
     }
 }
@@ -198,24 +200,24 @@ private fun CallLine(call: Call, showChannel: Boolean = false) {
         Spacer(Modifier.width(8.dp))
         // Which app the call was on (both show here for a customer we know on both).
         if (showChannel) {
-            CallChannelBadge(call.channel, onDark = c.isDark, fontSize = 8.sp)
+            CallChannelBadge(call.channel, onDark = c.isDark, fontSize = ChatType.text)
             Spacer(Modifier.width(6.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
                 listOfNotNull(w.label, callDuration(call.duration).ifEmpty { null }, agentFirst(call.agentName)).joinToString(" · "),
-                fontSize = 10.sp, color = tone, fontWeight = FontWeight.Medium, maxLines = 1,
+                fontSize = ChatType.text, color = tone, fontWeight = FontWeight.Medium, maxLines = 1,
             )
-            call.summary?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 9.sp, color = c.textMid, maxLines = 2) }
-            if (call.hasVoicemail) Text("Voicemail — open the chat to listen", fontSize = 9.sp, color = c.textMid, maxLines = 1)
+            call.summary?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = ChatType.text, color = c.textMid, maxLines = 2) }
+            if (call.hasVoicemail) Text("Voicemail — open the chat to listen", fontSize = ChatType.text, color = c.textMid, maxLines = 1)
         }
         if (call.followUpOpen) {
             Text(
-                "Follow up", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = if (c.isDark) Palette.Amber300 else Palette.Amber700,
+                "Follow up", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = if (c.isDark) Palette.Amber300 else Palette.Amber700,
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
-        Text(liveAgo(call.startedAt), fontSize = 9.sp, color = c.muted, maxLines = 1)
+        Text(liveAgo(call.startedAt), fontSize = ChatType.text, color = c.muted, maxLines = 1)
     }
 }
 
@@ -317,14 +319,14 @@ fun CallOnWhatsAppContent(
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                cantCallWhy(platform.title), color = Color.White, fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, modifier = Modifier.semantics { heading() },
+                cantCallWhy(platform.title), color = Color.White, fontSize = ChatType.name,
+                fontWeight = FontWeight.SemiBold, lineHeight = 15.sp, modifier = Modifier.semantics { heading() },
             )
         }
         Spacer(Modifier.height(14.dp))
         Text(
             if (phone != null) "Call $who on WhatsApp instead." else "Call $who on WhatsApp instead — ask for their WhatsApp number first.",
-            fontSize = 12.sp, color = c.text, lineHeight = 18.sp,
+            fontSize = ChatType.text, color = c.text, lineHeight = ChatType.textLine,
         )
         Spacer(Modifier.height(16.dp))
         if (phone != null) {
@@ -333,7 +335,7 @@ fun CallOnWhatsAppContent(
             SheetButton("Ask for their WhatsApp number", filled = true, onClick = onAsk)
             Text(
                 "Puts the question in your reply box — nothing is sent until you send it.",
-                fontSize = 10.sp, color = c.muted, textAlign = TextAlign.Center,
+                fontSize = ChatType.text, color = c.muted, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
         }
@@ -358,7 +360,7 @@ private fun SheetButton(text: String, filled: Boolean, onClick: () -> Unit) {
                 Icon(CallIcons.Phone, null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else c.text)
+            Text(text, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = if (filled) Color.White else c.text)
         }
     }
 }

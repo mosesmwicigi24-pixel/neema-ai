@@ -134,7 +134,7 @@ struct OrderDetailView: View {
                 if order.hubPushStatus == "failed" {
                     let red = ToneLook.of(.red)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("PUSH FAILED").font(NeemaFont.manrope(8, .bold)).foregroundColor(red.text(c.isDark))
+                        Text("PUSH FAILED").font(NeemaFont.manrope(10, .bold)).foregroundColor(red.text(c.isDark))
                         Text(order.hubLastError.flatMap { $0.isEmpty ? nil : $0 } ?? "The push to the hub failed")
                             .font(NeemaFont.manrope(10)).foregroundColor(red.text(c.isDark))
                     }
@@ -172,7 +172,7 @@ struct OrderDetailView: View {
                             FlowLayout(spacing: 6, lineSpacing: 2) {
                                 Text(item.name).font(NeemaFont.manrope(10, .medium)).foregroundColor(c.text)
                                 if let sku = item.sku, !sku.isEmpty {
-                                    Text(sku).font(NeemaFont.mono(8)).foregroundColor(c.textDim)
+                                    Text(sku).font(NeemaFont.mono(10)).foregroundColor(c.textDim)
                                 }
                             }
                             Spacer(minLength: 8)
@@ -182,7 +182,7 @@ struct OrderDetailView: View {
                                 if item.priceKnown {
                                     Text(OrderUi.money(item.lineTotal, order.currency).unbroken).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).monospacedDigit()
                                     Text("\(OrderUi.money(item.effectiveUnit, order.currency).unbroken) × \(OrderUi.qtyText(item.effectiveQty))")
-                                        .font(NeemaFont.manrope(8)).foregroundColor(c.textDim).monospacedDigit()
+                                        .font(NeemaFont.manrope(10)).foregroundColor(c.textDim).monospacedDigit()
                                 } else {
                                     Text("× \(OrderUi.qtyText(item.effectiveQty))").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text).monospacedDigit()
                                 }
@@ -206,7 +206,7 @@ struct OrderDetailView: View {
     private func noteBox(_ note: String) -> some View {
         let amber = ToneLook.of(.amber)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("📝 NOTE").font(NeemaFont.manrope(8, .bold)).tracking(0.25).foregroundColor(c.isDark ? amber.dot : Palette.amber600)
+            Text("📝 NOTE").font(NeemaFont.manrope(10, .bold)).tracking(0.25).foregroundColor(c.isDark ? amber.dot : Palette.amber600)
             Text(note).font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? Palette.amber200 : Palette.amber800)
         }
         .padding(10)

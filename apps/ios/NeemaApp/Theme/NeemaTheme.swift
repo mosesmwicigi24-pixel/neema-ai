@@ -176,7 +176,7 @@ enum NeemaFont {
     static var bodySmall: Font { manrope(10) }
     static var labelLarge: Font { manrope(12, .semibold) }
     static var labelMedium: Font { manrope(10, .semibold) }
-    static var labelSmall: Font { manrope(9, .semibold) }
+    static var labelSmall: Font { manrope(10, .semibold) }
 }
 
 private struct NeemaColorsKey: EnvironmentKey {

@@ -195,7 +195,7 @@ fun LabeledInput(
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType, imeAction = imeAction),
             isError = isError,
-            supportingText = supporting?.let { { Text(it, fontSize = 9.sp) } },
+            supportingText = supporting?.let { { Text(it, fontSize = 10.sp) } },
             shape = RoundedCornerShape(10.dp),
             textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, color = c.text),
             colors = OutlinedTextFieldDefaults.colors(

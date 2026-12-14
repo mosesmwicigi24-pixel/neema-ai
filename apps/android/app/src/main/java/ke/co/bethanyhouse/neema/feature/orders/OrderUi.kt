@@ -325,7 +325,7 @@ fun OrderChannelPill(channel: String?) {
             Icon(it, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
             Spacer(Modifier.width(4.dp))
         }
-        Text(ch.replaceFirstChar { it.titlecase(Locale.ROOT) }, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Medium)
+        Text(ch.replaceFirstChar { it.titlecase(Locale.ROOT) }, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
     }
 }
 

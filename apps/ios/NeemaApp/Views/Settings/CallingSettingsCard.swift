@@ -49,7 +49,7 @@ struct WhatsAppCallingCard: View {
                 ForEach(Array(d.restrictions.enumerated()), id: \.offset) { _, r in
                     Text(CallingSettingsModel.restrictionWords(r)).font(NeemaFont.manrope(10)).foregroundColor(c.textMid).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Calls you place may fail until it lifts.").font(NeemaFont.manrope(9)).foregroundColor(c.muted).padding(.top, 2)
+                Text("Calls you place may fail until it lifts.").font(NeemaFont.manrope(10)).foregroundColor(c.muted).padding(.top, 2)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -134,7 +134,7 @@ struct CallingToggle: View {
         Toggle(isOn: Binding(get: { checked }, set: { onChange($0) })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(NeemaFont.manrope(11, .semibold)).foregroundColor(c.text)
-                Text(explanation).font(NeemaFont.manrope(9)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true)
+                Text(explanation).font(NeemaFont.manrope(10)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.trailing, 8)
         }
@@ -163,7 +163,7 @@ struct CallHoursEditor: View {
         ForEach(Array(CallingSettingsModel.DAYS.enumerated()), id: \.offset) { _, day in dayRow(day) }
         Spacer().frame(height: 10)
         Text("Holidays (closed)").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.textMid)
-        if let e = errors["holidays"] { Text(e).font(NeemaFont.manrope(9)).foregroundColor(red) }
+        if let e = errors["holidays"] { Text(e).font(NeemaFont.manrope(10)).foregroundColor(red) }
         ForEach(Array(h.holidays.enumerated()), id: \.offset) { i, x in holidayRow(i, x) }
         if h.holidays.count < 20 {
             Button {
@@ -235,7 +235,7 @@ struct CallHoursEditor: View {
                     Text("Closed").font(NeemaFont.manrope(10)).foregroundColor(c.muted).frame(height: 48)
                 }
             }
-            if let e = err { Text(e).font(NeemaFont.manrope(9)).foregroundColor(red) }
+            if let e = err { Text(e).font(NeemaFont.manrope(10)).foregroundColor(red) }
         }
         .padding(.top, 4)
     }
@@ -270,7 +270,7 @@ struct CallHoursEditor: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove holiday \(x.date ?? "")")
             }
-            if let e = err { Text(e).font(NeemaFont.manrope(9)).foregroundColor(red) }
+            if let e = err { Text(e).font(NeemaFont.manrope(10)).foregroundColor(red) }
         }
         .padding(.top, 4)
     }
@@ -290,7 +290,7 @@ struct CallTemplateStatus: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Call-request template").font(NeemaFont.manrope(11, .semibold)).foregroundColor(c.text)
             Text("A customer who hasn't messaged in 24 hours can only be asked for call permission with an approved template.")
-                .font(NeemaFont.manrope(9)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true)
+                .font(NeemaFont.manrope(10)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true)
             Spacer().frame(height: 6)
             if let line = status.line {
                 Text(line).font(NeemaFont.manrope(10)).foregroundColor(status.tone).fixedSize(horizontal: false, vertical: true)
@@ -354,11 +354,11 @@ struct CrashReportsCard: View {
             // The newest report on this phone, delivered or not (Android's "On this phone").
             if let mine = app.container.crashVault.latest() {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("ON THIS PHONE").font(NeemaFont.manrope(8, .semibold)).tracking(1).foregroundColor(c.muted)
+                    Text("ON THIS PHONE").font(NeemaFont.manrope(10, .semibold)).tracking(1).foregroundColor(c.muted)
                     Text(mine.summary.trimmingCharacters(in: .whitespaces).isEmpty ? mine.kind : mine.summary)
                         .font(NeemaFont.manrope(11, .medium)).foregroundColor(c.text).lineLimit(3)
                     Text([mine.at, mine.kind, mine.device, mine.sdk > 0 ? "iOS \(mine.sdk)" : nil, "build \(mine.build)"].compactMap { $0 }.joined(separator: " · "))
-                        .font(NeemaFont.manrope(9)).foregroundColor(c.muted)
+                        .font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                     TextLink(label: "Copy report", size: 13) {
                         UIPasteboard.general.string = CrashVault.asText(mine)
                         app.toast("Crash report copied")
@@ -411,7 +411,7 @@ struct CrashReportsCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(r.summary.trimmingCharacters(in: .whitespaces).isEmpty ? r.kind : r.summary)
                         .font(NeemaFont.manrope(11, .medium)).foregroundColor(c.text).lineLimit(expanded ? 6 : 2).multilineTextAlignment(.leading)
-                    Text(meta(r)).font(NeemaFont.manrope(9)).foregroundColor(c.muted).multilineTextAlignment(.leading)
+                    Text(meta(r)).font(NeemaFont.manrope(10)).foregroundColor(c.muted).multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -419,7 +419,7 @@ struct CrashReportsCard: View {
             .buttonStyle(.plain)
             if expanded {
                 ScrollView([.horizontal, .vertical]) {
-                    Text(r.trace).font(NeemaFont.mono(9)).foregroundColor(c.textDim).textSelection(.enabled)
+                    Text(r.trace).font(NeemaFont.mono(10)).foregroundColor(c.textDim).textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: true)
                 }
                 .frame(maxHeight: 320)

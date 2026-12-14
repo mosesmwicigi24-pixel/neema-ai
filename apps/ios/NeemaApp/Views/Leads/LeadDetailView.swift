@@ -82,7 +82,7 @@ struct LeadDetailView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
                 Text(Fmt.formatPhone(lead.handle).unbroken).font(NeemaFont.mono(10)).foregroundColor(c.textDim)
-                if !extra.isEmpty { Text(extra).font(NeemaFont.manrope(9)).foregroundColor(c.muted) }
+                if !extra.isEmpty { Text(extra).font(NeemaFont.manrope(10)).foregroundColor(c.muted) }
                 Button(action: onOpenChat) {
                     Text("Open chat →").font(NeemaFont.manrope(11, .semibold)).foregroundColor(c.gold2).frame(minHeight: 44)
                 }
@@ -155,7 +155,7 @@ struct LeadDetailView: View {
                 stat("Lead score", "\(lead.leadScore)/100")
                 stat("Channels", String(lead.channels.count))
             }
-            if !facts.isEmpty { Text(facts).font(NeemaFont.manrope(9)).foregroundColor(c.textMid) }
+            if !facts.isEmpty { Text(facts).font(NeemaFont.manrope(10)).foregroundColor(c.textMid) }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,7 +165,7 @@ struct LeadDetailView: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label).font(NeemaFont.manrope(8)).foregroundColor(c.textDim)
+            Text(label).font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
             Text(value).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

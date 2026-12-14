@@ -403,9 +403,9 @@ struct AgentCard: View {
                     }
                     Text(agent.email).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).lineLimit(1)
                     Text("\(agent.activeConvs) active · Joined \(Fmt.date(agent.createdAt))").font(NeemaFont.manrope(10)).foregroundColor(teamFaint(c))
-                    Text(available ? "Online now" : "Last seen \(lastSeen)").font(NeemaFont.manrope(9)).foregroundColor(available ? c.gold : c.muted)
+                    Text(available ? "Online now" : "Last seen \(lastSeen)").font(NeemaFont.manrope(10)).foregroundColor(available ? c.gold : c.muted)
                     if let line = permissionsLine {
-                        Text(line).font(NeemaFont.manrope(9)).foregroundColor(c.muted)
+                        Text(line).font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -473,7 +473,7 @@ struct RoleCard: View {
                     FlowLayout(spacing: 6, lineSpacing: 2) {
                         Text(role.name).font(NeemaFont.manrope(12, .bold)).foregroundColor(c.text)
                         if role.isProtected { ProtectedTag() }
-                        Text("\(agentCount) agent\(agentCount != 1 ? "s" : "")").font(NeemaFont.manrope(9)).foregroundColor(c.textDim)
+                        Text("\(agentCount) agent\(agentCount != 1 ? "s" : "")").font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if !role.isProtected {
@@ -493,12 +493,12 @@ struct RoleCard: View {
                         if let label = PermissionCatalog.label(p) { PermChip(label: label) }
                     }
                     if role.permissions.count > 8 {
-                        Text("+\(role.permissions.count - 8) more").font(NeemaFont.manrope(8)).foregroundColor(c.textDim)
+                        Text("+\(role.permissions.count - 8) more").font(NeemaFont.manrope(10)).foregroundColor(c.textDim)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(RoundedRectangle(cornerRadius: 4).fill(c.bg3))
                     }
                     if role.permissions.isEmpty {
-                        Text("No permissions assigned").font(NeemaFont.manrope(8)).italic().foregroundColor(teamFaint(c))
+                        Text("No permissions assigned").font(NeemaFont.manrope(10)).italic().foregroundColor(teamFaint(c))
                     }
                 }
             }

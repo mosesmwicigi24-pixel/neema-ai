@@ -2,6 +2,8 @@
 
 package ke.co.bethanyhouse.neema.feature.conversations.customer
 
+import ke.co.bethanyhouse.neema.feature.conversations.ChatType
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -103,7 +105,7 @@ fun PaymentReviewDesk(
                     else -> (if (paid) "Confirmed in Hub" else "Payment reports") + " · " + rows.size +
                         (if (pay.incomplete || pay.more) " · Partial list" else "")
                 }
-                Text(caption, fontSize = 8.sp, fontWeight = FontWeight.Medium, color = Sunrise.mutedInk,
+                Text(caption, fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = Sunrise.mutedInk,
                     modifier = Modifier.weight(1f).padding(vertical = 5.dp).semantics { liveRegion = LiveRegionMode.Polite })
                 Row(
                     Modifier.heightIn(min = 36.dp).clickable(role = Role.Button, onClickLabel = "Change sort") { sort = sort.next(paid) }.padding(horizontal = 6.dp),
@@ -111,7 +113,7 @@ fun PaymentReviewDesk(
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.Sort, null, tint = Sunrise.teal, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(sort.label, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
+                    Text(sort.label, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
                 }
                 Box(
                     Modifier.size(40.dp).clickable(role = Role.Button, onClickLabel = "Search name or order") {
@@ -134,7 +136,7 @@ fun PaymentReviewDesk(
                             u != null && u > 0 -> "$u " + (if (u == 1) "Hub order still to check" else "Hub orders still to check")
                             else -> "Some orders couldn’t be verified."
                         },
-                        fontSize = 8.sp, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically),
+                        fontSize = ChatType.text, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically),
                     )
                     LinkText(if ((pay.unchecked ?: 0) > 0) "Refresh" else "Retry", onClick = payments::refresh)
                 }
@@ -145,13 +147,13 @@ fun PaymentReviewDesk(
                     ) {
                         Icon(Icons.Outlined.History, null, tint = Sunrise.teal.copy(alpha = if (pay.loading) 0.65f else 1f), modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Check older Hub orders", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.teal.copy(alpha = if (pay.loading) 0.65f else 1f))
+                        Text("Check older Hub orders", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Sunrise.teal.copy(alpha = if (pay.loading) 0.65f else 1f))
                     }
                 }
             }
         }
         if (rows.isEmpty() && !pay.more && !pay.incomplete && !pay.loading && !pay.error) item(key = "empty") {
-            Text("No matching ${if (paid) "staff-confirmed payments" else "payment claims"}.", fontSize = 8.sp, fontWeight = FontWeight.Medium,
+            Text("No matching ${if (paid) "staff-confirmed payments" else "payment claims"}.", fontSize = ChatType.text, fontWeight = FontWeight.Medium,
                 color = Sunrise.mutedInk, modifier = Modifier.fillMaxWidth().padding(vertical = 25.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
         items(rows, key = { rowKey(it) }) { PaymentRow(it, onOpen, openUrl) }
@@ -172,7 +174,7 @@ private fun Disclosure(text: String, open: Boolean, modifier: Modifier = Modifie
     Row(modifier.clickable(role = Role.Button, onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.KeyboardArrowDown, null, tint = Sunrise.teal, modifier = Modifier.size(14.dp).rotate(if (open) 0f else -90f))
         Spacer(Modifier.width(5.dp))
-        Text(text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
+        Text(text, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
     }
 }
 
@@ -192,7 +194,7 @@ private fun StateChip(icon: ImageVector, text: String, fg: Color, bg: Color) {
     ) {
         Icon(icon, null, tint = fg, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(4.dp))
-        Text(text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = fg)
+        Text(text, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = fg)
     }
 }
 
@@ -219,15 +221,15 @@ private fun PaymentRow(row: PaymentEvidence, onOpen: (String, Boolean) -> Unit, 
                 }
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(name, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink)
+                    Text(name, fontSize = ChatType.name, fontWeight = FontWeight.Bold, color = Sunrise.ink)
                     FlowRow(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.countryIso?.trim()?.uppercase()?.takeIf { Regex("^[A-Z]{2}$").matches(it) }?.let {
-                            Text("${Fmt.flagEmoji(it)} ${Fmt.countryName(it)}", fontSize = 8.sp, color = Sunrise.mutedInk)
+                            Text("${Fmt.flagEmoji(it)} ${Fmt.countryName(it)}", fontSize = ChatType.text, color = Sunrise.mutedInk)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.CalendarMonth, null, tint = Sunrise.mutedInk, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text(deskStamp(reported), fontSize = 8.sp, color = Sunrise.mutedInk,
+                            Text(deskStamp(reported), fontSize = ChatType.text, color = Sunrise.mutedInk,
                                 modifier = Modifier.semantics { contentDescription = (if (!row.reports.isNullOrEmpty() || !paid) "Reported " else "Confirmed ") + deskStamp(reported) })
                         }
                     }
@@ -236,26 +238,26 @@ private fun PaymentRow(row: PaymentEvidence, onOpen: (String, Boolean) -> Unit, 
             }
             // Order
             HubLine(if (paid) Icons.Outlined.ReceiptLong else if (ref != null) Icons.Outlined.Inventory2 else Icons.Outlined.Search) {
-                if (ref != null) HubOrderLink(row, openUrl) else Text("Which order was paid?", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink)
+                if (ref != null) HubOrderLink(row, openUrl) else Text("Which order was paid?", fontSize = ChatType.text, fontWeight = FontWeight.Bold, color = Sunrise.ink)
                 if (!row.amount.isNullOrEmpty() && (!paid || row.confirmedAmount != null))
-                    Text("Total ${evidenceAmount(row.currency, row.amount)}", fontSize = 8.sp, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 2.dp))
+                    Text("Total ${evidenceAmount(row.currency, row.amount)}", fontSize = ChatType.text, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 2.dp))
                 if (ref == null) Text(if (!row.suggestions.isNullOrEmpty()) "Check the receipt before linking." else "No matching order found.",
-                    fontSize = 8.sp, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 2.dp))
+                    fontSize = ChatType.text, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 2.dp))
             }
             row.quote?.takeIf { it.isNotEmpty() }?.let { q ->
-                HubLine(Icons.Outlined.ChatBubbleOutline) { Text(q, fontSize = 8.5.sp, lineHeight = 14.sp, color = Sunrise.ink) }
+                HubLine(Icons.Outlined.ChatBubbleOutline) { Text(q, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = Sunrise.ink) }
             }
             // Progress
             if (paid || partial) HubLine(Icons.Outlined.AccountBalanceWallet) {
                 Text(evidenceAmount(row.currency, if (partial) row.confirmedAmount else row.confirmedAmount ?: row.amount) + " confirmed",
-                    fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink)
+                    fontSize = ChatType.text, fontWeight = FontWeight.Bold, color = Sunrise.ink)
                 val line = listOfNotNull(row.methods?.joinToString(" + ")?.ifEmpty { null },
                     if (partial) row.confirmedAt?.let(::deskStamp) else deskStamp(row.at)).joinToString(" · ")
-                if (line.isNotEmpty()) Text(line, fontSize = 8.sp, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 2.dp))
-                if (partial && !row.balance.isNullOrEmpty()) Text("Balance ${evidenceAmount(row.currency, row.balance)}", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Sunrise.ink)
+                if (line.isNotEmpty()) Text(line, fontSize = ChatType.text, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 2.dp))
+                if (partial && !row.balance.isNullOrEmpty()) Text("Balance ${evidenceAmount(row.currency, row.balance)}", fontSize = ChatType.text, fontWeight = FontWeight.Bold, color = Sunrise.ink)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Hub status", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically))
+                Text("Hub status", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically))
                 when {
                     paid -> StateChip(Icons.Outlined.Verified, hubStatus(row), Sunrise.teal, Sunrise.teal.copy(alpha = 0.10f))
                     closed -> StateChip(Icons.Outlined.Schedule, hubStatus(row), Sunrise.mutedInk, Sunrise.subtle)
@@ -272,8 +274,8 @@ private fun PaymentRow(row: PaymentEvidence, onOpen: (String, Boolean) -> Unit, 
                     Row(Modifier.height(IntrinsicSize.Min)) {
                         Box(Modifier.width(2.dp).fillMaxHeight().background(Sunrise.line))
                         Column(Modifier.padding(start = 12.dp, bottom = 8.dp)) {
-                            Text(deskStamp(report.at), fontSize = 8.sp, color = Sunrise.mutedInk)
-                            report.quote?.let { Text(it, fontSize = 8.5.sp, color = Sunrise.ink) }
+                            Text(deskStamp(report.at), fontSize = ChatType.text, color = Sunrise.mutedInk)
+                            report.quote?.let { Text(it, fontSize = ChatType.text, color = Sunrise.ink) }
                             RowButton(Icons.Outlined.ChatBubbleOutline, "Open report chat") { onOpen(report.conversationId, false) }
                         }
                     }
@@ -292,7 +294,7 @@ private fun RowButton(icon: ImageVector, text: String, description: String? = nu
     ) {
         Icon(icon, null, tint = Sunrise.teal, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(5.dp))
-        Text(text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
+        Text(text, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
     }
 }
 

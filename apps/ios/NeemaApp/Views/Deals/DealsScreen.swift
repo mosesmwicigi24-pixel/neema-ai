@@ -128,7 +128,7 @@ struct DealsBody: View {
     private func queueCard(now: Int64, err: String?) -> some View {
         let rows = ui.actions ?? []
         return VStack(alignment: .leading, spacing: 8) {
-            Text("PLANNED ACTIONS — NEEMA'S NEXT MOVES").font(NeemaFont.manrope(9, .semibold)).tracking(0.275).foregroundColor(c.muted)
+            Text("PLANNED ACTIONS — NEEMA'S NEXT MOVES").font(NeemaFont.manrope(10, .semibold)).tracking(0.275).foregroundColor(c.muted)
             if ui.actions == nil && err != nil {
                 // The reason is in the banner / error state just below.
                 Text("Couldn't load the queue.").font(NeemaFont.manrope(10)).foregroundColor(stone400)
@@ -253,7 +253,7 @@ struct ActionRow: View {
                 Text(r).font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.textMid : Palette.slate600).lineLimit(2)
             }
             if let d = action.draft, !d.isEmpty {
-                Text("“\(d)”").font(NeemaFont.manrope(9)).foregroundColor(c.text).lineLimit(3)
+                Text("“\(d)”").font(NeemaFont.manrope(10)).foregroundColor(c.text).lineLimit(3)
                     .padding(.horizontal, 8).padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.bg2))
@@ -275,7 +275,7 @@ struct ActionRow: View {
             if busy {
                 HStack(spacing: 6) {
                     ProgressView().progressViewStyle(.circular).scaleEffect(0.6).frame(width: 12, height: 12)
-                    Text(checking ? "No answer yet — checking whether it went…" : "Working…").font(NeemaFont.manrope(9)).foregroundColor(slate(c))
+                    Text(checking ? "No answer yet — checking whether it went…" : "Working…").font(NeemaFont.manrope(10)).foregroundColor(slate(c))
                 }
                 .padding(.top, 4)
             }
@@ -296,13 +296,13 @@ struct StageColumn<Card: View>: View {
             HStack(spacing: 8) {
                 Circle().fill(StageLook.of(stage.id)).frame(width: 8, height: 8)
                 Text(stage.label).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.text)
-                Text(String(deals.count)).font(NeemaFont.manrope(8)).foregroundColor(c.muted)
+                Text(String(deals.count)).font(NeemaFont.manrope(10)).foregroundColor(c.muted)
             }
             .padding(.horizontal, 4).padding(.bottom, 8)
             VStack(spacing: 8) {
                 ForEach(deals) { d in card(d) }
                 if deals.isEmpty {
-                    Text("—").font(NeemaFont.manrope(9)).foregroundColor(c.isDark ? c.border : Palette.stone300)
+                    Text("—").font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.border : Palette.stone300)
                         .frame(maxWidth: .infinity).padding(.vertical, 16)
                 }
             }
@@ -342,24 +342,24 @@ struct DealCard: View {
                 .buttonStyle(.plain)
                 .disabled(!canOpen)
                 Spacer(minLength: 0)
-                Text(Fmt.timeAgo(deal.updatedAt, now: now)).font(NeemaFont.manrope(8)).foregroundColor(c.isDark ? c.muted : Palette.sage300)
+                Text(Fmt.timeAgo(deal.updatedAt, now: now)).font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.muted : Palette.sage300)
             }
             if let t = deal.title, !t.isEmpty {
-                Text(t).font(NeemaFont.manrope(9)).foregroundColor(c.isDark ? c.textMid : Palette.slate600).lineLimit(2).padding(.top, 4)
+                Text(t).font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.textMid : Palette.slate600).lineLimit(2).padding(.top, 4)
             }
             if let b = deal.blocking, !b.isEmpty {
-                Text("⛔ \(b)").font(NeemaFont.manrope(8)).foregroundColor(c.isDark ? Palette.amber500 : Palette.amber700).lineLimit(2).padding(.top, 6)
+                Text("⛔ \(b)").font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? Palette.amber500 : Palette.amber700).lineLimit(2).padding(.top, 6)
             }
             if let due = deal.nextAction?.dueAt, !due.isEmpty {
                 Text("→ \(deal.nextAction?.owner == "ai" ? "Neema" : "You") · \(DealsRules.fmtDue(due, now: now))")
-                    .font(NeemaFont.manrope(8)).foregroundColor(c.isDark ? c.green : Palette.moss600).padding(.top, 4)
+                    .font(NeemaFont.manrope(10)).foregroundColor(c.isDark ? c.green : Palette.moss600).padding(.top, 4)
             }
             if isEditing {
                 editor
             } else {
                 // The web shows the guidance as a hover title; on a phone it is printed.
                 if let g = deal.guidance, !g.isEmpty {
-                    Text("📌 \(g)").font(NeemaFont.manrope(8)).italic().foregroundColor(c.textMid).lineLimit(3).padding(.top, 6)
+                    Text("📌 \(g)").font(NeemaFont.manrope(10)).italic().foregroundColor(c.textMid).lineLimit(3).padding(.top, 6)
                 }
                 FlowLayout(spacing: 8, lineSpacing: 2) {
                     SmallButton(label: (deal.guidance ?? "").isEmpty ? "＋ Guidance" : "📌 Guidance", bg: c.isDark ? c.bg4 : Palette.stone50, fg: slate(c),
@@ -385,7 +385,7 @@ struct DealCard: View {
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.bg))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(c.border))
                 .padding(.top, 8)
-            Text("\(guidanceDraft.count)/400").font(NeemaFont.manrope(8)).foregroundColor(c.muted)
+            Text("\(guidanceDraft.count)/400").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
             if let e = guidanceError { InlineError(message: e) }
             FlowLayout(spacing: 6, lineSpacing: 2) {
                 SmallButton(label: busy ? "Saving…" : "Save", bg: Palette.slate800, fg: .white, enabled: !busy, fontSize: 10, hPad: 10, vPad: 4, action: onSave)

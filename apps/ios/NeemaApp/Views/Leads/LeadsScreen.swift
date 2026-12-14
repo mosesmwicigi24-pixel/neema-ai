@@ -391,7 +391,7 @@ struct LeadStageColumn: View {
             VStack(alignment: .trailing, spacing: 0) {
                 Text(String(leads.count)).font(NeemaFont.manrope(10, .bold)).foregroundColor(look.textC(c.isDark)).monospacedDigit()
                 if value > 0 {
-                    Text(leadMoney(value)).font(NeemaFont.manrope(8)).foregroundColor(look.textC(c.isDark).opacity(0.7)).monospacedDigit().lineLimit(1)
+                    Text(leadMoney(value)).font(NeemaFont.manrope(10)).foregroundColor(look.textC(c.isDark).opacity(0.7)).monospacedDigit().lineLimit(1)
                 }
             }
         }
@@ -439,10 +439,10 @@ struct LeadCard: View {
                     } else {
                         Text("Unknown").font(NeemaFont.manrope(10)).italic().foregroundColor(c.isDark ? c.muted : Palette.stone400)
                     }
-                    Text(Fmt.formatPhone(lead.handle)).font(NeemaFont.mono(8)).foregroundColor(c.textDim).lineLimit(1)
+                    Text(Fmt.formatPhone(lead.handle)).font(NeemaFont.mono(10)).foregroundColor(c.textDim).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(lead.leadScore)/100").font(NeemaFont.manrope(8, .bold)).foregroundColor(c.textDim).monospacedDigit().lineLimit(1)
+                Text("\(lead.leadScore)/100").font(NeemaFont.manrope(10, .bold)).foregroundColor(c.textDim).monospacedDigit().lineLimit(1)
             }
             // Score bar
             GeometryReader { g in
@@ -457,14 +457,14 @@ struct LeadCard: View {
                 ForEach(Array(lead.channels.prefix(3).enumerated()), id: \.offset) { _, ch in LeadChannelIcon(channel: ch) }
                 Spacer(minLength: 0)
                 if let spent = lead.totalSpent, spent > 0 {
-                    Text(leadMoney(spent)).font(NeemaFont.manrope(8, .semibold)).foregroundColor(c.gold2).monospacedDigit().lineLimit(1)
+                    Text(leadMoney(spent)).font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.gold2).monospacedDigit().lineLimit(1)
                 }
             }
             .padding(.top, 8)
             if !lead.tags.isEmpty {
                 FlowLayout(spacing: 4, lineSpacing: 4) {
                     ForEach(Array(lead.tags.prefix(3).enumerated()), id: \.offset) { _, tag in
-                        Text(tag).font(NeemaFont.manrope(8)).foregroundColor(c.gold2)
+                        Text(tag).font(NeemaFont.manrope(10)).foregroundColor(c.gold2)
                             .padding(.horizontal, 4).padding(.vertical, 2)
                             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(c.bg3))
                     }
@@ -472,7 +472,7 @@ struct LeadCard: View {
                 .padding(.top, 6)
             }
             if let seen = lead.lastSeenAt, !seen.isEmpty {
-                Text(Fmt.timeAgo(seen, now: now)).font(NeemaFont.manrope(8)).foregroundColor(c.textDim).padding(.top, 6)
+                Text(Fmt.timeAgo(seen, now: now)).font(NeemaFont.manrope(10)).foregroundColor(c.textDim).padding(.top, 6)
             }
             // Stage moves. Hover-only on the web; always shown on a touch screen.
             if prev != nil || next != nil {
@@ -510,7 +510,7 @@ private struct MoveButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(label).font(NeemaFont.manrope(9)).foregroundColor(fg.opacity(enabled ? 1 : 0.45)).lineLimit(1)
+            Text(label).font(NeemaFont.manrope(10)).foregroundColor(fg.opacity(enabled ? 1 : 0.45)).lineLimit(1)
                 .padding(.horizontal, 4).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 32)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(bg))

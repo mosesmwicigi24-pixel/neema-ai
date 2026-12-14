@@ -176,7 +176,7 @@ private struct CallHistoryList: View {
                     Text(model.followUpsOnly ? "Follow-ups" : "Call history").font(NeemaFont.manrope(14, .bold)).foregroundColor(k.ink)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if let g = groups.first { Text(g.label).font(NeemaFont.manrope(9)).foregroundColor(k.sub) }
+                    if let g = groups.first { Text(g.label).font(NeemaFont.manrope(10)).foregroundColor(k.sub) }
                 }
                 .padding(.bottom, 10)
                 if let ch = changed, !(caughtUp && ch.answered) {
@@ -307,7 +307,7 @@ private struct CallsGroupLabel: View {
     let text: String
     @Environment(\.neema) private var c
     var body: some View {
-        Text(text).font(NeemaFont.manrope(9, .bold)).foregroundColor(CallsColors.of(dark: c.isDark).sub)
+        Text(text).font(NeemaFont.manrope(10, .bold)).foregroundColor(CallsColors.of(dark: c.isDark).sub)
     }
 }
 
@@ -323,7 +323,7 @@ private struct CallsOtherCalls<Content: View>: View {
             Button { open.toggle() } label: {
                 HStack(spacing: 4) {
                     CallGlyphIcon(glyph: .chevron).rotationEffect(.degrees(open ? 90 : 0))
-                    Text("Other calls (\(count))").font(NeemaFont.manrope(9)).foregroundColor(CallsColors.of(dark: c.isDark).sub)
+                    Text("Other calls (\(count))").font(NeemaFont.manrope(10)).foregroundColor(CallsColors.of(dark: c.isDark).sub)
                 }
                 .frame(minHeight: 36).contentShape(Rectangle())
             }
@@ -345,9 +345,9 @@ private struct CallsTab: View {
         let k = CallsColors.of(dark: c.isDark)
         Button(action: action) {
             HStack(spacing: 8) {
-                Text(text).font(NeemaFont.manrope(9, .bold)).foregroundColor(selected ? k.ink : k.sub).lineLimit(1)
+                Text(text).font(NeemaFont.manrope(10, .bold)).foregroundColor(selected ? k.ink : k.sub).lineLimit(1)
                 if let n = count {
-                    Text("\(n)").font(NeemaFont.manrope(8)).monospacedDigit().foregroundColor(clear ? k.positive : k.accent)
+                    Text("\(n)").font(NeemaFont.manrope(10)).monospacedDigit().foregroundColor(clear ? k.positive : k.accent)
                         .padding(.horizontal, 5).padding(.vertical, 1).frame(minWidth: 23)
                         .background(Capsule().fill(clear ? k.positiveFill : k.accentFill))
                 }
@@ -376,7 +376,7 @@ private struct CallsAppChip: View {
         let k = CallsColors.of(dark: c.isDark)
         Button(action: action) {
             Group {
-                if id == "all" { Text(label).font(NeemaFont.manrope(9, .bold)).foregroundColor(selected ? k.ink : k.sub) }
+                if id == "all" { Text(label).font(NeemaFont.manrope(10, .bold)).foregroundColor(selected ? k.ink : k.sub) }
                 else { CallsChannelBadge(channel: id, color: selected ? k.ink : k.sub, bold: true) }
             }
             .padding(.horizontal, 9).frame(minHeight: wide ? 31 : 36)
@@ -416,10 +416,10 @@ private struct CallsMessage: View {
         let k = CallsColors.of(dark: c.isDark)
         let ink = error ? k.danger : k.accent
         HStack(spacing: 8) {
-            Text(text).font(NeemaFont.manrope(9)).foregroundColor(ink).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
+            Text(text).font(NeemaFont.manrope(10)).foregroundColor(ink).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
             if let a = action {
                 Button(action: onAction) {
-                    Text(a).font(NeemaFont.manrope(9, .bold)).underline().foregroundColor(ink).padding(.horizontal, 6).frame(minHeight: 44)
+                    Text(a).font(NeemaFont.manrope(10, .bold)).underline().foregroundColor(ink).padding(.horizontal, 6).frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
             }
@@ -439,8 +439,8 @@ private struct CallsResultBox: View {
     var body: some View {
         let k = CallsColors.of(dark: c.isDark)
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(NeemaFont.manrope(9, .extrabold)).foregroundColor(success ? k.positive : k.accent)
-            Text(text).font(NeemaFont.manrope(9)).foregroundColor(k.sub)
+            Text(title).font(NeemaFont.manrope(10, .extrabold)).foregroundColor(success ? k.positive : k.accent)
+            Text(text).font(NeemaFont.manrope(10)).foregroundColor(k.sub)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12).padding(.vertical, 9)
@@ -463,7 +463,7 @@ private struct CallsCaughtUp: View {
             .frame(width: 37, height: 37)
             VStack(alignment: .leading, spacing: 0) {
                 Text("All caught up").font(NeemaFont.manrope(13, .extrabold)).foregroundColor(k.positive)
-                Text(text).font(NeemaFont.manrope(9)).foregroundColor(k.sub)
+                Text(text).font(NeemaFont.manrope(10)).foregroundColor(k.sub)
             }
             Spacer(minLength: 0)
         }
@@ -509,13 +509,13 @@ private struct CallsRow: View {
                     .frame(width: 42, height: 42)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(who).font(NeemaFont.manrope(14, .bold)).tracking(-0.18).foregroundColor(k.ink).lineLimit(1)
-                        resultLine(v, toneInk: toneInk, k).font(NeemaFont.manrope(9)).lineLimit(2)
+                        resultLine(v, toneInk: toneInk, k).font(NeemaFont.manrope(10)).lineLimit(2)
                         FlowLayout(spacing: 4, lineSpacing: 2) {
                             CallsChannelBadge(channel: c.channel)
-                            if let o = v.original { Text("· Originally missed at \(Fmt.time(o.startedAt))").font(NeemaFont.manrope(9)).foregroundColor(k.sub) }
-                            if c.hasVoicemail { Text(CallWords.VOICEMAIL).font(NeemaFont.manrope(9)).foregroundColor(k.sub) }
-                            if !(c.summary ?? "").isEmpty { Text("· Summary").font(NeemaFont.manrope(9)).foregroundColor(k.sub) }
-                            else if c.hasRecording { Text("· Recorded").font(NeemaFont.manrope(9)).foregroundColor(k.sub) }
+                            if let o = v.original { Text("· Originally missed at \(Fmt.time(o.startedAt))").font(NeemaFont.manrope(10)).foregroundColor(k.sub) }
+                            if c.hasVoicemail { Text(CallWords.VOICEMAIL).font(NeemaFont.manrope(10)).foregroundColor(k.sub) }
+                            if !(c.summary ?? "").isEmpty { Text("· Summary").font(NeemaFont.manrope(10)).foregroundColor(k.sub) }
+                            else if c.hasRecording { Text("· Recorded").font(NeemaFont.manrope(10)).foregroundColor(k.sub) }
                         }
                     }
                     Spacer(minLength: 0)
@@ -527,7 +527,7 @@ private struct CallsRow: View {
             .accessibilityAddTraits(selected ? [.isSelected] : [])
             VStack(spacing: 2) {
                 if !time.isEmpty {
-                    Text(v.retry != nil ? "Missed at \(time)" : time).font(NeemaFont.manrope(8.5)).monospacedDigit().foregroundColor(k.sub).lineLimit(1)
+                    Text(v.retry != nil ? "Missed at \(time)" : time).font(NeemaFont.manrope(10)).monospacedDigit().foregroundColor(k.sub).lineLimit(1)
                 }
                 if canCallBack { callButton(v, who: who, app: app, k) }
             }
@@ -554,7 +554,7 @@ private struct CallsRow: View {
             if c.followUpOpen {
                 HStack(spacing: 5) {
                     CallGlyphIcon(glyph: .callback)
-                    Text(v.retry != nil ? "Retry call" : "Call back").font(NeemaFont.manrope(9, .bold)).foregroundColor(k.accent).lineLimit(1)
+                    Text(v.retry != nil ? "Retry call" : "Call back").font(NeemaFont.manrope(10, .bold)).foregroundColor(k.accent).lineLimit(1)
                 }
                 .padding(.horizontal, 8).frame(minHeight: wide ? 32 : 44)
                 .background(RoundedRectangle(cornerRadius: wide ? 11 : 12).fill(k.accentFill))
@@ -604,7 +604,7 @@ private struct CallDetailView: View {
                 Button { if recent { model.dismissCallback(c.callId) } else { vm.select(nil) } } label: {
                     HStack(spacing: 6) {
                         CallGlyphIcon(glyph: .back)
-                        Text(wide ? "Close" : "All calls").font(NeemaFont.manrope(9, .bold)).foregroundColor(k.sub)
+                        Text(wide ? "Close" : "All calls").font(NeemaFont.manrope(10, .bold)).foregroundColor(k.sub)
                     }
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -612,7 +612,7 @@ private struct CallDetailView: View {
                 .accessibilityLabel(!wide ? "Back to all calls" : (recent ? "Close recent callback" : "Close call details"))
                 Spacer()
                 if c.followUpOpen {
-                    Text("Follow-up open").font(NeemaFont.manrope(9)).foregroundColor(k.danger)
+                    Text("Follow-up open").font(NeemaFont.manrope(10)).foregroundColor(k.danger)
                         .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(k.dangerFill))
                 }
             }
@@ -685,7 +685,7 @@ private struct CallDetailView: View {
                 HStack {
                     Text("Timeline").font(NeemaFont.manrope(14, .bold)).foregroundColor(k.ink).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Text(Fmt.dayLabel(c.startedAt)).font(NeemaFont.manrope(9)).foregroundColor(k.sub)
+                    Text(Fmt.dayLabel(c.startedAt)).font(NeemaFont.manrope(10)).foregroundColor(k.sub)
                 }
                 CallsTimeline(c: c)
             }
@@ -713,7 +713,7 @@ private struct CallsDetailButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 CallGlyphIcon(glyph: glyph, tint: primary ? k.buttonInk : nil)
-                Text(text).font(NeemaFont.manrope(9, .bold)).foregroundColor(primary ? k.buttonInk : k.ink).lineLimit(1)
+                Text(text).font(NeemaFont.manrope(10, .bold)).foregroundColor(primary ? k.buttonInk : k.ink).lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: wide ? 40 : 44)
             .padding(.horizontal, 7)
@@ -738,7 +738,7 @@ private struct CallsTimeline: View {
                     Circle().fill(s.tone == .information ? k.information : (s.tone == .positive ? k.positive : k.danger))
                         .frame(width: 6, height: 6).padding(.top, 7)
                     Text(s.label).font(NeemaFont.manrope(11)).foregroundColor(k.sub).frame(maxWidth: .infinity, alignment: .leading)
-                    if let at = s.at { Text(Fmt.time(at)).font(NeemaFont.manrope(8)).monospacedDigit().foregroundColor(k.sub).padding(.top, 2) }
+                    if let at = s.at { Text(Fmt.time(at)).font(NeemaFont.manrope(10)).monospacedDigit().foregroundColor(k.sub).padding(.top, 2) }
                 }
             }
         }
@@ -772,9 +772,9 @@ private struct CallNotesView: View {
                             HStack(spacing: 10) {
                                 ZStack { Circle().fill(k.active); CallGlyphIcon(glyph: .play) }.frame(width: 36, height: 36)
                                 VStack(alignment: .leading, spacing: 0) {
-                                    Text("Play recording").font(NeemaFont.manrope(9, .bold)).foregroundColor(k.ink)
+                                    Text("Play recording").font(NeemaFont.manrope(10, .bold)).foregroundColor(k.ink)
                                     let d = fmtCallDuration(c.duration)
-                                    if !d.isEmpty { Text(d).font(NeemaFont.manrope(9)).foregroundColor(k.sub) }
+                                    if !d.isEmpty { Text(d).font(NeemaFont.manrope(10)).foregroundColor(k.sub) }
                                 }
                                 Spacer(minLength: 0)
                                 CallGlyphIcon(glyph: .wave)
@@ -791,7 +791,7 @@ private struct CallNotesView: View {
                         Button { vm.toggleFull() } label: {
                             HStack {
                                 Text("\(t.showFull ? "Hide" : "Show") full transcript\(data.language.flatMap { $0.isEmpty ? nil : " · \($0)" } ?? "")")
-                                    .font(NeemaFont.manrope(9, .bold)).foregroundColor(k.ink)
+                                    .font(NeemaFont.manrope(10, .bold)).foregroundColor(k.ink)
                                 Spacer()
                                 CallGlyphIcon(glyph: .chevron).rotationEffect(.degrees(t.showFull ? 90 : 0))
                             }
@@ -802,7 +802,7 @@ private struct CallNotesView: View {
                             if let turns = transcriptTurns(text) {
                                 ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
                                     VStack(alignment: .leading, spacing: 0) {
-                                        Text(turn.speaker).font(NeemaFont.manrope(9, .bold)).foregroundColor(k.ink)
+                                        Text(turn.speaker).font(NeemaFont.manrope(10, .bold)).foregroundColor(k.ink)
                                         Text(turn.text).font(NeemaFont.manrope(11)).foregroundColor(k.sub)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -827,18 +827,18 @@ private struct CallNotesView: View {
                 }
                 if let f = insights?.followUpMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !f.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Suggested follow-up").font(NeemaFont.manrope(9, .bold)).foregroundColor(k.ink)
+                        Text("Suggested follow-up").font(NeemaFont.manrope(10, .bold)).foregroundColor(k.ink)
                         Text(f).font(NeemaFont.manrope(11)).foregroundColor(k.sub)
                         if canChat {
                             Button { openCallChat(app, vm, c, prefill: f) } label: {
                                 HStack(spacing: 6) {
                                     CallGlyphIcon(glyph: .reply)
-                                    Text("Use as reply").font(NeemaFont.manrope(9, .bold)).foregroundColor(k.accent)
+                                    Text("Use as reply").font(NeemaFont.manrope(10, .bold)).foregroundColor(k.accent)
                                 }
                                 .frame(minHeight: 44).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            Text("Opens the chat with it in the reply box. Nothing is sent.").font(NeemaFont.manrope(9)).foregroundColor(k.sub)
+                            Text("Opens the chat with it in the reply box. Nothing is sent.").font(NeemaFont.manrope(10)).foregroundColor(k.sub)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -872,7 +872,7 @@ private struct CallNotesView: View {
 
     private func block(_ title: String, _ lines: [String], accent: Bool, bullets: Bool, _ k: CallsColors) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(NeemaFont.manrope(9, .bold)).foregroundColor(accent ? k.accent : k.ink)
+            Text(title).font(NeemaFont.manrope(10, .bold)).foregroundColor(accent ? k.accent : k.ink)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
                 Text(bullets ? "•  \(l)" : l).font(NeemaFont.manrope(11)).foregroundColor(k.sub)
             }
@@ -902,11 +902,11 @@ private struct CallsCustomerSection: View {
                 Button { open.toggle() } label: {
                     HStack(spacing: 10) {
                         if wide {
-                            Text("CUSTOMER").font(NeemaFont.manrope(9)).foregroundColor(k.sub)
+                            Text("CUSTOMER").font(NeemaFont.manrope(10)).foregroundColor(k.sub)
                         } else {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text("Customer").font(NeemaFont.manrope(11, .bold)).foregroundColor(k.ink)
-                                Text(who).font(NeemaFont.manrope(9)).foregroundColor(k.sub)
+                                Text(who).font(NeemaFont.manrope(10)).foregroundColor(k.sub)
                             }
                         }
                         Spacer()
@@ -936,8 +936,8 @@ private struct CallsCustomerSection: View {
                             .frame(width: 40, height: 40)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(who).font(NeemaFont.manrope(10, .bold)).foregroundColor(k.ink)
-                                Text("\(channelLabel(c.channel)) profile").font(NeemaFont.manrope(9)).foregroundColor(k.sub)
-                                if !messenger, let wa = c.waId, !wa.isEmpty { Text(Fmt.formatPhone(wa)).font(NeemaFont.manrope(9)).foregroundColor(k.sub) }
+                                Text("\(channelLabel(c.channel)) profile").font(NeemaFont.manrope(10)).foregroundColor(k.sub)
+                                if !messenger, let wa = c.waId, !wa.isEmpty { Text(Fmt.formatPhone(wa)).font(NeemaFont.manrope(10)).foregroundColor(k.sub) }
                             }
                         }
                         CallsChannelBadge(channel: c.channel, size: 12)
@@ -966,7 +966,7 @@ private struct CallbackDialog: View {
                 ZStack { RoundedRectangle(cornerRadius: 16).fill(k.accentFill); CallGlyphIcon(glyph: .callback) }
                     .frame(width: 46, height: 46).padding(.bottom, 5)
             }
-            Text((wide ? "Callback" : appName).uppercased()).font(NeemaFont.manrope(9, .extrabold)).foregroundColor(k.accent)
+            Text((wide ? "Callback" : appName).uppercased()).font(NeemaFont.manrope(10, .extrabold)).foregroundColor(k.accent)
             Text("Call \(rowWho(c))?").font(NeemaFont.manrope(18, .extrabold)).foregroundColor(k.ink).multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text("Start a voice call on \(appName).").font(NeemaFont.manrope(11)).foregroundColor(k.sub).multilineTextAlignment(.center)
@@ -1013,12 +1013,12 @@ private struct ReadinessCard: View {
         HStack(alignment: .top, spacing: 12) {
             CallGlyphIcon(glyph: .notification).padding(.top, 5)
             VStack(alignment: .leading, spacing: 0) {
-                Text(r.title).font(NeemaFont.manrope(9, .bold)).foregroundColor(k.ink)
-                Text(r.text).font(NeemaFont.manrope(9)).foregroundColor(k.sub)
+                Text(r.title).font(NeemaFont.manrope(10, .bold)).foregroundColor(k.ink)
+                Text(r.text).font(NeemaFont.manrope(10)).foregroundColor(k.sub)
                 HStack {
                     Spacer()
                     Button(action: onFix) {
-                        Text(r.button).font(NeemaFont.manrope(9, .bold)).foregroundColor(k.accent).padding(.horizontal, 7).frame(minHeight: 44)
+                        Text(r.button).font(NeemaFont.manrope(10, .bold)).foregroundColor(k.accent).padding(.horizontal, 7).frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
                 }
@@ -1054,7 +1054,7 @@ private struct CallsRecordingPlayer: View {
                 .accessibilityLabel(p.playing ? "Pause" : "Play recording")
                 Slider(value: Binding(get: { p.scrub >= 0 ? p.scrub : p.progress }, set: { p.scrub = $0 }), in: 0...1) { editing in if !editing { p.scrubDone() } }
                     .tint(k.information)
-                Text(p.label).font(NeemaFont.manrope(9)).monospacedDigit().foregroundColor(k.sub).lineLimit(1)
+                Text(p.label).font(NeemaFont.manrope(10)).monospacedDigit().foregroundColor(k.sub).lineLimit(1)
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 15).fill(k.card))

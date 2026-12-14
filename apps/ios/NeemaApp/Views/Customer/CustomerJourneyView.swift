@@ -239,25 +239,25 @@ private struct CustomerJourneyBody: View {
         let loading = ledger == nil
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Activity").font(NeemaFont.manrope(11, .extrabold)).foregroundColor(SunriseInk.ink(dark)).accessibilityAddTraits(.isHeader)
+                Text("Activity").font(NeemaFont.manrope(ChatType.name, .extrabold)).foregroundColor(SunriseInk.ink(dark)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 JourneyLinkButton(text: closeLabel, action: onClose)
             }
             .padding(.leading, 15).padding(.trailing, 6).padding(.vertical, 4)
             FlowLine(spacing: 14) {
-                Text("Key updates across channels").font(NeemaFont.manrope(8)).foregroundColor(SunriseInk.mutedInk(dark))
+                Text("Key updates across channels").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark))
                 if ledger?.failed == true { JourneyLinkButton(text: "Activity unavailable · Retry") { journey.retry() } }
-                if loading { Text("Loading activity…").font(NeemaFont.manrope(8)).foregroundColor(SunriseInk.mutedInk(dark)) }
+                if loading { Text("Loading activity…").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark)) }
                 if pay.allowed && pay.error {
-                    Text("Payment records unavailable").font(NeemaFont.manrope(8)).foregroundColor(SunriseInk.mutedInk(dark))
+                    Text("Payment records unavailable").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark))
                 } else if pay.allowed && pay.partial {
-                    Text("Payment list incomplete").font(NeemaFont.manrope(8)).foregroundColor(SunriseInk.mutedInk(dark))
+                    Text("Payment list incomplete").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark))
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 10)
             Rectangle().fill(SunriseInk.line(dark)).frame(height: 1)
             if entries.isEmpty && !loading {
-                Text("No activity recorded yet.").font(NeemaFont.manrope(9)).foregroundColor(SunriseInk.mutedInk(dark)).padding(16)
+                Text("No activity recorded yet.").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark)).padding(16)
             }
             // Newest at the bottom: the ledger opens at its end, as on the web.
             ScrollViewReader { proxy in
@@ -266,7 +266,7 @@ private struct CustomerJourneyBody: View {
                         ForEach(Array(entries.enumerated()), id: \.element.key) { i, entry in
                             let at = entry.at.flatMap { InboxEvidence.millis($0) != nil ? $0 : nil }
                             if let at = at, i == 0 || Fmt.dayLabel(entries[i - 1].at) != Fmt.dayLabel(at) {
-                                Text(Fmt.dayLabel(at)).font(NeemaFont.manrope(8, .bold)).foregroundColor(SunriseInk.mutedInk(dark))
+                                Text(Fmt.dayLabel(at)).font(NeemaFont.manrope(ChatType.text, .bold)).foregroundColor(SunriseInk.mutedInk(dark))
                                     .padding(.vertical, 10).accessibilityAddTraits(.isHeader)
                             }
                             JourneyRow(entry: entry, at: at, last: i == entries.count - 1, ordersAllowed: ordersAllowed,
@@ -315,7 +315,7 @@ private struct JourneyRow: View {
         let source = event?.sourceConversationId ?? ((pay?.claimId ?? "").isEmpty ? nil : pay?.conversationId)
         let ink: Color = pay != nil ? (paid ? SunriseInk.teal(dark) : SunriseInk.amber(dark)) : fromNeema ? SunriseInk.amber(dark) : SunriseInk.ink(dark)
         HStack(alignment: .top, spacing: 9) {
-            Text(at.map { Fmt.time($0) } ?? "—").font(NeemaFont.manrope(8)).monospacedDigit().foregroundColor(SunriseInk.mutedInk(dark))
+            Text(at.map { Fmt.time($0) } ?? "—").font(NeemaFont.manrope(ChatType.text)).monospacedDigit().foregroundColor(SunriseInk.mutedInk(dark))
                 .frame(width: 56, alignment: .leading).padding(.top, 7)
             ZStack(alignment: .top) {
                 if !last {
@@ -333,28 +333,28 @@ private struct JourneyRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let e = event {
                     let title = (e.kind == "order" ? "Order history · " : "") + e.label + ((e.count ?? 1) > 1 ? " ×\(e.count!)" : "")
-                    Text(title).font(NeemaFont.manrope(9, .bold)).foregroundColor(ink)
+                    Text(title).font(NeemaFont.manrope(ChatType.name, .bold)).foregroundColor(ink)
                         .accessibilityLabel(fromNeema ? "Neema · " + title : title)
-                    if let d = e.detail, !d.isEmpty { Text(d).font(NeemaFont.manrope(9)).lineSpacing(3).foregroundColor(SunriseInk.mutedInk(dark)) }
+                    if let d = e.detail, !d.isEmpty { Text(d).font(NeemaFont.manrope(ChatType.text)).lineSpacing(3).foregroundColor(SunriseInk.mutedInk(dark)) }
                     if let h = customerHref { JourneyArrowLink(text: "Hub customer #\(e.hubCustomerId ?? 0)") { onOpenURL(h) } }
                     if let h = orderHref {
                         JourneyArrowLink(text: "Hub order " + ((e.hubOrderNumber ?? "").isEmpty ? "#\(e.hubOrderId ?? 0)" : e.hubOrderNumber!)) { onOpenURL(h) }
                     }
                 }
                 if let p = pay {
-                    Text(paid ? "Staff confirmed in Hub" : "Customer reported payment").font(NeemaFont.manrope(9, .bold)).foregroundColor(ink)
+                    Text(paid ? "Staff confirmed in Hub" : "Customer reported payment").font(NeemaFont.manrope(ChatType.text, .bold)).foregroundColor(ink)
                     if InboxEvidence.hubOrderHref(p) != nil {
                         let amount = paid ? [p.currency, p.amount].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ") : ""
                         HStack(spacing: 0) {
                             HubOrderLinkView(row: p, onOpenURL: onOpenURL, color: ink)
-                            if !amount.isEmpty { Text(" · " + amount).font(NeemaFont.manrope(9)).foregroundColor(ink) }
+                            if !amount.isEmpty { Text(" · " + amount).font(NeemaFont.manrope(ChatType.text)).foregroundColor(ink) }
                         }
                     } else {
-                        Text(InboxEvidence.description(p)).font(NeemaFont.manrope(9)).foregroundColor(ink)
+                        Text(InboxEvidence.description(p)).font(NeemaFont.manrope(ChatType.text)).foregroundColor(ink)
                     }
                     if paid {
                         Button { detailsOpen.toggle() } label: {
-                            Text("Review details").font(NeemaFont.manrope(8, .semibold)).foregroundColor(ink)
+                            Text("Review details").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(ink)
                         }
                         .buttonStyle(.plain).padding(.top, 3)
                         .accessibilityHint(detailsOpen ? "Hides the details" : "Shows the details")
@@ -393,7 +393,7 @@ struct JourneyLinkButton: View {
     @Environment(\.neema) private var c
     var body: some View {
         Button(action: action) {
-            Text(text).font(NeemaFont.manrope(8, .semibold)).foregroundColor(SunriseInk.teal(c.isDark))
+            Text(text).font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(SunriseInk.teal(c.isDark))
                 .frame(minHeight: 36).padding(.horizontal, 6)
         }
         .buttonStyle(.plain)
@@ -407,7 +407,7 @@ private struct JourneyArrowLink: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Text(text).font(NeemaFont.manrope(8, .bold)).underline()
+                Text(text).font(NeemaFont.manrope(ChatType.text, .bold)).underline()
                 Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
             }
             .foregroundColor(SunriseInk.teal(c.isDark))
@@ -431,7 +431,7 @@ struct HubOrderLinkView: View {
         if let href = href {
             Button { onOpenURL(href) } label: {
                 HStack(spacing: 6) {
-                    Text(label).font(NeemaFont.manrope(9, .bold)).underline()
+                    Text(label).font(NeemaFont.manrope(ChatType.text, .bold)).underline()
                     Image(systemName: "arrow.up.forward.square").font(.system(size: 10))
                 }
                 .foregroundColor(color ?? SunriseInk.teal(c.isDark))
@@ -440,7 +440,7 @@ struct HubOrderLinkView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(label + " · Open order in Hub")
         } else {
-            Text(label).font(NeemaFont.manrope(9, .bold)).foregroundColor(SunriseInk.ink(c.isDark))
+            Text(label).font(NeemaFont.manrope(ChatType.text, .bold)).foregroundColor(SunriseInk.ink(c.isDark))
         }
     }
 }
@@ -454,7 +454,7 @@ struct EvidenceDetailView: View {
 
     var body: some View {
         let dark = c.isDark
-        let size: CGFloat = compact ? 10 : 11
+        let size: CGFloat = ChatType.text
         let order = !(row.order ?? "").isEmpty
         let columns = [GridItem(.adaptive(minimum: 160), spacing: 10, alignment: .topLeading)]
         LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
@@ -487,7 +487,7 @@ struct EvidenceDetailView: View {
     private func heading(_ icon: String, _ text: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon).font(.system(size: 10))
-            Text(text).font(NeemaFont.manrope(8, .bold))
+            Text(text).font(NeemaFont.manrope(ChatType.text, .bold))
         }
         .foregroundColor(SunriseInk.ink(c.isDark))
     }
@@ -529,11 +529,11 @@ private struct ThreadPaymentsBody: View {
                             Image(systemName: paid ? "checkmark.seal" : "clock").font(.system(size: 12))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(paid ? "Hub confirmed · \(first.order ?? "")" : "Payment reported · \(InboxEvidence.hubStatus(first))")
-                                    .font(NeemaFont.manrope(8, .semibold))
-                                if pay.partial { Text("Partial list").font(NeemaFont.manrope(8)) }
+                                    .font(NeemaFont.manrope(ChatType.text, .semibold))
+                                if pay.partial { Text("Partial list").font(NeemaFont.manrope(ChatType.text)) }
                             }
                             Spacer(minLength: 4)
-                            Text((expanded ? "Close" : "Review") + (rows.count > 1 ? " (\(rows.count))" : "")).font(NeemaFont.manrope(8, .bold))
+                            Text((expanded ? "Close" : "Review") + (rows.count > 1 ? " (\(rows.count))" : "")).font(NeemaFont.manrope(ChatType.text, .bold))
                             Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(expanded ? 180 : 0))
                         }
                         .foregroundColor(tint)
@@ -547,7 +547,7 @@ private struct ThreadPaymentsBody: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                                     VStack(alignment: .leading, spacing: 0) {
-                                        Text(Fmt.dateTime(row.at)).font(NeemaFont.manrope(8, .semibold)).foregroundColor(SunriseInk.mutedInk(dark))
+                                        Text(Fmt.dateTime(row.at)).font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(SunriseInk.mutedInk(dark))
                                         EvidenceDetailView(row: row) { href in if let u = URL(string: href) { openURL(u) } }
                                     }
                                     .padding(.horizontal, 16).padding(.vertical, 11)

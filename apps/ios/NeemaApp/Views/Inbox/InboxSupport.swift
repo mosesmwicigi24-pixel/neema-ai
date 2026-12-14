@@ -183,7 +183,7 @@ enum BtnSize {
     case sm, md
     var height: CGFloat { self == .sm ? 32 : 36 }
     var padX: CGFloat { self == .sm ? 12 : 16 }
-    var font: CGFloat { self == .sm ? 12 : 14 }
+    var font: CGFloat { ChatType.text }
 }
 
 /// The web's `<Btn>`: rounded-lg, medium weight, gap-1.5, disabled at 40 % — in each variant's own light and dark colours.
@@ -246,7 +246,7 @@ struct InterceptBadge: View {
             default: return dark ? (Palette.blue950.opacity(0.4), Palette.blue400, Palette.blue800, "Neema") : (Palette.blue50, Palette.blue700, Palette.blue200, "Neema")
             }
         }()
-        Text(label).font(NeemaFont.manrope(9, .medium)).foregroundColor(fg).lineLimit(1)
+        Text(label).font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(fg).lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4).fill(bg))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(bd))
@@ -277,7 +277,7 @@ struct ChannelCodeChip: View {
     var body: some View {
         let st = channelStyle(channel)
         Text(CH_SHORT[channel] ?? st.label)
-            .font(NeemaFont.manrope(8, .bold))
+            .font(NeemaFont.manrope(ChatType.text, .bold))
             .foregroundColor(open ? .white : ink(st.color, dark: c.isDark))
             .lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 1)

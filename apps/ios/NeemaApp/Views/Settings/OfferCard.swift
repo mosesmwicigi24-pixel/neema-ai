@@ -115,7 +115,7 @@ struct OfferCard: View {
                     .padding(.bottom, 12)
             }
             if let camp = campaign, !s.running {
-                Text(notRunningNote(camp)).font(NeemaFont.manrope(9)).foregroundColor(Palette.amber700)
+                Text(notRunningNote(camp)).font(NeemaFont.manrope(10)).foregroundColor(Palette.amber700)
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
             }
         }
@@ -154,7 +154,7 @@ struct OfferCard: View {
             }
         }
         Text("Orders still reach the hub at the list price with the offer noted on them — a person applies it before payment.")
-            .font(NeemaFont.manrope(9)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
+            .font(NeemaFont.manrope(10)).foregroundColor(c.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
         FlowLayout(spacing: 8, lineSpacing: 8) {
             SettingsSaveButton(label: campaign != nil ? "Update offer" : "Start offer", saving: ui.savingOffer) { vm.saveOffer(ui.draft) }
             if campaign != nil {
@@ -233,7 +233,7 @@ struct CategoryChips: View {
                 }
             }
             if known.isEmpty {
-                Text("The catalogue hasn't loaded — type the categories instead.").font(NeemaFont.manrope(9)).foregroundColor(c.muted)
+                Text("The catalogue hasn't loaded — type the categories instead.").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
             }
             AddTextRow(placeholder: "Add a category") { v in
                 if !selected.contains(where: { $0.caseInsensitiveCompare(v) == .orderedSame }) { onChange(selected + [v]) }
@@ -361,7 +361,7 @@ struct SkuPickerSheet: View {
             .padding(.horizontal, 12).frame(minHeight: 44)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.bg))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(c.border))
-            Text("\(picked.count) selected").font(NeemaFont.manrope(9)).foregroundColor(c.muted).padding(.top, 8)
+            Text("\(picked.count) selected").font(NeemaFont.manrope(10)).foregroundColor(c.muted).padding(.top, 8)
             if all.isEmpty {
                 Text("The catalogue hasn't loaded yet — type SKUs on the form instead.").font(NeemaFont.manrope(10)).foregroundColor(c.muted).padding(.top, 12)
             } else if shown.isEmpty {
@@ -383,7 +383,7 @@ struct SkuPickerSheet: View {
                 Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 18)).foregroundColor(on ? c.gold : c.muted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(r.name).font(NeemaFont.manrope(11)).foregroundColor(c.text).lineLimit(2).multilineTextAlignment(.leading)
-                    Text("\(r.sku) · \(r.category)").font(NeemaFont.manrope(9)).foregroundColor(c.muted).lineLimit(1)
+                    Text("\(r.sku) · \(r.category)").font(NeemaFont.manrope(10)).foregroundColor(c.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

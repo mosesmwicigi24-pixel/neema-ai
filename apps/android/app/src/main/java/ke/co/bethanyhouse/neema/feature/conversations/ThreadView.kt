@@ -215,15 +215,15 @@ internal fun ThreadMessages(
                 CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Neema.colors.gold)
             }
             error && messages.isEmpty() -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Couldn't load this conversation.", fontSize = 12.sp, color = Palette.Amber700)
+                Text("Couldn't load this conversation.", fontSize = ChatType.text, color = Palette.Amber700)
                 errorText?.takeIf { it != "Couldn't load this conversation." }?.let {
-                    Text(it, fontSize = 10.sp, color = Neema.colors.muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp))
+                    Text(it, fontSize = ChatType.text, color = Neema.colors.muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp))
                 }
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = cb.onRetry, colors = ButtonDefaults.buttonColors(containerColor = Palette.Amber500)) { Text("Try again", fontSize = 10.sp) }
+                Button(onClick = cb.onRetry, colors = ButtonDefaults.buttonColors(containerColor = Palette.Amber500)) { Text("Try again", fontSize = ChatType.text) }
             }
             messages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No messages yet", fontSize = 12.sp, color = Palette.SagePale)
+                Text("No messages yet", fontSize = ChatType.text, color = Palette.SagePale)
             }
             else -> LazyColumn(
                 state = state, reverseLayout = true, modifier = Modifier.fillMaxSize(),
@@ -240,10 +240,10 @@ internal fun ThreadMessages(
                     Box(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.Center) {
                         if (loadingOlder) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.SagePale)
                         else if (olderError) Text(
-                            "Couldn't load older messages — tap to retry", fontSize = 9.sp, fontWeight = FontWeight.Medium, color = Palette.Amber700,
+                            "Couldn't load older messages — tap to retry", fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = Palette.Amber700,
                             modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClickLabel = "Retry loading older messages", onClick = cb.onLoadOlder).padding(horizontal = 10.dp, vertical = 4.dp),
                         )
-                        else Text("↑ scroll for older messages", fontSize = 8.sp, color = Palette.Stone400)
+                        else Text("↑ scroll for older messages", fontSize = ChatType.text, color = Palette.Stone400)
                     }
                 }
             }
@@ -278,17 +278,17 @@ private fun ThreadRowView(row: TRow, channel: String?, recovered: Map<String, St
                         androidx.compose.ui.text.buildAnnotatedString {
                             append("Escalated to agent")
                             if (row.msg.createdAt != null) {
-                                pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = 8.sp, fontWeight = FontWeight.Normal, color = ink(Palette.Amber600)))
+                                pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = ChatType.text, fontWeight = FontWeight.Normal, color = ink(Palette.Amber600)))
                                 append(" · ${Fmt.timeAgo(row.msg.createdAt)}")
                                 pop()
                             }
                         },
-                        fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = t.fg, textAlign = TextAlign.Center,
+                        fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = t.fg, textAlign = TextAlign.Center,
                     )
                 }
                 HorizontalDivider(Modifier.weight(1f), color = rule)
             }
-            Text(row.reason, fontSize = 8.sp, color = ink(Palette.Amber600), textAlign = TextAlign.Center, lineHeight = 12.sp, modifier = Modifier.fillMaxWidth(0.72f).padding(top = 4.dp))
+            Text(row.reason, fontSize = ChatType.text, color = ink(Palette.Amber600), textAlign = TextAlign.Center, lineHeight = ChatType.textLine, modifier = Modifier.fillMaxWidth(0.72f).padding(top = 4.dp))
         }
         is TFlag -> DividerPill(
             "🚩 Flagged: Needs Attention" + (row.msg.createdAt?.let { " · ${Fmt.timeAgo(it)}" } ?: ""),
@@ -310,15 +310,15 @@ private fun ThreadRowView(row: TRow, channel: String?, recovered: Map<String, St
                     .dashedBorder(t.border, 12.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("📝", fontSize = 10.sp)
+                    Text("📝", fontSize = ChatType.text)
                     Spacer(Modifier.width(6.dp))
-                    Text("INTERNAL NOTE", fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = ink(Palette.Amber600))
+                    Text("INTERNAL NOTE", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = ink(Palette.Amber600))
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(row.msg.body, fontSize = 10.sp, lineHeight = 15.sp, color = t.fg)
+                Text(row.msg.body, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = t.fg)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (row.msg.sendState == "sending") { Icon(Icons.Filled.Schedule, "Saving", Modifier.size(10.dp), tint = Palette.Amber400); Spacer(Modifier.width(4.dp)) }
-                    Text(if (row.msg.sendState == "sending") "Saving…" else row.msg.createdAt?.let { Fmt.timeAgo(it) } ?: "", fontSize = 8.sp, color = Palette.Amber400)
+                    Text(if (row.msg.sendState == "sending") "Saving…" else row.msg.createdAt?.let { Fmt.timeAgo(it) } ?: "", fontSize = ChatType.text, color = Palette.Amber400)
                 }
                 if (row.msg.sendState == "failed") FailedLine(row.msg, Palette.Red700, cb, Modifier.padding(top = 4.dp))
             }
@@ -363,7 +363,7 @@ private fun DividerPill(text: String, line: Color, bg: Color, fg: Color, border:
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f), color = rule)
         Text(
-            text, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = t.fg, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            text, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = t.fg, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 280.dp).clip(RoundedCornerShape(50)).background(t.bg)
                 .then(if (border != null || dark) Modifier.border(1.dp, t.border, RoundedCornerShape(50)) else Modifier)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -422,7 +422,7 @@ private fun MessageBubble(msg: ThreadMsg, album: List<ThreadMsg>?, channel: Stri
                 if (!inbound) {
                     Text(
                         (if (msg.sender == "ai") "Neema" else msg.agentName ?: "Agent").uppercase(),
-                        fontSize = 8.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, color = fg.copy(alpha = 0.7f),
+                        fontSize = ChatType.text, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, color = fg.copy(alpha = 0.7f),
                         modifier = Modifier.padding(bottom = 4.dp, start = if (isMedia) 4.dp else 0.dp),
                     )
                 }
@@ -440,9 +440,9 @@ private fun MessageBubble(msg: ThreadMsg, album: List<ThreadMsg>?, channel: Stri
                     }
                     DashedRule(line, Modifier.padding(top = 6.dp))
                     Row(Modifier.padding(top = 4.dp)) {
-                        Text("🌐 ", fontSize = 9.sp)
-                        Text(msg.translation, fontSize = 9.sp, lineHeight = 14.sp, fontStyle = FontStyle.Italic, color = tc, modifier = Modifier.weight(1f, fill = false))
-                        msg.translatedFrom?.let { Text(" ${it.uppercase()}", fontSize = 8.sp, color = tc.copy(alpha = 0.6f), letterSpacing = 0.5.sp) }
+                        Text("🌐 ", fontSize = ChatType.text)
+                        Text(msg.translation, fontSize = ChatType.text, lineHeight = ChatType.textLine, fontStyle = FontStyle.Italic, color = tc, modifier = Modifier.weight(1f, fill = false))
+                        msg.translatedFrom?.let { Text(" ${it.uppercase()}", fontSize = ChatType.text, color = tc.copy(alpha = 0.6f), letterSpacing = 0.5.sp) }
                     }
                 }
                 Row(
@@ -459,7 +459,7 @@ private fun MessageBubble(msg: ThreadMsg, album: List<ThreadMsg>?, channel: Stri
                             "failed" -> "Not sent"
                             else -> msg.createdAt?.let { Fmt.timeAgo(it) } ?: ""
                         },
-                        fontSize = 8.sp, fontWeight = if (msg.sendState == "failed") FontWeight.SemiBold else null,
+                        fontSize = ChatType.text, fontWeight = if (msg.sendState == "failed") FontWeight.SemiBold else null,
                         color = when {
                             msg.sendState == "failed" -> if (msg.sender == "ai") Palette.Red300 else Palette.Red800
                             inbound -> if (c.isDark) c.muted else Palette.Sage300
@@ -469,7 +469,7 @@ private fun MessageBubble(msg: ThreadMsg, album: List<ThreadMsg>?, channel: Stri
                     // Reply to this message — a threaded quote (native on WhatsApp).
                     if (inbound && msg.body.isNotBlank()) {
                         Text(
-                            "↩ Reply", fontSize = 8.sp, fontWeight = FontWeight.Medium, color = if (c.isDark) c.textMid else Palette.Sage300,
+                            "↩ Reply", fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = if (c.isDark) c.textMid else Palette.Sage300,
                             modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClickLabel = "Reply to this message") { cb.onReply(msg) },
                         )
                     }
@@ -486,14 +486,14 @@ private fun MessageBubble(msg: ThreadMsg, album: List<ThreadMsg>?, channel: Stri
 @Composable
 private fun FailedLine(msg: ThreadMsg, color: Color, cb: ThreadCallbacks, modifier: Modifier = Modifier, end: Boolean = false) {
     Row(modifier, horizontalArrangement = if (end) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
-        Text(msg.sendError ?: "Not sent", fontSize = 9.sp, lineHeight = 13.sp, color = color, modifier = Modifier.weight(1f, fill = false), textAlign = if (end) TextAlign.End else TextAlign.Start)
+        Text(msg.sendError ?: "Not sent", fontSize = ChatType.text, lineHeight = ChatType.textLine, color = color, modifier = Modifier.weight(1f, fill = false), textAlign = if (end) TextAlign.End else TextAlign.Start)
         Spacer(Modifier.width(8.dp))
         Text(
-            "Retry", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Palette.Moss600,
+            "Retry", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Palette.Moss600,
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Send it again") { cb.onRetrySend(msg.id) }.padding(horizontal = 6.dp, vertical = 4.dp),
         )
         Text(
-            "Edit", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = Neema.colors.muted,
+            "Edit", fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = Neema.colors.muted,
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Edit the message") { cb.onEditFailed(msg.id) }.padding(horizontal = 6.dp, vertical = 4.dp),
         )
     }
@@ -520,9 +520,9 @@ private fun QuoteStrip(q: QuotedRef, inbound: Boolean, fg: Color) {
         Column(Modifier.weight(1f, fill = false).padding(horizontal = 6.dp, vertical = 2.dp)) {
             Text(
                 when (q.sender) { "user" -> "CUSTOMER"; "ai" -> "NEEMA"; else -> "YOU" },
-                fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = fg.copy(alpha = 0.7f),
+                fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = fg.copy(alpha = 0.7f),
             )
-            Text(text, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = fg.copy(alpha = 0.8f))
+            Text(text, fontSize = ChatType.text, maxLines = 2, overflow = TextOverflow.Ellipsis, color = fg.copy(alpha = 0.8f))
         }
         if (img != null) AsyncImage(img, "quoted", contentScale = ContentScale.Crop, modifier = Modifier.padding(4.dp).size(40.dp).clip(RoundedCornerShape(4.dp)))
     }
@@ -541,7 +541,7 @@ private fun BubbleBody(
         Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(2.dp).fillMaxHeight().background(Palette.Amber300.copy(alpha = 0.6f)))
             Text("↳ ", color = Palette.Amber400, modifier = Modifier.padding(start = 6.dp))
-            Text(rememberWa(raw, link), fontSize = 10.sp, lineHeight = 17.5.sp)
+            Text(rememberWa(raw, link), fontSize = ChatType.text, lineHeight = ChatType.textLine)
         }
         return
     }
@@ -549,7 +549,7 @@ private fun BubbleBody(
     val isComment = (cctx != null && (cctx.title != null || cctx.postId != null)) || raw.startsWith("[comment]")
     if (isComment) {
         val body = raw.replace(Regex("^\\[comment]\\s*"), "")
-        if (body.isNotEmpty()) Text(rememberWa(body, link), fontSize = 10.sp, lineHeight = 17.5.sp)
+        if (body.isNotEmpty()) Text(rememberWa(body, link), fontSize = ChatType.text, lineHeight = ChatType.textLine)
         return
     }
     val mt = msg.mediaType
@@ -566,7 +566,7 @@ private fun BubbleBody(
         val summary = MessageKinds.templateSummary(raw, msg.direction)
         val badge = if (!inbound) MessageKinds.outreachBadge(msg.meta, summary != null) else null
         if (summary != null) { TemplateBubble(summary, badge, msg.sender == "ai"); return }
-        Text(rememberWa(raw, link), fontSize = 10.sp, lineHeight = 17.5.sp)
+        Text(rememberWa(raw, link), fontSize = ChatType.text, lineHeight = ChatType.textLine)
         badge?.let { OutreachLine(it, msg.sender == "ai") }
         return
     }
@@ -689,7 +689,7 @@ internal enum class BtnVariant { Primary, Secondary, Danger, Ghost, Outline }
 internal enum class BtnSize(val height: androidx.compose.ui.unit.Dp, val padX: androidx.compose.ui.unit.Dp, val font: androidx.compose.ui.unit.TextUnit) {
     Sm(32.dp, 12.dp, 10.sp),
     /** What the web's modals use (`<Btn>` with no size): 36 high, 14sp. */
-    Md(36.dp, 16.dp, 12.sp),
+    Md(36.dp, 16.dp, 10.sp),
 }
 
 /**
@@ -741,7 +741,7 @@ internal fun InterceptBadge(mode: String) {
         else Quad(Palette.Blue50, Palette.Blue700, Palette.Blue200, "Neema")
     }
     Text(
-        label, fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1,
+        label, fontSize = ChatType.text, lineHeight = ChatType.textLine, fontWeight = FontWeight.Medium, color = fg, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(bg).border(1.dp, bd, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }

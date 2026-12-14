@@ -119,13 +119,13 @@ internal fun CrashReportsCard(dash: DashboardViewModel) {
                         r.agentName, r.device, r.sdk?.let { "Android API $it" }, r.build?.let { "build $it" },
                         if (r.kind != "crash") r.kind else null,
                     ).joinToString(" · "),
-                    fontSize = 9.sp, color = c.muted,
+                    fontSize = 10.sp, color = c.muted,
                 )
                 if (expanded) {
                     Spacer(Modifier.height(8.dp))
                     SelectionContainer {
                         Text(
-                            r.trace, fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = c.textDim, lineHeight = 12.sp,
+                            r.trace, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = c.textDim, lineHeight = 12.sp,
                             modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
                         )
                     }

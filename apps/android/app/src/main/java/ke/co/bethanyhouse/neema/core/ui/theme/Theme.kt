@@ -431,7 +431,7 @@ private val NeemaType = Typography(
     bodySmall = TextStyle(fontFamily = NeemaFont, fontSize = 10.sp, lineHeight = 14.sp),
     labelLarge = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
     labelMedium = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
-    labelSmall = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 9.sp),
+    labelSmall = TextStyle(fontFamily = NeemaFont, fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
     // The M3 styles the theme doesn't restate still get the family.
     displayLarge = Typography().displayLarge.copy(fontFamily = NeemaFont),
     displayMedium = Typography().displayMedium.copy(fontFamily = NeemaFont),

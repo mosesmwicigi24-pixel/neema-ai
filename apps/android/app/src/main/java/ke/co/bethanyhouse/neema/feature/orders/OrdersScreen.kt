@@ -425,7 +425,7 @@ private fun OrderRow(
         Text(
             order.hubOrderNumber?.takeIf { it.isNotBlank() } ?: "not in hub",
             modifier = m.clip(RoundedCornerShape(4.dp)).background(c.bg3).padding(horizontal = 4.dp, vertical = 2.dp),
-            fontSize = 8.sp, fontFamily = NeemaMono, fontWeight = FontWeight.Bold, color = c.gold2,
+            fontSize = 10.sp, fontFamily = NeemaMono, fontWeight = FontWeight.Bold, color = c.gold2,
         )
     }
     val hubLink: @Composable (Modifier) -> Unit = { m ->
@@ -436,7 +436,7 @@ private fun OrderRow(
                     .border(1.dp, if (c.isDark) c.border else Palette.HubLinkBorder, RoundedCornerShape(4.dp))
                     .clickable { runCatching { uri.openUri(hubHref) } }
                     .padding(horizontal = 6.dp, vertical = 2.dp),
-                fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
+                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.gold2,
             )
         }
     }
@@ -524,7 +524,7 @@ private fun OrderRow(
                     }
                 }
                 // Row 4: time
-                Text(liveAgo(order.createdAt), fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+                Text(liveAgo(order.createdAt), fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
             }
         } else {
             Column(Modifier.weight(1f)) {
@@ -548,12 +548,12 @@ private fun OrderRow(
                     summary(Modifier.widthIn(max = 232.dp).align(Alignment.CenterVertically))
                 }
                 // Row 3: time
-                Text(liveAgo(order.createdAt), fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+                Text(liveAgo(order.createdAt), fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
                 amount()
-                Text(order.currency.ifBlank { "KES" }, fontSize = 8.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+                Text(order.currency.ifBlank { "KES" }, fontSize = 10.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
                 spinner(Modifier.padding(top = 4.dp))
             }
         }
@@ -722,7 +722,7 @@ internal fun OrderDetail(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(toneBg(Tones.Red))
                         .border(1.dp, toneBorder(Tones.Red), RoundedCornerShape(8.dp)).padding(8.dp),
                 ) {
-                    Text("PUSH FAILED", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = toneText(Tones.Red))
+                    Text("PUSH FAILED", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = toneText(Tones.Red))
                     Text(order.hubLastError?.takeIf { it.isNotBlank() } ?: "The push to the hub failed",
                         fontSize = 10.sp, color = toneText(Tones.Red))
                 }
@@ -759,7 +759,7 @@ internal fun OrderDetail(
                         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(item.name, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = c.text)
                             if (!item.sku.isNullOrBlank()) {
-                                Text(item.sku, fontSize = 8.sp, fontFamily = NeemaMono, color = c.textDim,
+                                Text(item.sku, fontSize = 10.sp, fontFamily = NeemaMono, color = c.textDim,
                                     modifier = Modifier.align(Alignment.CenterVertically))
                             }
                         }
@@ -769,7 +769,7 @@ internal fun OrderDetail(
                             // quantity alone, never a made-up "KES 0".
                             if (item.priceKnown) {
                                 Text(money(item.lineTotal, order.currency).unbroken(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, style = Tabular)
-                                Text("${money(item.effectiveUnit, order.currency).unbroken()} × ${qtyText(item.effectiveQty)}", fontSize = 8.sp, color = c.textDim, style = Tabular)
+                                Text("${money(item.effectiveUnit, order.currency).unbroken()} × ${qtyText(item.effectiveQty)}", fontSize = 10.sp, color = c.textDim, style = Tabular)
                             } else {
                                 Text("× ${qtyText(item.effectiveQty)}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, style = Tabular)
                             }
@@ -792,7 +792,7 @@ internal fun OrderDetail(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(toneBg(Tones.Amber))
                     .border(1.dp, toneBorder(Tones.Amber), RoundedCornerShape(8.dp)).padding(10.dp),
             ) {
-                Text("📝 NOTE", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.25.sp,
+                Text("📝 NOTE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.25.sp,
                     color = if (c.isDark) Tones.Amber.dot else Palette.Amber600)
                 Spacer(Modifier.height(4.dp))
                 Text(order.replyText, fontSize = 10.sp, color = if (c.isDark) Palette.Amber200 else Palette.Amber800)
@@ -886,7 +886,7 @@ fun WebBtn(
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+        text.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
         color = Neema.colors.textDim, modifier = Modifier.padding(bottom = 8.dp),
     )
 }
@@ -898,7 +898,7 @@ private fun MetaCell(label: String, value: String, modifier: Modifier) {
         modifier.clip(RoundedCornerShape(8.dp)).background(c.bg).border(BorderStroke(1.dp, c.bg3), RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Text(label.uppercase(), fontSize = 8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp, color = c.textDim)
+        Text(label.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp, color = c.textDim)
         Text(value, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(top = 2.dp))
     }
 }
