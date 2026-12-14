@@ -657,3 +657,102 @@ def test_a_real_clip_end_to_end_with_the_listener_stubbed(media_dir, monkeypatch
     monkeypatch.setattr(agent_media, "MEDIA_DIR", str(media_dir))
     block = load_image_block(media["url"])
     assert block and block["type"] == "image" and block["source"]["media_type"] == "image/jpeg"
+
+
+# ── the description step speaks the shop's words (model check, 2026-12-14) ───
+
+CATALOGUE = [{"name": n} for n in (
+    "Golden Communion Tray", "Silver Communion Tray", "Gold bread tray", "Communion Refiller Kettle (Silver)",
+    "Communion Refiller Kettle (Gold)", "Small Wooden Communion Tray (50 cups)", "Refiller Bottle — 1000 ml",
+    "Chalice Cup - Medium Sized Gold Coated Stainless Steel", "Cassock", "Cassock", "", "ab")]
+
+
+def test_the_shop_words_are_our_product_names_without_sizes_or_repeats():
+    words = vn.shop_words(CATALOGUE)
+    names = words.split("; ")
+    assert "Golden Communion Tray" in names and "Gold bread tray" in names
+    assert "Communion Refiller Kettle" in names and names.count("Communion Refiller Kettle") == 1
+    assert "Small Wooden Communion Tray" in names and "Refiller Bottle" in names      # sizes dropped
+    assert names.count("Cassock") == 1 and "" not in names and "ab" not in names
+    assert names[0] == "Cassock"                                                       # the general kinds first
+    assert vn.shop_words(None) == "" and vn.shop_words([]) == ""
+    long = vn.shop_words([{"name": f"Item number {i} of the long list"} for i in range(400)], limit=300)
+    assert len(long) <= 300 and not long.endswith(";")
+
+
+def test_the_description_is_asked_for_the_shops_word_and_for_what_tells_twins_apart():
+    plain = vn.describe_ask("")
+    assert "UNCLEAR" in plain and "shop" not in plain          # no catalogue: asked as before
+    ask = vn.describe_ask(vn.shop_words(CATALOGUE))
+    assert ask.startswith(plain)
+    assert "Golden Communion Tray" in ask and "Communion Refiller Kettle" in ask
+    assert "the shop's word for that KIND of thing" in ask
+    assert "name both and say what would tell them apart" in ask
+    assert "Never name a\nproduct" not in ask and "Never name a product the stills do not support" in ask
+    assert "never state a price" in ask
+    # the two products the first check missed are not spelled out as worked examples
+    assert "KETTLE, not" not in ask and "TRAY, not" not in ask
+
+
+def test_the_describer_is_given_the_shop_words_and_survives_without_them(monkeypatch, tmp_path):
+    from app.agent import runtime
+    asked = []
+
+    class _LLM:
+        async def complete(self, *, system, messages, tools):
+            asked.append(messages[0]["content"][1]["text"])
+            return types.SimpleNamespace(text="A gold communion tray with its lid on; cup holes not visible.")
+    monkeypatch.setattr(runtime, "build_llm", lambda **kw: _LLM())
+    monkeypatch.setattr(settings, "video_describe", True)
+    monkeypatch.setattr(settings, "tier2_vision", True)
+    import app.agent.media as agent_media
+    monkeypatch.setattr(agent_media, "load_image_block", lambda p: {"type": "image", "source": {}})
+
+    async def words():
+        return vn.shop_words(CATALOGUE)
+    monkeypatch.setattr(vn, "_shop_words", words)
+    text, model = asyncio.run(vn.describe(str(tmp_path / "sheet.jpg")))
+    assert text.startswith("A gold communion tray") and model == settings.tier2_model_light
+    assert "Golden Communion Tray" in asked[0]
+
+    async def none():
+        return ""
+    monkeypatch.setattr(vn, "_shop_words", none)
+    asyncio.run(vn.describe(str(tmp_path / "sheet.jpg")))
+    assert asked[1] == vn.describe_ask("")
+
+
+# ── the search knows the everyday words for the kettle ──────────────────────
+
+def test_a_teapot_or_a_jug_is_searched_as_the_kettle(monkeypatch):
+    from app.agent import tools as t
+    from app.core import vernacular
+    from app.services import promotions
+    for said in ("teapot", "gooseneck teapot", "tea pot", "a metal jug", "pouring jug", "steel pitcher"):
+        assert "kettle" in vernacular.to_hub(said), said
+    assert vernacular.to_hub("kettles") == "kettle"
+    assert vernacular.to_hub("communion tray") == "communion tray"        # nothing else moves
+
+    rows = [{"id": i + 1, "name": n, "slug": n.lower().replace(" ", "-"), "category": "Communion Items",
+             "description": "", "price": 5500.0, "currency": "KES", "aliases": []}
+            for i, n in enumerate(("Communion Refiller Kettle (Silver)", "Communion Refiller Kettle (Gold)",
+                                   "Refiller Bottle 500ML", "Chalice Cup - Medium Sized Gold Coated Stainless Steel",
+                                   "Golden Communion Tray"))]
+
+    async def catalog(db, redis):
+        return rows
+
+    async def no_campaign(redis):
+        return None
+    monkeypatch.setattr(t.svc, "catalog_items", catalog)
+    monkeypatch.setattr(promotions, "campaign_now", no_campaign)
+
+    def found(query):
+        ctx = t.ToolContext(db=None, redis=None, wa_id="15550009880", currency="KES", channel="whatsapp")
+        return [r["name"] for r in asyncio.run(t._search_catalog({"query": query}, ctx))["results"]]
+    kettles = ["Communion Refiller Kettle (Silver)", "Communion Refiller Kettle (Gold)"]
+    for query in ("teapot", "gooseneck teapot", "jug", "pouring jug", "metal jug"):
+        assert sorted(found(query)) == sorted(kettles), query
+    assert sorted(found("kettle")) == sorted(kettles)                      # as asked, as before
+    assert "Communion Refiller Kettle (Silver)" in found("steel jug with long spout")
+    assert found("golden communion tray") == ["Golden Communion Tray"]

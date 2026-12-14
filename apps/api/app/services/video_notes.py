@@ -365,6 +365,74 @@ async def _keep(sha: str, read: dict, sheet_jpeg: bytes | None, fp: str | None,
         return None
 
 
+_SHOP_WORDS: dict = {"at": 0.0, "text": ""}
+
+
+def shop_words(catalog: list[dict] | None, *, limit: int = 2400) -> str:
+    """Our own names for what we sell, for the description step: one line of
+    product names, without sizes and codes, most general first. The first
+    model check (2026-12-14) described the Golden Communion Tray as "a
+    container with a domed lid" and the Refiller Kettle as "a gooseneck
+    teapot": true, and useless to a catalogue search that knows them as a
+    tray and a kettle."""
+    seen, names = set(), []
+    for p in catalog or []:
+        name = str(p.get("name") or "")
+        name = re.sub(r"\s*\([^)]*\)\s*$", "", name)                       # (Silver), (50 cups)
+        name = re.sub(r"\s*[—–]\s*.*$", "", name)                           # — 1000 ml
+        name = re.sub(r"\s+\d+\s*(?:ml|l|pcs|pieces|cups)\b.*$", "", name, flags=re.I)   # 500ML
+        name = re.sub(r"\s+", " ", name).strip(" -")
+        key = name.lower()
+        if len(name) < 3 or key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+    out = "; ".join(sorted(names, key=lambda n: (len(n.split()), n.lower())))
+    return out[:limit].rsplit(";", 1)[0] if len(out) > limit else out
+
+
+async def _shop_words() -> str:
+    """The catalogue's names, read at most every ten minutes. "" when the
+    catalogue cannot be read: the description is then written without them."""
+    now = time.monotonic()
+    if _SHOP_WORDS["text"] and now - _SHOP_WORDS["at"] < 600:
+        return _SHOP_WORDS["text"]
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services import messaging as svc
+        async with AsyncSessionLocal() as db:
+            text = shop_words(await svc.catalog_items(db, _app_redis()))
+        if text:
+            _SHOP_WORDS.update(at=now, text=text)
+        return text
+    except Exception as exc:
+        _log.info("shop words not read for the video description: %s", exc)
+        return ""
+
+
+def describe_ask(words: str) -> str:
+    """What the description step is asked, with our product names when known."""
+    ask = (
+        "These are stills from ONE video, in order from its start (left to right, "
+        "top to bottom). In at most 70 words, say what it shows: each item (what "
+        "it is, its colour or finish, how many, anything that tells one model "
+        "from another such as the number of holes or tiers), any words or logo "
+        "visible on screen, and the setting. If the stills are too dark or "
+        "blurred to tell, reply with the single word UNCLEAR.")
+    if words:
+        ask += (
+            "\n\nThis shop sells church goods. Its own names for them: " + words + ".\n"
+            "Name each item with the shop's word for that KIND of thing where the stills "
+            "support it (a long buttoned clerical robe is a CASSOCK, not a \"coat\"; the "
+            "narrow band worn round the neck over it is a STOLE, not a \"scarf\"). A church "
+            "shop's metalware is for the Lord's table: read its shape for what it is used "
+            "for there before giving it a household name. When two of the shop's items would look "
+            "the same in these stills, name both and say what would tell them apart and "
+            "whether it is visible (for example: cup holes under the lid). Never name a "
+            "product the stills do not support, and never state a price.")
+    return ask
+
+
 async def describe(sheet_path: str) -> tuple[str, str | None]:
     """What the stills show, in plain words, written ONCE per video and kept
     in the library. ("", None) when it cannot be written: the stills still
@@ -385,13 +453,7 @@ async def describe(sheet_path: str) -> tuple[str, str | None]:
                     "praise, no guess at a brand or a product code."),
             messages=[{"role": "user", "content": [
                 block,
-                {"type": "text", "text": (
-                    "These are stills from ONE video, in order from its start (left to right, "
-                    "top to bottom). In at most 70 words, say what it shows: each item (what "
-                    "it is, its colour or finish, how many, anything that tells one model "
-                    "from another such as the number of holes or tiers), any words or logo "
-                    "visible on screen, and the setting. If the stills are too dark or "
-                    "blurred to tell, reply with the single word UNCLEAR.")},
+                {"type": "text", "text": describe_ask(await _shop_words())},
             ]}],
             tools=[])
         text = " ".join((resp.text or "").split()).strip()
