@@ -378,6 +378,21 @@ def test_single_product_card_is_followed_by_its_gallery_as_an_album(monkeypatch)
     assert "gallery" in out["note"] and "album" in out["note"]
 
 
+def test_the_number_of_photos_of_one_product_follows_the_setting(monkeypatch):
+    # Four at most by default (owner, 2026-12-14: "make it four"); before that
+    # a single product brought up to six.
+    albums, _ = _wire_whatsapp(monkeypatch)
+    monkeypatch.setattr(settings, "product_photos_max", 3, raising=False)
+    out = asyncio.run(tools._send_product_cards(
+        {"products": ["Aluminium 4 Stacked Communion Set"]}, _gallery_ctx()))
+    assert out["album_photos"] == 2 and albums == ["https://img/al_2.jpg", "https://img/al_3.jpg"]
+    albums.clear()
+    monkeypatch.setattr(settings, "product_photos_max", 1, raising=False)
+    out = asyncio.run(tools._send_product_cards(
+        {"products": ["Aluminium 4 Stacked Communion Set"]}, _gallery_ctx()))
+    assert out["sent_cards"] == 1 and out["album_photos"] == 0 and albums == []
+
+
 def test_multi_product_comparison_never_floods_with_galleries(monkeypatch):
     albums, _ = _wire_whatsapp(monkeypatch)
     out = asyncio.run(tools._send_product_cards(

@@ -1739,7 +1739,9 @@ def actions_text(tool_results: list | None) -> str:
         inp = (e or {}).get("input") or {}
         if name == "send_product_cards" and out.get("ok"):
             n = int(out.get("sent_cards") or 0) + int(out.get("album_photos") or 0)
-            what = ", ".join(str(x) for x in (inp.get("products") or inp.get("names") or [])[:4]) \
+            _held = {str(x).lower() for x in (out.get("not_sent") or [])}   # the chosen-item guard
+            what = ", ".join(str(x) for x in (inp.get("products") or inp.get("names") or [])
+                             if str(x).lower() not in _held)[:200] \
                 or "the product"
             lines.append(f"- {n} photo card(s) of {what} were SENT to them — say 'here are the "
                          "photos'; never say you cannot send photos" if n else

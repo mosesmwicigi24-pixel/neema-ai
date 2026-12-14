@@ -527,18 +527,35 @@ TOOLS: list[dict] = [
                        "catalogue items, alternatives, or what's in their cart. Call "
                        "search_catalog first, then pass the EXACT product names (or SKUs) to "
                        "display. When you show ONE product and our catalogue holds several "
-                       "photos of it, its full gallery is sent automatically as an album right "
-                       "after the card — so for 'send me pictures of X' just call this with X "
+                       "photos of it, up to four of them (the main photo and the next three "
+                       "angles, in the shop's own order) are sent automatically as an album — "
+                       "so for 'send me pictures of X' just call this with X "
                        "alone; never say more photos aren't possible. After the cards are sent, "
                        "add only a short line (e.g. ask which one, or their size) — never "
-                       "re-list the names, prices or links in text.",
+                       "re-list the names, prices or links in text. Once an item is on the "
+                       "customer's order, the same item in ANOTHER finish or colour is not sent "
+                       "on your own judgement: it needs `customer_asked`. For a GENERAL "
+                       "question about one kind of thing, with no single item named yet "
+                       "('do you have trays?', 'show me your chalices'), pass `all_of` "
+                       "instead of `products`: one card goes out for EVERY product of that "
+                       "kind, each with its main photo, cheapest first.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "products": {"type": "array", "items": {"type": "string"},
                              "description": "Exact product names or SKUs to show as cards, in order (max 6)."},
+                "all_of": {"type": "string",
+                           "description": "For a general question about one KIND of product: the kind, in "
+                                          "the shop's own word ('tray', 'communion trays', 'chalice'). "
+                                          "Every product of that kind is shown, main photo each. Use it "
+                                          "instead of `products`."},
+                "customer_asked": {"type": "string",
+                                   "description": "Only when the item they chose is on their order and "
+                                                  "you are showing the same item in another finish or "
+                                                  "colour: the customer's EXACT words asking to see or "
+                                                  "compare it."},
             },
-            "required": ["products"],
+            "required": [],
         },
     },
     {
@@ -3596,7 +3613,148 @@ async def _save_measurements(args: dict, ctx: ToolContext) -> dict:
                     "('same measurements as last time?') instead of re-asking."}
 
 
+def _kind_members(kind: str, catalog: list[dict]) -> list[dict]:
+    """EVERY product of one kind, cheapest first (owner, 2026-12-14: "do you
+    have trays?" is answered with the main photo of every tray we have).
+
+    A range the owner declared (core/synonyms.RANGES: "communion trays",
+    "golden trays", "communion cups") is that range, exactly as he drew it.
+    Otherwise the products whose NAME is of that kind: the kind's word, whole,
+    in the head of the name, so "cups" is the cups and not a tray that comes
+    "(with 50 cups)". A plural is tried as its singular."""
+    from app.core import vernacular
+    from app.services.post_catalog import norm_text, words_in
+    rows = [p for p in catalog if p.get("slug") and p.get("name")]
+    said = (kind, vernacular.to_hub(kind))
+    rng = next((r for r in (_range_for(q) for q in said) if r), None)
+    if rng:
+        slugs = {p.get("slug") for p in rows}
+        return [p for p in _range_members(rng, catalog) if p.get("slug") in slugs]
+
+    def _head(name: str) -> str:
+        return norm_text(re.split(r"\(|\s[-—–]", name, maxsplit=1)[0])
+
+    def _kes(p: dict):
+        try:
+            v = float(p.get("price") or 0)
+        except (TypeError, ValueError):
+            v = 0.0
+        return (0, v) if v > 0 else (1, 0.0)
+    for q in said:
+        word = norm_text(_canonical(q or ""))
+        for w in dict.fromkeys((word, word[:-1] if word.endswith("s") else "",
+                                word[:-2] if word.endswith("es") else "")):
+            if len(w) < 3:
+                continue
+            found = [p for p in rows if words_in(w, _head(p["name"]))]
+            if found:
+                return sorted(found, key=_kes)
+    return []
+
+
+# Words that make two catalogue names the SAME item in another finish or
+# colour: "Golden Communion Tray" and "Silver Communion Tray" are both a
+# "communion tray". Sizes and pack counts are not here: those are other items.
+_VARIANT_WORDS = frozenset((
+    "gold", "golden", "silver", "aluminium", "aluminum", "wooden", "wood", "brass", "bronze",
+    "white", "black", "red", "blue", "navy", "purple", "green", "cream", "ivory", "grey", "gray",
+    "maroon", "burgundy", "brown", "yellow", "pink", "orange", "violet"))
+
+
+def _item_words(name) -> tuple[str, str]:
+    """(the whole name, the name without its finish or colour), both normalised."""
+    words = re.sub(r"[^a-z0-9]+", " ", str(name or "").lower()).split()
+    return " ".join(words), " ".join(w for w in words if w not in _VARIANT_WORDS)
+
+
+def alternative_of(name, chosen: list) -> str | None:
+    """The item on the order that `name` is another finish or colour of, or
+    None: when it IS an item on the order, or is a different item altogether."""
+    whole, base = _item_words(name)
+    if not base:
+        return None
+    theirs = [(c, *_item_words(c)) for c in chosen if c]
+    if any(w == whole for _, w, _b in theirs):
+        return None
+    return next((c for c, _w, b in theirs if b == base), None)
+
+
+def _guard_mode() -> str:
+    m = str(getattr(settings, "chosen_item_guard", "live") or "live").lower()
+    return m if m in ("live", "shadow", "off") else "live"
+
+
+async def _hold_unasked_alternatives(cards: list, args: dict, ctx: ToolContext) -> tuple[list, list]:
+    """THE ITEM THEY CHOSE STAYS THEIRS (owner, 2026-12-14). A customer chose
+    the gold tray, agreed one, and was then sent the silver tray's photos "in
+    the meantime". The instructions already said chosen means chosen; nothing
+    checked it where the photos leave. Here: once an item is on the order, the
+    same item in another finish or colour goes out only on the customer's own
+    words asking for it, quoted and found in the record (the rule a removal
+    from the order already follows). Before anything is on the order, and for
+    any other product, nothing changes: browsing and comparing stay open.
+
+    Returns (the cards to send, the ones held back as {"asked", "chosen"})."""
+    mode = _guard_mode()
+    if mode == "off" or not cards:
+        return cards, []
+    try:
+        cart = await cartmod.get_cart(ctx.db, ctx.wa_id, ctx.channel)
+    except Exception:
+        return cards, []
+    chosen = [i.get("name") for i in ((cart or {}).get("items") or []) if isinstance(i, dict)]
+    pairs = [(c, alternative_of(c.get("name"), chosen)) for c in cards]
+    if not any(alt for _, alt in pairs):
+        return cards, []
+    quote = str(args.get("customer_asked") or "").strip()
+    if quote and order_sheet.quote_found(quote, await _said_in_record(ctx)):
+        return cards, []
+    held = [{"asked": c.get("name"), "chosen": alt} for c, alt in pairs if alt]
+    try:
+        if ctx.redis is not None:
+            day = "cards:alt_held:" + datetime.now(timezone.utc).strftime("%Y%m%d")
+            await ctx.redis.incr(day)
+            await ctx.redis.expire(day, 8 * 86400)
+    except Exception:
+        pass
+    _log.info("chosen-item guard (%s): %s not sent to %s; on the order: %s", mode,
+              [h["asked"] for h in held], ctx.wa_id, sorted({h["chosen"] for h in held}))
+    if mode == "shadow":
+        return cards, []
+    return [c for c, alt in pairs if not alt], held
+
+
+def _held_note(held: list, quoted: bool) -> dict:
+    names = [h["asked"] for h in held]
+    theirs = sorted({h["chosen"] for h in held})
+    return {
+        "not_sent": names,
+        "not_sent_why": (
+            f"NOT SENT: {', '.join(names)}. The customer chose {', '.join(theirs)} (it is on "
+            "their order) and this is the same item in another finish or colour"
+            + (" (the words you quoted are not in what they wrote)" if quoted else "") + "."),
+        "next_step": (
+            f"Stay on {', '.join(theirs)}: answer about it and, if photos are wanted, send ITS "
+            "card. Never send or present the other one 'in the meantime'. If the customer asked "
+            "to see or compare the other one, call again with `customer_asked` = their exact "
+            "words. If you think they may want it, ask them first."),
+    }
+
+
 async def _send_product_cards(args: dict, ctx: ToolContext) -> dict:
+    """Show the customer product cards; see `_send_cards` for the sending.
+    Anything the chosen-item guard held back is said in the result."""
+    held: list = []
+    more: dict = {}
+    out = await _send_cards(args, ctx, held, more)
+    if isinstance(out, dict) and not out.get("error"):
+        out.update(more)
+    if held and isinstance(out, dict):
+        out.update(_held_note(held, bool(str(args.get("customer_asked") or "").strip())))
+    return out
+
+
+async def _send_cards(args: dict, ctx: ToolContext, held: list, more: dict) -> dict:
     """Show the customer product cards (photo + name + price + a View link to the
     product page). On WhatsApp these go out as rich interactive cards immediately;
     on other channels (or if no photo/host is available) the card details are
@@ -3607,14 +3765,32 @@ async def _send_product_cards(args: dict, ctx: ToolContext) -> dict:
     if isinstance(raw, str):
         raw = [raw]
     names = [str(n).strip() for n in (raw or []) if str(n).strip()][:6]   # cap to 6 cards
-    if not names:
+    kind = str(args.get("all_of") or "").strip()
+    if not names and not kind:
         return {"error": "no products given — pass the exact product names to show"}
 
     catalog = await svc.catalog_items(ctx.db, ctx.redis)
 
+    picked: list = []
+    if kind:
+        # A general question about one kind: every one we have, main photo
+        # each, cheapest first; never more than one carousel holds.
+        members = _kind_members(kind, catalog)
+        if not members and not names:
+            return {"error": f"no product of the kind \"{kind}\" was found in the catalogue",
+                    "hint": "call search_catalog, then pass the exact product names in `products`"}
+        limit = max(1, int(getattr(settings, "product_range_max", 10) or 10))
+        if len(members) > limit:
+            more["more_of_this_kind"] = len(members) - limit
+            more["more_note"] = (
+                f"{len(members) - limit} more of this kind were not shown (the dearer ones). "
+                "Ask what they are looking for (finish, size, budget) before showing more.")
+        picked = members[:limit]
+    if not picked:
+        picked = [_match_product(q, catalog) for q in names]
+
     cards, seen = [], set()
-    for q in names:
-        p = _match_product(q, catalog)
+    for p in picked:
         if not p or p.get("slug") in seen:
             continue
         seen.add(p.get("slug"))
@@ -3630,11 +3806,17 @@ async def _send_product_cards(args: dict, ctx: ToolContext) -> dict:
             "image": _card_img,
             "url": _product_url(p.get("slug")),   # Bethany House storefront product page
             "slug": p.get("slug"),
-            # The FULL hub gallery (owner's rule, 2026-08-18: "products with
+            # The hub gallery (owner's rule, 2026-08-18: "products with
             # several images should share images as a bunch") — ordered,
             # primary first. Only consumed when a single product is shown.
             "gallery": _gallery,
         })
+
+    if cards:
+        cards, _held = await _hold_unasked_alternatives(cards, args, ctx)
+        held.extend(_held)
+        if not cards:
+            return {"ok": False, "sent_cards": 0}
 
     if not cards:
         could = {q: [p.get("name") for p in _product_candidates(q, catalog)][:6] for q in names}
@@ -3652,9 +3834,11 @@ async def _send_product_cards(args: dict, ctx: ToolContext) -> dict:
     # carries several photos of it, the card is followed by the REST of its
     # gallery as consecutive images — chat apps group those into an album, so
     # the customer sees the garment from every angle the owner photographed.
-    # Never for multi-product comparisons (six galleries at once is a flood),
-    # and capped at 5 extra photos. The owner set these galleries up in the
-    # hub precisely to be shown (43 of 93 products carry more than one photo).
+    # Never for multi-product comparisons (six galleries at once is a flood).
+    # At most FOUR photos of the product in all (owner, 2026-12-14: first
+    # "maximum 3", then "make it four": the tray covered, half open, with its
+    # cups, lid off): the hub's primary, then the next ones in the hub's own
+    # order, so the order staff set there chooses the angles.
     _extras: list[str] = []
     if len(cards) == 1 and len(cards[0]["gallery"]) > 1:
         # gallery[0] IS the primary the card already shows (the card uses its
@@ -3664,7 +3848,7 @@ async def _send_product_cards(args: dict, ctx: ToolContext) -> dict:
             if u and u not in _seen_urls:
                 _seen_urls.add(u)
                 _extras.append(u)
-        _extras = _extras[:5]
+        _extras = _extras[:max(0, int(getattr(settings, "product_photos_max", 4) or 4) - 1)]
 
     # AFTER THE CHECK (audit H2): in a live turn the cards are queued and go
     # out with the reply once it has passed; a held reply withholds them.
@@ -3688,7 +3872,7 @@ def _cards_note(channel: str, album: int) -> str:
     """What the writer is told once cards are on their way."""
     if channel == "whatsapp":
         if album:
-            return (f"The card AND {album} more photo(s) of it (the full gallery, "
+            return (f"The card AND {album} more photo(s) of it (other angles from its gallery, "
                     "as an album) were delivered. Reply with only a short line — "
                     "never say you can't send more photos, and do NOT repeat the "
                     "name, price or link as text.")
@@ -3696,7 +3880,7 @@ def _cards_note(channel: str, album: int) -> str:
                 "customer. Reply with only a short line (ask which one, or their "
                 "size/quantity) — do NOT repeat the names, prices or links as text.")
     if album:
-        return (f"The card AND {album} more photo(s) of it (the full "
+        return (f"The card AND {album} more photo(s) of it (other angles from its "
                 "gallery, as an album) were sent. Add only a short line — "
                 "never say you can't send more photos.")
     return ("A swipeable carousel of product cards (photo, price, View "

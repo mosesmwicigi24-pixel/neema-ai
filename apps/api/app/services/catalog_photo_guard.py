@@ -29,6 +29,19 @@ The guard, offline and cheap:
 
 `settings.catalog_photo_guard`: "live" (default), "shadow" (audit and tell,
 send as before), "off".
+
+FINISH (owner, 2026-12-14: a customer who chose the gold tray was sent the
+silver tray's photos, two of them shelf pictures with gold trays in them).
+The same idea, a second question, for goods whose NAME states one finish
+(gold, silver, wooden): each of their photos is read once for the finish of
+the main item and for any other finish on separate items in the frame. A
+photo whose main item is another finish, or which shows two finishes side by
+side, is left out of that product's photos. Vestments are not judged here: a
+fabric colour is not a finish. Unsure readings keep the photo, and a product
+is never left with no photo because of this check.
+
+`settings.catalog_photo_finish`: "shadow" (default: read and record, send as
+before, tell nobody), "live" (leave them out and tell staff once), "off".
 """
 from __future__ import annotations
 
@@ -284,18 +297,221 @@ async def flagged(redis) -> dict[str, dict]:
     return out
 
 
+# ── finish: gold is not silver ───────────────────────────────────────────────
+
+FINISH_PER_RUN = 20                              # new photos read per hourly run
+FINISH_FLAGGED_KEY = "catphoto:finish_flagged"   # hash: photo url → json row
+FINISH_ALERTED_KEY = "catphoto:finish_alerted"   # set of photo urls staff were told about
+FINISH_CHECKED_KEY = "catphoto:finish_checked"   # count of photos with a finish reading
+FINISHES = ("gold", "silver", "wood", "other")
+# Words in a product NAME → the finish it states. Aluminium is a white metal:
+# in a photo it reads as silver.
+_FINISH_WORDS = (("golden", "gold"), ("gold", "gold"), ("silver", "silver"),
+                 ("aluminium", "silver"), ("aluminum", "silver"),
+                 ("wooden", "wood"), ("wood", "wood"))
+
+
+def expected_finish(name: str | None) -> str | None:
+    """The ONE finish a product's name states. None for a vestment (a fabric
+    colour is not a finish), for a name that states no finish, and for a name
+    that states two (a set that holds both is not judged)."""
+    if expected_families(name):
+        return None
+    words = set(re.sub(r"[^a-z]+", " ", str(name or "").lower()).split())
+    found = {fin for word, fin in _FINISH_WORDS if word in words}
+    return found.pop() if len(found) == 1 else None
+
+
+_FINISH_SYSTEM = ("You look at one product photo from a shop that sells church supplies and say "
+                  "what finish the items in it have. Answer with JSON only.")
+_FINISH_ASK = (
+    "1. main: the finish of the MAIN item (the one in focus, in front): gold, silver, wood or "
+    "other. gold = a yellow or gold-coloured metal. silver = a white metal: silver, steel, "
+    "chrome, aluminium. wood = wooden. Judge the body of the item, not its handle, knob, trim "
+    "or what it holds.\n"
+    "2. also: the finishes of OTHER, SEPARATE items of the same sort that a customer would "
+    "plainly notice in the picture (for example stacks of gold trays beside a silver tray). "
+    "Leave out the shop's logo or watermark, printed words, the backdrop, reflections, and "
+    "small or blurred things far behind. An empty list when there are none.\n"
+    'Reply exactly: {"main": "gold|silver|wood|other", "also": [], "conf": "high|medium|low"}')
+
+
+def _finish_key(url: str) -> str:
+    return "catphoto:finish:" + hashlib.sha1(url.encode()).hexdigest()
+
+
+def parse_finish(text: str) -> dict | None:
+    m = _JSON.search(text or "")
+    if not m:
+        return None
+    try:
+        d = json.loads(m.group(0))
+    except ValueError:
+        return None
+    main = str(d.get("main") or "").strip().lower()
+    conf = str(d.get("conf") or "").strip().lower()
+    if main not in FINISHES or conf not in ("high", "medium", "low"):
+        return None
+    also = d.get("also") if isinstance(d.get("also"), list) else []
+    also = sorted({str(a).strip().lower() for a in also} & (set(FINISHES) - {"other", main}))
+    return {"main": main, "also": also, "conf": conf}
+
+
+def judge_finish(name: str | None, reading: dict | None) -> str | None:
+    """Why a photo should not be sent as `name`: "wrong_finish" (its main item
+    is another finish), "mixed" (another finish stands beside it), or None.
+    Only a confident reading decides; anything unsure keeps the photo."""
+    want = expected_finish(name)
+    if not want or not reading or str(reading.get("conf") or "").lower() != "high":
+        return None
+    main = reading.get("main")
+    if main in ("gold", "silver", "wood") and main != want:
+        return "wrong_finish"
+    if main == want and any(f != want for f in (reading.get("also") or [])):
+        return "mixed"
+    return None
+
+
+def _finish_mode() -> str:
+    m = str(getattr(settings, "catalog_photo_finish", "shadow") or "shadow").lower()
+    return m if m in ("live", "shadow", "off") else "shadow"
+
+
+async def read_finish(llm, url: str) -> dict | None:
+    from app.agent.media import load_image_block
+    block = await asyncio.to_thread(load_image_block, url)
+    if not block:
+        return None
+    resp = await llm.complete(system=_FINISH_SYSTEM, messages=[{"role": "user", "content": [
+        block, {"type": "text", "text": _FINISH_ASK}]}], tools=[])
+    return parse_finish(getattr(resp, "text", "") or "")
+
+
+async def audit_finish(redis, catalog: list[dict], llm=None, per_run: int = FINISH_PER_RUN) -> dict:
+    """Read the finish of the photos not yet read (at most `per_run`), for
+    products whose name states one finish; record the ones that should not be
+    sent under that name. Never raises."""
+    report = {"read": 0, "flagged": [], "skipped": 0}
+    if redis is None or _finish_mode() == "off":
+        return report
+    budget = per_run
+    for p in catalog or []:
+        name = p.get("name")
+        want = expected_finish(name)
+        if not want:
+            continue
+        for ph in _photos(p):
+            key = _finish_key(ph["url"])
+            try:
+                cached = await redis.get(key)
+            except Exception:
+                cached = None
+            reading = json.loads(cached) if cached else None
+            if reading is None:
+                if budget <= 0:
+                    report["skipped"] += 1
+                    continue
+                budget -= 1
+                if llm is None:
+                    from app.agent.runtime import build_llm
+                    llm = build_llm(model=(getattr(settings, "photo_check_model", "")
+                                           or settings.tier2_model_vision or settings.tier2_model),
+                                    purpose="vision", cache=False)
+                try:
+                    reading = await read_finish(llm, ph["url"])
+                except Exception as exc:
+                    _log.info("catalogue photo finish not read (%s): %s", p.get("slug"), exc)
+                    reading = None
+                if reading is None:
+                    continue
+                report["read"] += 1
+                try:
+                    await redis.set(key, json.dumps(reading), ex=READ_TTL)
+                    await redis.incr(FINISH_CHECKED_KEY)
+                except Exception:
+                    pass
+            why = judge_finish(name, reading)
+            if why:
+                row = {"slug": p.get("slug"), "name": name, "photo": ph["n"], "why": why,
+                       "expected": want, "main": reading.get("main"),
+                       "also": reading.get("also") or [], "thumb": ph["thumb"],
+                       "at": datetime.now(timezone.utc).isoformat()}
+                await _flag_finish(redis, ph["url"], row)
+                report["flagged"].append(row)
+            else:
+                try:
+                    await redis.hdel(FINISH_FLAGGED_KEY, ph["url"])
+                except Exception:
+                    pass
+    return report
+
+
+def finish_words(row: dict) -> str:
+    """One flagged photo, in plain words."""
+    if row.get("why") == "mixed":
+        other = " and ".join(row.get("also") or []) or "another finish"
+        return (f"\"{row.get('name')}\" photo {row.get('photo')} also shows {other} items "
+                f"beside the {row.get('expected')} one")
+    return (f"\"{row.get('name')}\" photo {row.get('photo')} shows a {row.get('main')} item, "
+            f"not {row.get('expected')}")
+
+
+async def _flag_finish(redis, url: str, row: dict) -> None:
+    try:
+        await redis.hset(FINISH_FLAGGED_KEY, url, json.dumps(row))
+        if _finish_mode() != "live":
+            return                                         # shadow: recorded, nobody told
+        if not await redis.sadd(FINISH_ALERTED_KEY, url):
+            return                                         # staff already know
+    except Exception:
+        return
+    text = (f"📷 Catalogue photo check: {finish_words(row)}. Neema will not send it. "
+            f"Fix it in the Hub: Products → {row['name']} → Images.")
+    _log.warning("catalogue photo finish: %s", text)
+    try:
+        await redis.publish("ws:channel:agents:all", json.dumps({
+            "event": "notification", "type": "catalog_photo",
+            "title": "📷 A catalogue photo shows another finish", "body": text[:400]}))
+    except Exception:
+        pass
+
+
+async def finish_flagged(redis) -> dict[str, dict]:
+    """Photo url → its row, for every photo recorded as the wrong or a mixed finish."""
+    if redis is None:
+        return {}
+    try:
+        raw = await redis.hgetall(FINISH_FLAGGED_KEY) or {}
+    except Exception:
+        return {}
+    out = {}
+    for k, v in raw.items():
+        k = k.decode() if isinstance(k, bytes) else k
+        try:
+            out[k] = json.loads(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 async def clean_photos(redis, product: dict) -> tuple[str | None, list[str]]:
     """(card photo, gallery) for a product with its flagged photos left out —
-    what the product card sends. Unchanged unless the guard is live."""
+    what the product card sends, in the hub's own order (primary first).
+    Unchanged unless a guard is live."""
     photos = _photos(product)
     card = product.get("thumbnail_url") or product.get("image_url")
     gallery = [ph["url"] for ph in photos]
-    if _mode() != "live" or not photos:
+    if not photos:
         return card, gallery
-    bad = await flagged(redis)
-    if not bad:
-        return card, gallery
-    good = [ph for ph in photos if ph["url"] not in bad]
+    good = photos
+    if _mode() == "live":
+        bad = await flagged(redis)
+        good = [ph for ph in good if ph["url"] not in bad]
+    if good and _finish_mode() == "live" and expected_finish(product.get("name")):
+        off = await finish_flagged(redis)
+        right = [ph for ph in good if ph["url"] not in off]
+        if right:                       # never left with no photo by the finish check
+            good = right
     if len(good) == len(photos):
         return card, gallery
     _log.info("catalogue photo guard: %s sent without %d flagged photo(s)",
@@ -309,6 +525,16 @@ async def health_view(redis) -> dict:
         checked = int(await redis.get(CHECKED_KEY) or 0) if redis is not None else 0
     except Exception:
         checked = 0
+    off = await finish_flagged(redis)
+    try:
+        fin = int(await redis.get(FINISH_CHECKED_KEY) or 0) if redis is not None else 0
+    except Exception:
+        fin = 0
     return {"mode": _mode(), "photos_read": checked,
             "flagged": [{"product": r.get("name"), "slug": r.get("slug"), "photo": r.get("photo"),
-                         "shows": r.get("shows")} for r in bad.values()]}
+                         "shows": r.get("shows")} for r in bad.values()],
+            "finish": {"mode": _finish_mode(), "photos_read": fin,
+                       "flagged": [{"product": r.get("name"), "slug": r.get("slug"),
+                                    "photo": r.get("photo"), "why": r.get("why"),
+                                    "main": r.get("main"), "also": r.get("also") or []}
+                                   for r in off.values()]}}

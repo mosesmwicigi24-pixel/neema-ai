@@ -651,6 +651,24 @@ class Settings(BaseSettings):
     # chasuble on "White Cassock") is left out of cards and staff are told.
     # "live" leaves it out; "shadow" only tells; "off" skips the reading.
     catalog_photo_guard: str = "live"
+    # The finish of a catalogue photo (owner, 2026-12-14: a customer who chose
+    # the gold tray was sent the silver tray's photos, some with gold trays in
+    # them). For goods whose name states one finish (gold, silver, wooden),
+    # each photo is read once; one that shows another finish, or two side by
+    # side, is recorded. "shadow" records and sends as before; "live" leaves
+    # those photos out and tells staff; "off" skips the reading.
+    catalog_photo_finish: str = "shadow"
+    # How many photos of ONE product a card may bring: the hub's primary and
+    # the next ones in the hub's own order (owner, 2026-12-14: "make it four").
+    product_photos_max: int = 4
+    # A general question about one kind ("do you have trays?") shows the main
+    # photo of every product of that kind (owner, 2026-12-14), cheapest first,
+    # up to this many: one Messenger carousel holds ten.
+    product_range_max: int = 10
+    # An alternative to the item on the customer's order (the same item in
+    # another finish or colour) is sent only on the customer's own words
+    # asking for it. "live", "shadow" (count it, send as before), "off".
+    chosen_item_guard: str = "live"
     # MoneyGram / Western Union (services/transfer_details, owner 2026-12-07):
     # a customer abroad who chooses either, with an order placed, is sent the
     # owner's instructions word for word. Empty = the owner's text in the code.
