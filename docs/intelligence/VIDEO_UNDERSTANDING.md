@@ -144,6 +144,31 @@ So the picture alone gives the right kind of item every time and the exact produ
 in three on this set, and that share moves between runs. Twelve replies per run is too few to call
 the difference between runs a change.
 
+## Measured a third time, with "name both and ask" (run 49320639011, commit `28852b24`, $0.88)
+
+The rule added to the agent's instructions: when the stills could be two or more of our products,
+never state one as fact; name each with its hub price, say what tells them apart, ask which.
+
+| Clip | First send (stills attached) | Same file again (saved description only) |
+|---|---|---|
+| Golden communion tray | named the bread tray ($140) and the communion tray ($220), asked which | "That is our Ciborium" |
+| Silver communion tray | named the communion tray and the stacked set, asked which | stated the stacked set |
+| Chalice (gold coated) | "This is our Ciborium" | Ciborium; asked which lid |
+| Refiller kettle | named, both finishes | named |
+| Gold bread tray | named as "the closest match" | listed three candidates, asked which |
+| Double stacked silver set | named it and the single tray, asked which | named it and the bread tray, asked which |
+
+Score by the check's rule: 5 of 6 first (run 2: 4), 3 of 6 again (run 2: 3). All 12 replies answered
+from the video.
+
+- With the stills in front of her, the rule held in 4 of the 5 look-alike cases, and the golden tray
+  failure from run 2 did not recur. It did not hold for the chalice: the description step wrote
+  "These read as CIBORIA" and she repeated it as fact.
+- On the repeat there is no picture, only the saved description. Where the description commits to
+  one kind ("ciborium" for the golden tray, written by the light model), the reply commits with it.
+  That is now the weak step: the description asserting a kind the stills do not settle.
+- Three runs of 12 replies; differences of one case between runs are within what chance gives.
+
 ## Tested without a model
 
 - `tests/test_video_understanding.py`: the read, the line, tokens, ownership, the ceiling, real cuts
@@ -161,7 +186,7 @@ the difference between runs a change.
 - Sound: the clips were silent. The listen uses the voice-note engine and was not exercised by the
   model check.
 - No video has gone through WhatsApp or Messenger on the live system.
-- Two runs of 6 cases, two questions each: a first reading, not a rate.
+- Three runs of 6 cases, two questions each: a first reading, not a rate.
 
 ## What the results suggest
 
@@ -170,6 +195,8 @@ the difference between runs a change.
    reels against exact Hub items (`PRODUCT_RECORDS`) is what makes a known video exact.
 3. The catalogue has products sharing one photo; they will be confused by any picture-based method.
 4. The refiller kettle was not found from its picture in run 1 and is found in run 2.
-5. Open after run 2: when the picture fits two products, Neema should name both and ask, not state
+6. Open after run 3: the saved description should list the candidates and not commit to one kind,
+   since a repeat is answered from it alone. Not built.
+5. After run 2 (built in #475, measured in run 3): when the picture fits two products, Neema should name both and ask, not state
    one. She did that for the stacked set and the chalice's first reply, and did not for the golden
    tray. Not built; it needs the owner's word and a measured check.
