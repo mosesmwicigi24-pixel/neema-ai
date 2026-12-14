@@ -1178,6 +1178,8 @@ async def actions_loop(redis) -> None:
                     async with AsyncSessionLocal() as db:
                         catalog = await catalog_items(db, redis)
                     await catalog_photo_guard.audit(redis, catalog)
+                    # gold is not silver: the finish of each photo, read once
+                    await catalog_photo_guard.audit_finish(redis, catalog)
             except Exception as exc:
                 _log.info("catalogue photo guard tick skipped: %s", exc)
             # Learning loops (plan D): 03:00 self-QA, 08:00 standup,

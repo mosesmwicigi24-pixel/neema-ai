@@ -369,13 +369,28 @@ def test_single_product_card_is_followed_by_its_gallery_as_an_album(monkeypatch)
     out = asyncio.run(tools._send_product_cards(
         {"products": ["Aluminium 4 Stacked Communion Set"]}, _gallery_ctx()))
     assert out["sent_cards"] == 1
-    assert out["album_photos"] == 3
+    # Three photos of a product at most (owner, 2026-12-14: "maximum 3"): the
+    # primary on the card, then the next two in the hub's own order.
+    assert out["album_photos"] == 2
     # gallery[0] is the primary the card already shows — never re-sent
-    assert albums == ["https://img/al_2.jpg", "https://img/al_3.jpg", "https://img/al_4.jpg"]
+    assert albums == ["https://img/al_2.jpg", "https://img/al_3.jpg"]
     # every album photo is mirrored to the dashboard thread with its place
     caps = [m["caption"] for m in mirrored]
-    assert any("photo 2/4" in c for c in caps) and any("photo 4/4" in c for c in caps)
+    assert any("photo 2/3" in c for c in caps) and any("photo 3/3" in c for c in caps)
     assert "gallery" in out["note"] and "album" in out["note"]
+
+
+def test_the_number_of_photos_of_one_product_follows_the_setting(monkeypatch):
+    albums, _ = _wire_whatsapp(monkeypatch)
+    monkeypatch.setattr(settings, "product_photos_max", 4, raising=False)
+    out = asyncio.run(tools._send_product_cards(
+        {"products": ["Aluminium 4 Stacked Communion Set"]}, _gallery_ctx()))
+    assert out["album_photos"] == 3 and len(albums) == 3
+    albums.clear()
+    monkeypatch.setattr(settings, "product_photos_max", 1, raising=False)
+    out = asyncio.run(tools._send_product_cards(
+        {"products": ["Aluminium 4 Stacked Communion Set"]}, _gallery_ctx()))
+    assert out["sent_cards"] == 1 and out["album_photos"] == 0 and albums == []
 
 
 def test_multi_product_comparison_never_floods_with_galleries(monkeypatch):
@@ -423,10 +438,9 @@ def test_messenger_carousel_is_followed_by_the_gallery_too(monkeypatch):
     out = asyncio.run(tools._send_product_cards(
         {"products": ["Aluminium 4 Stacked Communion Set"]},
         _gallery_ctx(channel="messenger", wa_id="psid42")))
-    assert out["sent_cards"] == 1 and out["album_photos"] == 3
+    assert out["sent_cards"] == 1 and out["album_photos"] == 2
     assert len(carousels) == 1
-    assert [u for _, u in sent_media] == ["https://img/al_2.jpg", "https://img/al_3.jpg",
-                                          "https://img/al_4.jpg"]
+    assert [u for _, u in sent_media] == ["https://img/al_2.jpg", "https://img/al_3.jpg"]
 
 
 def test_a_broken_album_photo_never_blocks_the_rest(monkeypatch):
@@ -441,8 +455,8 @@ def test_a_broken_album_photo_never_blocks_the_rest(monkeypatch):
     out = asyncio.run(tools._send_product_cards(
         {"products": ["Aluminium 4 Stacked Communion Set"]}, _gallery_ctx()))
     assert out["sent_cards"] == 1
-    assert out["album_photos"] == 2                     # the other two still landed
-    assert albums == ["https://img/al_2.jpg", "https://img/al_4.jpg"]
+    assert out["album_photos"] == 1                     # the other one still landed
+    assert albums == ["https://img/al_2.jpg"]
 
 
 def test_match_product_is_whole_words_and_never_guesses():
