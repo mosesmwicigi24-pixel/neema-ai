@@ -273,3 +273,28 @@ def test_the_history_window_holds_its_first_message_for_half_a_window():
     # on every turn.
     moves = sum(1 for a, b in zip(starts, starts[1:]) if a != b)
     assert moves == len({s for s in starts}) - 1 and moves <= (200 - limit) // 20 + 1
+
+
+def test_the_price_here_is_their_own_money_without_naming_it():
+    # Owner's screenshot, 2026-12-14: a Tanzanian customer asked four times.
+    from app.services import fx
+    for said in ("Sawa na Bei gani Kwa hapa tanzania", ",210 ndo Bei gani sasa",
+                 "how much in our money", "what is that in local currency", "ni shilingi ngapi"):
+        assert fx.own_money_asked(said), said
+    for said in ("Hiii Bei gani", "Sawa", "how much is the cassock", "bei ya kasoki",
+                 "niko hapa Dar, naomba kasoki", "I want my money back", "", None):
+        assert not fx.own_money_asked(said), said
+    history = [{"role": "user", "content": "Bei gani kwa hapa Tanzania"},
+               {"role": "assistant", "content": "Cassock Set ni $210"},
+               {"role": "user", "content": [{"type": "text", "text": "Sawa"}]}]
+    assert fx.own_money_asked_before(history)
+    assert not fx.own_money_asked_before([{"role": "assistant", "content": "bei kwa hapa"}])
+    line = fx.hub_only_line("TZS")
+    assert "charged in USD" in line and "NO figure in TZS" in line
+
+
+def test_jubba_and_jumba_search_the_cassock_range():
+    from app.core import vernacular
+    assert "cassock" in vernacular.to_hub("jumba")
+    assert "cassock" in vernacular.to_hub("white jubbah")
+    assert vernacular.to_hub("jumbo candles") == "jumbo candles"

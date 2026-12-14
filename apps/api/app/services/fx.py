@@ -85,6 +85,43 @@ def asked_before(messages: list | None, last: int = 12) -> str | None:
     return None
 
 
+# "The price HERE", "in our money": the customer wants their own currency
+# without naming it. Owner's screenshot, 2026-12-14 (Tanzania): "Bei gani kwa
+# hapa tanzania" and ",210 ndo Bei gani sasa" were answered three times with
+# the bare USD figure before Neema said the price is charged in USD.
+_OWN_MONEY_RE = re.compile(
+    r"(?<![A-Za-z])(?:"
+    r"(?:in|into|to)\s+(?:our|my)\s+(?:own\s+)?(?:money|currency)"
+    r"|local\s+(?:money|currency)"
+    r"|(?:pesa|hela|fedha)\s+(?:za|ya)\s+(?:kwetu|hapa|huku|ki[a-z]+)"
+    r"|bei\b[^.?!\n]{0,40}\b(?:kwa\s+)?(?:hapa|huku|kwetu)"
+    r"|(?:hapa|huku|kwetu)\b[^.?!\n]{0,40}\bbei"
+    r"|\d[\d,.]*\s+(?:ndo|ndio|ndiyo|ni)\s+(?:bei|pesa|shilingi|hela)\s+(?:gani|ngapi)"
+    r"|shilingi|shillings?"
+    r")(?![A-Za-z])", re.IGNORECASE)
+
+
+def own_money_asked(text: str | None) -> bool:
+    """True when the message asks what the price is in the customer's own
+    money without naming a currency ("price here in Tanzania", "in our
+    money", "210 ndo bei gani"). The caller knows their country."""
+    return bool(_OWN_MONEY_RE.search(text or ""))
+
+
+def own_money_asked_before(messages: list | None, last: int = 6) -> bool:
+    """The same, over the customer's own recent messages: asked once, still
+    asking."""
+    mine = [m for m in (messages or []) if isinstance(m, dict) and m.get("role") == "user"]
+    for m in mine[-last:]:
+        c = m.get("content")
+        if isinstance(c, list):
+            c = " ".join(str(b.get("text") or "") for b in c
+                         if isinstance(b, dict) and b.get("type") == "text")
+        if own_money_asked(c if isinstance(c, str) else ""):
+            return True
+    return False
+
+
 _KEY = "fx:usd"
 _STALE_KEY = "fx:usd:stale"
 _mem: dict = {"at": 0.0, "rates": {}}

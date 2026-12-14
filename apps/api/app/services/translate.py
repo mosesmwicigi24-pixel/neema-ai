@@ -548,7 +548,7 @@ _VOICE_SYSTEM = (
     "The shop's goods, as customers name them — translate them AS these: "
     "sinia / siniya / trei = tray (a communion tray holds the small cups, a "
     "bread tray the bread; never 'paten'); vikombe (vya ushirika) = communion "
-    "cups; kikombe kubwa (cha mchungaji) = chalice; kasoki / kanzu = cassock; "
+    "cups; kikombe kubwa (cha mchungaji) = chalice; kasoki / kanzu / jubba / jumba = cassock; "
     "joho = gown; shati ya kola / kora = clergy (collar) shirt; kola / kora = "
     "clergy collar; stola = stole; mshipi / mkanda = belt; cheni ya msalaba = "
     "pectoral cross on a chain; kofia ya askofu = mitre; mkate wa ushirika = "
