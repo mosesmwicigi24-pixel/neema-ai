@@ -158,12 +158,11 @@ class InboxLogicTest {
         assertTrue(e.id.startsWith("live-evt-")); assertEquals("system_event", e.type); assertEquals("media", e.eventReason)
     }
 
-    /** waText.tsx: `<code className="font-mono text-[0.95em]">` — DM Mono (the web's --font-mono), a touch smaller. */
-    @Test fun waText_codeIsDmMonoAtWebSize() {
+    @Test fun waText_codeUsesDmMonoAndInheritsTheMessageSize() {
         val a = formatWa("size `XL-42`")
         val code = a.spanStyles.single().item
         assertEquals(NeemaMono, code.fontFamily)
-        assertEquals(androidx.compose.ui.unit.TextUnit(0.95f, androidx.compose.ui.unit.TextUnitType.Em), code.fontSize)
+        assertEquals(androidx.compose.ui.unit.TextUnit.Unspecified, code.fontSize)
     }
 
     /**

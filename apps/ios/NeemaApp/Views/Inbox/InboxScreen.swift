@@ -422,13 +422,14 @@ struct ModalField: View {
     let placeholder: String
     @Binding var text: String
     var lines: ClosedRange<Int> = 1...1
+    var fontSize = ChatType.text
     var submit: (() -> Void)? = nil
     @Environment(\.neema) private var c
 
     var body: some View {
         TextField(placeholder, text: $text, axis: lines.upperBound > 1 ? .vertical : .horizontal)
             .lineLimit(lines)
-            .font(NeemaFont.manrope(ChatType.text))
+            .font(NeemaFont.manrope(fontSize))
             .foregroundColor(c.text)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.isDark ? c.bg3 : Color.white))
@@ -492,7 +493,8 @@ struct NoteDialog: View {
 
     var body: some View {
         WebModal(title: "Add Note") {
-            ModalField(placeholder: "Internal note (not sent to customer)…", text: Binding(get: { text }, set: onText), lines: 4...8)
+            ModalField(placeholder: "Internal note (not sent to customer)…",
+                       text: Binding(get: { text }, set: onText), lines: 4...8, fontSize: ChatType.note)
         } buttons: {
             // <Btn variant="primary"> (amber) then <Btn variant="outline">, medium size, as on the web.
             WebBtn(label: "Save Note", variant: .primary, enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, size: .md, action: onSave)

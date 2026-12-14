@@ -312,13 +312,13 @@ private fun ThreadRowView(row: TRow, channel: String?, recovered: Map<String, St
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("📝", fontSize = ChatType.text)
                     Spacer(Modifier.width(6.dp))
-                    Text("INTERNAL NOTE", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = ink(Palette.Amber600))
+                    Text("INTERNAL NOTE", style = ChatType.noteStyle, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, color = ink(Palette.Amber600))
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(row.msg.body, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = t.fg)
+                Text(row.msg.body, style = ChatType.noteStyle, color = t.fg)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (row.msg.sendState == "sending") { Icon(Icons.Filled.Schedule, "Saving", Modifier.size(10.dp), tint = Palette.Amber400); Spacer(Modifier.width(4.dp)) }
-                    Text(if (row.msg.sendState == "sending") "Saving…" else row.msg.createdAt?.let { Fmt.timeAgo(it) } ?: "", fontSize = ChatType.text, color = Palette.Amber400)
+                    Text(if (row.msg.sendState == "sending") "Saving…" else row.msg.createdAt?.let { Fmt.timeAgo(it) } ?: "", style = ChatType.noteStyle, color = Palette.Amber400)
                 }
                 if (row.msg.sendState == "failed") FailedLine(row.msg, Palette.Red700, cb, Modifier.padding(top = 4.dp))
             }

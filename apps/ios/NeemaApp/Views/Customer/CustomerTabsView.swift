@@ -179,7 +179,7 @@ private struct NotesSection: View {
         CrmSection("Notes") {
             if ui.editNotes {
                 // The draft lives in the view model: a live reload never resets what the agent is typing.
-                SmallInput(value: Binding(get: { ui.noteDraft }, set: { vm.setNoteDraft($0) }), placeholder: "Internal notes about this customer…", lines: 4...12)
+                SmallInput(value: Binding(get: { ui.noteDraft }, set: { vm.setNoteDraft($0) }), placeholder: "Internal notes about this customer…", lines: 4...12, fontSize: ChatType.note)
                 // Something (a call summary) landed on the notes mid-edit; the server merges it in on save.
                 if let base = ui.notesBase, base != notes {
                     Text("New notes arrived while you were typing — they'll be kept when you save.").font(NeemaFont.manrope(ChatType.text)).italic().foregroundColor(c.muted).padding(.top, 4)
@@ -192,8 +192,8 @@ private struct NotesSection: View {
             } else {
                 Button { if ctx.canEdit { vm.startEditNotes() } } label: {
                     Group {
-                        if !notes.isEmpty { Text(notes).font(NeemaFont.manrope(ChatType.text)).foregroundColor(c.text) }
-                        else { Text(ctx.canEdit ? "Tap to add notes…" : "No notes").font(NeemaFont.manrope(ChatType.text)).italic().foregroundColor(c.muted.opacity(0.7)) }
+                        if !notes.isEmpty { Text(notes).font(NeemaFont.manrope(ChatType.note)).foregroundColor(c.text) }
+                        else { Text(ctx.canEdit ? "Tap to add notes…" : "No notes").font(NeemaFont.manrope(ChatType.note)).italic().foregroundColor(c.muted.opacity(0.7)) }
                     }
                     .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
                     .padding(.horizontal, 10).padding(.vertical, 8)

@@ -200,13 +200,12 @@ struct TemplateBubble: View {
     }
 }
 
-/// A Facebook comment's private Messenger reply, folded open, with where to follow it up.
+/// A Facebook comment's private Messenger reply and its staff follow-up links.
 struct PrivateCommentReplyCard: View {
     let reply: PrivateReply
     let onOpenThread: (String) -> Void
     @Environment(\.neema) private var c
-    @Environment(\.openURL) private var openURL
-    @State private var open = true
+    @State private var open = false
 
     var body: some View {
         let bg = c.isDark ? c.bg3 : Color(hex: 0xF8FAFC)
@@ -217,15 +216,37 @@ struct PrivateCommentReplyCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
                 HStack {
-                    Text("Private Messenger reply").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(fg)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Private Messenger reply").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(fg)
+                        Text(reply.statusLabel).font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(sub)
+                    }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.system(size: 10)).foregroundColor(sub).rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(open ? "Hide private reply" : "Show private reply")
+            if reply.status == "accepted" {
+                let external = reply.threadUrl ?? reply.pageInboxUrl
+                FlowLayout(spacing: 8, lineSpacing: 4) {
+                    if let id = reply.messengerConversationId {
+                        Button { onOpenThread(id) } label: {
+                            Text("Open Messenger thread").frame(minHeight: 44)
+                        }
+                    }
+                    if let external, let url = URL(string: external) {
+                        Link(destination: url) {
+                            Text(reply.threadUrl != nil ? "Open in Meta Business Suite" : "Open Page inbox in Meta")
+                                .frame(minHeight: 44)
+                        }
+                    }
+                }
+                .font(NeemaFont.manrope(ChatType.text, .semibold))
+                .buttonStyle(.bordered)
+                .tint(link)
+            }
             if open {
-                Text(reply.statusLabel).font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(sub)
                 Text(reply.text).font(NeemaFont.manrope(ChatType.text)).lineSpacing(3).foregroundColor(fg).padding(.vertical, 8)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if let tr = reply.translation {
@@ -236,29 +257,9 @@ struct PrivateCommentReplyCard: View {
                     }
                     .padding(.vertical, 8)
                 }
-                if reply.status == "accepted" {
-                    FlowLayout(spacing: 8, lineSpacing: 0) {
-                        if let id = reply.messengerConversationId {
-                            Button { onOpenThread(id) } label: {
-                                Text("Open Messenger thread").font(NeemaFont.manrope(ChatType.text, .semibold)).underline().foregroundColor(link)
-                                    .padding(.horizontal, 8).frame(minHeight: 44)
-                            }
-                        }
-                        if let ext = reply.threadUrl ?? reply.pageInboxUrl, let u = URL(string: ext) {
-                            Button { openURL(u) } label: {
-                                Text(reply.threadUrl != nil ? "Open in Meta Business Suite" : "Open Page inbox in Meta")
-                                    .font(NeemaFont.manrope(ChatType.text, .semibold)).underline().foregroundColor(link)
-                                    .padding(.horizontal, 8).frame(minHeight: 44)
-                            }
-                        }
-                    }
-                    .padding(.bottom, 8)
-                } else {
-                    Spacer().frame(height: 8)
-                }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 12).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(bg))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(bd))
         .padding(.top, 8)

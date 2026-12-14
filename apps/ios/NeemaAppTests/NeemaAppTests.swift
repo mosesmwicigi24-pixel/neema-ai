@@ -66,6 +66,17 @@ final class NeemaAppTests: XCTestCase {
         XCTAssertTrue(app.isAdmin, "the session's role is enough for isAdmin")
     }
 
+    func testInboxTypographyUsesBundledManropeAtItsBaseSizes() {
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        XCTAssertEqual(ChatType.name, phone ? 16 : 11)
+        XCTAssertEqual(ChatType.text, phone ? 13 : 10)
+        XCTAssertEqual(ChatType.note, phone ? 11 : 10)
+
+        XCTAssertNotNil(UIFont(name: "Manrope-SemiBold", size: ChatType.name))
+        XCTAssertNotNil(UIFont(name: "Manrope-Regular", size: ChatType.text))
+        XCTAssertNotNil(UIFont(name: "Manrope-Regular", size: ChatType.note))
+    }
+
     func testThemeTokensAndFontsResolve() {
         XCTAssertFalse(NeemaColors.light.isDark)
         XCTAssertTrue(NeemaColors.dark.isDark)

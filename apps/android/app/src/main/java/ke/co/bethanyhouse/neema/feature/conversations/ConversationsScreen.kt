@@ -676,8 +676,10 @@ internal fun NoteDialog(text: String, onText: (String) -> Unit, onSave: () -> Un
         title = { WebModalDim(); Text("Add Note") },
         text = {
             OutlinedTextField(
-                value = text, onValueChange = onText, label = { Text("Note") }, minLines = 4,
-                placeholder = { Text("Internal note (not sent to customer)…") }, modifier = Modifier.fillMaxWidth(),
+                value = text, onValueChange = onText, label = { Text("Note", style = ChatType.noteStyle) }, minLines = 4,
+                textStyle = ChatType.noteStyle,
+                placeholder = { Text("Internal note (not sent to customer)…", style = ChatType.noteStyle) },
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         // <Btn variant="primary"> (amber) then <Btn variant="outline">, medium size, as on the web.

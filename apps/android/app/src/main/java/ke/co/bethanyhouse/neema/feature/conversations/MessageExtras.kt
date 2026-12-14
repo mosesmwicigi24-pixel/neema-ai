@@ -14,9 +14,11 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -202,7 +204,7 @@ private fun DetailRow(k: String, v: String) {
     }
 }
 
-/** A Facebook comment's private Messenger reply, folded open, with where to follow it up. */
+/** A Facebook comment's private Messenger reply and its staff follow-up links. */
 @Composable
 internal fun PrivateCommentReplyCard(reply: PrivateReply, onOpenThread: (String) -> Unit) {
     val dark = Neema.colors.isDark
@@ -212,21 +214,42 @@ internal fun PrivateCommentReplyCard(reply: PrivateReply, onOpenThread: (String)
     val sub = if (dark) Neema.colors.muted else Palette.Slate600
     val link = if (dark) Palette.Blue300 else Palette.Blue800
     val uri = LocalUriHandler.current
-    var open by rememberSaveable(reply.commentId) { mutableStateOf(true) }
+    var open by rememberSaveable(reply.commentId) { mutableStateOf(false) }
     Column(
         Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, bd, RoundedCornerShape(8.dp))
-            .padding(horizontal = 12.dp).animateContentSize()
+            .padding(horizontal = 12.dp, vertical = 4.dp).animateContentSize()
             .semantics { contentDescription = "Private Messenger reply" },
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClickLabel = if (open) "Fold" else "Unfold") { open = !open },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Private Messenger reply", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = fg, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text("Private Messenger reply", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = fg)
+                Text(reply.statusLabel, fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = sub)
+            }
             Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = sub)
         }
+        if (reply.status == "accepted") {
+            val external = reply.threadUrl ?: reply.pageInboxUrl
+            val buttonColors = ButtonDefaults.outlinedButtonColors(contentColor = link)
+            FlowRowCompat(spacing = 8.dp) {
+                reply.messengerConversationId?.let { id ->
+                    OutlinedButton(onClick = { onOpenThread(id) }, colors = buttonColors) {
+                        Text("Open Messenger thread", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                external?.let { url ->
+                    OutlinedButton(onClick = { runCatching { uri.openUri(url) } }, colors = buttonColors) {
+                        Text(
+                            if (reply.threadUrl != null) "Open in Meta Business Suite" else "Open Page inbox in Meta",
+                            fontSize = ChatType.text, fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
         if (open) {
-            Text(reply.statusLabel, fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = sub)
             Text(reply.text, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = fg, modifier = Modifier.padding(vertical = 8.dp))
             reply.translation?.let { tr ->
                 HorizontalDivider(color = bd)
@@ -235,28 +258,6 @@ internal fun PrivateCommentReplyCard(reply: PrivateReply, onOpenThread: (String)
                     Text(tr, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = fg)
                 }
             }
-            if (reply.status == "accepted") {
-                val external = reply.threadUrl ?: reply.pageInboxUrl
-                FlowRowCompat(Modifier.padding(bottom = 8.dp), spacing = 8.dp) {
-                    reply.messengerConversationId?.let { id ->
-                        Text(
-                            "Open Messenger thread", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = link,
-                            textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
-                            modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).clickable { onOpenThread(id) }
-                                .wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
-                        )
-                    }
-                    external?.let { url ->
-                        Text(
-                            if (reply.threadUrl != null) "Open in Meta Business Suite" else "Open Page inbox in Meta",
-                            fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = link,
-                            textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
-                            modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).clickable { runCatching { uri.openUri(url) } }
-                                .wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
-                        )
-                    }
-                }
-            } else Spacer(Modifier.height(8.dp))
         }
     }
 }

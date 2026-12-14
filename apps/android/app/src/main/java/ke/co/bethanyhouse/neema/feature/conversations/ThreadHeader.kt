@@ -32,7 +32,7 @@ import ke.co.bethanyhouse.neema.core.ui.components.Avatar
 import ke.co.bethanyhouse.neema.core.ui.components.channelStyle
 import ke.co.bethanyhouse.neema.core.ui.theme.ChannelColors
 import ke.co.bethanyhouse.neema.core.ui.theme.Neema
-import ke.co.bethanyhouse.neema.core.ui.theme.NeemaMono
+import ke.co.bethanyhouse.neema.core.ui.theme.TabularNums
 import ke.co.bethanyhouse.neema.core.util.Fmt
 
 // The open conversation's header (web #458 / #434: SunriseInbox.tsx
@@ -154,7 +154,7 @@ private fun ThreadIdentity(
         Column(Modifier.weight(1f)) {
             FlowRowCompat(spacing = 8.dp) {
                 Text(
-                    name, fontSize = ChatType.name, lineHeight = ChatType.nameLine, fontWeight = FontWeight.Bold, color = h.ink,
+                    name, fontSize = ChatType.name, lineHeight = ChatType.nameLine, fontWeight = FontWeight.SemiBold, color = h.ink,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = if (onProfile != null) Modifier.clip(RoundedCornerShape(4.dp))
                         .clickable(onClickLabel = "View customer profile", role = Role.Button, onClick = onProfile) else Modifier,
@@ -165,7 +165,7 @@ private fun ThreadIdentity(
             FlowRowCompat(Modifier.padding(top = 2.dp), spacing = 8.dp) {
                 ChannelIcons.of(c.channel)?.let { Icon(it, channelStyle(c.channel).label, tint = channelStyle(c.channel).color, modifier = Modifier.size(15.dp)) }
                     ?: Text(channelStyle(c.channel).label, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = channelStyle(c.channel).color)
-                if (phone.isNotEmpty() && !duplicate) Text(phone, fontSize = ChatType.text, fontWeight = FontWeight.Bold, color = h.ink, fontFamily = NeemaMono, maxLines = 1)
+                if (phone.isNotEmpty() && !duplicate) Text(phone, style = TabularNums, fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = h.ink, maxLines = 1)
                 else if (isWebVisitor(c.waId)) Text("Web chat", fontSize = ChatType.text, color = h.muted)
                 HandlerChip(c, me, locked, full = wide, h = h)
                 // The same person on other channels: one tap switches the thread.
