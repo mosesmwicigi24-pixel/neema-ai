@@ -303,6 +303,16 @@ async def resolve_facebook_link(url: str, redis=None) -> dict | None:
     return out
 
 
+_OTHER_SOCIAL_RE = re.compile(
+    r"https?://(?:www\.|m\.|vm\.)?(?:instagram\.com|tiktok\.com)/[^\s<>\"']+", re.I)
+
+
+def _other_social_link(text: str | None) -> str | None:
+    """An Instagram or TikTok link — answered only from our own records."""
+    m = _OTHER_SOCIAL_RE.search(text or "")
+    return m.group(0).rstrip(").,;!”\"'") if m else None
+
+
 def recent_link(messages: list | None, last: int = 3) -> str | None:
     """The Facebook link in one of the customer's last few messages — for the
     turn whose own words carry none ("This please", sent as a reply to the
@@ -319,14 +329,45 @@ def recent_link(messages: list | None, last: int = 3) -> str | None:
     return None
 
 
-async def shared_link_context(text: str | None, redis=None) -> str:
-    """The system-prompt block describing a link the customer just shared."""
-    url = find_facebook_link(text)
+async def _registered(redis, rec: dict | None, *, owner: str | None, channel: str | None,
+                      question: str | None) -> str:
+    """The verified block for one of our registered reels, or ""."""
+    if not rec:
+        return ""
+    try:
+        from app.services import product_records as pr
+        return await pr.context(redis, rec, owner=owner or "facebook:_", channel=channel or "facebook",
+                                question=question)
+    except Exception:
+        return ""
+
+
+async def shared_link_context(text: str | None, redis=None, *, owner: str | None = None,
+                              channel: str | None = None, question: str | None = None) -> str:
+    """The system-prompt block describing a link the customer just shared.
+
+    One of OUR registered reels (services/product_records) is answered from
+    its verified record before the link is even opened: a year-old link to a
+    reel needs no crawl, no Graph read and no model."""
+    url = find_facebook_link(text) or _other_social_link(text)
     if not url:
+        return ""
+    from app.services import product_records as pr
+    if pr.enabled():
+        block = await _registered(redis, await pr.lookup(redis, url=url), owner=owner,
+                                  channel=channel, question=question)
+        if block:
+            return block
+    if not find_facebook_link(text):
         return ""
     info = await resolve_facebook_link(url, redis)
     if not info:
         return ""
+    if pr.enabled() and info.get("post_id"):
+        block = await _registered(redis, await pr.lookup(redis, post=("facebook", info["post_id"])),
+                                  owner=owner, channel=channel, question=question)
+        if block:
+            return block
     # Only a Graph read proves the post is ours; Open Graph could be any page.
     ours = info.get("source") == "graph"
     whose = "this is OUR OWN Facebook post" if ours else "this is the post they linked"

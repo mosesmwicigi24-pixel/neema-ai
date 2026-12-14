@@ -149,7 +149,14 @@ def test_the_readers_three_doors_use_the_table(env, tmp_path, monkeypatch):
         assert known["sheet_name"] == "video_stills_c.jpg" and (tmp_path / "video_stills_c.jpg").exists()
         alike = await vn._known_look("d4" * 32, fp, _read(seconds=9.3, speech="", description=""), "whatsapp")
         assert alike["known"] == "look" and alike["code"] == code
-        assert (await vn._known_file("d4" * 32))["code"] == code
+        # the look lends its description, never its soundtrack …
+        assert alike["speech"] == "" and alike["description"] == _read()["description"]
+        # … and the copy, saved with its OWN words, answers as the record
+        await vn._keep("d4" * 32, _read(seconds=9.3, speech="sasa hii ni ngapi", description=""), None, fp,
+                       "whatsapp", None, same_as=alike["candidate_of"])
+        copy = await vn._known_file("d4" * 32)
+        assert copy["code"] == code and copy["speech"] == "sasa hii ni ngapi"
+        assert copy["description"] == _read()["description"]
         assert await vn._known_look("e5" * 32, lib.fingerprint(_sheet(8), 4), _read(seconds=9.0), "whatsapp") is None
         async with env.maker() as db:
             rows = (await db.execute(select(VideoRecord).where(VideoRecord.sha256.in_((SHA_C, "d4" * 32)))

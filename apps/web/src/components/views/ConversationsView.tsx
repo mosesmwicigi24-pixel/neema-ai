@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
+import { ReelRecordLine } from "./ReelRecordPanel";
 import { Activity, ArrowUpRight, Hand, MessageCircle, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
@@ -648,6 +649,7 @@ function CommentContextCard({
             )}
 
             {isInbound && postId && <PostIdentityLine postId={postId} channel={channel} />}
+            {isInbound && postId && <ReelRecordLine postId={postId} channel={channel} />}
 
             {lightbox && (
                 <Lightbox src={lightbox.src} kind={lightbox.kind} onClose={() => setLightbox(null)} />

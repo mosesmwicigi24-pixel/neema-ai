@@ -72,11 +72,13 @@ def _library(monkeypatch, *, down=False):
     async def known_file(sha):
         if down or sha not in rows:
             return None
-        row = rows[rows[sha].get("same_as") or sha]
+        own = rows[sha]
+        row = rows[own.get("same_as") or sha]
         row["times_seen"] += 1
+        # a copy keeps its OWN sound; the description is the record's
         return {"status": "done", "code": row["code"], "known": "file", "frames": row["frames"],
-                "seconds": row["seconds"], "has_audio": row["has_audio"], "speech": row["speech"],
-                "lang": row["lang"], "description": row["description"], "sheet_name": row["sheet_name"],
+                "seconds": row["seconds"], "has_audio": own["has_audio"], "speech": own["speech"],
+                "lang": own["lang"], "description": row["description"], "sheet_name": row["sheet_name"],
                 "times_seen": row["times_seen"], "cached": True}
 
     async def known_look(sha, fp, fresh, channel):
@@ -84,11 +86,11 @@ def _library(monkeypatch, *, down=False):
             return None
         for other, row in rows.items():
             if not row.get("same_as") and lib.same_look(fp, row["fp"]) and abs(row["seconds"] - fresh["seconds"]) <= 0.6:
-                rows[sha] = {"same_as": other}
                 row["times_seen"] += 1
                 return {"status": "done", "code": row["code"], "known": "look", "frames": row["frames"],
-                        "seconds": row["seconds"], "has_audio": row["has_audio"], "speech": row["speech"],
-                        "lang": row["lang"], "description": row["description"], "cached": True}
+                        "seconds": row["seconds"], "has_audio": row["has_audio"], "speech": "",
+                        "lang": None, "description": row["description"], "cached": True,
+                        "candidate_of": other}
         return None
 
     async def keep(sha, read, jpeg, fp, channel, described_by):
@@ -97,10 +99,66 @@ def _library(monkeypatch, *, down=False):
         rows[sha] = {**read, "code": lib.code_for(sha), "fp": fp, "times_seen": 1, "channel": channel}
         written.append(sha)
         return rows[sha]["code"]
+    async def keep_(sha, read, jpeg, fp, channel, described_by, same_as=None):
+        code = await keep(sha, read, jpeg, fp, channel, described_by)
+        if code and same_as:
+            rows[sha]["same_as"] = same_as
+        return code
+
+    # the paid-read ledger (services/paid_reads) in memory: a day's budget of
+    # VIDEO_READ_DAILY_CAP reads, one job per file
+    ledger = {"jobs": {}, "reads": 0, "steps": {}}
+
+    async def claim(sha):
+        if sha in rows:
+            return "done"
+        if ledger["reads"] >= int(settings.video_read_daily_cap or 0):
+            return "defer"
+        ledger["reads"] += 1
+        ledger["jobs"][sha] = "running"
+        return "go"
+
+    async def job_steps(sha):
+        return dict(ledger["steps"].get(sha) or {})
+
+    async def step(sha, name, result=None):
+        ledger["steps"].setdefault(sha, {})[name] = (
+            {"state": "begun"} if result is None else {"state": "done", "result": result})
+
+    async def settle(sha, *, ok, paid):
+        ledger["jobs"][sha] = "done" if ok else "failed"
+
+    async def look_candidate(fp, fresh):
+        if not fp:
+            return None
+        for other, row in rows.items():
+            if not row.get("same_as") and lib.same_look(fp, row.get("fp")) and \
+                    abs(row["seconds"] - fresh["seconds"]) <= 0.6:
+                return other
+        return None
+
+    async def file_candidate(sha, candidate_id, detail):
+        ledger.setdefault("candidates", []).append((sha, candidate_id))
+
+    async def nothing(*a, **kw):
+        return None
+
     monkeypatch.setattr(vn, "_known_file", known_file)
     monkeypatch.setattr(vn, "_known_look", known_look)
-    monkeypatch.setattr(vn, "_keep", keep)
+    monkeypatch.setattr(vn, "_keep", keep_)
+    monkeypatch.setattr(vn, "_claim", claim)
+    monkeypatch.setattr(vn, "_job_steps", job_steps)
+    monkeypatch.setattr(vn, "_step", step)
+    monkeypatch.setattr(vn, "_settle", settle)
+    monkeypatch.setattr(vn, "_look_candidate", look_candidate)
+    monkeypatch.setattr(vn, "_file_candidate", file_candidate)
+    monkeypatch.setattr(vn, "_verified", nothing)
+    monkeypatch.setattr(vn, "_sighting", nothing)
+    _LEDGERS[0] = ledger
     return rows, written
+
+
+_LEDGERS: list = [None]
 
 
 def _fake_cut(monkeypatch, *, has_audio=True, loud=True, said="We need forty of these trays"):
@@ -175,7 +233,7 @@ def test_the_same_file_again_is_answered_from_its_record(media_dir, monkeypatch)
     assert again["speech"] == first["speech"] and again["description"] == first["description"]
     assert again["times_seen"] == 2
     # and it does not count against the day
-    assert redis.d[vn._day_key()] == 1
+    assert _LEDGERS[0]["reads"] == 1
 
 
 def test_the_id_is_the_files_own_and_never_changes():
@@ -518,13 +576,30 @@ def test_a_re_encoded_copy_is_the_same_video_and_a_recoloured_one_is_not(media_d
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", original, "-vf", "scale=480:-2", "-c:v", "libx264",
                     "-crf", "34", "-c:a", "aac", "-b:a", "32k", copy], check=True, capture_output=True)
     assert transcribe.file_hash(copy) != transcribe.file_hash(original)
+    # By default a look-alike is only a CANDIDATE for staff review: the copy
+    # is read as the new file it is, and offered to staff as a possible copy.
+    assert settings.video_lookalike_match is False
+    alone = asyncio.run(vn.read_file(copy, redis))
+    assert alone["known"] is None and alone["code"] != first["code"]
+    assert heard == [1, "described", 1, "described"]
+    assert _LEDGERS[0]["candidates"] == [(transcribe.file_hash(copy), transcribe.file_hash(original))]
+    written.remove(transcribe.file_hash(copy))
+    rows.pop(transcribe.file_hash(copy))
+    _LEDGERS[0]["steps"].pop(transcribe.file_hash(copy), None)   # as if never read
+    heard.clear()
+    heard.extend([1, "described"])
+
+    # Switched on, the copy borrows the record's DESCRIPTION — never its
+    # soundtrack: its own sound is listened to (a dubbed copy says other words).
+    monkeypatch.setattr(settings, "video_lookalike_match", True)
     second = asyncio.run(vn.read_file(copy, redis))
     assert second["known"] == "look" and second["code"] == first["code"]
     assert second["speech"] == "this kind of tray" and second["description"] == first["description"]
-    assert heard == [1, "described"]             # nothing paid for the copy
+    assert heard == [1, "described", 1]          # its own sound, no second description
     assert second["sheet_url"] != first["sheet_url"]      # its own stills ride in the turn
     # the copy is now known by its own file too
     assert asyncio.run(vn.read_file(copy, redis))["known"] == "file"
+    monkeypatch.setattr(settings, "video_lookalike_match", False)
 
     tinted = str(media_dir / "tinted.mp4")       # same shapes, other colours
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", original, "-vf", "hue=h=90", "-c:v", "libx264",
@@ -535,7 +610,7 @@ def test_a_re_encoded_copy_is_the_same_video_and_a_recoloured_one_is_not(media_d
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "smptebars=duration=6:size=640x360:rate=25",
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", bars], check=True, capture_output=True)
     other = asyncio.run(vn.read_file(bars, redis))
-    assert other["known"] is None and len(written) == 3
+    assert other["known"] is None and len(written) == 4
     # one object in another colour, the rest of the picture untouched: a
     # coloured box over a quarter of the frame (the gold tray for the silver)
     boxed = str(media_dir / "boxed.mp4")

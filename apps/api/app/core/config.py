@@ -703,6 +703,29 @@ class Settings(BaseSettings):
     # the model again; VIDEO_REPEAT_SHOWS_STILLS=true sends them each time.
     video_describe: bool = True
     video_repeat_shows_stills: bool = False
+    # A clip that only LOOKS like a video on record (an edited or re-encoded
+    # copy) is a candidate for staff review, never an answer, until this is
+    # turned on after validation with Bethany House's own approved clips. Even
+    # then a look never establishes a product variant and never borrows the
+    # record's soundtrack: its own sound is read on its own.
+    video_lookalike_match: bool = False
+    # The money a first read may spend (USD, UTC day), RESERVED in the
+    # database before any provider is called. Each read reserves
+    # VIDEO_READ_COST_USD; the day's cap is VIDEO_READ_DAILY_CAP of those
+    # unless VIDEO_READ_BUDGET_USD is set. A reservation that cannot be
+    # verified defers the read: nothing is paid for blind.
+    video_read_cost_usd: float = 0.02
+    video_read_budget_usd: float = 0.0
+    # How long one paid read holds its job before a retry may reconcile it.
+    video_read_lease_seconds: int = 120
+    video_read_max_attempts: int = 2
+    # ── Durable product and campaign records (services/product_records) ──────
+    # A reel staff registered — linked to an exact Hub variant, with an
+    # approved description — answers a shared post, link, VID reference or the
+    # file itself from the record, with today's Hub terms, an approved
+    # campaign, or the customer's confirmed quote. Customer-facing: off until
+    # the owner turns it on. Staff registration works either way.
+    product_records: bool = False
     # The vocabulary hint sent as the provider's prompt. None = the built-in
     # bilingual trade list (services/transcribe.VOCABULARY); "" = send none.
     transcribe_vocabulary: str | None = None

@@ -2232,6 +2232,18 @@ async def set_post_product(post_id: str, request: Request, body: dict,
     channel = (body.get("channel") or "facebook").strip()
     if not q:
         raise HTTPException(status_code=422, detail="product is required — a slug, name or alias")
+    # A registered reel is corrected on its record (one correction reaches
+    # every path); a quick override here would be silently outranked by it.
+    from app.models.product_record import VideoPublication
+    _reg = (await db.execute(select(VideoPublication).where(
+        VideoPublication.platform == channel, VideoPublication.post_id == post_id,
+        VideoPublication.status == "active"))).scalars().first() if db is not None else None
+    if _reg is not None:
+        from app.models.video_record import VideoRecord
+        _v = await db.get(VideoRecord, _reg.video_id)
+        raise HTTPException(status_code=409, detail={
+            "message": "this post is a registered reel — correct its products on the record",
+            "record": _v.code if _v else None})
     catalog = await svc.catalog_items(db, request.app.state.redis)
     # A slug, a name, an alias or a near spelling: the team types what they
     # call it. Several products fitting one word ("stole") is a 409 with the

@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base
@@ -47,3 +48,18 @@ class VideoRecord(Base):
     times_seen: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # ── Publisher records (services/product_records; owner, 2026-12-14) ──────
+    # "customer": first seen in a conversation. "publisher": registered by
+    # staff as one of Bethany House's own reels.
+    origin: Mapped[str] = mapped_column(String(12), default="customer", server_default="customer")
+    # active | retired (kept, never used in a reply) | removed (media cleared)
+    status: Mapped[str] = mapped_column(String(12), default="active", server_default="active")
+    # What staff approved the video SHOWS — kept apart from what comes with
+    # the product (VideoProductLink.includes). Set ⇒ the record is the answer.
+    approved_description: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str | None] = mapped_column(String(200))
+    # Publishing metadata (codec, size, resolution …), never prices.
+    file_meta: Mapped[dict | None] = mapped_column(JSONB)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_by: Mapped[str | None] = mapped_column(String(120))
+    revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

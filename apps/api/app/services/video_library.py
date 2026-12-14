@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.models.video_record import VideoRecord
+from app.models import product_record as _product_record  # noqa: F401 — registers the record tables
 
 GRID = 8                       # each still: 8 x 8 brightness steps …
 COLOURS = 6                    # … and a 6 x 6 grid of colour
@@ -97,12 +98,17 @@ def same_look(a: str | None, b: str | None) -> bool:
     return True
 
 
-def as_read(row: VideoRecord, *, known: str) -> dict:
+def as_read(row: VideoRecord, *, known: str, own: VideoRecord | None = None) -> dict:
     """A library record in the shape a fresh read has. `known` says how it was
-    recognised: "file" (the same file) or "look" (a re-encoded copy)."""
+    recognised: "file" (the same file) or "look" (a re-encoded copy).
+
+    `own`: the file's own row when it is a COPY of `row`. The copy keeps its
+    own sound: a dubbed copy carries other words, and audio is never matched
+    by how the pictures look."""
+    sound = own if own is not None and own.id != row.id else row
     return {"status": "done", "code": row.code, "known": known,
             "frames": row.frames, "seconds": round(row.duration_s or 0.0, 1),
-            "has_audio": bool(row.has_audio), "speech": row.speech or "", "lang": row.lang,
+            "has_audio": bool(sound.has_audio), "speech": sound.speech or "", "lang": sound.lang,
             "description": row.description or "", "sheet_name": row.sheet_name, "cached": True}
 
 
@@ -126,6 +132,18 @@ async def find_file(db, sha256: str) -> VideoRecord | None:
     return root
 
 
+async def find_file_row(db, sha256: str) -> tuple[VideoRecord | None, VideoRecord | None]:
+    """(this file's own row, the record it answers as) — the same row unless
+    the file is a copy of another record."""
+    own = (await db.execute(select(VideoRecord).where(VideoRecord.sha256 == sha256))).scalar_one_or_none()
+    if own is None:
+        return None, None
+    root = await _origin(db, own)
+    root.times_seen = (root.times_seen or 0) + 1
+    root.last_seen_at = datetime.now(timezone.utc)
+    return own, root
+
+
 async def find_look(db, fp: str | None, frames: int, seconds: float) -> VideoRecord | None:
     """A record whose stills look the same and whose length is the same."""
     if not fp:
@@ -134,6 +152,7 @@ async def find_look(db, fp: str | None, frames: int, seconds: float) -> VideoRec
         select(VideoRecord).where(
             VideoRecord.frames == frames,
             VideoRecord.same_as.is_(None),
+            VideoRecord.status == "active",
             VideoRecord.fingerprint.is_not(None),
             VideoRecord.duration_s >= seconds - SECONDS_APART,
             VideoRecord.duration_s <= seconds + SECONDS_APART,
@@ -155,8 +174,9 @@ async def save(db, *, sha256: str, read: dict, sheet_jpeg: bytes | None, fp: str
         fingerprint=fp, duration_s=float(read.get("seconds") or 0.0),
         frames=int(read.get("frames") or 1), has_audio=bool(read.get("has_audio")),
         sheet_name=read.get("sheet_name"), sheet_jpeg=None if same_as else sheet_jpeg,
-        speech=None if same_as else (read.get("speech") or None),
-        lang=None if same_as else read.get("lang"),
+        # a copy keeps the words of ITS OWN sound (never the record's)
+        speech=read.get("speech") or None,
+        lang=read.get("lang"),
         description=None if same_as else (read.get("description") or None),
         described_by=None if same_as else described_by,
         first_channel=channel, created_at=now, last_seen_at=now)

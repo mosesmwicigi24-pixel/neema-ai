@@ -18,6 +18,7 @@ from app.models.message import Message        # noqa: F401
 from app.models.intercept import Intercept    # noqa: F401
 from app.models.web_handoff import WebHandoff  # noqa: F401
 from app.models.video_record import VideoRecord  # noqa: F401
+from app.models import product_record  # noqa: F401,E402
 from app.models.user import User              # noqa: F401
 from app.models.order_event import OrderEvent # noqa: F401
 from app.models.catalog import Catalog        # noqa: F401

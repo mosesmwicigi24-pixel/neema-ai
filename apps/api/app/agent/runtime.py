@@ -2324,13 +2324,30 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # words — open it and describe it, rather than asking them to type out
     # what they already sent. Best-effort: a dead link never blocks the reply.
     try:
-        from app.services.link_preview import find_facebook_link, recent_link, shared_link_context
+        from app.services.link_preview import (_other_social_link, find_facebook_link, recent_link,
+                                               shared_link_context)
         # "This please", sent as a reply to the link they pasted a moment ago,
         # is still about that link (owner, 2026-12-07).
-        _link_text = user_text if find_facebook_link(user_text) else (recent_link(messages) or "")
-        _link = await shared_link_context(_link_text, redis)
+        _link_text = user_text if (find_facebook_link(user_text) or _other_social_link(user_text)) \
+            else (recent_link(messages) or "")
+        _link = await shared_link_context(_link_text, redis, owner=f"{channel}:{key}", channel=channel,
+                                          question=user_text)
         if _link:
             turn_notes.append(_link)
+    except Exception:
+        pass
+
+    # A VID reference ("VID-7K2M9QXA4T") names one of our registered reels:
+    # its verified record and TODAY's terms, with no model reading anything
+    # (services/product_records; PRODUCT_RECORDS).
+    try:
+        from app.services import product_records as _prv
+        _vid = _prv.find_vid(user_text) if _prv.enabled() else None
+        if _vid:
+            _vrec = await _prv.lookup(redis, code=_vid)
+            if _vrec:
+                turn_notes.append(await _prv.context(redis, _vrec, owner=f"{channel}:{key}",
+                                                     channel=channel, question=user_text))
     except Exception:
         pass
 
@@ -3640,6 +3657,10 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
             async with AsyncSessionLocal() as db2:
                 await svc.save_outbound_message(
                     db2, redis, wa_id, reply, waba_msg_id=wamid, raw_meta=reply_meta or None)
+            if quote:
+                # the price exactly as issued, kept for good (services/product_records)
+                from app.services.record_registry import record_sent_quote
+                await record_sent_quote(f"whatsapp:{wa_id}", quote, message_id=wamid)
             if facts.get("follow_up") and not unknown:
                 # Its own message, a beat after the reply (the cassock ladder).
                 await asyncio.sleep(FOLLOW_UP_DELAY_S)
@@ -4103,6 +4124,9 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
             async with AsyncSessionLocal() as db2:
                 await svc.save_outbound_channel_message(
                     db2, redis, channel, external_id, reply, raw_meta=reply_meta or None)
+            if quote:
+                from app.services.record_registry import record_sent_quote
+                await record_sent_quote(f"{channel}:{external_id}", quote)
             if facts.get("follow_up") and not unknown and not facts.get("private_reply_choices"):
                 await asyncio.sleep(FOLLOW_UP_DELAY_S)
                 await send_to_channel(channel, external_id, facts["follow_up"], page_id=page_id)
@@ -6085,6 +6109,12 @@ async def _recall_post_product(redis, channel: str, post_id: str) -> dict:
     the SAME product. History wisdom for the caption-less video post: the
     first confident identification becomes the post's identity, and no later
     reply re-guesses it from a shiny frame. {} when nothing is on record."""
+    # One of our registered reels (services/product_records) first: staff
+    # linked it to an exact Hub variant, so that is the identity on every
+    # path (comment, shared link, post card) and a correction reaches them all.
+    registered = await _registered_post_identity(redis, channel, post_id)
+    if registered is not None:
+        return registered
     if redis is None or not post_id:
         return {}
     try:
@@ -6271,6 +6301,29 @@ def _post_identity_compatible(known: dict, caption: str | None, matched: dict,
     return in_caption
 
 
+async def _registered_post_identity(redis, channel: str, post_id: str) -> dict | None:
+    """The identity of a post staff registered as one of our reels, in the
+    shape _post_identity returns, or None (not registered, PRODUCT_RECORDS
+    off, retired). A reel showing SEVERAL products has no single identity:
+    {} — nothing is priced for it until the customer says which item."""
+    from app.services import product_records as _pr
+    if not post_id or not _pr.enabled():
+        return None
+    rec = await _pr.lookup(redis, post=(channel, post_id))
+    if not rec:
+        return None
+    prods = rec.get("products") or []
+    if len(prods) != 1:
+        return {"record": rec["code"], "several": [p.get("product_name") for p in prods]}
+    p = prods[0]
+    name = p.get("product_name") or ""
+    return {"name": name, "slug": p.get("slug") or "", "source": "publisher", "confidence": 1.0,
+            "evidence": f"registered reel {rec['code']}"
+                        + (f" — {p['variant_label']}" if p.get("variant_label") else ""),
+            "variant_sku": p.get("variant_sku"), "variant": p.get("variant_label"),
+            "record": rec["code"], "seen": (rec.get("description") or "")[:140]}
+
+
 async def _post_identity(redis, channel: str, pctx: dict) -> dict:
     """The post's product identity: recalled from our records, else resolved
     NOW by the deterministic ladder (caption slug/alias, then the image
@@ -6280,6 +6333,8 @@ async def _post_identity(redis, channel: str, pctx: dict) -> dict:
     team can set it via POST /admin/posts/{post_id}/product)."""
     post_id = (pctx.get("post_id") or "").strip()
     known = await _recall_post_product(redis, channel, post_id)
+    if known.get("source") == "publisher" or known.get("several"):
+        return known if known.get("name") else {}
     stale = False
     if known.get("name") and known.get("source") and not identity_trusted_record(known):
         # A model's read, a vision name with no photo to compare, a legacy

@@ -53,6 +53,7 @@ _LOCAL: dict[str, dict] = {}        # the reads, when there is no redis (tests, 
 REASONS = {
     "off": "video reading is switched off",
     "budget": "today's limit for reading videos is used up",
+    "busy": "the video is still being read",
     "too_large": "the video is too large to read",
     "fetch": "the video could not be downloaded",
     "not_a_video": "the file is not a video that can be opened",
@@ -88,6 +89,9 @@ def turn_line(read: dict | None, *, shown: bool = True) -> str:
     if status != "done":
         why = REASONS.get(status.partition(":")[2] or "error", REASONS["error"])
         return f"🎬 (video — it could not be opened: {why})"
+    if r.get("known") == "record":
+        return (f"🎬 (video {r.get('code') or ''} — one of OUR OWN reels, registered by our team; "
+                "see OUR VERIFIED RECORD below)")
     n = int(r.get("frames") or 1)
     secs = r.get("seconds")
     name = f" {r['code']}" if r.get("code") else ""
@@ -165,26 +169,6 @@ async def _get(redis, message_id) -> dict | None:
     return _LOCAL.get(str(message_id))
 
 
-def _day_key(now: float | None = None) -> str:
-    return "video:day:" + time.strftime("%Y%m%d", time.gmtime(now or time.time()))
-
-
-async def _within_budget(redis) -> bool:
-    """One more paid read today? Without redis there is no count, and no ceiling."""
-    cap = int(settings.video_read_daily_cap or 0)
-    if cap <= 0:
-        return False
-    if redis is None:
-        return True
-    try:
-        n = await redis.incr(_day_key())
-        if n == 1:
-            await redis.expire(_day_key(), 2 * 86400)
-        return int(n) <= cap
-    except Exception:
-        return True
-
-
 def _sheet_name(sha: str) -> str:
     return f"video_stills_{sha[:32]}.jpg"
 
@@ -223,11 +207,14 @@ async def _known_file(sha: str) -> dict | None:
         from app.routers.media import MEDIA_DIR
         from app.services import video_library as lib
         async with AsyncSessionLocal() as db:
-            row = await lib.find_file(db, sha)
+            own, row = await lib.find_file_row(db, sha)
             if row is None:
                 return None
-            read = lib.as_read(row, known="file")
-            read["sheet_name"] = await asyncio.to_thread(lib.restore_sheet, row, MEDIA_DIR)
+            if row.status != "active":
+                return None                     # retired or removed: never an answer
+            read = lib.as_read(row, known="file", own=own)
+            read["sheet_name"] = await asyncio.to_thread(lib.restore_sheet, own if own.sheet_jpeg else row,
+                                                         MEDIA_DIR)
             read["times_seen"] = row.times_seen
             await db.commit()
             return read
@@ -237,8 +224,10 @@ async def _known_file(sha: str) -> dict | None:
 
 
 async def _known_look(sha: str, fp: str | None, fresh: dict, channel: str | None) -> dict | None:
-    """A re-encoded copy of a video on record: its record, and this file is
-    remembered as that video so its own hash finds it next time."""
+    """A re-encoded copy of a video on record (VIDEO_LOOKALIKE_MATCH only):
+    the record's DESCRIPTION, never its soundtrack — a dubbed copy carries
+    other words, so this file's own sound is read on its own. Remembered as a
+    copy so its own hash finds it next time."""
     try:
         from app.database import AsyncSessionLocal
         from app.services import video_library as lib
@@ -247,24 +236,128 @@ async def _known_look(sha: str, fp: str | None, fresh: dict, channel: str | None
             if row is None:
                 return None
             read = lib.as_read(row, known="look")
-            await lib.save(db, sha256=sha, read=fresh, sheet_jpeg=None, fp=fp,
-                           channel=channel, same_as=row)
-            await db.commit()
+            read["speech"], read["lang"] = "", None
+            read["candidate_of"] = str(row.id)
             return read
     except Exception as exc:
         _log.info("video library not searched: %s", exc)
         return None
 
 
-async def _keep(sha: str, read: dict, sheet_jpeg: bytes | None, fp: str | None,
-                channel: str | None, described_by: str | None) -> str | None:
-    """Save a first read for good. Returns the record's ID."""
+async def _look_candidate(fp: str | None, fresh: dict) -> str | None:
+    """The record this clip LOOKS like, for staff review only (the id), or None."""
     try:
         from app.database import AsyncSessionLocal
         from app.services import video_library as lib
         async with AsyncSessionLocal() as db:
+            row = await lib.find_look(db, fp, int(fresh["frames"]), float(fresh["seconds"]))
+            return str(row.id) if row is not None else None
+    except Exception as exc:
+        _log.info("look-alike not searched: %s", exc)
+        return None
+
+
+async def _file_candidate(sha: str, candidate_id: str, detail: dict) -> None:
+    """Offer this file to staff as a possible copy of a record."""
+    try:
+        from sqlalchemy import select
+        from sqlalchemy.dialects.postgresql import insert
+        from datetime import datetime, timezone
+        from app.database import AsyncSessionLocal
+        from app.models.product_record import VideoMatchCandidate
+        from app.models.video_record import VideoRecord
+        async with AsyncSessionLocal() as db:
+            row = (await db.execute(select(VideoRecord).where(VideoRecord.sha256 == sha))).scalar_one_or_none()
+            if row is None or str(row.id) == candidate_id:
+                return
+            await db.execute(insert(VideoMatchCandidate).values(
+                id=uuid.uuid4(), video_id=row.id, candidate_id=uuid.UUID(candidate_id), method="look",
+                detail=detail, status="pending", created_at=datetime.now(timezone.utc))
+                .on_conflict_do_nothing(constraint="uq_video_match_candidates"))
+            await db.commit()
+    except Exception as exc:
+        _log.info("look-alike candidate not kept: %s", exc)
+
+
+async def _verified(sha: str, redis) -> dict | None:
+    """A reel staff registered and approved (PRODUCT_RECORDS): the answer."""
+    from app.services import product_records as pr
+    if not pr.enabled():
+        return None
+    return await pr.lookup(redis, sha256=sha)
+
+
+async def _await_shared(sha: str, *, wait_seconds: float) -> dict | None:
+    """Another caller is reading this very file: wait (bounded) for its
+    record instead of paying for the same read twice."""
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    while True:
+        known = await _known_file(sha)
+        if known is not None or time.monotonic() >= deadline:
+            return known
+        await asyncio.sleep(1.0)
+
+
+# ── the paid job (services/paid_reads), each in its own session ──────────────
+
+async def _claim(sha: str) -> str:
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services import paid_reads
+        async with AsyncSessionLocal() as db:
+            return await paid_reads.claim(db, sha)
+    except Exception as exc:
+        _log.warning("paid read not reserved (deferred): %s", exc)
+        return "defer"
+
+
+async def _job_steps(sha: str) -> dict:
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services import paid_reads
+        async with AsyncSessionLocal() as db:
+            return await paid_reads.steps(db, sha)
+    except Exception:
+        return {}
+
+
+async def _step(sha: str, name: str, result: dict | None = None) -> None:
+    """Mark a paid step begun (result None) or done, on the job."""
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services import paid_reads
+        async with AsyncSessionLocal() as db:
+            if result is None:
+                await paid_reads.begin(db, sha, name)
+            else:
+                await paid_reads.finish_step(db, sha, name, result)
+    except Exception as exc:
+        _log.info("paid step %s not recorded: %s", name, exc)
+
+
+async def _settle(sha: str, *, ok: bool, paid: bool) -> None:
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services import paid_reads
+        async with AsyncSessionLocal() as db:
+            await paid_reads.settle(db, sha, ok=ok, paid=paid)
+    except Exception as exc:
+        _log.warning("paid read not settled: %s", exc)
+
+
+async def _keep(sha: str, read: dict, sheet_jpeg: bytes | None, fp: str | None,
+                channel: str | None, described_by: str | None, *,
+                same_as: str | None = None) -> str | None:
+    """Save a first read for good. Returns the record's ID. `same_as`: the
+    record this file was matched to by its look (its own words are kept)."""
+    try:
+        from app.database import AsyncSessionLocal
+        from app.models.video_record import VideoRecord
+        from app.services import video_library as lib
+        async with AsyncSessionLocal() as db:
+            root = await db.get(VideoRecord, uuid.UUID(same_as)) if same_as else None
             row = await lib.save(db, sha256=sha, read=read, sheet_jpeg=sheet_jpeg, fp=fp,
-                                 channel=channel, described_by=described_by)
+                                 channel=channel, described_by=described_by, same_as=root)
             await db.commit()
             return row.code
     except Exception as exc:
@@ -329,6 +422,14 @@ async def read_file(path: str, redis=None, *, channel: str | None = None) -> dic
         if os.path.getsize(path) > int(settings.video_read_max_bytes):
             return {"status": "failed:too_large"}
         sha = await asyncio.to_thread(transcribe.file_hash, path)
+        # 0. One of our own reels, registered and approved by staff: the
+        #    record is the answer. Nothing is cut, heard, described or priced
+        #    from the video (PRODUCT_RECORDS).
+        rec = await _verified(sha, redis)
+        if rec is not None:
+            return {"status": "done", "code": rec["code"], "known": "record", "record": rec,
+                    "frames": 0, "seconds": None, "has_audio": False, "speech": "", "lang": None,
+                    "description": rec.get("description") or "", "sheet_url": None, "cached": True}
         # 1. This file is on record: nothing is cut, heard or described again.
         known = await _known_file(sha)
         if known is not None:
@@ -348,33 +449,86 @@ async def read_file(path: str, redis=None, *, channel: str | None = None) -> dic
                 "sheet_url": _public_url(name), "frames": info["frames"],
                 "seconds": info["seconds"], "has_audio": bool(info["has_audio"]),
                 "speech": "", "lang": None, "description": "", "cached": False}
-        alike = await _known_look(sha, fp, read, channel)
-        if alike is not None:
-            # the record's words and description; THIS file's stills
-            alike.pop("sheet_name", None)
+        # A look-alike is a CANDIDATE for staff review; only with
+        # VIDEO_LOOKALIKE_MATCH does it lend its description (never its
+        # sound, never a product variant).
+        alike, candidate = None, None
+        if settings.video_lookalike_match:
+            alike = await _known_look(sha, fp, read, channel)
+            candidate = (alike or {}).get("candidate_of")
+        else:
+            candidate = await _look_candidate(fp, read)
+        if alike is not None and not read["has_audio"]:
+            # nothing to listen to and the look is on record: free
             out = {**alike, "sheet_url": read["sheet_url"], "frames": read["frames"],
-                   "seconds": read["seconds"]}
+                   "seconds": read["seconds"], "has_audio": False, "speech": ""}
+            out.pop("sheet_name", None)
+            out.pop("candidate_of", None)
+            await _keep(sha, {**read, "description": ""}, None, fp, channel, None, same_as=candidate)
             return out
-        # 3. Never seen: the one paid read, within the day's ceiling.
-        if not await _within_budget(redis):
+        # 3. Never seen: the one paid read — a job reserved BEFORE any
+        #    provider is called. Concurrent forwards share it.
+        decision = await _claim(sha)
+        if decision in ("wait", "done"):
+            shared = await _await_shared(sha, wait_seconds=WAIT_SECONDS if decision == "wait" else 0)
+            if shared is not None:
+                nm = shared.pop("sheet_name", None)
+                return {**shared, "sheet_url": _public_url(nm) if nm else read["sheet_url"]}
+            if decision == "wait":
+                return {"status": "failed:busy"}
+            decision = "defer"
+        if decision != "go":
             return {"status": "failed:budget"}
-        if info["has_audio"]:
-            fd, audio = tempfile.mkstemp(prefix="neema-video-", suffix=".m4a")
-            os.close(fd)
-            try:
-                if await asyncio.to_thread(vf.speech_track, path, audio, max_seconds=max_s):
-                    heard = await transcribe.transcribe_file(audio, kind="voice_note", redis=redis)
-                    if heard.ok:
-                        read["speech"], read["lang"] = heard.text.strip(), heard.lang
-            except Exception as exc:        # the stills still stand without the sound
-                _log.info("video sound not read: %s", exc)
-            finally:
-                try:
-                    os.remove(audio)
-                except OSError:
-                    pass
-        read["description"], model = await describe(sheet)
-        read["code"] = await _keep(sha, read, jpeg, fp, channel, model)
+        done_steps = await _job_steps(sha)
+        paid = False
+        try:
+            if read["has_audio"]:
+                prev = (done_steps.get("speech") or {})
+                if prev.get("state") == "done":
+                    read["speech"] = (prev.get("result") or {}).get("text") or ""
+                    read["lang"] = (prev.get("result") or {}).get("lang")
+                else:
+                    fd, audio = tempfile.mkstemp(prefix="neema-video-", suffix=".m4a")
+                    os.close(fd)
+                    try:
+                        if await asyncio.to_thread(vf.speech_track, path, audio, max_seconds=max_s):
+                            await _step(sha, "speech")
+                            paid = True
+                            heard = await transcribe.transcribe_file(audio, kind="voice_note", redis=redis)
+                            if heard.ok:
+                                read["speech"], read["lang"] = heard.text.strip(), heard.lang
+                            await _step(sha, "speech", {"text": read["speech"], "lang": read["lang"]})
+                    except Exception as exc:        # the stills still stand without the sound
+                        _log.info("video sound not read: %s", exc)
+                    finally:
+                        try:
+                            os.remove(audio)
+                        except OSError:
+                            pass
+            if alike is not None:
+                read["description"], model = alike.get("description") or "", None
+            else:
+                prev = (done_steps.get("describe") or {})
+                if prev.get("state") == "done":
+                    read["description"] = (prev.get("result") or {}).get("text") or ""
+                    model = (prev.get("result") or {}).get("model")
+                elif settings.video_describe and settings.tier2_vision:
+                    await _step(sha, "describe")
+                    paid = True
+                    read["description"], model = await describe(sheet)
+                    await _step(sha, "describe", {"text": read["description"], "model": model})
+                else:
+                    model = None
+            read["code"] = await _keep(sha, read, None if alike else jpeg, fp, channel, model,
+                                       same_as=candidate if alike is not None else None)
+        except BaseException:
+            await _settle(sha, ok=False, paid=paid)
+            raise
+        await _settle(sha, ok=bool(read["code"]), paid=paid)
+        if alike is not None:
+            read["known"], read["code"] = "look", alike.get("code") or read["code"]
+        elif candidate and read["code"]:
+            await _file_candidate(sha, candidate, {"frames": read["frames"], "seconds": read["seconds"]})
         read.pop("sheet_name", None)
         return read
     except vf.VideoError as exc:
@@ -414,7 +568,32 @@ async def interpret(message_id, *, path: str | None = None, url: str | None = No
     read = {**read, "owner": owner}
     await _put(redis, message_id, read)
     await _record(message_id, read, redis)
+    if read.get("code") and owner:
+        await _sighting(read["code"], owner, message_id)
     return read
+
+
+async def _sighting(code: str, owner: str, message_id) -> None:
+    """This conversation has sent this video: its own footage stays scoped
+    to it (services/product_records)."""
+    try:
+        from datetime import datetime, timezone
+        from sqlalchemy import select
+        from sqlalchemy.dialects.postgresql import insert
+        from app.database import AsyncSessionLocal
+        from app.models.product_record import VideoSighting
+        from app.models.video_record import VideoRecord
+        async with AsyncSessionLocal() as db:
+            vid = (await db.execute(select(VideoRecord.id).where(VideoRecord.code == code))).scalar_one_or_none()
+            if vid is None:
+                return
+            await db.execute(insert(VideoSighting).values(
+                id=uuid.uuid4(), video_id=vid, owner=owner[:160], message_id=str(message_id)[:64],
+                created_at=datetime.now(timezone.utc)).on_conflict_do_nothing(
+                constraint="uq_video_sightings_owner"))
+            await db.commit()
+    except Exception as exc:
+        _log.info("video sighting not kept: %s", exc)
 
 
 async def _record(message_id, read: dict, redis) -> None:
@@ -499,6 +678,8 @@ async def resolve(text: str | None, media: dict | None, *, channel: str, key: st
         await asyncio.sleep(0.5)
     has_photo = bool(media and media.get("type") == "image")
     shown = None
+    question = " ".join(TOKEN_RE.sub(" ", text).split())
+    notes: list[str] = []
     for mid in ids:
         r = reads.get(mid) or {"status": "failed:timeout"}
         show = False
@@ -512,4 +693,12 @@ async def resolve(text: str | None, media: dict | None, *, channel: str, key: st
             shown, show = mid, True
             media = {"type": "image", "url": r["sheet_url"], "caption": "", "from_video": True}
         text = text.replace(token(mid), turn_line(r, shown=show or r.get("status") != "done"))
-    return text.strip(), media
+        if r.get("known") == "record" and r.get("record"):
+            try:
+                from app.services import product_records as pr
+                block = await pr.context(redis, r["record"], owner=me, channel=channel, question=question)
+                if block and block not in notes:
+                    notes.append(block)
+            except Exception as exc:
+                _log.info("record terms not added: %s", exc)
+    return (text.strip() + "".join(notes)).strip(), media

@@ -127,6 +127,69 @@ async function req<T>(
     return res.json();
 }
 
+/** A reel staff registered (services/product_records on the API). */
+export interface ReelProduct {
+    id: string;
+    product_name: string;
+    variant_sku: string | null;
+    variant_label: string | null;
+    includes: string | null;
+    start_s: number | null;
+    end_s: number | null;
+    status?: string;
+}
+export interface ReelRecord {
+    code: string;
+    status: string;
+    origin: string;
+    title: string | null;
+    approved_description: string | null;
+    verified: boolean;
+    verified_by: string | null;
+    products: ReelProduct[];
+    publications: { id: string; platform: string; post_id: string | null; url: string | null; status?: string }[];
+    history: { revision: number; action: string; actor: string | null; at: string }[];
+}
+export interface HubVariantChoice {
+    hub_product_id: number | string;
+    name: string;
+    description: string;
+    variants: { sku: string; label: string; in_stock: boolean }[];
+}
+
+export const recordsApi = {
+    /** Is this post one of our registered reels? */
+    forPost: (postId: string, channel?: string) =>
+        get<{ post_id: string; record: ReelRecord | null }>(
+            `/admin/posts/${encodeURIComponent(postId)}/record` +
+            (channel ? `?channel=${encodeURIComponent(channel)}` : ""),
+        ),
+    variants: (q: string) =>
+        get<{ products: HubVariantChoice[] }>(`/admin/records/variants?q=${encodeURIComponent(q)}`),
+    /** Register the reel file itself; its hash becomes its permanent VID. */
+    register: async (file: File, title?: string): Promise<ReelRecord> => {
+        const token = await authToken();
+        const form = new FormData();
+        form.append("file", file);
+        if (title) form.append("title", title);
+        const res = await fetch(`${BASE}/admin/records/videos`, {
+            method: "POST",
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            credentials: "include",
+            body: form,
+        });
+        if (!res.ok) throw new Error(`register → ${res.status}: ${await res.text()}`);
+        return res.json();
+    },
+    link: (code: string, products: { product: string; variant_sku?: string; includes?: string; start_s?: number; end_s?: number }[]) =>
+        put<ReelRecord>(`/admin/records/videos/${code}/products`, { products }),
+    approve: (code: string, description: string) =>
+        post<ReelRecord>(`/admin/records/videos/${code}/approve`, { description }),
+    publish: (code: string, body: { platform: string; post_id?: string; url?: string; caption?: string }) =>
+        post<ReelRecord>(`/admin/records/videos/${code}/publications`, body),
+    retire: (code: string, why: string) => post<ReelRecord>(`/admin/records/videos/${code}/retire`, { why }),
+};
+
 /** One note per thread, edited in place by the team. */
 export interface TeamNote {
     text: string;
