@@ -11,7 +11,7 @@ export function AuthShell({ title, lead, children }: { title: string; lead: stri
             <div className="w-full max-w-sm">
                 <div className="mb-8">
                     <Image src="/neema-agentic-logo.png" alt="Neema Agentic" width={2172} height={724} priority className="w-56 max-w-full h-auto rounded-xl bg-white" />
-                    <div className="text-[8px] uppercase tracking-widest mt-2" style={{ color: "#699a32" }}>Bethany House · Admin</div>
+                    <div className="text-[10px] uppercase tracking-widest mt-2" style={{ color: "#699a32" }}>Bethany House · Admin</div>
                 </div>
                 <div className="mb-6">
                     <h1 className="text-2xl font-bold tracking-tight mb-1" style={{ color: "#f3f9ec" }}>{title}</h1>

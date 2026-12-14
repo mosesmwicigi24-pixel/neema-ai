@@ -101,7 +101,7 @@ function NoChatPane({ waId, name, prefill, onBack, onToast }: {
                 </p>
                 {prefill && (
                     <div className="mt-3 rounded-lg px-3 py-2 text-left" style={{ backgroundColor: "#f3f8f1" }}>
-                        <div className="text-[8px] font-semibold uppercase tracking-wider" style={{ color: "#128C4B" }}>Suggested follow-up</div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "#128C4B" }}>Suggested follow-up</div>
                         <p className="mt-0.5 text-xs leading-relaxed whitespace-pre-wrap" style={{ color: "#334155" }}>{prefill}</p>
                         <button type="button" className="mt-1 h-9 text-xs font-semibold underline" style={{ color: "#128C4B" }}
                             onClick={() => navigator.clipboard?.writeText(prefill).then(
@@ -179,7 +179,7 @@ function AudioBubble({
                 <button
                     onClick={() => setOpen((o) => !o)}
                     className={[
-                        "flex items-center gap-1.5 text-[8px] font-medium",
+                        "flex items-center gap-1.5 text-[10px] font-medium",
                         "transition-colors w-fit rounded-full px-2 py-0.5",
                         "text-white/70 hover:text-white bg-white/15",
                     ].join(" ")}
@@ -194,13 +194,13 @@ function AudioBubble({
             )}
 
             {open && transcription && (
-                <p className="text-[9px] leading-relaxed px-1 whitespace-pre-wrap text-white/80">
+                <p className="text-[10px] leading-relaxed px-1 whitespace-pre-wrap text-white/80">
                     {transcription}
                 </p>
             )}
 
             {cartText && (
-                <div className="text-[9px] px-2 py-1.5 rounded-lg bg-white/20 font-medium whitespace-pre-wrap leading-relaxed">
+                <div className="text-[10px] px-2 py-1.5 rounded-lg bg-white/20 font-medium whitespace-pre-wrap leading-relaxed">
                     {cartText}
                 </div>
             )}
@@ -422,7 +422,7 @@ function PostIdentityLine({ postId, channel }: { postId: string; channel?: strin
     if (!postId || ident === undefined) return null;
     const lead = ident?.product && ident.trusted === false;
     return (
-        <div className="mt-1.5 text-[8px] leading-snug text-[#3a5c28]">
+        <div className="mt-1.5 text-[10px] leading-snug text-[#3a5c28]">
             {ident?.product ? (
                 <>
                     <span className="text-[#699a32]">Neema reads this as </span>
@@ -556,7 +556,7 @@ function CommentContextCard({
         >
             <div
                 className={[
-                    "text-[8px] font-semibold uppercase tracking-wide leading-none mb-1",
+                    "text-[10px] font-semibold uppercase tracking-wide leading-none mb-1",
                     isInbound ? "text-[#699a32]" : "text-white/70",
                 ].join(" ")}
             >
@@ -564,7 +564,7 @@ function CommentContextCard({
             </div>
             <div
                 className={[
-                    "text-[9px] leading-snug line-clamp-2 mb-1.5",
+                    "text-[10px] leading-snug line-clamp-2 mb-1.5",
                     isInbound ? "text-[#3a5c28]" : "text-white/90",
                 ].join(" ")}
                 title={title}
@@ -621,7 +621,7 @@ function CommentContextCard({
                 <button
                     onClick={openMedia}
                     className={[
-                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[9px] font-medium",
+                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium",
                         isInbound ? "bg-white border border-[#dde8d5] text-[#3a5c28] hover:bg-[#f7faf4]"
                                   : "bg-white/20 text-white hover:bg-white/30",
                     ].join(" ")}
@@ -636,7 +636,7 @@ function CommentContextCard({
                     target="_blank"
                     rel="noopener noreferrer"
                     className={[
-                        "inline-flex items-center gap-1 mt-1.5 text-[8px] font-medium",
+                        "inline-flex items-center gap-1 mt-1.5 text-[10px] font-medium",
                         isInbound ? "text-[#699a32] hover:text-[#427425]" : "text-white/70 hover:text-white",
                     ].join(" ")}
                 >
@@ -703,7 +703,7 @@ function MediaFallback({
             <span className="text-xs font-medium">
                 {kind === "video" ? "🎬" : "📷"} {label} sent
             </span>
-            <span className={["text-[9px] leading-snug",
+            <span className={["text-[10px] leading-snug",
                 isInbound ? "text-black/50" : "text-white/70"].join(" ")}>
                 {state === "gone"
                     ? "Meta no longer has this file — ask the customer to resend."
@@ -715,7 +715,7 @@ function MediaFallback({
                     onClick={recover}
                     disabled={state === "loading"}
                     className={[
-                        "mt-0.5 w-fit rounded-full px-2 py-0.5 text-[8px] font-medium",
+                        "mt-0.5 w-fit rounded-full px-2 py-0.5 text-[10px] font-medium",
                         isInbound
                             ? "bg-[#f0f9e8] text-[#427425] hover:bg-[#e2f2d3]"
                             : "bg-white/20 text-white hover:bg-white/30",
@@ -792,13 +792,13 @@ function DocumentBubble({ url, name, mime }: { url: string; name: string; mime: 
                         style={{ borderColor: "rgba(0,0,0,0.06)", backgroundColor: "#f5f5f4" }} />
                 )}
                 <div className="flex items-start gap-2.5 px-3 py-2.5" style={{ backgroundColor: "#f7f8f6" }}>
-                    <span aria-hidden className="mt-0.5 flex-shrink-0 rounded-md px-1.5 py-1 text-[8px] font-bold text-white leading-none"
+                    <span aria-hidden className="mt-0.5 flex-shrink-0 rounded-md px-1.5 py-1 text-[10px] font-bold text-white leading-none"
                         style={{ backgroundColor: badge.bg }}>
                         {badge.label}
                     </span>
                     <span className="min-w-0 flex-1">
                         <span className="block text-[11px] font-medium leading-snug break-words line-clamp-2">{fileName}</span>
-                        {details && <span className="block mt-0.5 text-[9px] text-[#78716c]">{details}</span>}
+                        {details && <span className="block mt-0.5 text-[10px] text-[#78716c]">{details}</span>}
                     </span>
                 </div>
             </a>
@@ -857,7 +857,7 @@ function WindowStrip({ win }: {
                 "Messaging window closed — only an approved template can reach them now.";
 
     return (
-        <div className="mb-2 px-3 py-1.5 rounded-lg flex items-center gap-2 text-[9px] font-medium"
+        <div className="mb-2 px-3 py-1.5 rounded-lg flex items-center gap-2 text-[10px] font-medium"
              style={{ backgroundColor: look.bg, border: `1px solid ${look.bd}`, color: look.fg }}>
             <span aria-hidden>{look.icon}</span>
             <span className="leading-snug">{text}</span>
@@ -955,7 +955,7 @@ function ImageBubble({
                 <button
                     onClick={() => setOpen((o) => !o)}
                     className={[
-                        "flex items-center gap-1.5 text-[8px] font-medium",
+                        "flex items-center gap-1.5 text-[10px] font-medium",
                         "transition-colors w-fit rounded-full px-2 py-0.5",
                         isInbound
                             ? "text-[#699a32] hover:text-[#427425] bg-[#f0f9e8]"
@@ -975,7 +975,7 @@ function ImageBubble({
             {/* GPT-4o analysis text (collapsible) */}
             {open && analysis && (
                 <p className={[
-                    "text-[9px] leading-relaxed px-1 whitespace-pre-wrap",
+                    "text-[10px] leading-relaxed px-1 whitespace-pre-wrap",
                     isInbound ? "italic text-[#3a5c28]/70" : "text-white/80",
                 ].join(" ")}>
                     {analysis}
@@ -3006,7 +3006,7 @@ export function ConversationsView({
                                         selected.size === groupedConvs.length
                                             ? new Set()
                                             : new Set(groupedConvs.map(rowKeyOf)))}
-                                    className="text-[9px] font-medium px-2 py-1 rounded-lg hover:bg-[#f0f4ec]"
+                                    className="text-[10px] font-medium px-2 py-1 rounded-lg hover:bg-[#f0f4ec]"
                                     style={{ color: "#427425" }}
                                 >
                                     {selected.size === groupedConvs.length && groupedConvs.length > 0
@@ -3014,7 +3014,7 @@ export function ConversationsView({
                                 </button>
                                 <button
                                     onClick={exitSelect}
-                                    className="text-[9px] font-medium px-2 py-1 rounded-lg hover:bg-[#f0f4ec]"
+                                    className="text-[10px] font-medium px-2 py-1 rounded-lg hover:bg-[#f0f4ec]"
                                     style={{ color: "#8a9e80" }}
                                 >
                                     Cancel
@@ -3304,7 +3304,7 @@ export function ConversationsView({
                                         </div>
                                         <span className={`flex items-center gap-1.5 flex-shrink-0 ml-2 ${sunrise.rowMetrics}`}>
                                             {hasUnread && (
-                                                <span aria-label={group.unread+" unread messages"} className="min-w-[18px] h-[18px] px-1 text-white text-[8px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
+                                                <span aria-label={group.unread+" unread messages"} className="min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
                                                     {group.unread > 99
                                                         ? "99+"
                                                         : group.unread}
@@ -3315,7 +3315,7 @@ export function ConversationsView({
                                             {rowOrders > 0 && (
                                                 <span
                                                     title={`${rowOrders} completed order${rowOrders > 1 ? "s" : ""}`}
-                                                    className="min-w-[16px] h-[16px] px-1 rounded-full text-white text-[8px] font-bold inline-flex items-center justify-center leading-none"
+                                                    className="min-w-[16px] h-[16px] px-1 rounded-full text-white text-[10px] font-bold inline-flex items-center justify-center leading-none"
                                                     style={{
                                                         background: "linear-gradient(135deg, #f59e0b, #d97706)",
                                                         boxShadow: "0 1px 2px rgba(217,119,6,.35)",
@@ -3358,7 +3358,7 @@ export function ConversationsView({
                                                                 : undefined
                                                         }
                                                         title={multi ? `Open ${sib.channel}` : undefined}
-                                                        className="text-[8px] font-bold px-1.5 h-[16px] rounded border flex items-center leading-none relative"
+                                                        className="text-[10px] font-bold px-1.5 h-[16px] rounded border flex items-center leading-none relative"
                                                         style={{
                                                             // Matches the channel-tab palette:
                                                             // filled brand colour when open, a soft
@@ -3383,7 +3383,7 @@ export function ConversationsView({
                                             {paymentClaim && <span className={sunrise.claim}>Payment reported</span>}
                                             {rowState && (!paymentClaim || rowState !== "paid_claim") && (
                                                 <span
-                                                    className="text-[8px] font-semibold px-1.5 h-[16px] rounded border flex items-center leading-none"
+                                                    className="text-[10px] font-semibold px-1.5 h-[16px] rounded border flex items-center leading-none"
                                                     title={`They said: ${CUSTOMER_STATE_WORD[rowState]}`}
                                                     style={{ backgroundColor: "#fff7ed", borderColor: "#fdba74", color: "#9a3412" }}
                                                 >
@@ -3435,13 +3435,13 @@ export function ConversationsView({
                     style={{ borderTop: "1px solid #edf0ea", backgroundColor: "#fbfcfa" }}
                 >
                     <div className="flex-1 min-w-0">
-                        <p className="text-[9px] font-medium truncate" style={{ color: "#3d5a30" }}>
+                        <p className="text-[10px] font-medium truncate" style={{ color: "#3d5a30" }}>
                             {selected.size === 0
                                 ? "Tap chats to select"
                                 : `${selected.size} chat${selected.size === 1 ? "" : "s"} selected`}
                         </p>
                         {selected.size > 0 && (
-                            <p className="text-[8px]" style={{ color: "#8a9e80" }}>
+                            <p className="text-[10px]" style={{ color: "#8a9e80" }}>
                                 {selectedHeldIds.length === 0
                                     ? "none are human-held"
                                     : `${selectedHeldIds.length} to hand back to Neema`}
@@ -3633,7 +3633,7 @@ export function ConversationsView({
                                         <div className="w-4 h-4 border-2 border-t-transparent rounded-full animate-spin"
                                              style={{ borderColor: "#c5d5bc", borderTopColor: "transparent" }} />
                                     ) : (
-                                        <span className="text-[8px] text-stone-400 select-none">
+                                        <span className="text-[10px] text-stone-400 select-none">
                                             ↑ scroll for older messages
                                         </span>
                                     )}
@@ -3760,7 +3760,7 @@ export function ConversationsView({
                                                     className="flex items-center gap-2 my-1"
                                                 >
                                                     <div className="flex-1 h-px bg-[#427425]/30" />
-                                                    <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                    <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                         {snap} new {snap === 1 ? "message" : "messages"}
                                                     </span>
                                                     <div className="flex-1 h-px bg-[#427425]/30" />
@@ -3782,7 +3782,7 @@ export function ConversationsView({
                                                     {showDivider && (
                                                         <div className="flex items-center gap-2 my-1">
                                                             <div className="flex-1 h-px bg-[#427425]/30" />
-                                                            <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                            <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                                 {snap} new {snap === 1 ? "message" : "messages"}
                                                             </span>
                                                             <div className="flex-1 h-px bg-[#427425]/30" />
@@ -3793,12 +3793,12 @@ export function ConversationsView({
                                                             <div className="flex-1 h-px bg-amber-200" />
                                                             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 flex-shrink-0">
                                                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse flex-shrink-0" />
-                                                                <span className="text-[8px] font-semibold text-amber-700 whitespace-nowrap">Escalated to agent</span>
-                                                                <span className="text-[8px] text-amber-400 whitespace-nowrap">· {msg.created_at ? timeAgo(msg.created_at) : ""}</span>
+                                                                <span className="text-[10px] font-semibold text-amber-700 whitespace-nowrap">Escalated to agent</span>
+                                                                <span className="text-[10px] text-amber-400 whitespace-nowrap">· {msg.created_at ? timeAgo(msg.created_at) : ""}</span>
                                                             </div>
                                                             <div className="flex-1 h-px bg-amber-200" />
                                                         </div>
-                                                        <p className="text-[8px] text-amber-600 text-center leading-relaxed max-w-[72%]">{reasonText}</p>
+                                                        <p className="text-[10px] text-amber-600 text-center leading-relaxed max-w-[72%]">{reasonText}</p>
                                                     </div>
                                                 </React.Fragment>
                                             );
@@ -3813,7 +3813,7 @@ export function ConversationsView({
                                                     {showDivider && (
                                                         <div className="flex items-center gap-2 my-1">
                                                             <div className="flex-1 h-px bg-[#427425]/30" />
-                                                            <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                            <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                                 {snap} new {snap === 1 ? "message" : "messages"}
                                                             </span>
                                                             <div className="flex-1 h-px bg-[#427425]/30" />
@@ -3856,7 +3856,7 @@ export function ConversationsView({
                                                         {showDivider && (
                                                             <div className="flex items-center gap-2 my-1">
                                                                 <div className="flex-1 h-px bg-[#427425]/30" />
-                                                                <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                                <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                                     {snap} new {snap === 1 ? "message" : "messages"}
                                                                 </span>
                                                                 <div className="flex-1 h-px bg-[#427425]/30" />
@@ -3867,12 +3867,12 @@ export function ConversationsView({
                                                                 <div className="flex-1 h-px bg-amber-200" />
                                                                 <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 flex-shrink-0">
                                                                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse flex-shrink-0" />
-                                                                    <span className="text-[8px] font-semibold text-amber-700 whitespace-nowrap">Escalated to agent</span>
-                                                                    <span className="text-[8px] text-amber-400 whitespace-nowrap">· {msg.created_at ? timeAgo(msg.created_at) : ""}</span>
+                                                                    <span className="text-[10px] font-semibold text-amber-700 whitespace-nowrap">Escalated to agent</span>
+                                                                    <span className="text-[10px] text-amber-400 whitespace-nowrap">· {msg.created_at ? timeAgo(msg.created_at) : ""}</span>
                                                                 </div>
                                                                 <div className="flex-1 h-px bg-amber-200" />
                                                             </div>
-                                                            <p className="text-[8px] text-amber-600 text-center leading-relaxed max-w-[72%]">{reasonText}</p>
+                                                            <p className="text-[10px] text-amber-600 text-center leading-relaxed max-w-[72%]">{reasonText}</p>
                                                         </div>
                                                     </React.Fragment>
                                                 );
@@ -3890,7 +3890,7 @@ export function ConversationsView({
                                                     {showDivider && (
                                                         <div className="flex items-center gap-2 my-1">
                                                             <div className="flex-1 h-px bg-[#427425]/30" />
-                                                            <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                            <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                                 {snap} new {snap === 1 ? "message" : "messages"}
                                                             </span>
                                                             <div className="flex-1 h-px bg-[#427425]/30" />
@@ -3899,13 +3899,13 @@ export function ConversationsView({
                                                     <div className="flex items-center gap-2 my-3">
                                                         <div className="flex-1 h-px bg-purple-100" />
                                                         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 border border-purple-200">
-                                                            <div className="w-4 h-4 rounded-full bg-purple-200 flex items-center justify-center text-[8px] font-bold text-purple-800 flex-shrink-0">
+                                                            <div className="w-4 h-4 rounded-full bg-purple-200 flex items-center justify-center text-[10px] font-bold text-purple-800 flex-shrink-0">
                                                                 {agentInitials}
                                                             </div>
-                                                            <span className="text-[9px] font-semibold text-purple-800 whitespace-nowrap">
+                                                            <span className="text-[10px] font-semibold text-purple-800 whitespace-nowrap">
                                                                 {msg.agent_name} picked up
                                                             </span>
-                                                            <span className="text-[8px] text-purple-400 whitespace-nowrap">· {msg.created_at ? timeAgo(msg.created_at) : ""}</span>
+                                                            <span className="text-[10px] text-purple-400 whitespace-nowrap">· {msg.created_at ? timeAgo(msg.created_at) : ""}</span>
                                                         </div>
                                                         <div className="flex-1 h-px bg-purple-100" />
                                                     </div>
@@ -3920,7 +3920,7 @@ export function ConversationsView({
                                                     {showDivider && (
                                                         <div className="flex items-center gap-2 my-1">
                                                             <div className="flex-1 h-px bg-[#427425]/30" />
-                                                            <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                            <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                                 {snap} new {snap === 1 ? "message" : "messages"}
                                                             </span>
                                                             <div className="flex-1 h-px bg-[#427425]/30" />
@@ -3949,7 +3949,7 @@ export function ConversationsView({
                                                 {showDivider && (
                                                     <div className="flex items-center gap-2 my-1">
                                                         <div className="flex-1 h-px bg-[#427425]/30" />
-                                                        <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                        <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                             {snap} new {snap === 1 ? "message" : "messages"}
                                                         </span>
                                                         <div className="flex-1 h-px bg-[#427425]/30" />
@@ -3958,8 +3958,8 @@ export function ConversationsView({
                                                 <div className="flex items-center gap-2 my-2">
                                                     <div className="flex-1 h-px bg-stone-200" />
                                                     <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border whitespace-nowrap ${pillStyle}`}>
-                                                        <span className="text-[8px] font-semibold">{msg.text}</span>
-                                                        {msg.created_at && <span className="text-[8px] opacity-60">· {timeAgo(msg.created_at)}</span>}
+                                                        <span className="text-[10px] font-semibold">{msg.text}</span>
+                                                        {msg.created_at && <span className="text-[10px] opacity-60">· {timeAgo(msg.created_at)}</span>}
                                                     </div>
                                                     <div className="flex-1 h-px bg-stone-200" />
                                                 </div>
@@ -3977,7 +3977,7 @@ export function ConversationsView({
                                                 {showDivider && (
                                                     <div className="flex items-center gap-2 my-1">
                                                         <div className="flex-1 h-px bg-[#427425]/30" />
-                                                        <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                        <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                             {snap} new {snap === 1 ? "message" : "messages"}
                                                         </span>
                                                         <div className="flex-1 h-px bg-[#427425]/30" />
@@ -3996,7 +3996,7 @@ export function ConversationsView({
                                                 {showDivider && (
                                                     <div className="flex items-center gap-2 my-1">
                                                         <div className="flex-1 h-px bg-[#427425]/30" />
-                                                        <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                        <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                             {snap} new{" "}
                                                             {snap === 1
                                                                 ? "message"
@@ -4011,14 +4011,14 @@ export function ConversationsView({
                                                             <span className="text-amber-500 text-xs">
                                                                 📝
                                                             </span>
-                                                            <span className="text-[8px] font-semibold text-amber-600 uppercase tracking-wide">
+                                                            <span className="text-[10px] font-semibold text-amber-600 uppercase tracking-wide">
                                                                 Internal Note
                                                             </span>
                                                         </div>
                                                         <p className="text-xs text-amber-800 leading-relaxed whitespace-pre-wrap">
                                                             {msg.text}
                                                         </p>
-                                                        <div className="text-[8px] text-amber-400 mt-1">
+                                                        <div className="text-[10px] text-amber-400 mt-1">
                                                             {msg.created_at
                                                                 ? timeAgo(
                                                                       msg.created_at,
@@ -4038,7 +4038,7 @@ export function ConversationsView({
                                             {showDivider && (
                                                 <div className="flex items-center gap-2 my-1">
                                                     <div className="flex-1 h-px bg-[#427425]/30" />
-                                                    <span className="text-[8px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                    <span className="text-[10px] font-semibold text-[#427425] bg-[#e6f3d8] px-2 py-0.5 rounded-full whitespace-nowrap">
                                                         {snap} new{" "}
                                                         {snap === 1
                                                             ? "message"
@@ -4090,7 +4090,7 @@ export function ConversationsView({
                                                     }}
                                                 >
                                                     {!isInbound && (
-                                                        <div className="text-[9px] opacity-70 mb-1 font-medium uppercase tracking-wide">
+                                                        <div className="text-[10px] opacity-70 mb-1 font-medium uppercase tracking-wide">
                                                             {msg.sender === "ai"
                                                                 ? "Neema"
                                                                 : (msg as any)
@@ -4121,14 +4121,14 @@ export function ConversationsView({
                                                             }}
                                                         >
                                                             <div className="flex-1 min-w-0">
-                                                                <div className="text-[8px] font-semibold uppercase tracking-wide opacity-70 px-1 pt-0.5">
+                                                                <div className="text-[10px] font-semibold uppercase tracking-wide opacity-70 px-1 pt-0.5">
                                                                     {msg.reply_to.sender === "user"
                                                                         ? "Customer"
                                                                         : msg.reply_to.sender === "ai"
                                                                           ? "Neema"
                                                                           : "You"}
                                                                 </div>
-                                                                <div className="text-[9px] opacity-80 px-1 pb-1 whitespace-pre-wrap line-clamp-2">
+                                                                <div className="text-[10px] opacity-80 px-1 pb-1 whitespace-pre-wrap line-clamp-2">
                                                                     {qText}
                                                                 </div>
                                                             </div>
@@ -4242,7 +4242,7 @@ export function ConversationsView({
                                                                         {formatWa(msg.text)}
                                                                     </p>
                                                                     {badge && (
-                                                                        <p className="mt-1 text-[9px] leading-snug"
+                                                                        <p className="mt-1 text-[10px] leading-snug"
                                                                             title={badge.detail}
                                                                             style={{ color: msg.sender === "ai" ? (badge.tone === "warn" ? "#fcd34d" : "#cbd5e1") : "#0a2e05" }}>
                                                                             {badge.label}
@@ -4265,7 +4265,7 @@ export function ConversationsView({
                                                                     <figure className="flex flex-col items-start gap-0.5">
                                                                         <img src={mu} alt="Sticker" loading="lazy"
                                                                             className="w-28 h-28 object-contain" />
-                                                                        <figcaption className="text-[8px]" style={{ color: isInbound ? "#78716c" : "inherit" }}>
+                                                                        <figcaption className="text-[10px]" style={{ color: isInbound ? "#78716c" : "inherit" }}>
                                                                             Sticker
                                                                         </figcaption>
                                                                     </figure>
@@ -4376,7 +4376,7 @@ export function ConversationsView({
                                                         alike — so the human can follow the whole sale. */}
                                                     {(msg as any).translation && !(isInbound && msg.media_type === "audio") && (
                                                         <div
-                                                            className={`mt-1.5 pt-1 text-[9px] leading-relaxed italic whitespace-pre-wrap border-t border-dashed ${
+                                                            className={`mt-1.5 pt-1 text-[10px] leading-relaxed italic whitespace-pre-wrap border-t border-dashed ${
                                                                 isInbound
                                                                     ? "text-stone-500 border-stone-200 dark:text-slate-300 dark:border-slate-600"
                                                                     : msg.sender === "ai"
@@ -4387,7 +4387,7 @@ export function ConversationsView({
                                                             <span className="not-italic mr-1 select-none opacity-80">🌐</span>
                                                             {(msg as any).translation}
                                                             {(msg as any).translated_from && (
-                                                                <span className="ml-1.5 text-[8px] uppercase tracking-wide opacity-60 not-italic">
+                                                                <span className="ml-1.5 text-[10px] uppercase tracking-wide opacity-60 not-italic">
                                                                     {(msg as any).translated_from}
                                                                 </span>
                                                             )}
@@ -4397,7 +4397,7 @@ export function ConversationsView({
                                                         <PrivateCommentReply reply={msg.private_reply} onOpenThread={openPrivateMessenger} />
                                                     )}
                                                     <div
-                                                        className={`text-[8px] mt-1 flex items-center gap-2 ${isInbound ? "text-[#526b5f] dark:text-slate-300" : "opacity-75 justify-end"}`}
+                                                        className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "text-[#526b5f] dark:text-slate-300" : "opacity-75 justify-end"}`}
                                                     >
                                                         {/* Still on its way: say so instead of a time, so a
                                                             slow send is never mistaken for a sent one. */}
@@ -4440,7 +4440,7 @@ export function ConversationsView({
                                         <React.Fragment key={String(msg.id ?? `msg-${idx}`)}>
                                             {newDay && (
                                                 <div className="flex justify-center pt-1" role="separator" aria-label={dayLabel(msg.created_at)}>
-                                                    <span className="text-[8px] font-semibold px-2.5 py-0.5 rounded-full bg-white border select-none text-stone-600 border-[#e2e8e0] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
+                                                    <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white border select-none text-stone-600 border-[#e2e8e0] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
                                                         {dayLabel(msg.created_at)}
                                                     </span>
                                                 </div>
@@ -4514,7 +4514,7 @@ export function ConversationsView({
                                             <span className="text-xs font-semibold text-blue-700 flex-1">
                                                 Neema has a draft ready
                                             </span>
-                                            <span className="text-[8px] text-blue-400 flex-shrink-0">
+                                            <span className="text-[10px] text-blue-400 flex-shrink-0">
                                                 Tap to review ↑
                                             </span>
                                         </button>
@@ -4540,7 +4540,7 @@ export function ConversationsView({
                                                                 (e) => !e,
                                                             )
                                                         }
-                                                        className="text-[8px] text-blue-500 hover:text-blue-700 px-2 py-0.5 rounded border border-blue-200 hover:border-blue-400 transition-colors"
+                                                        className="text-[10px] text-blue-500 hover:text-blue-700 px-2 py-0.5 rounded border border-blue-200 hover:border-blue-400 transition-colors"
                                                     >
                                                         {draftEditing
                                                             ? "Preview"
@@ -4552,7 +4552,7 @@ export function ConversationsView({
                                                                 false,
                                                             )
                                                         }
-                                                        className="text-[8px] text-blue-400 hover:text-blue-600 px-1.5 py-0.5"
+                                                        className="text-[10px] text-blue-400 hover:text-blue-600 px-1.5 py-0.5"
                                                         title="Collapse"
                                                     >
                                                         ↓
@@ -4570,7 +4570,7 @@ export function ConversationsView({
                                                                 false,
                                                             );
                                                         }}
-                                                        className="text-[8px] text-blue-400 hover:text-blue-600 px-1.5 py-0.5"
+                                                        className="text-[10px] text-blue-400 hover:text-blue-600 px-1.5 py-0.5"
                                                         title="Dismiss"
                                                     >
                                                         ✕
@@ -4640,7 +4640,7 @@ export function ConversationsView({
                                     {quoted && (
                                         <div className="flex items-start gap-2 mb-2 px-3 py-2 rounded-lg bg-[#f1f5f9] border-l-2 border-[#f59e0b]">
                                             <div className="flex-1 min-w-0">
-                                                <span className="text-[8px] font-semibold text-[#f59e0b] uppercase tracking-wide">
+                                                <span className="text-[10px] font-semibold text-[#f59e0b] uppercase tracking-wide">
                                                     {quoted.msgId
                                                         ? `Replying to ${quoted.sender === "user" ? "Customer" : quoted.sender === "ai" ? "Neema" : "you"}`
                                                         : `Replying to ${CHANNEL_CONFIG[quoted.channel as Channel]?.label ?? quoted.channel}`}
@@ -4678,7 +4678,7 @@ export function ConversationsView({
                                             <button
                                                 onClick={() => activeConvId &&
                                                     setTxMode((sMap) => ({ ...sMap, [activeConvId]: !txOn }))}
-                                                className={`text-[9px] font-semibold px-2.5 py-1 rounded-full border transition-colors ${
+                                                className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border transition-colors ${
                                                     txOn
                                                         ? "bg-[#e6f3d8] text-[#427425] border-[#427425]/30"
                                                         : "bg-stone-100 text-stone-500 border-stone-200 dark:text-slate-300 dark:border-slate-600"
@@ -4692,13 +4692,13 @@ export function ConversationsView({
                                                     : "Translate: off"}
                                             </button>
                                             {txOn && txBusy && (
-                                                <span className="text-[8px] text-stone-400 animate-pulse">translating…</span>
+                                                <span className="text-[10px] text-stone-400 animate-pulse">translating…</span>
                                             )}
                                         </div>
                                     )}
                                     {txOn && txPreview && replyText.trim().length > 1 && (
                                         <div className="mb-2 px-3 py-2 rounded-xl bg-stone-50 border border-stone-200">
-                                            <div className="text-[8px] uppercase tracking-wide text-stone-400 font-semibold mb-0.5">
+                                            <div className="text-[10px] uppercase tracking-wide text-stone-400 font-semibold mb-0.5">
                                                 They will receive{txPreview.lang ? ` — ${txPreview.lang}` : ""}
                                             </div>
                                             <div className="text-xs text-stone-600 italic whitespace-pre-wrap">
@@ -4834,7 +4834,7 @@ export function ConversationsView({
                                         ) : null}
                                     </div>
                                     {voice.state === "idle" && replyText.includes("\n") === false && replyText.trim().length > 0 && (
-                                        <p className="hidden sm:block mt-1 px-1 text-[8px] text-stone-400 select-none">
+                                        <p className="hidden sm:block mt-1 px-1 text-[10px] text-stone-400 select-none">
                                             {enterSends ? "Enter to send · Shift + Enter for a new line" : "Ctrl/⌘ + Enter to send · Enter for a new line"}
                                         </p>
                                     )}
@@ -4859,7 +4859,7 @@ export function ConversationsView({
                                                                     <svg className="w-5 h-5" style={{ color: "#8a9e80" }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
                                                                     </svg>
-                                                                    <span className="text-[8px] leading-tight text-[#5f6f57] truncate max-w-[52px]">{it.file.name}</span>
+                                                                    <span className="text-[10px] leading-tight text-[#5f6f57] truncate max-w-[52px]">{it.file.name}</span>
                                                                 </div>
                                                             )}
                                                             <button
@@ -4925,7 +4925,7 @@ export function ConversationsView({
                                                 >
                                                     Cancel
                                                 </button>
-                                                <span className="ml-auto text-[8px] text-[#8a9e80]">
+                                                <span className="ml-auto text-[10px] text-[#8a9e80]">
                                                     Images up to 5 MB each
                                                 </span>
                                             </div>
@@ -5300,7 +5300,7 @@ export function ConversationsView({
                     style={{
                         background: "red",
                         color: "white",
-                        fontSize: 9,
+                        fontSize: 10,
                         padding: "4px 8px",
                         position: "fixed",
                         bottom: 0,

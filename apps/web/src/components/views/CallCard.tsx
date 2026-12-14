@@ -70,7 +70,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
         // An item without its row (never expected): the words alone.
         return (
             <div className="flex justify-center my-2">
-                <span className="text-[9px] font-semibold px-3 py-1 rounded-full border bg-white" style={{ borderColor: "#e2e8e0", color: "#1c2917" }}>{msg.text || "Call"}</span>
+                <span className="text-[10px] font-semibold px-3 py-1 rounded-full border bg-white" style={{ borderColor: "#e2e8e0", color: "#1c2917" }}>{msg.text || "Call"}</span>
             </div>
         );
     }
@@ -133,8 +133,8 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                 <div className="flex-1 h-px bg-stone-200" />
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border bg-white" style={{ borderColor: t.border }}>
                     <span className="w-2 h-2 rounded-full animate-pulse motion-reduce:animate-none" style={{ backgroundColor: "#25D366" }} aria-hidden="true" />
-                    <span className="text-[9px] font-semibold" style={{ color: "#1c2917" }}>{v.title} · {v.outcome}</span>
-                    {v.who && <span className="text-[8px]" style={{ color: "#57534e" }}>· {v.who}</span>}
+                    <span className="text-[10px] font-semibold" style={{ color: "#1c2917" }}>{v.title} · {v.outcome}</span>
+                    {v.who && <span className="text-[10px]" style={{ color: "#57534e" }}>· {v.who}</span>}
                 </div>
                 <div className="flex-1 h-px bg-stone-200" />
             </div>
@@ -160,20 +160,20 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                         <div className="flex items-center gap-1.5 flex-wrap">
                             <h3 className="text-[11px] font-semibold leading-5" style={{ color: "#1c2917" }}>{v.title}</h3>
                             <span data-call-channel={v.app.toLowerCase()}
-                                className="inline-flex items-center gap-1 text-[8px] font-semibold rounded-full pl-0.5 pr-1.5"
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold rounded-full pl-0.5 pr-1.5"
                                 style={{ color: v.app === "Messenger" ? "#0066D6" : "#128C4B", backgroundColor: v.app === "Messenger" ? "#EAF3FF" : "#E7F6EC" }}>
                                 <ChannelGlyph channel={v.app === "Messenger" ? "messenger" : "whatsapp"} size={11} color={v.app === "Messenger" ? undefined : "#128C4B"} />
                                 {v.app}
                             </span>
                         </div>
-                        <div className="flex items-center gap-1.5 flex-wrap text-[9px] leading-4 mt-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap text-[10px] leading-4 mt-0.5">
                             <span className="font-semibold rounded-full px-1.5" style={{ color: t.ink, backgroundColor: t.chip }}>{v.outcome}</span>
                             {v.who && <span style={{ color: "#57534e" }}>{v.who}</span>}
                             {v.duration && <span className="tabular-nums" style={{ color: "#57534e" }}>· {v.duration}</span>}
                         </div>
                     </div>
                     {at && (
-                        <time dateTime={at} className="text-[8px] tabular-nums self-start mt-0.5 flex-shrink-0" style={{ color: "#78716c" }}
+                        <time dateTime={at} className="text-[10px] tabular-nums self-start mt-0.5 flex-shrink-0" style={{ color: "#78716c" }}
                             title={new Date(at).toLocaleString()}>
                             {whenText(at)}
                         </time>
@@ -198,7 +198,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                             </button>
                         )}
                         {v.returned && (
-                            <span className="ml-auto text-[9px] font-semibold" style={{ color: "#128C4B" }}>✓ Followed up</span>
+                            <span className="ml-auto text-[10px] font-semibold" style={{ color: "#128C4B" }}>✓ Followed up</span>
                         )}
                     </div>
                 )}
@@ -222,7 +222,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                 {/* WhatsApp voicemail for this call */}
                 {voicemail && (
                     <div className="mt-2.5 rounded-xl px-2.5 py-2" style={{ backgroundColor: "#f5f7f2" }}>
-                        <div className="text-[8px] font-semibold uppercase tracking-wider mb-1" style={{ color: "#57534e" }}>Voicemail</div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider mb-1" style={{ color: "#57534e" }}>Voicemail</div>
                         {vmSrc ? <audio src={vmSrc} controls preload="none" className="w-full h-9" aria-label="Voicemail" />
                             : <p className="text-xs" style={{ color: "#57534e" }}>The voicemail audio couldn&apos;t be fetched.</p>}
                         <div className="mt-1">
@@ -238,7 +238,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                         {notices.map((n) => {
                             const d = detailsLine(n.meta ?? {});
                             return (
-                                <li key={n.id} className="text-[9px] leading-snug" style={{ color: "#57534e" }}>
+                                <li key={n.id} className="text-[10px] leading-snug" style={{ color: "#57534e" }}>
                                     📞 WhatsApp also sent a call notice{d ? <span style={{ color: "#78716c" }}> · {d}</span> : null}
                                 </li>
                             );
@@ -257,7 +257,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                         </p>
                         {call.has_recording && (
                             <button type="button" onClick={transcribeNow} disabled={retrying}
-                                className="text-[9px] font-semibold min-h-8 underline-offset-2 hover:underline disabled:opacity-60" style={{ color: "#128C4B" }}>
+                                className="text-[10px] font-semibold min-h-8 underline-offset-2 hover:underline disabled:opacity-60" style={{ color: "#128C4B" }}>
                                 {retrying ? "Starting…" : "Try again"}
                             </button>
                         )}
@@ -277,15 +277,15 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                 {(summary || ins?.next_action || items.length > 0 || facts.length > 0) && (
                     <div className="mt-2.5 pt-2.5 border-t" style={{ borderColor: "#eef2ea" }}>
                         <div className="flex items-baseline gap-1.5 mb-1">
-                            <span className="text-[8px] font-semibold uppercase tracking-wider" style={{ color: "#128C4B" }}>Call summary</span>
-                            {lang && <span className="text-[8px]" style={{ color: "#78716c" }}>· spoken in {lang}</span>}
+                            <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "#128C4B" }}>Call summary</span>
+                            {lang && <span className="text-[10px]" style={{ color: "#78716c" }}>· spoken in {lang}</span>}
                         </div>
                         {summary && (
                             <>
                                 <p className={`text-xs leading-relaxed whitespace-pre-wrap ${long && !more ? "line-clamp-3" : ""}`} style={{ color: "#1c2917" }}>{summary}</p>
                                 {long && (
                                     <button type="button" onClick={() => setMore((x) => !x)} aria-expanded={more}
-                                        className="text-[9px] font-semibold mt-0.5 min-h-6" style={{ color: "#128C4B" }}>
+                                        className="text-[10px] font-semibold mt-0.5 min-h-6" style={{ color: "#128C4B" }}>
                                         {more ? "Show less" : "Show more"}
                                     </button>
                                 )}
@@ -298,7 +298,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                         )}
                         {items.length > 0 && (
                             <div className="mt-1.5">
-                                <div className="text-[9px] font-semibold" style={{ color: "#57534e" }}>Action items</div>
+                                <div className="text-[10px] font-semibold" style={{ color: "#57534e" }}>Action items</div>
                                 <ul className="mt-0.5 space-y-0.5">
                                     {items.map((x, i) => (
                                         <li key={i} className="flex gap-1.5 text-xs leading-snug" style={{ color: "#334155" }}>
@@ -309,7 +309,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                             </div>
                         )}
                         {facts.length > 0 && (
-                            <dl className="mt-1.5 space-y-0.5 text-[9px] leading-snug">
+                            <dl className="mt-1.5 space-y-0.5 text-[10px] leading-snug">
                                 {facts.map(([k, x]) => (
                                     <div key={k} className="flex gap-1.5">
                                         <dt className="font-semibold flex-shrink-0" style={{ color: "#57534e" }}>{k}:</dt>
@@ -320,7 +320,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                         )}
                         {followUp && (
                             <div className="mt-2 rounded-lg px-2.5 py-2" style={{ backgroundColor: "#f3f8f1" }}>
-                                <div className="text-[8px] font-semibold uppercase tracking-wider" style={{ color: "#57534e" }}>Suggested reply</div>
+                                <div className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "#57534e" }}>Suggested reply</div>
                                 <p className="text-xs leading-relaxed whitespace-pre-wrap mt-0.5" style={{ color: "#334155" }}>{followUp}</p>
                                 {onUseReply && (
                                     <div className="mt-1.5 flex items-center gap-2 flex-wrap">
@@ -329,7 +329,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                                             style={{ backgroundColor: "#128C4B" }}>
                                             Use as reply
                                         </button>
-                                        <span className="text-[9px]" style={{ color: "#57534e" }} aria-live="polite">
+                                        <span className="text-[10px]" style={{ color: "#57534e" }} aria-live="polite">
                                             {!composerReady ? (used ? "Saved — pick up the chat to send it" : "Pick up the chat to send it — nothing is sent")
                                                 : used ? "In the reply box — edit, then send" : "Goes in the reply box — not sent"}
                                         </span>
@@ -345,7 +345,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                     <div className="mt-2">
                         <button type="button" onClick={toggleTranscript} aria-expanded={showTranscript}
                             disabled={loading === "transcript"}
-                            className="text-[9px] font-semibold min-h-8" style={{ color: "#128C4B" }}>
+                            className="text-[10px] font-semibold min-h-8" style={{ color: "#128C4B" }}>
                             {loading === "transcript" ? "Loading…" : showTranscript ? "Hide transcript"
                                 : "Show transcript"}
                         </button>
@@ -354,7 +354,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                                 {turns.map((x, i) => (
                                     <li key={i} className={`flex ${x.who === "Agent" ? "justify-end" : "justify-start"}`}>
                                         <div className="rounded-xl px-2.5 py-1.5 max-w-[88%]" style={{ backgroundColor: x.who === "Agent" ? "#E7F6EC" : "#f5f5f4" }}>
-                                            <div className="text-[8px] font-semibold" style={{ color: x.who === "Agent" ? "#128C4B" : "#57534e" }}>{x.who}</div>
+                                            <div className="text-[10px] font-semibold" style={{ color: x.who === "Agent" ? "#128C4B" : "#57534e" }}>{x.who}</div>
                                             <div className="text-xs leading-relaxed whitespace-pre-wrap" style={{ color: "#1c2917" }}>{x.text}</div>
                                         </div>
                                     </li>
@@ -366,7 +366,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                     </div>
                 )}
 
-                {loadErr && <p className="mt-1.5 text-[9px]" role="alert" style={{ color: "#C62828" }}>{loadErr}</p>}
+                {loadErr && <p className="mt-1.5 text-[10px]" role="alert" style={{ color: "#C62828" }}>{loadErr}</p>}
             </section>
         </div>
     );

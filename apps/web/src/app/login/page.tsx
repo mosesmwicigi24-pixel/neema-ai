@@ -87,7 +87,7 @@ export default function LoginPage(): React.ReactElement {
                 {/* Logo */}
                 <div className="relative">
                     <Image src="/neema-agentic-logo.png" alt="Neema Agentic" width={2172} height={724} priority className="w-64 max-w-full h-auto rounded-xl bg-white" />
-                    <div className="text-[8px] uppercase tracking-widest font-medium mt-2" style={{ color: "#de5f36" }}>Bethany House · Admin</div>
+                    <div className="text-[10px] uppercase tracking-widest font-medium mt-2" style={{ color: "#de5f36" }}>Bethany House · Admin</div>
                 </div>
 
                 {/* Feature list */}
@@ -160,7 +160,7 @@ export default function LoginPage(): React.ReactElement {
                     {/* Mobile logo */}
                     <div className="lg:hidden mb-8">
                         <Image src="/neema-agentic-logo.png" alt="Neema Agentic" width={2172} height={724} priority className="w-56 max-w-full h-auto rounded-xl bg-white" />
-                        <div className="text-[8px] uppercase tracking-widest mt-2" style={{ color: "#de5f36" }}>Admin</div>
+                        <div className="text-[10px] uppercase tracking-widest mt-2" style={{ color: "#de5f36" }}>Admin</div>
                     </div>
 
                     <div className="mb-8">

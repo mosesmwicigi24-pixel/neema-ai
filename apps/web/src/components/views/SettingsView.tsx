@@ -205,7 +205,7 @@ function StandingOrdersCard({ onToast }: { onToast: SharedViewProps["onToast"] }
                 className="w-full text-xs rounded-lg px-3 py-2 border border-stone-200 focus:outline-none focus:ring-2 focus:ring-[#589b31]/40 resize-y"
             />
             <div className="flex items-center justify-between mt-1">
-                <span className="text-[8px] text-stone-400">{text.length}/{maxChars}</span>
+                <span className="text-[10px] text-stone-400">{text.length}/{maxChars}</span>
                 <button onClick={save} disabled={saving || !loaded}
                     className="h-8 px-4 rounded-lg text-xs font-semibold text-white transition-colors flex items-center gap-1.5 disabled:opacity-60"
                     style={{ backgroundColor: "#589b31" }}>
@@ -262,7 +262,7 @@ function TranslationCard({ onToast }: { onToast: SharedViewProps["onToast"] }) {
                     <p className="text-xs font-semibold text-stone-700">
                         {state === null ? "Loading…" : state.enabled ? "On" : "Off"}
                     </p>
-                    <p className="text-[8px] text-stone-400 mt-0.5 leading-relaxed">
+                    <p className="text-[10px] text-stone-400 mt-0.5 leading-relaxed">
                         {state === null
                             ? "\u00a0"
                             : state.calls_30d > 0
@@ -273,7 +273,7 @@ function TranslationCard({ onToast }: { onToast: SharedViewProps["onToast"] }) {
                 <Toggle checked={!!state?.enabled} onChange={toggle} />
             </div>
             {state !== null && !state.enabled && (
-                <p className="text-[8px] text-stone-400 mt-3 leading-relaxed">
+                <p className="text-[10px] text-stone-400 mt-3 leading-relaxed">
                     Translations already saved stay visible — turning this off only stops new ones being bought.
                 </p>
             )}
@@ -325,7 +325,7 @@ function OutreachCard({ onToast }: { onToast: SharedViewProps["onToast"] }) {
                     <p className="text-xs font-semibold text-stone-700">
                         {state === null ? "Loading…" : enforceAll ? "Enforcing every rule" : "Shadow — sent, and recorded"}
                     </p>
-                    <p className="text-[8px] text-stone-400 mt-0.5 leading-relaxed">
+                    <p className="text-[10px] text-stone-400 mt-0.5 leading-relaxed">
                         {state === null ? "\u00a0"
                             : `Yesterday + today: would hold ${count("suppress")}, would defer ${count("defer")}`
                               + (count("enforced_suppress") + count("enforced_defer") > 0
@@ -344,8 +344,8 @@ function OutreachCard({ onToast }: { onToast: SharedViewProps["onToast"] }) {
                         return (
                             <div key={r.id} className="flex items-center justify-between gap-3">
                                 <div className="min-w-0">
-                                    <p className="text-[9px] text-stone-700 leading-snug">{r.label}</p>
-                                    <p className="text-[8px] text-stone-400">
+                                    <p className="text-[10px] text-stone-700 leading-snug">{r.label}</p>
+                                    <p className="text-[10px] text-stone-400">
                                         {`fired ${count("rule_" + r.id)} time${count("rule_" + r.id) === 1 ? "" : "s"} yesterday + today`}
                                     </p>
                                 </div>
@@ -421,7 +421,7 @@ function OfferCard({ onToast }: { onToast: SharedViewProps["onToast"] }) {
                         </p>
                     )}
                     {state.campaign && !state.running && (
-                        <p className="text-[8px] text-amber-700 mb-3">
+                        <p className="text-[10px] text-amber-700 mb-3">
                             This offer has passed its end date — it is saved, but Neema is not mentioning it.
                         </p>
                     )}
@@ -465,7 +465,7 @@ function OfferCard({ onToast }: { onToast: SharedViewProps["onToast"] }) {
                         </Field>
                     )}
 
-                    <p className="text-[8px] text-stone-400 mb-3 leading-relaxed">
+                    <p className="text-[10px] text-stone-400 mb-3 leading-relaxed">
                         Orders still reach the hub at the list price with the offer noted on them —
                         a person applies it before payment.
                     </p>
@@ -538,10 +538,10 @@ function ProposalsCard({ onToast }: { onToast: SharedViewProps["onToast"] }) {
                             <p className="text-xs text-[#16270c] leading-relaxed flex-1">{r.rule}</p>
                             <div className="flex gap-1.5 flex-shrink-0">
                                 <button onClick={() => judge(r.i, "approve")} disabled={busy !== null}
-                                    className="h-7 px-2.5 rounded-lg text-[8px] font-semibold text-white disabled:opacity-60"
+                                    className="h-7 px-2.5 rounded-lg text-[10px] font-semibold text-white disabled:opacity-60"
                                     style={{ backgroundColor: "#589b31" }}>Approve</button>
                                 <button onClick={() => judge(r.i, "reject")} disabled={busy !== null}
-                                    className="h-7 px-2.5 rounded-lg text-[8px] font-semibold border text-stone-500 disabled:opacity-60"
+                                    className="h-7 px-2.5 rounded-lg text-[10px] font-semibold border text-stone-500 disabled:opacity-60"
                                     style={{ borderColor: "#e6f3d8" }}>Reject</button>
                             </div>
                         </li>
@@ -549,7 +549,7 @@ function ProposalsCard({ onToast }: { onToast: SharedViewProps["onToast"] }) {
                 </ul>
             )}
             {decided.length > 0 && (
-                <p className="text-[8px] text-stone-400 mt-3">
+                <p className="text-[10px] text-stone-400 mt-3">
                     {decided.filter((r) => r.status === "approved").length} approved · {decided.filter((r) => r.status === "rejected").length} rejected this round
                     {learnedCount > 0 ? ` · ${learnedCount} learned rule${learnedCount === 1 ? "" : "s"} in force` : ""}
                 </p>
@@ -577,7 +577,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
         <div className="mb-3">
             <label className="block text-xs font-semibold text-stone-600 mb-1.5">{label}</label>
             {children}
-            {hint && <p className="text-[8px] text-stone-400 mt-1">{hint}</p>}
+            {hint && <p className="text-[10px] text-stone-400 mt-1">{hint}</p>}
         </div>
     );
 }
@@ -693,7 +693,7 @@ export function SettingsView({ onToast, isMobile, canManageCalling = false }: Sh
                     <div className="flex items-center justify-between py-3 border-y border-[#e6f3d8] mb-3">
                         <div>
                             <div className="text-xs font-medium text-[#16270c]">Require draft approval</div>
-                            <div className="text-[8px] text-stone-400 mt-0.5">Neema's drafts need agent approval before sending</div>
+                            <div className="text-[10px] text-stone-400 mt-0.5">Neema's drafts need agent approval before sending</div>
                         </div>
                         <Toggle checked={ai.draft_approval}
                             onChange={() => setAi((s) => ({ ...s, draft_approval: !s.draft_approval }))} />
@@ -733,18 +733,18 @@ export function SettingsView({ onToast, isMobile, canManageCalling = false }: Sh
                                         <div className="text-xs font-semibold text-[#16270c]">{integ.name}</div>
                                         <div className="flex items-center gap-1.5 mt-0.5">
                                             <div className={`w-1.5 h-1.5 rounded-full ${isConnected ? "bg-[#589b31]" : "bg-stone-300"}`} />
-                                            <span className={`text-[8px] font-medium ${isConnected ? "text-[#589b31]" : "text-stone-400"}`}>
+                                            <span className={`text-[10px] font-medium ${isConnected ? "text-[#589b31]" : "text-stone-400"}`}>
                                                 {isConnected ? "Connected" : "Not connected"}
                                             </span>
                                             <span className="text-stone-200">·</span>
-                                            <span className="text-[8px] text-stone-400 truncate">{integ.description}</span>
+                                            <span className="text-[10px] text-stone-400 truncate">{integ.description}</span>
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-1.5 flex-shrink-0">
                                         {integ.configFields && (
                                             <button
                                                 onClick={() => setExpandedInteg(isExpanded ? null : integ.key)}
-                                                className="h-7 px-2.5 rounded-lg text-[8px] font-semibold border transition-colors"
+                                                className="h-7 px-2.5 rounded-lg text-[10px] font-semibold border transition-colors"
                                                 style={{
                                                     backgroundColor: isExpanded ? "#e6f3d8" : "white",
                                                     color: "#589b31",
@@ -756,7 +756,7 @@ export function SettingsView({ onToast, isMobile, canManageCalling = false }: Sh
                                         )}
                                         <button
                                             onClick={() => toggleIntegration(integ.key)}
-                                            className="h-7 px-2.5 rounded-lg text-[8px] font-semibold transition-colors"
+                                            className="h-7 px-2.5 rounded-lg text-[10px] font-semibold transition-colors"
                                             style={isConnected
                                                 ? { backgroundColor: "#fff5f5", color: "#c0392b", border: "1px solid #fecaca" }
                                                 : { backgroundColor: "#f0f9ec", color: "#589b31", border: "1px solid #b5da8b" }}
@@ -786,7 +786,7 @@ export function SettingsView({ onToast, isMobile, canManageCalling = false }: Sh
                                         </div>
                                         <button
                                             onClick={() => saveIntegConfig(integ.key)}
-                                            className="h-7 px-4 rounded-lg text-[8px] font-semibold text-white"
+                                            className="h-7 px-4 rounded-lg text-[10px] font-semibold text-white"
                                             style={{ backgroundColor: "#589b31" }}
                                         >
                                             Not editable here
@@ -810,7 +810,7 @@ export function SettingsView({ onToast, isMobile, canManageCalling = false }: Sh
                             <div key={item.label} className="flex items-center justify-between p-3 rounded-lg border border-red-100 bg-red-50">
                                 <div>
                                     <div className="text-xs font-medium text-red-800">{item.label}</div>
-                                    <div className="text-[8px] text-red-500 mt-0.5">{item.sub}</div>
+                                    <div className="text-[10px] text-red-500 mt-0.5">{item.sub}</div>
                                 </div>
                                 <button
                                     onClick={() => onToast("Requires confirmation — coming soon", "warning")}

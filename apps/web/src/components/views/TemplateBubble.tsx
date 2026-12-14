@@ -26,7 +26,7 @@ export function TemplateBubble({ summary, badge, ai }: {
             href={summary.receipt} target="_blank" rel="noopener noreferrer">
             <ReceiptText size={15} aria-hidden/>View receipt<ArrowUpRight size={14} aria-hidden className="ml-auto"/>
         </a>}
-        <div className="flex flex-wrap justify-between items-baseline gap-x-4 gap-y-1 border-t border-current/20 pt-1.5 text-[9px]">
+        <div className="flex flex-wrap justify-between items-baseline gap-x-4 gap-y-1 border-t border-current/20 pt-1.5 text-[10px]">
             <details className="min-w-0 open:w-full">
                 <summary className="cursor-pointer py-1">Saved details</summary>
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 py-1 leading-relaxed">

@@ -100,7 +100,7 @@ export function AttachMenu({ open, onToggle, onClose, onPick, channel }: {
                                 </span>
                                 <span className="min-w-0">
                                     <span className="block text-[11px] font-medium text-[#1c2917]">{k.label}</span>
-                                    <span className="block text-[9px] text-stone-400 truncate">{k.hint}</span>
+                                    <span className="block text-[10px] text-stone-400 truncate">{k.hint}</span>
                                 </span>
                             </button>
                         );
@@ -139,7 +139,7 @@ export function ToolsMenu({
                         <span className="h-9 w-9 rounded-xl flex items-center justify-center bg-[#eef4ff] text-base">🤖</span>
                         <span className="min-w-0">
                             <span className="block text-[11px] font-medium text-[#1c2917]">{drafting ? "Drafting…" : "Ask Neema for a draft"}</span>
-                            <span className="block text-[9px] text-stone-400">A reply you can send, edit or dismiss</span>
+                            <span className="block text-[10px] text-stone-400">A reply you can send, edit or dismiss</span>
                         </span>
                     </button>
                     <div className="my-1 border-t border-[#eef1ea]" />
@@ -148,7 +148,7 @@ export function ToolsMenu({
                         <span className="h-9 w-9 rounded-xl flex items-center justify-center bg-[#f3f5f0] text-[11px] font-semibold text-[#64748b]">↵</span>
                         <span className="min-w-0 flex-1">
                             <span className="block text-[11px] font-medium text-[#1c2917]">Enter sends</span>
-                            <span className="block text-[9px] text-stone-400">{enterSends ? "Shift + Enter for a new line" : "Ctrl/⌘ + Enter sends"}</span>
+                            <span className="block text-[10px] text-stone-400">{enterSends ? "Shift + Enter for a new line" : "Ctrl/⌘ + Enter sends"}</span>
                         </span>
                         <Switch on={enterSends} />
                     </button>

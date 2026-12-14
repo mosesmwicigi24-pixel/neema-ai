@@ -107,7 +107,7 @@ function NavTooltip({ label, children }: { label: string; children: React.ReactN
                         zIndex: 9999,
                         backgroundColor: "#1c2917",
                         color: "#f0f9ec",
-                        fontSize: 9,
+                        fontSize: 10,
                         fontWeight: 500,
                         padding: "5px 10px",
                         borderRadius: 8,
@@ -235,7 +235,7 @@ function AccountPopup({
                             {session.user.name || "—"}
                         </div>
                         <div style={{
-                            fontSize: 9,
+                            fontSize: 10,
                             color: "#8a9e80",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
@@ -248,7 +248,7 @@ function AccountPopup({
                         <span style={{
                             display: "inline-block",
                             marginTop: 6,
-                            fontSize: 8,
+                            fontSize: 10,
                             fontWeight: 700,
                             textTransform: "uppercase",
                             letterSpacing: "0.08em",
@@ -453,7 +453,7 @@ export function Sidebar({
                 {!collapsed && (
                     <div style={{ flex: 1, minWidth: 0, marginLeft: 6 }}>
                         <div style={{ fontWeight: 600, fontSize: calls ? 15 : 13, color: TEXT_LIGHT, lineHeight: 1 }}>{calls ? "Neema" : "Neema Agentic"}</div>
-                        <div style={{ fontSize: 8, fontWeight: 500, color: TEXT_MUTED, letterSpacing: calls ? 0 : "0.08em", textTransform: "uppercase", marginTop: 2 }}>{calls ? "Agentic · Admin Portal" : "Admin Portal"}</div>
+                        <div style={{ fontSize: 10, fontWeight: 500, color: TEXT_MUTED, letterSpacing: calls ? 0 : "0.08em", textTransform: "uppercase", marginTop: 2 }}>{calls ? "Agentic · Admin Portal" : "Admin Portal"}</div>
                     </div>
                 )}
 
@@ -553,7 +553,7 @@ export function Sidebar({
                                             <span style={{
                                                 marginLeft: "auto", flexShrink: 0,
                                                 backgroundColor: isActive ? "rgba(255,255,255,0.3)" : GOLD,
-                                                color: "#fff", fontSize: 8, fontWeight: 700,
+                                                color: "#fff", fontSize: 10, fontWeight: 700,
                                                 borderRadius: 999, minWidth: 18, height: 18,
                                                 display: "flex", alignItems: "center", justifyContent: "center",
                                                 padding: "0 4px",
@@ -568,7 +568,7 @@ export function Sidebar({
                                         position: "absolute", top: 4, right: 4,
                                         width: 14, height: 14,
                                         backgroundColor: GOLD, color: "#fff",
-                                        fontSize: 8, fontWeight: 700,
+                                        fontSize: 10, fontWeight: 700,
                                         borderRadius: 999,
                                         display: "flex", alignItems: "center", justifyContent: "center",
                                     }}>
@@ -687,7 +687,7 @@ export function Sidebar({
                                 {session.user.name || "—"}
                             </div>
                             <div style={{
-                                fontSize: 8, color: TEXT_MUTED,
+                                fontSize: 10, color: TEXT_MUTED,
                                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                                 lineHeight: 1.3, marginTop: 1, textTransform: "capitalize",
                             }}>

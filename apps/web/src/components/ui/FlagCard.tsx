@@ -25,11 +25,11 @@ export function FlagCard({ note, when }: { note: string | null | undefined; when
                     className="flex w-full items-center gap-2 px-3 py-1.5 text-left"
                 >
                     <span aria-hidden className="text-[10px]">{held ? "⛔" : "🚩"}</span>
-                    <span className="flex-1 min-w-0 truncate text-[9.5px]">
+                    <span className="flex-1 min-w-0 truncate text-[10px]">
                         <span className="font-semibold text-red-700">{held ? "Reply held" : "Flagged"}</span>
                         {sum?.headline && <span className="text-[#7f1d1d]/85"> · {held ? heldLine(sum) : sum.headline}</span>}
                     </span>
-                    {when && <span className="flex-shrink-0 text-[8px] text-red-400 tabular-nums">{when}</span>}
+                    {when && <span className="flex-shrink-0 text-[10px] text-red-400 tabular-nums">{when}</span>}
                     {sum && (open
                         ? <ChevronUp aria-hidden className="w-3.5 h-3.5 flex-shrink-0 text-red-400" />
                         : <ChevronDown aria-hidden className="w-3.5 h-3.5 flex-shrink-0 text-red-400" />)}
@@ -37,7 +37,7 @@ export function FlagCard({ note, when }: { note: string | null | undefined; when
                 {open && sum && (
                     <div className="px-3 pb-2.5 -mt-0.5 text-[10px] leading-snug">
                         {sum.tag && !held && (
-                            <span className="inline-block mb-1 text-[8px] font-bold tracking-wider uppercase text-red-700 bg-red-100 rounded px-1.5 py-0.5">
+                            <span className="inline-block mb-1 text-[10px] font-bold tracking-wider uppercase text-red-700 bg-red-100 rounded px-1.5 py-0.5">
                                 {sum.tag}
                             </span>
                         )}
@@ -57,7 +57,7 @@ export function FlagCard({ note, when }: { note: string | null | undefined; when
                         )}
                         {full && <p className="mt-1 whitespace-pre-wrap text-[#7f1d1d]/90">{note}</p>}
                         <button type="button" onClick={() => setFull((f) => !f)}
-                                className="mt-1 text-[9px] font-medium text-red-600 hover:underline">
+                                className="mt-1 text-[10px] font-medium text-red-600 hover:underline">
                             {full ? "Show summary" : "Show full note"}
                         </button>
                     </div>
