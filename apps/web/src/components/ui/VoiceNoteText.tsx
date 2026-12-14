@@ -24,7 +24,7 @@ export function VoiceNoteText({ status, note, transcription, translation, transl
     const state = voiceNoteState(status, transcription);
     if (state === "working") {
         return (
-            <p className="text-[9px] px-1 text-[#699a32] flex items-center gap-1.5" aria-live="polite">
+            <p className="text-[10px] px-1 text-[#699a32] flex items-center gap-1.5" aria-live="polite">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#699a32] animate-pulse motion-reduce:animate-none" />
                 Transcribing…
             </p>
@@ -32,7 +32,7 @@ export function VoiceNoteText({ status, note, transcription, translation, transl
     }
     if (state === "silent" || state === "failed") {
         return (
-            <p className="text-[9px] px-1 text-stone-500 leading-relaxed">
+            <p className="text-[10px] px-1 text-stone-500 leading-relaxed">
                 {state === "silent"
                     ? `No speech heard in this ${label}.`
                     : `Couldn’t transcribe this ${label}${note ? ` — ${note}` : ""}.`}
@@ -42,12 +42,12 @@ export function VoiceNoteText({ status, note, transcription, translation, transl
     if (state !== "ready" || !transcription) return null;
     return (
         <div className="px-1 flex flex-col gap-0.5">
-            <p className="text-[10.5px] leading-relaxed whitespace-pre-wrap text-[#1c2917]">
+            <p className="text-[10px] leading-relaxed whitespace-pre-wrap text-[#1c2917]">
                 {translation || transcription}
             </p>
             {translation && (
                 <>
-                    <div className="flex items-center gap-2 flex-wrap text-[8px] text-stone-500">
+                    <div className="flex items-center gap-2 flex-wrap text-[10px] text-stone-500">
                         <span>
                             <span className="select-none mr-1" aria-hidden>🌐</span>
                             Translated{translatedFrom ? ` from ${translatedFrom}` : ""}
@@ -62,7 +62,7 @@ export function VoiceNoteText({ status, note, transcription, translation, transl
                         </button>
                     </div>
                     {showOriginal && (
-                        <p className="text-[9.5px] leading-relaxed whitespace-pre-wrap italic text-[#3a5c28]/80 border-l-2 border-[#d9e8c9] pl-2">
+                        <p className="text-[10px] leading-relaxed whitespace-pre-wrap italic text-[#3a5c28]/80 border-l-2 border-[#d9e8c9] pl-2">
                             {transcription}
                         </p>
                     )}

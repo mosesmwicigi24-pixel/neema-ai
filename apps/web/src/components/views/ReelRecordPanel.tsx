@@ -29,7 +29,7 @@ export function ReelRecordLine({ postId, channel }: { postId: string; channel?: 
 
     if (rec === undefined) return null;
     return (
-        <div className="mt-1 text-[8px] leading-snug text-[#3a5c28]">
+        <div className="mt-1 text-[10px] leading-snug text-[#3a5c28]">
             {rec ? (
                 <>
                     <span className="text-[#699a32]">Registered reel </span>
@@ -151,7 +151,7 @@ function ReelRecordForm({
         setBusy(false);
     };
 
-    const box = "w-full rounded border border-[#cfe0bf] bg-white px-1 py-0.5 text-[9px] text-[#24361a]";
+    const box = "w-full rounded border border-[#cfe0bf] bg-white px-1 py-0.5 text-[10px] text-[#24361a]";
     return (
         <div className="mt-1 space-y-1 rounded border border-[#dbe8cf] bg-[#f7fbf3] p-1.5">
             {!existing && (

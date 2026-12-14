@@ -137,7 +137,7 @@ export function CallAudioReportsCard({ onToast }: { onToast?: (msg: string, type
                                     </div>
                                 </button>
                                 {open === i && (
-                                    <pre className="mt-2 text-[9px] leading-snug bg-stone-50 border border-stone-200 rounded-lg p-3 overflow-auto max-h-80 whitespace-pre-wrap break-words">
+                                    <pre className="mt-2 text-[10px] leading-snug bg-stone-50 border border-stone-200 rounded-lg p-3 overflow-auto max-h-80 whitespace-pre-wrap break-words">
                                         {callAudioReportText(r)}
                                     </pre>
                                 )}

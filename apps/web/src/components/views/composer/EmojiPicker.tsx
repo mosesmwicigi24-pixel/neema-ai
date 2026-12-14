@@ -112,7 +112,7 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
              className="absolute bottom-full right-0 mb-2 z-30 w-[min(320px,100%)] rounded-2xl bg-white shadow-[0_8px_30px_rgba(28,41,23,0.12)] border border-[#e5e8e2] overflow-hidden animate-in fade-in slide-in-from-bottom-1 duration-150">
             <div className="p-2 border-b border-[#eef1ea]">
                 <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search emoji"
-                       className="w-full h-8 px-3 text-[11px] rounded-lg bg-[#f6f7f5] border border-[#e5e8e2] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/50" />
+                       className="w-full h-8 px-3 text-[10px] rounded-lg bg-[#f6f7f5] border border-[#e5e8e2] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/50" />
             </div>
             {!q && (
                 <div className="flex items-center gap-0.5 px-1.5 pt-1.5" role="tablist">

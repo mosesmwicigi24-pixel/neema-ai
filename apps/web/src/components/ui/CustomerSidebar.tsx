@@ -623,7 +623,7 @@ function CustomerTimeline({ conversationId }: { conversationId: string }) {
             action={
                 technicalCount > 0 ? (
                     <label
-                        className="flex items-center gap-1 text-[8px] text-stone-500 cursor-pointer select-none"
+                        className="flex items-center gap-1 text-[10px] text-stone-500 cursor-pointer select-none"
                         title="Neema's own steps — searches, cards shown, cart edits, planned check-ins"
                     >
                         <input
@@ -653,20 +653,20 @@ function CustomerTimeline({ conversationId }: { conversationId: string }) {
                                 title={evt.level === "technical" ? "Neema's step" : undefined}
                             />
                             <div className="min-w-0">
-                                <p className="text-[9px] font-medium leading-snug" style={{ color: "#1c2917" }}>
+                                <p className="text-[10px] font-medium leading-snug" style={{ color: "#1c2917" }}>
                                     {evt.label}
                                     {(evt.count ?? 1) > 1 && (
-                                        <span className="ml-1 text-[8px] text-stone-400" title="Repeated steps folded into one line">
+                                        <span className="ml-1 text-[10px] text-stone-400" title="Repeated steps folded into one line">
                                             ×{evt.count}
                                         </span>
                                     )}
                                 </p>
                                 {evt.detail && (
-                                    <p className="text-[8px] mt-0.5 leading-snug break-words" style={{ color: "#8fa383" }}>
+                                    <p className="text-[10px] mt-0.5 leading-snug break-words" style={{ color: "#8fa383" }}>
                                         {evt.detail}
                                     </p>
                                 )}
-                                <p className="text-[8px] text-stone-400 mt-0.5">{evt.at ? timeAgo(evt.at) : ""}</p>
+                                <p className="text-[10px] text-stone-400 mt-0.5">{evt.at ? timeAgo(evt.at) : ""}</p>
                             </div>
                         </div>
                     ))}
@@ -791,7 +791,7 @@ function Section({
             <div className={cardIcon ? "mb-3 flex items-center justify-between gap-2" : "mb-2 flex items-center justify-between"}>
                 <h3 className={cardIcon
                     ? "flex items-center gap-2 text-[11px] font-bold text-[#18332b] dark:text-[#f3faf6]"
-                    : "text-[8px] font-bold uppercase tracking-widest text-[#334155]"}>
+                    : "text-[10px] font-bold uppercase tracking-widest text-[#334155]"}>
                     {cardIcon && <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-[#eaf4ef] text-[#007761] dark:bg-[#1b3740] dark:text-[#75e5bd]">{cardIcon}</span>}
                     {title}
                 </h3>
@@ -806,7 +806,7 @@ function InsightRows({ rows }: { rows: { label: string; value: React.ReactNode; 
     return <dl className="divide-y divide-[#e4ebe6] dark:divide-[#314359]">
         {rows.map(({ label, value, title }) => (
             <div key={label} title={title} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2 py-2.5 first:pt-0 last:pb-0">
-                <dt className="min-w-0 text-[9px] leading-relaxed text-[#536b63] dark:text-[#b2c7c2]">{label}</dt>
+                <dt className="min-w-0 text-[10px] leading-relaxed text-[#536b63] dark:text-[#b2c7c2]">{label}</dt>
                 <dd className="min-w-0 whitespace-pre-line break-words text-right text-xs font-semibold leading-relaxed tabular-nums text-[#18332b] dark:text-[#f3faf6]">{value}</dd>
             </div>
         ))}
@@ -838,7 +838,7 @@ function EditableField({
             style={{ borderColor: "#f1f5f9" }}
         >
             <span
-                className="text-[8px] w-16 flex-shrink-0 pt-0.5"
+                className="text-[10px] w-16 flex-shrink-0 pt-0.5"
                 style={{ color: "#334155" }}
             >
                 {label}
@@ -873,7 +873,7 @@ function EditableField({
                             onChange(draft);
                             setEditing(false);
                         }}
-                        className="text-[8px] text-emerald-600 font-semibold hover:text-emerald-700"
+                        className="text-[10px] text-emerald-600 font-semibold hover:text-emerald-700"
                     >
                         ✓
                     </button>
@@ -882,7 +882,7 @@ function EditableField({
                             setDraft(value);
                             setEditing(false);
                         }}
-                        className="text-[8px] text-stone-400 hover:text-stone-600"
+                        className="text-[10px] text-stone-400 hover:text-stone-600"
                     >
                         ✕
                     </button>
@@ -985,7 +985,7 @@ function MetaCallSheet({ meta, first, name, callDigits, busy, busyLabel, onCall,
                         </svg>
                         {busy ? busyLabel : "Call on WhatsApp"}
                     </button>
-                    <div className="mt-1 text-center text-[9px] tabular-nums" style={{ color: "#64748b" }}>+{callDigits}</div>
+                    <div className="mt-1 text-center text-[10px] tabular-nums" style={{ color: "#64748b" }}>+{callDigits}</div>
                     </>
                 ) : (
                     <>
@@ -997,7 +997,7 @@ function MetaCallSheet({ meta, first, name, callDigits, busy, busyLabel, onCall,
                                 Ask for their WhatsApp number
                             </button>
                         )}
-                        <div className="mt-2.5 text-[8px] font-semibold uppercase tracking-wider" style={{ color: "#64748b" }}>
+                        <div className="mt-2.5 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "#64748b" }}>
                             Have their number?
                         </div>
                         <div className="mt-1 flex gap-1.5">
@@ -1118,9 +1118,9 @@ function SidebarCalls({ waId, psid }: { waId?: string; psid?: string }) {
     return (
         <div className="mt-3">
             <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-[8px] font-semibold uppercase tracking-wider" style={{ color: "#334155" }}>Calls</span>
+                <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "#334155" }}>Calls</span>
                 {owed && (
-                    <span className="text-[8px] font-semibold rounded-full px-1.5 py-0.5" style={{ backgroundColor: "#fee2e2", color: "#b91c1c" }}>
+                    <span className="text-[10px] font-semibold rounded-full px-1.5 py-0.5" style={{ backgroundColor: "#fee2e2", color: "#b91c1c" }}>
                         Follow-up open
                     </span>
                 )}
@@ -1149,17 +1149,17 @@ function SidebarCalls({ waId, psid }: { waId?: string; psid?: string }) {
             </ul>
             {brief && briefed && (
                 <div className="mt-1.5 rounded-lg px-2.5 py-2" style={{ backgroundColor: "#f3f8f1" }} data-last-call-brief>
-                    <div className="text-[8px] font-semibold uppercase tracking-wider" style={{ color: "#128C4B" }}>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "#128C4B" }}>
                         Last call{briefed.started_at ? ` · ${timeAgo(briefed.started_at)}` : ""}
                     </div>
                     <p className="text-xs leading-relaxed mt-0.5 line-clamp-4" style={{ color: "#1c2917" }}>{brief.summary}</p>
                     {brief.prices.length > 0 && (
-                        <p className="text-[9px] leading-snug mt-1" style={{ color: "#334155" }}>
+                        <p className="text-[10px] leading-snug mt-1" style={{ color: "#334155" }}>
                             <span className="font-semibold">Prices: </span>{brief.prices.join(" · ")}
                         </p>
                     )}
                     {brief.next && (
-                        <p className="text-[9px] leading-snug mt-0.5" style={{ color: "#334155" }}>
+                        <p className="text-[10px] leading-snug mt-0.5" style={{ color: "#334155" }}>
                             <span className="font-semibold">Next: </span>{brief.next}
                         </p>
                     )}
@@ -1538,7 +1538,7 @@ export function CustomerSidebar({
             }}
         >
             {detail !== "ready" && (
-                <div role="status" className="px-4 py-1.5 flex items-center gap-2 text-[9px]"
+                <div role="status" className="px-4 py-1.5 flex items-center gap-2 text-[10px]"
                     style={{ backgroundColor: detail === "failed" ? "#fffbeb" : "#f8fafc",
                              color: detail === "failed" ? "#92400e" : "#64748b",
                              borderBottom: "1px solid #e2e8f0" }}>
@@ -1596,7 +1596,7 @@ export function CustomerSidebar({
                     />
                     <div className="flex-1 min-w-0">
                         <div
-                            className={`${nameClassName ?? "text-sm"} font-bold truncate`}
+                            className={`${nameClassName ?? "text-[11px]"} font-bold truncate`}
                             style={{ color: "#16270c" }}
                         >
                             {profile.name || (
@@ -1605,14 +1605,14 @@ export function CustomerSidebar({
                                 </span>
                             )}
                             {profile.name_confirmed && (
-                                <span className="ml-1 text-[8px] text-emerald-600 font-bold">
+                                <span className="ml-1 text-[10px] text-emerald-600 font-bold">
                                     ✓
                                 </span>
                             )}
                         </div>
                         {profile.name_info?.label && (
                             <div
-                                className="text-[8px] text-stone-400 truncate"
+                                className="text-[10px] text-stone-400 truncate"
                                 title={(profile.name_info.profiles || [])
                                     .map((p) => `${p.label}: ${p.name}`)
                                     .join("\n")}
@@ -1634,7 +1634,7 @@ export function CustomerSidebar({
                         </div>
                         <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                             <span
-                                className={`inline-flex items-center gap-1 text-[8px] font-semibold px-1.5 py-0.5 rounded-full ${stageMeta.bg} ${stageMeta.color}`}
+                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${stageMeta.bg} ${stageMeta.color}`}
                             >
                                 <span
                                     className={`w-1.5 h-1.5 rounded-full ${stageMeta.dot}`}
@@ -1645,7 +1645,7 @@ export function CustomerSidebar({
                                 confidence on hover (services/geography) */}
                             {profile.country_iso && (
                                 <span
-                                    className="inline-flex items-center gap-1 text-[9px] text-emerald-700 dark:text-emerald-300 cursor-default select-none"
+                                    className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 cursor-default select-none"
                                     title={geoTitle(
                                         profile.geo?.decision,
                                         profile.country ?? profile.country_iso,
@@ -1672,7 +1672,7 @@ export function CustomerSidebar({
                                 visible, and nothing is marked wrong. */}
                             {profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
                                 <span
-                                    className="inline-flex items-center gap-1 text-[8px] text-stone-400 cursor-default select-none"
+                                    className="inline-flex items-center gap-1 text-[10px] text-stone-400 cursor-default select-none"
                                     title={geoTitle(profile.geo.telephone_country)}
                                 >
                                     <span>☎</span>
@@ -1685,7 +1685,7 @@ export function CustomerSidebar({
                                 </span>
                             )}
                             {saving && (
-                                <span className="text-[8px] text-stone-400 animate-pulse">
+                                <span className="text-[10px] text-stone-400 animate-pulse">
                                     saving…
                                 </span>
                             )}
@@ -1695,7 +1695,7 @@ export function CustomerSidebar({
 
                 <div className="mb-2">
                     <div className="flex justify-between mb-1">
-                        <span className="text-[9px] text-stone-600 dark:text-stone-300 font-medium">
+                        <span className="text-[10px] text-stone-600 dark:text-stone-300 font-medium">
                             Lead score
                         </span>
                         <span className="text-xs font-semibold tabular-nums text-stone-700 dark:text-stone-200">
@@ -1710,19 +1710,19 @@ export function CustomerSidebar({
                     <div className="flex flex-wrap items-center gap-1.5 mt-2">
                         <span
                             title={TIER_META[profile.tier]?.title}
-                            className={`inline-flex items-center text-[8px] font-semibold rounded px-1.5 py-0.5 border ${TIER_META[profile.tier]?.cls || ""}`}
+                            className={`inline-flex items-center text-[10px] font-semibold rounded px-1.5 py-0.5 border ${TIER_META[profile.tier]?.cls || ""}`}
                         >
                             {profile.tier_label || TIER_META[profile.tier]?.label}
                         </span>
                         {profile.buying_rhythm?.cadence_label && (
-                            <span className="text-[8px] text-stone-500">
+                            <span className="text-[10px] text-stone-500">
                                 Buys {profile.buying_rhythm.cadence_label}
                             </span>
                         )}
                         {profile.buying_rhythm?.overdue && (
                             <span
                                 title="Past their usual buying gap — a good moment to reach out"
-                                className="inline-flex items-center text-[8px] font-semibold rounded px-1.5 py-0.5 border bg-amber-50 text-amber-700 border-amber-300"
+                                className="inline-flex items-center text-[10px] font-semibold rounded px-1.5 py-0.5 border bg-amber-50 text-amber-700 border-amber-300"
                             >
                                 ⏰ Overdue
                             </span>
@@ -1737,7 +1737,7 @@ export function CustomerSidebar({
                             type="button"
                             onClick={() => onOpenIdentity?.(ch.channel, ch.identifier)}
                             title={`Open ${ch.channel} conversation`}
-                            className="inline-flex items-center gap-0.5 text-[8px] rounded px-1.5 py-0.5 capitalize cursor-pointer hover:brightness-95"
+                            className="inline-flex items-center gap-0.5 text-[10px] rounded px-1.5 py-0.5 capitalize cursor-pointer hover:brightness-95"
                             style={{
                                 backgroundColor: "#f1f5f9",
                                 border: "1px solid #b5da8b",
@@ -1783,7 +1783,7 @@ export function CustomerSidebar({
                                         }
                                     }}
                                     title="Send this customer a WhatsApp invite (delivers the approved template to their number)"
-                                    className="inline-flex items-center gap-0.5 text-[8px] font-semibold rounded px-1.5 py-0.5 cursor-pointer hover:brightness-95"
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold rounded px-1.5 py-0.5 cursor-pointer hover:brightness-95"
                                     style={{
                                         backgroundColor: "#25D366",
                                         border: "1px solid #1da851",
@@ -1797,7 +1797,7 @@ export function CustomerSidebar({
                         return null;
                     })()}
                     {profile.merged_ids.length > 0 && (
-                        <span className="text-[8px] text-violet-600 font-medium">
+                        <span className="text-[10px] text-violet-600 font-medium">
                             +{profile.merged_ids.length} merged
                         </span>
                     )}
@@ -1949,13 +1949,13 @@ export function CustomerSidebar({
                         style={{ borderRight: "1px solid #e2e8f0" }}
                     >
                         <div
-                            className="text-sm font-bold"
+                            className="text-[11px] font-bold"
                             style={{ color: "#16270c" }}
                         >
                             {s.value}
                         </div>
                         <div
-                            className="text-[8px]"
+                            className="text-[10px]"
                             style={{ color: "#334155" }}
                         >
                             {s.label}
@@ -1970,7 +1970,7 @@ export function CustomerSidebar({
                     <button
                         key={tab}
                         onClick={() => setActiveTab(tab)}
-                        className={`flex-1 py-2 text-[8px] font-semibold uppercase tracking-wider transition-colors border-b-2 ${
+                        className={`flex-1 py-2 text-[10px] font-semibold uppercase tracking-wider transition-colors border-b-2 ${
                             activeTab === tab
                                 ? ""
                                 : "border-transparent text-[#94a3b8]"
@@ -2005,7 +2005,7 @@ export function CustomerSidebar({
                                         alignItems: "center",
                                         justifyContent: "space-between",
                                         padding: "6px 0",
-                                        fontSize: 11,
+                                        fontSize: 10,
                                     }}
                                 >
                                     <span style={{ color: "var(--muted, #6b7280)" }}>
@@ -2032,8 +2032,8 @@ export function CustomerSidebar({
                             {profile.ad_ref && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50"
                                      title="First-touch ad attribution captured from the webhook">
-                                    <span className="text-[8px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Came via</span>
-                                    <span className="text-[9px] text-stone-700 text-right flex-1">
+                                    <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Came via</span>
+                                    <span className="text-[10px] text-stone-700 text-right flex-1">
                                         📣 {profile.ad_ref.headline
                                             || (profile.ad_ref.ad_id ? `Ad ${profile.ad_ref.ad_id}` : profile.ad_ref.source_type || "ad")}
                                     </span>
@@ -2081,8 +2081,8 @@ export function CustomerSidebar({
                                     className="flex items-start justify-between py-1.5 border-b border-stone-50"
                                     title={geoTitle(profile.geo.telephone_country)}
                                 >
-                                    <span className="text-[8px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Number from</span>
-                                    <span className="text-[9px] text-stone-700 text-right flex-1">
+                                    <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Number from</span>
+                                    <span className="text-[10px] text-stone-700 text-right flex-1">
                                         {countryFullName(
                                             profile.geo.telephone_country.value,
                                             profile.geo.telephone_country.label,
@@ -2096,8 +2096,8 @@ export function CustomerSidebar({
                                 correcting it is typing the country above. Earlier readings on hover. */}
                             {profile.geo?.decision?.country_iso && profile.geo.decision.confidence !== "confirmed" && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
-                                    <span className="text-[8px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Placement</span>
-                                    <span className="text-[9px] text-right flex-1 flex items-center justify-end gap-2">
+                                    <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Placement</span>
+                                    <span className="text-[10px] text-right flex-1 flex items-center justify-end gap-2">
                                         <span
                                             className="text-stone-500"
                                             title={[
@@ -2118,7 +2118,7 @@ export function CustomerSidebar({
                                                 if (!iso) return;
                                                 patch({ country_iso: iso }).then(() => loadProfile());
                                             }}
-                                            className="text-[8px] font-semibold px-1.5 py-0.5 rounded border border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50"
+                                            className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50"
                                             title={`Confirm ${countryFullName(profile.geo.decision.country_iso, profile.geo.decision.country)} as where this customer is (recorded as your confirmation)`}
                                         >
                                             Confirm
@@ -2134,8 +2134,8 @@ export function CustomerSidebar({
                             />
                             {profile.parish?.name && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
-                                    <span className="text-[8px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Parish</span>
-                                    <span className="text-[9px] text-stone-700 text-right flex-1">
+                                    <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Parish</span>
+                                    <span className="text-[10px] text-stone-700 text-right flex-1">
                                         ⛪ {profile.parish.name}
                                         {profile.parish.location ? ` · ${profile.parish.location}` : ""}
                                     </span>
@@ -2145,7 +2145,7 @@ export function CustomerSidebar({
 
                         <Section title="Lead Pipeline" cardIcon={<GitBranch size={15} aria-hidden/>}>
                             {profile.lead_stage_source === "auto" && (
-                                <div className="text-[8px] text-violet-600 mb-1.5 flex items-center gap-1">
+                                <div className="text-[10px] text-violet-600 mb-1.5 flex items-center gap-1">
                                     <span className="inline-flex items-center rounded px-1 py-0.5 bg-violet-50 border border-violet-200 font-semibold">
                                         ✦ AI
                                     </span>
@@ -2283,7 +2283,7 @@ export function CustomerSidebar({
                                                 )}
                                             </span>
                                             <span
-                                                className={`absolute top-[26px] left-1/2 -translate-x-1/2 text-[8px] whitespace-nowrap ${
+                                                className={`absolute top-[26px] left-1/2 -translate-x-1/2 text-[10px] whitespace-nowrap ${
                                                     state === "active"
                                                         ? "font-bold"
                                                         : "font-semibold"
@@ -2304,7 +2304,7 @@ export function CustomerSidebar({
                                         <div className="flex flex-wrap gap-1">
                                             {customStages.map((s) => (
                                                 <span key={s}
-                                                    className="inline-flex items-center gap-1 text-[8px] rounded px-1.5 py-0.5 border"
+                                                    className="inline-flex items-center gap-1 text-[10px] rounded px-1.5 py-0.5 border"
                                                     style={{ backgroundColor: "#fdf8ec", borderColor: "#e3cf9b", color: "#8a6d1f" }}>
                                                     {s}
                                                     <button
@@ -2328,7 +2328,7 @@ export function CustomerSidebar({
                                             }}
                                             maxLength={18}
                                             placeholder="Stage label (e.g. Sampling)…"
-                                            className="flex-1 text-[8px] rounded border border-stone-200 px-1.5 py-1 outline-none focus:border-amber-400"
+                                            className="flex-1 text-[10px] rounded border border-stone-200 px-1.5 py-1 outline-none focus:border-amber-400"
                                         />
                                         <button
                                             onClick={() => {
@@ -2337,13 +2337,13 @@ export function CustomerSidebar({
                                                     setNewStage("");
                                                 }
                                             }}
-                                            className="text-[8px] rounded px-2 py-1 font-semibold"
+                                            className="text-[10px] rounded px-2 py-1 font-semibold"
                                             style={{ backgroundColor: "#a97c14", color: "#fff" }}>
                                             Add
                                         </button>
                                         <button
                                             onClick={() => setStageEditorOpen(false)}
-                                            className="text-[8px] rounded px-1.5 py-1 text-stone-400 hover:text-stone-600">
+                                            className="text-[10px] rounded px-1.5 py-1 text-stone-400 hover:text-stone-600">
                                             Done
                                         </button>
                                     </div>
@@ -2351,7 +2351,7 @@ export function CustomerSidebar({
                             ) : (
                                 <button
                                     onClick={() => setStageEditorOpen(true)}
-                                    className="mt-1 text-[8px] font-semibold hover:underline"
+                                    className="mt-1 text-[10px] font-semibold hover:underline"
                                     style={{ color: "#c89b3c" }}>
                                     + Add stage
                                 </button>
@@ -2360,7 +2360,7 @@ export function CustomerSidebar({
 
                         <Section title="Tags">
                             {!ready ? (
-                                <p className="text-[9px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
+                                <p className="text-[10px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
                                     {detail === "failed" ? "Not loaded. Retry above to see and edit." : "Loading…"}
                                 </p>
                             ) : (<>
@@ -2368,7 +2368,7 @@ export function CustomerSidebar({
                                 {(profile.tags || []).map((tag) => (
                                     <span
                                         key={tag}
-                                        className="inline-flex items-center gap-1 text-[8px] rounded px-1.5 py-0.5"
+                                        className="inline-flex items-center gap-1 text-[10px] rounded px-1.5 py-0.5"
                                         style={{
                                             backgroundColor: "#f1f5f9",
                                             color: "#1e293b",
@@ -2418,7 +2418,7 @@ export function CustomerSidebar({
 
                         <Section title="Notes">
                             {!ready ? (
-                                <p className="text-[9px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
+                                <p className="text-[10px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
                                     {detail === "failed" ? "Not loaded. Retry above to see and edit." : "Loading…"}
                                 </p>
                             ) : (<>
@@ -2451,7 +2451,7 @@ export function CustomerSidebar({
                                                 } as any);
                                                 setEditNotes(false);
                                             }}
-                                            className="text-[8px] text-emerald-600 font-semibold"
+                                            className="text-[10px] text-emerald-600 font-semibold"
                                         >
                                             Save
                                         </button>
@@ -2462,7 +2462,7 @@ export function CustomerSidebar({
                                                 );
                                                 setEditNotes(false);
                                             }}
-                                            className="text-[8px] text-stone-400"
+                                            className="text-[10px] text-stone-400"
                                         >
                                             Cancel
                                         </button>
@@ -2493,7 +2493,7 @@ export function CustomerSidebar({
                             action={
                                 <button
                                     onClick={() => setShowMerge(!showMerge)}
-                                    className="flex items-center gap-1 text-[8px] font-semibold px-2 py-1 rounded-lg transition-colors"
+                                    className="flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-lg transition-colors"
                                     style={
                                         showMerge
                                             ? {
@@ -2536,14 +2536,14 @@ export function CustomerSidebar({
                                 >
                                     <ChannelBadge channel={ch.channel} />
                                     <div className="flex-1 min-w-0">
-                                        <div className="text-[8px] font-semibold text-stone-700 capitalize">
+                                        <div className="text-[10px] font-semibold text-stone-700 capitalize">
                                             {ch.channel}
                                         </div>
-                                        <div className="text-[8px] text-stone-400 truncate font-mono">
+                                        <div className="text-[10px] text-stone-400 truncate font-mono">
                                             {formatPhone(ch.identifier)}
                                         </div>
                                     </div>
-                                    <div className="text-[8px] text-stone-400 text-right flex-shrink-0">
+                                    <div className="text-[10px] text-stone-400 text-right flex-shrink-0">
                                         <div>{ch.conversation_count} conv</div>
                                         <div>{timeAgo(ch.last_seen)}</div>
                                     </div>
@@ -2579,16 +2579,16 @@ export function CustomerSidebar({
                                             >
                                                 <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: meta.color }} />
                                                 <div className="min-w-0 flex-1">
-                                                    <div className="text-[8px] font-semibold" style={{ color: meta.color }}>{meta.label}</div>
-                                                    <div className="text-[8px] font-mono truncate" style={{ color: "#64748b" }}>
+                                                    <div className="text-[10px] font-semibold" style={{ color: meta.color }}>{meta.label}</div>
+                                                    <div className="text-[10px] font-mono truncate" style={{ color: "#64748b" }}>
                                                         {id.channel === "whatsapp" ? formatPhone(id.external_id) : id.external_id}
                                                     </div>
                                                 </div>
                                                 {clickable && (
-                                                    <span className="text-[9px] flex-shrink-0" style={{ color: meta.color }} aria-hidden>↗</span>
+                                                    <span className="text-[10px] flex-shrink-0" style={{ color: meta.color }} aria-hidden>↗</span>
                                                 )}
                                                 {id.confidence && (
-                                                    <span className="text-[8px] px-1.5 py-0.5 rounded-full flex-shrink-0" style={{ backgroundColor: "#f1f5f9", color: "#64748b" }}>
+                                                    <span className="text-[10px] px-1.5 py-0.5 rounded-full flex-shrink-0" style={{ backgroundColor: "#f1f5f9", color: "#64748b" }}>
                                                         {id.confidence}
                                                     </span>
                                                 )}
@@ -2599,12 +2599,12 @@ export function CustomerSidebar({
                             )}
                             {profile.merged_ids.length > 0 && (
                                 <div className="mt-2 p-2 rounded-lg" style={{ backgroundColor: "#f1f5f9", border: "1px solid #e2e8f0" }}>
-                                    <div className="text-[8px] font-semibold mb-1" style={{ color: "#1e293b" }}>
+                                    <div className="text-[10px] font-semibold mb-1" style={{ color: "#1e293b" }}>
                                         Merged ({profile.merged_ids.length})
                                     </div>
                                     {profile.merged_ids.map((mid) => (
                                         <div key={mid} className="flex items-center justify-between gap-2 py-0.5">
-                                            <span className="text-[8px] font-mono" style={{ color: "#0f172a" }}>{formatPhone(mid)}</span>
+                                            <span className="text-[10px] font-mono" style={{ color: "#0f172a" }}>{formatPhone(mid)}</span>
                                             <button
                                                 onClick={async () => {
                                                     try {
@@ -2615,7 +2615,7 @@ export function CustomerSidebar({
                                                         onToast("Failed to unmerge", "error");
                                                     }
                                                 }}
-                                                className="text-[8px] font-semibold px-1.5 py-0.5 rounded hover:opacity-80 flex-shrink-0"
+                                                className="text-[10px] font-semibold px-1.5 py-0.5 rounded hover:opacity-80 flex-shrink-0"
                                                 style={{ color: "#1e293b", border: "1px solid #cbd5e1" }}
                                             >
                                                 Unmerge
@@ -2651,7 +2651,7 @@ export function CustomerSidebar({
                                                     Merge Profiles
                                                 </div>
                                                 <div
-                                                    className="text-[8px]"
+                                                    className="text-[10px]"
                                                     style={{ color: "#334155" }}
                                                 >
                                                     Combine duplicate customer
@@ -2661,7 +2661,7 @@ export function CustomerSidebar({
                                         </div>
                                         {/* Evidence-backed candidates — one click, no typing. */}
                                         {mergeSugs === null ? (
-                                            <p className="text-[8px] mb-2 italic" style={{ color: "#64748b" }}>
+                                            <p className="text-[10px] mb-2 italic" style={{ color: "#64748b" }}>
                                                 Scanning for likely duplicates…
                                             </p>
                                         ) : mergeSugs.length > 0 ? (
@@ -2672,14 +2672,14 @@ export function CustomerSidebar({
                                                          style={{ border: s.strength === "strong"
                                                              ? "1.5px solid #86c95e" : "1px solid #e2e8f0" }}>
                                                         <div className="flex-1 min-w-0">
-                                                            <div className="text-[9px] font-semibold text-[#16270c] truncate">
+                                                            <div className="text-[10px] font-semibold text-[#16270c] truncate">
                                                                 {s.name || s.phone || s.merge_with}
                                                                 {s.country ? <span className="font-normal text-[#64748b]"> · {s.country}</span> : null}
                                                             </div>
                                                             <div className="flex flex-wrap gap-1 mt-0.5">
                                                                 {s.evidence.map((ev) => (
                                                                     <span key={ev}
-                                                                          className="text-[8px] px-1.5 py-0.5 rounded-full"
+                                                                          className="text-[10px] px-1.5 py-0.5 rounded-full"
                                                                           style={{ backgroundColor: s.strength === "strong" ? "#e9f6df" : "#f1f5f9",
                                                                                    color: s.strength === "strong" ? "#427425" : "#475569" }}>
                                                                         {ev}
@@ -2689,7 +2689,7 @@ export function CustomerSidebar({
                                                         </div>
                                                         <button
                                                             onClick={() => doMerge(s.merge_with)}
-                                                            className="text-[8px] font-bold px-2.5 py-1.5 rounded-lg text-white flex-shrink-0"
+                                                            className="text-[10px] font-bold px-2.5 py-1.5 rounded-lg text-white flex-shrink-0"
                                                             style={{ backgroundColor: "#1e293b" }}>
                                                             Merge
                                                         </button>
@@ -2697,12 +2697,12 @@ export function CustomerSidebar({
                                                 ))}
                                             </div>
                                         ) : (
-                                            <p className="text-[8px] mb-2 italic" style={{ color: "#64748b" }}>
+                                            <p className="text-[10px] mb-2 italic" style={{ color: "#64748b" }}>
                                                 No likely duplicates found — you can still merge manually below.
                                             </p>
                                         )}
                                         <p
-                                            className="text-[8px] mb-2.5 leading-relaxed"
+                                            className="text-[10px] mb-2.5 leading-relaxed"
                                             style={{ color: "#1e293b" }}
                                         >
                                             Enter the phone / wa_id of the
@@ -2737,7 +2737,7 @@ export function CustomerSidebar({
                                         <div className="flex gap-1.5">
                                             <button
                                                 onClick={() => doMerge(mergeQuery)}
-                                                className="flex-1 text-[8px] font-bold py-1.5 rounded-lg text-white transition-colors"
+                                                className="flex-1 text-[10px] font-bold py-1.5 rounded-lg text-white transition-colors"
                                                 style={{
                                                     backgroundColor: "#1e293b",
                                                 }}
@@ -2749,7 +2749,7 @@ export function CustomerSidebar({
                                                     setShowMerge(false);
                                                     setMergeQuery("");
                                                 }}
-                                                className="text-[8px] font-semibold px-3 py-1.5 rounded-lg border transition-colors"
+                                                className="text-[10px] font-semibold px-3 py-1.5 rounded-lg border transition-colors"
                                                 style={{
                                                     borderColor: "#cbd5e1",
                                                     color: "#1e293b",
@@ -2782,7 +2782,7 @@ export function CustomerSidebar({
                                         <p className="text-xs font-bold leading-relaxed text-[#18332b] dark:text-[#f3faf6]">
                                             {profile.snapshot.next_best_action.action}
                                         </p>
-                                        <p className="mt-0.5 text-[9px] leading-relaxed text-[#536b63] dark:text-[#b2c7c2]">
+                                        <p className="mt-0.5 text-[10px] leading-relaxed text-[#536b63] dark:text-[#b2c7c2]">
                                             {profile.snapshot.next_best_action.reason}
                                         </p>
                                     </div>
@@ -2830,7 +2830,7 @@ export function CustomerSidebar({
                         <Section title="Purchase Summary" cardIcon={<ReceiptText size={15} aria-hidden/>}>
                             {profile.purchase_history?.status === "unavailable" && (
                                 <div
-                                    className="mb-2 rounded-md px-2 py-1.5 text-[9px]"
+                                    className="mb-2 rounded-md px-2 py-1.5 text-[10px]"
                                     style={{ backgroundColor: "#fff7ed", border: "1px solid #fed7aa", color: "#9a3412" }}
                                     title={profile.purchase_history.why || undefined}
                                 >
@@ -2840,20 +2840,20 @@ export function CustomerSidebar({
                             )}
                             {profile.purchase_history?.status === "none" && (
                                 <div
-                                    className="mb-2 rounded-md px-2 py-1.5 text-[9px]"
+                                    className="mb-2 rounded-md px-2 py-1.5 text-[10px]"
                                     style={{ backgroundColor: "#f1f5f9", border: "1px solid #e2e8f0", color: "#334155" }}
                                 >
                                     No purchases on the shop&apos;s record under this customer&apos;s number.
                                 </div>
                             )}
                             {!!profile.purchase_history?.unverified_numbers && (
-                                <div className="mb-2 text-[9px]" style={{ color: "#9a3412" }}>
+                                <div className="mb-2 text-[10px]" style={{ color: "#9a3412" }}>
                                     Read under a number the customer gave that is not verified as theirs —
                                     confirm it is the same person before relying on this history.
                                 </div>
                             )}
                             {profile.purchase_history?.partial && (
-                                <div className="mb-2 text-[9px]" style={{ color: "#9a3412" }}>
+                                <div className="mb-2 text-[10px]" style={{ color: "#9a3412" }}>
                                     One of their numbers could not be checked — there may be more orders.
                                 </div>
                             )}
@@ -2973,7 +2973,7 @@ export function CustomerSidebar({
                                         },
                                     ]}/>
                                 {profile.buying_rhythm.overdue && (
-                                    <p className="mt-3 rounded-lg bg-[#fff5e7] px-3 py-2 text-[9px] leading-relaxed text-[#9e4c00] dark:bg-[#362a22] dark:text-[#ffbf60]">
+                                    <p className="mt-3 rounded-lg bg-[#fff5e7] px-3 py-2 text-[10px] leading-relaxed text-[#9e4c00] dark:bg-[#362a22] dark:text-[#ffbf60]">
                                         Overdue · It’s been longer than their usual gap. A good moment to check in.
                                     </p>
                                 )}
@@ -3022,7 +3022,7 @@ export function CustomerSidebar({
                                                             item.total,
                                                         )}
                                                     </div>
-                                                    <div className="text-[9px] text-[#536b63] dark:text-[#b2c7c2]">
+                                                    <div className="text-[10px] text-[#536b63] dark:text-[#b2c7c2]">
                                                         ×{item.qty}
                                                     </div>
                                                 </div>
@@ -3038,7 +3038,7 @@ export function CustomerSidebar({
                             {profile.lead_score_breakdown.map((row) => (
                                 <div key={row.label} className="mb-3 last:mb-0">
                                     <div className="mb-1.5 flex items-center justify-between gap-2">
-                                        <span className="text-[9px] text-[#536b63] dark:text-[#b2c7c2]">
+                                        <span className="text-[10px] text-[#536b63] dark:text-[#b2c7c2]">
                                             {row.label}
                                         </span>
                                         <span className="shrink-0 text-xs font-semibold tabular-nums text-[#18332b] dark:text-[#f3faf6]">
@@ -3066,7 +3066,7 @@ export function CustomerSidebar({
                         {showOrders && <Section title="Recent Orders">
                             {profile.hub_linked && (
                                 <div
-                                    className="mb-2 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[9px]"
+                                    className="mb-2 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[10px]"
                                     style={{
                                         backgroundColor: "#eef7e3",
                                         border: "1px solid #e2e8f0",
@@ -3101,7 +3101,7 @@ export function CustomerSidebar({
                                         >
                                             <div className="flex items-center justify-between mb-1">
                                                 <span
-                                                    className={`text-[8px] font-bold px-1.5 py-0.5 rounded ${
+                                                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                                                         o.status === "delivered"
                                                             ? "bg-emerald-50 text-emerald-700"
                                                             : o.status ===
@@ -3115,7 +3115,7 @@ export function CustomerSidebar({
                                                 >
                                                     {o.status}
                                                 </span>
-                                                <span className="text-[8px] text-stone-400">
+                                                <span className="text-[10px] text-stone-400">
                                                     {timeAgo(o.created_at)}
                                                 </span>
                                             </div>
@@ -3128,7 +3128,7 @@ export function CustomerSidebar({
                                                 )}
                                             </div>
                                             <div
-                                                className="text-[8px] mt-0.5 truncate"
+                                                className="text-[10px] mt-0.5 truncate"
                                                 style={{ color: "#334155" }}
                                             >
                                                 {(o.items || [])
@@ -3157,13 +3157,13 @@ export function CustomerSidebar({
                                         >
                                             {ch.channel}
                                         </div>
-                                        <div className="text-[8px] text-stone-400">
+                                        <div className="text-[10px] text-stone-400">
                                             {ch.conversation_count} conversation
                                             {ch.conversation_count !== 1
                                                 ? "s"
                                                 : ""}
                                         </div>
-                                        <div className="text-[8px] text-stone-400">
+                                        <div className="text-[10px] text-stone-400">
                                             First:{" "}
                                             {ch.first_seen
                                                 ? fmtDate(ch.first_seen)
@@ -3185,7 +3185,7 @@ export function CustomerSidebar({
             {enquiry && (
                 <div className="px-4 py-3 bg-white" style={{ borderTop: "1px solid #e2e8f0" }}>
                     <div
-                        className="text-[8px] font-bold uppercase tracking-widest mb-2"
+                        className="text-[10px] font-bold uppercase tracking-widest mb-2"
                         style={{ color: "#334155" }}
                     >
                         🧵 Made-to-order request
@@ -3195,23 +3195,23 @@ export function CustomerSidebar({
                             {enquiry.product_name || "Custom item"}
                         </div>
                         {Object.keys(enquiry.measurements || {}).length > 0 && (
-                            <div className="text-[8px] mt-1 leading-relaxed" style={{ color: "#3a5c28" }}>
+                            <div className="text-[10px] mt-1 leading-relaxed" style={{ color: "#3a5c28" }}>
                                 {Object.entries(enquiry.measurements)
                                     .map(([k, v]) => `${k}: ${v}`)
                                     .join(" · ")}
                             </div>
                         )}
                         {enquiry.notes && (
-                            <div className="text-[8px] mt-1" style={{ color: "#3a5c28" }}>
+                            <div className="text-[10px] mt-1" style={{ color: "#3a5c28" }}>
                                 Notes: {enquiry.notes}
                             </div>
                         )}
                         {enquiry.status === "pushed" ? (
-                            <div className="text-[8px] mt-2 font-semibold" style={{ color: "#427425" }}>
+                            <div className="text-[10px] mt-2 font-semibold" style={{ color: "#427425" }}>
                                 ✓ In production{enquiry.hub_order_number ? ` · ${enquiry.hub_order_number}` : ""}
                             </div>
                         ) : enquiry.status === "declined" ? (
-                            <div className="text-[8px] mt-2" style={{ color: "#94a3b8" }}>
+                            <div className="text-[10px] mt-2" style={{ color: "#94a3b8" }}>
                                 Dismissed
                             </div>
                         ) : (
@@ -3220,21 +3220,21 @@ export function CustomerSidebar({
                                     <button
                                         onClick={pushProduction}
                                         disabled={pushing || !enquiry.pushable}
-                                        className="flex-1 text-[8px] font-semibold py-1.5 rounded-lg text-white transition-colors disabled:opacity-60"
+                                        className="flex-1 text-[10px] font-semibold py-1.5 rounded-lg text-white transition-colors disabled:opacity-60"
                                         style={{ background: pushing ? "#9db98a" : "#589b31" }}
                                     >
                                         {pushing ? "Sending…" : "→ Push to production"}
                                     </button>
                                     <button
                                         onClick={declineProduction}
-                                        className="text-[8px] font-semibold py-1.5 px-2.5 rounded-lg"
+                                        className="text-[10px] font-semibold py-1.5 px-2.5 rounded-lg"
                                         style={{ background: "#f8fafc", color: "#64748b", border: "1px solid #e2e8f0" }}
                                     >
                                         Dismiss
                                     </button>
                                 </div>
                                 {!enquiry.pushable && (
-                                    <div className="text-[8px] mt-1.5" style={{ color: "#94a3b8" }}>
+                                    <div className="text-[10px] mt-1.5" style={{ color: "#94a3b8" }}>
                                         No linked hub product — set this order up in the hub manually.
                                     </div>
                                 )}

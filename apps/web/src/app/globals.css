@@ -6,8 +6,8 @@
 /* ── Type scale ────────────────────────────────────────────────────────────
    Owner, 2026-12-12: every dashboard text size comes down by 2. The named
    sizes (text-xs … text-5xl) are the framework's own, less 2px each; sizes
-   written in pixels were lowered where they are written, never under 8
-   (a person's name never under 9). The pages customers open (catalogue,
+   written in pixels were lowered where they are written. Owner, 2026-12-14:
+   "The fonts are small. Make them 10": no dashboard text is under 10px. The pages customers open (catalogue,
    order, legal) carry `.type-default` and keep the sizes they had. */
 :root {
     --text-xs: 0.625rem;  --text-sm: 0.75rem;   --text-base: 0.875rem;
