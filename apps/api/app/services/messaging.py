@@ -271,6 +271,47 @@ async def _post_graph(url: str, body: dict) -> httpx.Response:
         raise SendOutcomeUnknown(f"{type(exc).__name__}: outcome unknown") from exc
 
 
+class WhatsAppSendError(httpx.HTTPStatusError):
+    """A send Meta refused, with Meta's own answer kept (2026-12-14: a staff
+    reply failed with a bare "Server error '500 Internal Server Error' for url
+    …/messages" — the code and words Meta sent back were thrown away, so the
+    failure could not be read anywhere). Still an HTTPStatusError, so every
+    caller that caught the old error catches this one. Its text reads
+    "WhatsApp send failed (500): {…}", which agent_health files as a WhatsApp
+    failure with its provider code, and which carries 131047 and the like to
+    the callers that look for them."""
+
+    def __init__(self, resp: httpx.Response):
+        self.status_code = resp.status_code
+        self.body = resp.text or ""
+        err: dict = {}
+        try:
+            got = resp.json().get("error")
+            err = got if isinstance(got, dict) else {}
+        except Exception:
+            pass
+        self.code = err.get("code") if isinstance(err.get("code"), int) else None
+        self.provider_code = self.code          # what agent_health records with the failure
+        self.meta_message = str(err.get("message") or "").strip()
+        super().__init__(f"WhatsApp send failed ({resp.status_code}): {self.body[:300]}",
+                         request=resp.request, response=resp)
+
+    def for_staff(self) -> str:
+        """What a colleague reads in the inbox: what happened and what to do, not a URL."""
+        code = f" (Meta error {self.code})" if self.code else ""
+        if self.status_code >= 500:
+            return (f"WhatsApp had a problem on its side and the message did not go out{code}. "
+                    "Please try again in a minute.")
+        words = self.meta_message or "WhatsApp refused the message"
+        return f"{words}{code}."
+
+
+# Meta's own 5xx — code 1 / 2 or 131000 "Something went wrong" — is temporary by
+# Meta's account of it, and the message was not sent: one more try, after a
+# short pause, before anyone is told it failed.
+_RETRY_5XX_AFTER_S = 1.5
+
+
 async def _send_waba(wa_id: str, text: str, context_wamid: str | None = None) -> str | None:
     url = (f"https://graph.facebook.com/{settings.waba_api_version}"
            f"/{settings.waba_phone_number_id}/messages")
@@ -284,10 +325,14 @@ async def _send_waba(wa_id: str, text: str, context_wamid: str | None = None) ->
     if context_wamid:
         body["context"] = {"message_id": context_wamid}
     resp = await _post_graph(url, body)
+    if resp.status_code >= 500:
+        logging.warning("WABA %s on a text send — trying once more: %s", resp.status_code, resp.text[:300])
+        import asyncio
+        await asyncio.sleep(_RETRY_5XX_AFTER_S)
+        resp = await _post_graph(url, body)
     if not resp.is_success:
-        import logging
         logging.error(f"WABA error {resp.status_code}: {resp.text}")
-        resp.raise_for_status()
+        raise WhatsAppSendError(resp)
     return _wamid_of(resp)
 
 

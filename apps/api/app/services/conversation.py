@@ -709,7 +709,9 @@ async def send_agent_reply(
             await record_turn_failure(redis, conv.wa_id or conv.external_id or "?", exc)
         except Exception:
             pass
-        return {"ok": False, "error": f"Couldn't send the reply: {str(exc)[:200]}"}
+        from app.services.messaging import WhatsAppSendError
+        why = exc.for_staff() if isinstance(exc, WhatsAppSendError) else str(exc)[:200]
+        return {"ok": False, "error": f"Couldn't send the reply: {why}"}
 
     # It went out — the mirror of the failure above. A human's send proves a
     # rejected page/WABA token is alive again just as well as an AI turn does.
