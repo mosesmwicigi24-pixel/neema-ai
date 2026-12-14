@@ -2266,6 +2266,12 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                 if _hub_per.get(_fx_code) and _hub_rate:
                     _fx_rates = {_fx_code: _hub_rate}
                     turn_notes.append(_fx.standing_line(_fx_code, _hub_rate, _hub_per[_fx_code]))
+                elif (_fx.own_money_asked(user_text)
+                      or _fx.own_money_asked_before(messages)):
+                    # "The price here in Tanzania": their own money, not named,
+                    # and not one the hub prices in. Said plainly the first
+                    # time, not after the USD figure has been repeated.
+                    turn_notes.append(_fx.hub_only_line(_fx_code))
             except Exception as exc:
                 _log.info("hub rates unreadable for %s: %s", key, exc)
         elif _fx_code:

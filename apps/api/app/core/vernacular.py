@@ -177,6 +177,10 @@ WORDS: tuple[tuple[str, str], ...] = (
     (r"vinos?|vinhos?", "wine"),
     (r"estolas?", "stole"),
     (r"sotanas?|batinas?", "cassock"),
+    # Owner's screenshot, 2026-12-14 (Zambia): "Jumba ... like wearing like
+    # Muslim" got "I'm not sure what Jumba means". A jubba is the long plain
+    # robe; our nearest kind is the cassock, as it already is for "kanzu".
+    (r"jubbah?s?|jumbas?", "cassock"),
     (r"alvas?", "alb"),
     (r"hostias?", "host"),
     (r"cruz", "cross"),
