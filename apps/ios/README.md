@@ -86,9 +86,10 @@ route changes: `python3 apps/ios/scripts/server_routes.py`.
 
 ## The app icon and launch image
 
-`scripts/make_icons.py` renders `NeemaApp/Assets.xcassets` (the 1024 px app
-icon and the launch image) from the same shapes as Android's launcher icon —
-pure Python, no image library needed: `python3 apps/ios/scripts/make_icons.py`.
+`scripts/make_icons.py` renders the app icons of both apps from Neema's favicon
+(`apps/web/src/app/favicon.ico`): `NeemaApp/Assets.xcassets` (the 1024 px app icon
+and the launch image) and Android's adaptive launcher layers. It needs Pillow:
+`python3 apps/ios/scripts/make_icons.py`.
 
 ## Release
 
