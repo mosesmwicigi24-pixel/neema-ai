@@ -22,15 +22,15 @@ struct CallsSection: View {
                     let open = list.filter { $0.followUpOpen }.count
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 8) {
-                            Text("CALLS").font(NeemaFont.manrope(11, .semibold)).tracking(1).foregroundColor(c.muted).accessibilityAddTraits(.isHeader)
+                            Text("CALLS").font(NeemaFont.manrope(ChatType.name, .semibold)).tracking(1).foregroundColor(c.muted).accessibilityAddTraits(.isHeader)
                             if open > 0 {
-                                Text("\(open) to call back").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.isDark ? Palette.red300 : Palette.red700)
+                                Text("\(open) to call back").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(c.isDark ? Palette.red300 : Palette.red700)
                                     .padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(Palette.red500.opacity(0.12)))
                             }
                             Spacer()
                             if !list.isEmpty {
                                 Button { app.focusCalls(key) } label: {
-                                    Text("All calls").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.isDark ? Palette.emerald300 : Palette.emerald700)
+                                    Text("All calls").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(c.isDark ? Palette.emerald300 : Palette.emerald700)
                                         .padding(.horizontal, 8).frame(minHeight: 44)
                                 }
                             }
@@ -42,7 +42,7 @@ struct CallsSection: View {
                             onSettings: { app.navigate(.settings) }
                         )
                         if list.isEmpty {
-                            Text("No calls with this customer yet.").font(NeemaFont.manrope(10)).foregroundColor(c.muted).padding(.vertical, 6)
+                            Text("No calls with this customer yet.").font(NeemaFont.manrope(ChatType.text)).foregroundColor(c.muted).padding(.vertical, 6)
                         }
                         // Both apps in the list: each line says which.
                         let mixed = list.contains { channelOf($0.channel) == CallWords.MESSENGER }
@@ -78,18 +78,18 @@ struct CallPermissionBlock: View {
         if !(lines.isEmpty && !needsRequest && !request.sent && !request.alreadyAllowed && request.error == nil) {
             let link = c.isDark ? Palette.emerald300 : Palette.emerald700
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(lines, id: \.self) { Text($0).font(NeemaFont.manrope(10)).lineSpacing(2).foregroundColor(c.textMid) }
+                ForEach(lines, id: \.self) { Text($0).font(NeemaFont.manrope(ChatType.text)).lineSpacing(2).foregroundColor(c.textMid) }
                 if request.alreadyAllowed {
-                    Text("\(first) already allows calls").font(NeemaFont.manrope(10)).foregroundColor(link)
+                    Text("\(first) already allows calls").font(NeemaFont.manrope(ChatType.text)).foregroundColor(link)
                     SmallPill(text: "Call now", filled: true, action: onCallNow)
                 } else if request.sent {
-                    Text("Call request sent — you'll be told when \(first) taps Allow").font(NeemaFont.manrope(10)).foregroundColor(link)
+                    Text("Call request sent — you'll be told when \(first) taps Allow").font(NeemaFont.manrope(ChatType.text)).foregroundColor(link)
                 } else if needsRequest {
                     let blocked = p?.canRequest == false
                     SmallPill(text: request.busy ? "Sending…" : "Send call request", filled: true, enabled: !blocked && !request.busy, action: onSend)
                 }
                 if let e = request.error {
-                    Text(e).font(NeemaFont.manrope(10)).lineSpacing(2).foregroundColor(c.isDark ? Palette.red300 : Palette.red700).padding(.top, 4)
+                    Text(e).font(NeemaFont.manrope(ChatType.text)).lineSpacing(2).foregroundColor(c.isDark ? Palette.red300 : Palette.red700).padding(.top, 4)
                     if request.adminCanFix { SmallPill(text: "Open WhatsApp calling settings", filled: false, action: onSettings) }
                 }
             }
@@ -108,7 +108,7 @@ private struct SmallPill: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if filled { Image(systemName: "phone.fill").font(.system(size: 10)).foregroundColor(.white) }
-                Text(text).font(NeemaFont.manrope(10, .semibold)).foregroundColor(filled ? .white : c.text)
+                Text(text).font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(filled ? .white : c.text)
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(Capsule().fill(filled ? Palette.waDeep : .clear))
@@ -142,15 +142,15 @@ private struct CallLine: View {
             if showChannel { CallChannelBadge(channel: call.channel, onDark: c.isDark, fontSize: 10) }
             VStack(alignment: .leading, spacing: 1) {
                 Text([w.label, callDuration(call.duration).isEmpty ? nil : callDuration(call.duration), agentFirst(call.agentName)].compactMap { $0 }.joined(separator: " · "))
-                    .font(NeemaFont.manrope(10, .medium)).foregroundColor(tone).lineLimit(1)
-                if let s = call.summary, !s.trimmingCharacters(in: .whitespaces).isEmpty { Text(s).font(NeemaFont.manrope(10)).foregroundColor(c.textMid).lineLimit(2) }
-                if call.hasVoicemail { Text("Voicemail — open the chat to listen").font(NeemaFont.manrope(10)).foregroundColor(c.textMid).lineLimit(1) }
+                    .font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(tone).lineLimit(1)
+                if let s = call.summary, !s.trimmingCharacters(in: .whitespaces).isEmpty { Text(s).font(NeemaFont.manrope(ChatType.text)).foregroundColor(c.textMid).lineLimit(2) }
+                if call.hasVoicemail { Text("Voicemail — open the chat to listen").font(NeemaFont.manrope(ChatType.text)).foregroundColor(c.textMid).lineLimit(1) }
             }
             Spacer(minLength: 4)
             if call.followUpOpen {
-                Text("Follow up").font(NeemaFont.manrope(10, .semibold)).foregroundColor(c.isDark ? Palette.amber300 : Palette.amber700).padding(.horizontal, 6)
+                Text("Follow up").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(c.isDark ? Palette.amber300 : Palette.amber700).padding(.horizontal, 6)
             }
-            Text(Fmt.timeAgo(call.startedAt)).font(NeemaFont.manrope(10)).foregroundColor(c.muted).lineLimit(1)
+            Text(Fmt.timeAgo(call.startedAt)).font(NeemaFont.manrope(ChatType.text)).foregroundColor(c.muted).lineLimit(1)
         }
         .padding(.vertical, 4)
     }
@@ -179,21 +179,21 @@ struct CallOnWhatsAppContent: View {
                     Image(systemName: "phone.down.fill").font(.system(size: 14)).foregroundColor(.white)
                 }
                 .frame(width: 36, height: 36)
-                Text(cantCallWhy(platform.rawValue)).font(NeemaFont.manrope(11, .semibold)).lineSpacing(3).foregroundColor(.white).accessibilityAddTraits(.isHeader)
+                Text(cantCallWhy(platform.rawValue)).font(NeemaFont.manrope(ChatType.name, .semibold)).lineSpacing(3).foregroundColor(.white).accessibilityAddTraits(.isHeader)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)))
             Spacer().frame(height: 14)
             Text(phone != nil ? "Call \(who) on WhatsApp instead." : "Call \(who) on WhatsApp instead — ask for their WhatsApp number first.")
-                .font(NeemaFont.manrope(10)).lineSpacing(3).foregroundColor(c.text)
+                .font(NeemaFont.manrope(ChatType.text)).lineSpacing(3).foregroundColor(c.text)
             Spacer().frame(height: 16)
             if phone != nil {
                 SheetButton(text: "Call on WhatsApp", filled: true, action: onCall)
             } else {
                 SheetButton(text: "Ask for their WhatsApp number", filled: true, action: onAsk)
                 Text("Puts the question in your reply box — nothing is sent until you send it.")
-                    .font(NeemaFont.manrope(10)).foregroundColor(c.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 6)
+                    .font(NeemaFont.manrope(ChatType.text)).foregroundColor(c.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 6)
             }
             Spacer().frame(height: 8)
             SheetButton(text: "Not now", filled: false, action: onDismiss)
@@ -214,7 +214,7 @@ private struct SheetButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if filled { Image(systemName: "phone.fill").font(.system(size: 12)).foregroundColor(.white) }
-                Text(text).font(NeemaFont.manrope(10, .semibold)).foregroundColor(filled ? .white : c.text)
+                Text(text).font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(filled ? .white : c.text)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 48)

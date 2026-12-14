@@ -39,7 +39,7 @@ func waAttributed(_ text: String?, font: Font, link: Color) -> AttributedString 
 /// A message body with WhatsApp formatting, in the bubble's ink.
 struct WaTextView: View {
     let text: String
-    var font: Font = NeemaFont.manrope(10)
+    var font: Font = NeemaFont.manrope(ChatType.text)
     var color: Color
     var link: Color
     var lineSpacing: CGFloat = 4

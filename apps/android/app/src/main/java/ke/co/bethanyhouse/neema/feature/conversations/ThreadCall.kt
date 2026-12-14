@@ -89,11 +89,11 @@ internal fun ThreadCallEvent(msg: ThreadMsg, onUseAsReply: (String) -> Unit) {
             Icon(words?.icon ?: CallIcons.Phone, null, tint = tone, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(6.dp))
             // Which app the call was on — a badge, so a mixed history is never ambiguous.
-            CallChannelBadge(call?.channel, onDark = c.isDark, fontSize = 10.sp)
+            CallChannelBadge(call?.channel, onDark = c.isDark, fontSize = ChatType.text)
             Spacer(Modifier.width(6.dp))
-            Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 1)
+            Text(label, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 1)
             val rest = listOfNotNull(agent, time.ifEmpty { null }).joinToString(" · ")
-            if (rest.isNotEmpty()) Text(" · $rest", fontSize = 10.sp, color = c.textMid, maxLines = 1)
+            if (rest.isNotEmpty()) Text(" · $rest", fontSize = ChatType.text, color = c.textMid, maxLines = 1)
         }
         val summary = (call?.summary ?: msg.eventReason)?.trim()?.takeIf { it.isNotEmpty() }
         val insights = call?.insights
@@ -130,19 +130,19 @@ private fun CallSummaryCard(
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .semantics { contentDescription = "Call summary" },
     ) {
-        Text("CALL SUMMARY", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = green)
+        Text("CALL SUMMARY", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = green)
         summary?.let {
             val long = it.length > 220
             Spacer(Modifier.height(4.dp))
             Text(
-                it, fontSize = 10.sp, lineHeight = 14.sp, color = c.text,
+                it, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = c.text,
                 maxLines = if (long && !more) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
             )
             if (long) {
                 Box(
                     Modifier.heightIn(min = 32.dp).clickable(role = Role.Button) { more = !more },
                     contentAlignment = Alignment.CenterStart,
-                ) { Text(if (more) "Show less" else "Show more", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = green) }
+                ) { Text(if (more) "Show less" else "Show more", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = green) }
             }
         }
         nextAction?.let {
@@ -152,7 +152,7 @@ private fun CallSummaryCard(
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Next: ") }
                     append(it)
                 },
-                fontSize = 10.sp, lineHeight = 14.sp, color = c.text,
+                fontSize = ChatType.text, lineHeight = ChatType.textLine, color = c.text,
             )
         }
         if (facts.isNotEmpty()) Spacer(Modifier.height(6.dp))
@@ -162,7 +162,7 @@ private fun CallSummaryCard(
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = c.textMid)) { append("$k: ") }
                     append(v.joinToString(" · "))
                 },
-                fontSize = 10.sp, lineHeight = 14.sp, color = c.text,
+                fontSize = ChatType.text, lineHeight = ChatType.textLine, color = c.text,
             )
         }
         followUp?.let { reply ->
@@ -172,9 +172,9 @@ private fun CallSummaryCard(
                     .background(if (c.isDark) Color.White.copy(alpha = 0.05f) else Palette.Call.SuggestedReplyBg)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                Text("SUGGESTED REPLY", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = c.textMid)
+                Text("SUGGESTED REPLY", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = c.textMid)
                 Spacer(Modifier.height(2.dp))
-                Text(reply, fontSize = 10.sp, lineHeight = 14.sp, color = c.text)
+                Text(reply, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = c.text)
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -188,13 +188,13 @@ private fun CallSummaryCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
-                            Text("Use as reply", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center)
+                            Text("Use as reply", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center)
                         }
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (used) "In the reply box — edit, then send" else "Goes in the reply box — not sent",
-                        fontSize = 10.sp, color = c.textMid, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        fontSize = ChatType.text, color = c.textMid, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }

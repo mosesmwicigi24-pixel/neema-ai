@@ -66,9 +66,9 @@ internal fun MessageKindCard(view: KindView, inbound: Boolean) {
         Row(verticalAlignment = Alignment.Top) {
             Text(view.icon, fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.clearAndSetSemantics { })
             Spacer(Modifier.width(8.dp))
-            Text(view.title, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = titleInk)
+            Text(view.title, fontSize = ChatType.text, lineHeight = ChatType.textLine, fontWeight = FontWeight.SemiBold, color = titleInk)
         }
-        view.lines.forEach { l -> Text(l, fontSize = 10.sp, lineHeight = 14.sp, color = lineInk, modifier = Modifier.padding(start = 28.dp)) }
+        view.lines.forEach { l -> Text(l, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = lineInk, modifier = Modifier.padding(start = 28.dp)) }
         view.link?.let { link ->
             Row(
                 Modifier.padding(start = 28.dp).height(32.dp).clip(RoundedCornerShape(50)).background(Color.White)
@@ -76,12 +76,12 @@ internal fun MessageKindCard(view: KindView, inbound: Boolean) {
                     .clickable(onClickLabel = link.label) { runCatching { uri.openUri(link.href) } }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(link.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF128C4B))
+                Text(link.label, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Color(0xFF128C4B))
                 Spacer(Modifier.width(4.dp))
-                Text("↗", fontSize = 10.sp, color = Color(0xFF128C4B))
+                Text("↗", fontSize = ChatType.text, color = Color(0xFF128C4B))
             }
         }
-        view.details?.let { Text(it, fontSize = 10.sp, lineHeight = 14.sp, color = if (dark) Neema.colors.muted else Color(0xFF78716C), modifier = Modifier.padding(start = 28.dp)) }
+        view.details?.let { Text(it, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = if (dark) Neema.colors.muted else Color(0xFF78716C), modifier = Modifier.padding(start = 28.dp)) }
     }
 }
 
@@ -100,12 +100,12 @@ internal fun MessageKindPill(view: KindView, at: String?) {
                 .border(1.dp, look.border, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp),
             spacing = 6.dp,
         ) {
-            Text(view.icon, fontSize = 10.sp)
-            Text(view.title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = look.fg)
-            view.lines.forEach { Text("· $it", fontSize = 10.sp, color = sub) }
+            Text(view.icon, fontSize = ChatType.text)
+            Text(view.title, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = look.fg)
+            view.lines.forEach { Text("· $it", fontSize = ChatType.text, color = sub) }
             at?.let { Fmt.millis(it) }?.let { ms ->
                 val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
-                Text("· $clock", fontSize = 10.sp, color = sub)
+                Text("· $clock", fontSize = ChatType.text, color = sub)
             }
         }
         HorizontalDivider(Modifier.weight(1f), color = rule)
@@ -120,7 +120,7 @@ internal fun badgeInk(ai: Boolean, warn: Boolean): Color =
 @Composable
 internal fun OutreachLine(badge: OutreachBadge, ai: Boolean) {
     Text(
-        badge.label + (badge.detail?.let { " · $it" } ?: ""), fontSize = 10.sp, lineHeight = 14.sp,
+        badge.label + (badge.detail?.let { " · $it" } ?: ""), fontSize = ChatType.text, lineHeight = ChatType.textLine,
         color = badgeInk(ai, badge.warn), modifier = Modifier.padding(top = 4.dp),
     )
 }
@@ -136,22 +136,22 @@ internal fun TemplateBubble(summary: TemplateSummary, badge: OutreachBadge?, ai:
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Description, null, Modifier.size(15.dp), tint = fg)
             Spacer(Modifier.width(8.dp))
-            Text("Template summary" + (summary.recipient?.let { " · $it" } ?: ""), fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            Text("Template summary" + (summary.recipient?.let { " · $it" } ?: ""), fontSize = ChatType.text, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.semantics { heading() })
         }
-        summary.order?.let { Text(it, fontSize = 10.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 23.dp)) }
+        summary.order?.let { Text(it, fontSize = ChatType.text, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 23.dp)) }
         if (lines != null) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(Icons.Filled.AccountBalanceWallet, null, Modifier.padding(top = 2.dp).size(15.dp), tint = fg.copy(alpha = 0.8f))
-                    Spacer(Modifier.width(8.dp)); Text(lines[0], fontSize = 10.sp, lineHeight = 14.sp)
+                    Spacer(Modifier.width(8.dp)); Text(lines[0], fontSize = ChatType.text, lineHeight = ChatType.textLine)
                 }
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(Icons.Filled.Inventory2, null, Modifier.padding(top = 2.dp).size(15.dp), tint = fg.copy(alpha = 0.8f))
-                    Spacer(Modifier.width(8.dp)); Text(lines[1] + ".", fontSize = 10.sp, lineHeight = 14.sp)
+                    Spacer(Modifier.width(8.dp)); Text(lines[1] + ".", fontSize = ChatType.text, lineHeight = ChatType.textLine)
                 }
             }
-        } else summary.status?.let { Text(it, fontSize = 10.sp, lineHeight = 14.sp) }
+        } else summary.status?.let { Text(it, fontSize = ChatType.text, lineHeight = ChatType.textLine) }
         summary.receipt?.let { href ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.1f))
@@ -161,7 +161,7 @@ internal fun TemplateBubble(summary: TemplateSummary, badge: OutreachBadge?, ai:
             ) {
                 Icon(Icons.AutoMirrored.Filled.ReceiptLong, null, Modifier.size(15.dp), tint = fg)
                 Spacer(Modifier.width(8.dp))
-                Text("View receipt", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("View receipt", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(14.dp), tint = fg)
             }
         }
@@ -173,18 +173,18 @@ internal fun TemplateBubble(summary: TemplateSummary, badge: OutreachBadge?, ai:
                         .clickable(onClickLabel = if (open) "Hide saved details" else "Show saved details") { open = !open },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Saved details", fontSize = 10.sp)
+                    Text("Saved details", fontSize = ChatType.text)
                     Icon(Icons.Filled.ExpandMore, null, Modifier.size(14.dp).rotate(if (open) 180f else 0f), tint = fg)
                 }
                 Spacer(Modifier.weight(1f))
                 badge?.let { b ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (b.warn) { Icon(Icons.Filled.WarningAmber, null, Modifier.size(13.dp), tint = badgeInk(ai, true)); Spacer(Modifier.width(4.dp)) }
-                        if (b.label.isNotEmpty()) Text(b.label.replaceFirstChar { it.uppercaseChar() }, fontSize = 10.sp, color = badgeInk(ai, b.warn))
+                        if (b.label.isNotEmpty()) Text(b.label.replaceFirstChar { it.uppercaseChar() }, fontSize = ChatType.text, color = badgeInk(ai, b.warn))
                     }
                 }
             }
-            badge?.detail?.let { Text(it, fontSize = 10.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth()) }
+            badge?.detail?.let { Text(it, fontSize = ChatType.text, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth()) }
             if (open) Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 DetailRow("Template", summary.template)
                 DetailRow("First name", summary.name)
@@ -197,8 +197,8 @@ internal fun TemplateBubble(summary: TemplateSummary, badge: OutreachBadge?, ai:
 @Composable
 private fun DetailRow(k: String, v: String) {
     Row {
-        Text(k, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.width(76.dp), color = LocalContentColor.current.copy(alpha = 0.8f))
-        Text(v, fontSize = 10.sp, lineHeight = 14.sp)
+        Text(k, fontSize = ChatType.text, lineHeight = ChatType.textLine, modifier = Modifier.width(76.dp), color = LocalContentColor.current.copy(alpha = 0.8f))
+        Text(v, fontSize = ChatType.text, lineHeight = ChatType.textLine)
     }
 }
 
@@ -222,17 +222,17 @@ internal fun PrivateCommentReplyCard(reply: PrivateReply, onOpenThread: (String)
             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClickLabel = if (open) "Fold" else "Unfold") { open = !open },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Private Messenger reply", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg, modifier = Modifier.weight(1f))
+            Text("Private Messenger reply", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = fg, modifier = Modifier.weight(1f))
             Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = sub)
         }
         if (open) {
-            Text(reply.statusLabel, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = sub)
-            Text(reply.text, fontSize = 10.sp, lineHeight = 14.sp, color = fg, modifier = Modifier.padding(vertical = 8.dp))
+            Text(reply.statusLabel, fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = sub)
+            Text(reply.text, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = fg, modifier = Modifier.padding(vertical = 8.dp))
             reply.translation?.let { tr ->
                 HorizontalDivider(color = bd)
                 Column(Modifier.padding(vertical = 8.dp)) {
-                    Text("English translation", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = sub)
-                    Text(tr, fontSize = 10.sp, lineHeight = 14.sp, color = fg)
+                    Text("English translation", fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = sub)
+                    Text(tr, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = fg)
                 }
             }
             if (reply.status == "accepted") {
@@ -240,7 +240,7 @@ internal fun PrivateCommentReplyCard(reply: PrivateReply, onOpenThread: (String)
                 FlowRowCompat(Modifier.padding(bottom = 8.dp), spacing = 8.dp) {
                     reply.messengerConversationId?.let { id ->
                         Text(
-                            "Open Messenger thread", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = link,
+                            "Open Messenger thread", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = link,
                             textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
                             modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).clickable { onOpenThread(id) }
                                 .wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),
@@ -249,7 +249,7 @@ internal fun PrivateCommentReplyCard(reply: PrivateReply, onOpenThread: (String)
                     external?.let { url ->
                         Text(
                             if (reply.threadUrl != null) "Open in Meta Business Suite" else "Open Page inbox in Meta",
-                            fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = link,
+                            fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = link,
                             textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
                             modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).clickable { runCatching { uri.openUri(url) } }
                                 .wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 8.dp),

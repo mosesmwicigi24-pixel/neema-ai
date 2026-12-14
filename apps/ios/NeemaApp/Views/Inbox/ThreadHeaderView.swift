@@ -104,7 +104,7 @@ struct ThreadHeader: View {
             }
             if glance == .failed {
                 Button(action: onRetryGlance) {
-                    Text("Customer summary unavailable · Retry").font(NeemaFont.manrope(10, .semibold)).foregroundColor(h.muted)
+                    Text("Customer summary unavailable · Retry").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(h.muted)
                         .padding(.horizontal, 6).frame(minHeight: 32)
                 }
                 .padding(.top, 6)
@@ -147,14 +147,14 @@ private struct ThreadIdentityView: View {
             VStack(alignment: .leading, spacing: 2) {
                 FlowLayout(spacing: 8, lineSpacing: 2) {
                     if let p = onProfile {
-                        Button(action: p) { Text(name).font(NeemaFont.manrope(11, .bold)).foregroundColor(h.ink).lineLimit(2).multilineTextAlignment(.leading) }
+                        Button(action: p) { Text(name).font(NeemaFont.manrope(ChatType.name, .bold)).foregroundColor(h.ink).lineLimit(2).multilineTextAlignment(.leading) }
                             .buttonStyle(.plain)
                             .accessibilityHint("View customer profile")
                     } else {
-                        Text(name).font(NeemaFont.manrope(11, .bold)).foregroundColor(h.ink).lineLimit(2)
+                        Text(name).font(NeemaFont.manrope(ChatType.name, .bold)).foregroundColor(h.ink).lineLimit(2)
                     }
                     if let country = ThreadFacts.country(iso: c.countryIso, fallback: c.country) {
-                        Text(country).font(NeemaFont.manrope(10, .medium)).foregroundColor(h.muted)
+                        Text(country).font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(h.muted)
                     }
                     StageChipView(stage: ThreadFacts.stage(c), h: h)
                 }
@@ -163,7 +163,7 @@ private struct ThreadIdentityView: View {
                     if !phone.isEmpty && !duplicate {
                         Text(phone).font(NeemaFont.mono(10, medium: true)).foregroundColor(h.ink).lineLimit(1)
                     } else if Inbox.isWebVisitor(c.waId) {
-                        Text("Web chat").font(NeemaFont.manrope(10)).foregroundColor(h.muted)
+                        Text("Web chat").font(NeemaFont.manrope(ChatType.text)).foregroundColor(h.muted)
                     }
                     HandlerChipView(c: c, me: me, locked: locked, full: wide, h: h)
                     // The same person on other channels: one tap switches the thread.
@@ -199,7 +199,7 @@ private struct StageChipView: View {
         }()
         HStack(spacing: 4) {
             Circle().fill(dot).frame(width: 6, height: 6)
-            Text(ThreadFacts.stageLabel(stage)).font(NeemaFont.manrope(10, .medium)).foregroundColor(color).lineLimit(1)
+            Text(ThreadFacts.stageLabel(stage)).font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(color).lineLimit(1)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Lead stage: \(stage)")
@@ -221,7 +221,7 @@ private struct HandlerChipView: View {
             if locked { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundColor(tint) }
             else if c.interceptMode == "ai" { Image(systemName: "sparkles").font(.system(size: 9)).foregroundColor(h.teal) }
             else { Image(systemName: "person.fill").font(.system(size: 9)).foregroundColor(tint) }
-            Text(label).font(NeemaFont.manrope(10, hd.mine ? .bold : .semibold)).foregroundColor(tint).lineLimit(1)
+            Text(label).font(NeemaFont.manrope(ChatType.text, hd.mine ? .bold : .semibold)).foregroundColor(tint).lineLimit(1)
         }
         .padding(.horizontal, hd.mine ? 7 : 0).padding(.vertical, hd.mine ? 2 : 0)
         .background(Group { if hd.mine { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(h.peach) } })
@@ -253,10 +253,10 @@ private struct HeaderControlsView: View {
                             switch a.tone {
                             case .note: Image(systemName: "note.text").font(.system(size: 10))
                             case .intercept: Image(systemName: "hand.raised.fill").font(.system(size: 10))
-                            case .release: Text("↩").font(NeemaFont.manrope(10))
+                            case .release: Text("↩").font(NeemaFont.manrope(ChatType.text))
                             }
                         }
-                        Text(a.label).font(NeemaFont.manrope(10, .bold)).lineLimit(1)
+                        Text(a.label).font(NeemaFont.manrope(ChatType.text, .bold)).lineLimit(1)
                     }
                     .foregroundColor(look.fg)
                     .padding(.horizontal, 8).frame(height: 32)
@@ -308,8 +308,8 @@ private struct LeadScoreView: View {
     let h: HeadInk
     var body: some View {
         HStack(spacing: 0) {
-            Text("Lead score ").font(NeemaFont.manrope(10)).foregroundColor(h.muted)
-            Text("\(score)/100").font(NeemaFont.manrope(10, .bold)).foregroundColor(h.ink)
+            Text("Lead score ").font(NeemaFont.manrope(ChatType.text)).foregroundColor(h.muted)
+            Text("\(score)/100").font(NeemaFont.manrope(ChatType.text, .bold)).foregroundColor(h.ink)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(h.teal.opacity(0.07)))
@@ -333,8 +333,8 @@ private struct SalesStatsView: View {
                 ForEach(Array(cells.enumerated()), id: \.offset) { i, cell in
                     if i > 0 { Rectangle().fill(h.line).frame(width: 1) }
                     VStack(spacing: 2) {
-                        Text(cell.0).font(NeemaFont.manrope(10)).foregroundColor(h.muted).lineLimit(1)
-                        Text(cell.1).font(NeemaFont.manrope(10, .bold)).foregroundColor(h.ink).lineLimit(1)
+                        Text(cell.0).font(NeemaFont.manrope(ChatType.text)).foregroundColor(h.muted).lineLimit(1)
+                        Text(cell.1).font(NeemaFont.manrope(ChatType.text, .bold)).foregroundColor(h.ink).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity).padding(.horizontal, 6)
                 }
