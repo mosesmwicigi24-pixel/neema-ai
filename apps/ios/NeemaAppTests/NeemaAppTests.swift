@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UIKit
 import NeemaCore
 @testable import Neema
@@ -75,6 +76,26 @@ final class NeemaAppTests: XCTestCase {
         XCTAssertNotNil(UIFont(name: "Manrope-SemiBold", size: ChatType.name))
         XCTAssertNotNil(UIFont(name: "Manrope-Regular", size: ChatType.text))
         XCTAssertNotNil(UIFont(name: "Manrope-Regular", size: ChatType.note))
+    }
+
+    func testPrivateReplyRendersAtLargeTextInANarrowThread() throws {
+        let reply = try XCTUnwrap(PrivateReply(raw: .object([
+            "comment_id": .string("c1"),
+            "status": .string("accepted"),
+            "text": .string("Here is the product link."),
+            "messenger_conversation_id": .string("messenger-1"),
+            "page_inbox_url": .string("https://business.facebook.com/latest/inbox")
+        ])))
+        let card = PrivateCommentReplyCard(reply: reply, onOpenThread: { _ in })
+            .environment(\.neema, .dark)
+            .environment(\.dynamicTypeSize, .accessibility2)
+            .frame(width: 224)
+        let image = try XCTUnwrap(ImageRenderer(content: card).uiImage)
+        XCTAssertEqual(image.size.width, 224)
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "Private Messenger reply at large text size"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     func testThemeTokensAndFontsResolve() {

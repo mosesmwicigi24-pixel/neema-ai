@@ -2,10 +2,13 @@ package ke.co.bethanyhouse.neema.tablet
 
 import app.cash.paparazzi.Paparazzi
 import ke.co.bethanyhouse.neema.app.DashboardShell
-import ke.co.bethanyhouse.neema.app.ShellShotsAccess
+import ke.co.bethanyhouse.neema.app.ShellShots
 import ke.co.bethanyhouse.neema.app.ViewId
 import ke.co.bethanyhouse.neema.testing.AppFrame
 import ke.co.bethanyhouse.neema.testing.DeviceMatrix
+import ke.co.bethanyhouse.neema.testing.FakeNeema
+import ke.co.bethanyhouse.neema.testing.Fixtures
+import ke.co.bethanyhouse.neema.testing.fixtures.CustomerFixtures
 import ke.co.bethanyhouse.neema.testing.TestDevice
 import ke.co.bethanyhouse.neema.testing.snapshotOn
 import androidx.lifecycle.viewmodel.initializer
@@ -34,7 +37,25 @@ class TabS9UltraScreenshotTest {
         // These views print clock times ("11:20"): start each at the pinned moment, not
         // however far into the run this test happens to be, so the goldens hold still.
         ke.co.bethanyhouse.neema.core.util.AppClock.pinTo(java.time.Instant.parse(PIN))
-        val dash = ShellShotsAccess.live(paparazzi.context, d.dark)
+        val fake = FakeNeema.withFixtures()
+        if (view == ViewId.Conversations) {
+            // This matrix checks the settled layout. Use a read thread and an already
+            // expired photo so the capture cannot race the unread badge or Coil's onError.
+            fun String.withReadThread() = replaceFirst("\"unread\":2", "\"unread\":0")
+            fake.on("GET", "/admin/conversations") { request, _ ->
+                val body = if (request.url.queryParameter("limit") != null) Fixtures.conversationPage
+                    else Fixtures.inbox.joinToString(",", "[", "]")
+                200 to body.withReadThread()
+            }
+            fake.on("GET", "/admin/conversations/c1", body = Fixtures.conversations.first().withReadThread())
+            fake.on(
+                "GET", "/admin/conversations/c1/messages",
+                body = Fixtures.messages.replace(",\"media_url\":\"https://neema.test/media/collar.jpg\"", ""),
+            )
+            fake.on("GET", "/admin/customers/${CustomerFixtures.PETER}", body = CustomerFixtures.peter)
+            fake.on("GET", "/admin/calls", body = "[]")
+        }
+        val dash = ShellShots.live(paparazzi.context, d.dark, fake = fake)
         dash.navigate(view)
         // The view's ViewModel is built (and, test I/O being synchronous, loaded) before the
         // first frame — the same instance the screen's viewModel { } finds — so the shot never

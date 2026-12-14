@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandMore
@@ -14,12 +15,13 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -28,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -209,55 +212,96 @@ private fun DetailRow(k: String, v: String) {
 internal fun PrivateCommentReplyCard(reply: PrivateReply, onOpenThread: (String) -> Unit) {
     val dark = Neema.colors.isDark
     val bg = if (dark) Neema.colors.bg3 else Palette.Slate50
-    val bd = if (dark) Neema.colors.border else Color(0xFFCBD5E1)
-    val fg = if (dark) Neema.colors.text else Color(0xFF0F172A)
-    val sub = if (dark) Neema.colors.muted else Palette.Slate600
-    val link = if (dark) Palette.Blue300 else Palette.Blue800
+    val border = if (dark) Neema.colors.border else Color(0xFFCBD5E1)
+    val text = if (dark) Neema.colors.text else Color(0xFF0F172A)
+    val muted = if (dark) Neema.colors.muted else Palette.Slate600
+    val tint = if (dark) Palette.Blue300 else Palette.Blue800
+    val statusColor = when (reply.status) {
+        "accepted" -> if (dark) Palette.Emerald200 else Palette.Emerald700
+        "failed" -> if (dark) Palette.Red300 else Palette.Red700
+        else -> muted
+    }
     val uri = LocalUriHandler.current
+    val thread = reply.messengerConversationId.takeIf { reply.status == "accepted" }
+    val external = (reply.threadUrl ?: reply.pageInboxUrl).takeIf { reply.status == "accepted" }
+    val shape = RoundedCornerShape(12.dp)
     var open by rememberSaveable(reply.commentId) { mutableStateOf(false) }
     Column(
-        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, bd, RoundedCornerShape(8.dp))
-            .padding(horizontal = 12.dp, vertical = 4.dp).animateContentSize()
-            .semantics { contentDescription = "Private Messenger reply" },
+        Modifier.padding(top = 8.dp).fillMaxWidth().clip(shape).background(bg).border(1.dp, border, shape)
+            .padding(8.dp).animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClickLabel = if (open) "Fold" else "Unfold") { open = !open },
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(
+                role = Role.Button, onClickLabel = if (open) "Hide private reply" else "Show private reply",
+            ) { open = !open },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("Private Messenger reply", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = fg)
-                Text(reply.statusLabel, fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = sub)
+            Box(
+                Modifier.size(28.dp).background(tint.copy(alpha = 0.10f), RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(15.dp), tint = tint) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Private Messenger reply", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = text)
+                Text(reply.statusLabel, fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = statusColor)
             }
-            Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = sub)
+            Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp).rotate(if (open) 180f else 0f), tint = muted)
         }
-        if (reply.status == "accepted") {
-            val external = reply.threadUrl ?: reply.pageInboxUrl
-            val buttonColors = ButtonDefaults.outlinedButtonColors(contentColor = link)
-            FlowRowCompat(spacing = 8.dp) {
-                reply.messengerConversationId?.let { id ->
-                    OutlinedButton(onClick = { onOpenThread(id) }, colors = buttonColors) {
-                        Text("Open Messenger thread", fontSize = ChatType.text, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                external?.let { url ->
-                    OutlinedButton(onClick = { runCatching { uri.openUri(url) } }, colors = buttonColors) {
-                        Text(
-                            if (reply.threadUrl != null) "Open in Meta Business Suite" else "Open Page inbox in Meta",
-                            fontSize = ChatType.text, fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
+
+        if (thread != null || external != null) {
+            FlowRowCompat(spacing = 2.dp) {
+                if (thread != null) PrivateReplyAction(
+                    label = "Messenger", description = "Open Messenger thread", tint = tint,
+                    primary = true, opensExternally = false, onClick = { onOpenThread(thread) },
+                )
+                if (external != null) PrivateReplyAction(
+                    label = if (reply.threadUrl != null) "Meta thread" else "Meta inbox",
+                    description = if (reply.threadUrl != null) "Open in Meta Business Suite" else "Open Page inbox in Meta",
+                    tint = tint, primary = thread == null, opensExternally = true,
+                    onClick = { runCatching { uri.openUri(external) } },
+                )
             }
         }
+
         if (open) {
-            Text(reply.text, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = fg, modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(color = border)
+            Text(reply.text, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = text)
             reply.translation?.let { tr ->
-                HorizontalDivider(color = bd)
-                Column(Modifier.padding(vertical = 8.dp)) {
-                    Text("English translation", fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = sub)
-                    Text(tr, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = fg)
+                HorizontalDivider(color = border)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("English translation", fontSize = ChatType.text, fontWeight = FontWeight.Medium, color = muted)
+                    Text(tr, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = text)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PrivateReplyAction(
+    label: String,
+    description: String,
+    tint: Color,
+    primary: Boolean,
+    opensExternally: Boolean,
+    onClick: () -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = description },
+        shape = RoundedCornerShape(8.dp),
+        colors = ButtonDefaults.textButtonColors(
+            containerColor = if (primary) tint.copy(alpha = 0.12f) else Color.Transparent,
+            contentColor = tint,
+        ),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(label, fontSize = ChatType.text, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(5.dp))
+        Icon(
+            if (opensExternally) Icons.AutoMirrored.Filled.OpenInNew else Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null, modifier = Modifier.size(12.dp),
+        )
     }
 }
