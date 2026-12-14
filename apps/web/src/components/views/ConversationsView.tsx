@@ -94,7 +94,7 @@ function NoChatPane({ waId, name, prefill, onBack, onToast }: {
                         <path d={CALL_ICON_PATH.live} />
                     </svg>
                 </div>
-                <h2 className="mt-3 text-sm font-semibold" style={{ color: "#1c2917" }}>No chat with {who} yet</h2>
+                <h2 className="mt-3 text-[11px] font-semibold" style={{ color: "#1c2917" }}>No chat with {who} yet</h2>
                 <p className="mt-1 text-xs leading-relaxed" style={{ color: "#57534e" }}>
                     {first} has called but never messaged, so there&apos;s no WhatsApp conversation to open.
                     WhatsApp lets a business start one only with an approved template.
@@ -317,7 +317,7 @@ function AlbumViewer({ items, start, onClose }: {
              role="dialog" aria-modal="true" aria-label={`Photo ${i + 1} of ${items.length}`}>
             <button onClick={onClose} aria-label="Close"
                     className="absolute top-4 right-5 text-white/80 hover:text-white text-3xl leading-none">✕</button>
-            <span className="absolute top-5 left-1/2 -translate-x-1/2 text-white/70 text-sm">{i + 1} / {items.length}</span>
+            <span className="absolute top-5 left-1/2 -translate-x-1/2 text-white/70 text-[10px]">{i + 1} / {items.length}</span>
             {items.length > 1 && (
                 <button aria-label="Previous"
                         onClick={(e) => { e.stopPropagation(); prev(); }}
@@ -335,7 +335,7 @@ function AlbumViewer({ items, start, onClose }: {
             )}
             {cur.caption && (
                 <p onClick={(e) => e.stopPropagation()}
-                   className="mt-3 max-w-2xl text-center text-white/90 text-sm">{cur.caption}</p>
+                   className="mt-3 max-w-2xl text-center text-white/90 text-[10px]">{cur.caption}</p>
             )}
             {items.length > 1 && (
                 // The set, small, so any photo is one tap away without closing.
@@ -797,7 +797,7 @@ function DocumentBubble({ url, name, mime }: { url: string; name: string; mime: 
                         {badge.label}
                     </span>
                     <span className="min-w-0 flex-1">
-                        <span className="block text-[11px] font-medium leading-snug break-words line-clamp-2">{fileName}</span>
+                        <span className="block text-[10px] font-medium leading-snug break-words line-clamp-2">{fileName}</span>
                         {details && <span className="block mt-0.5 text-[10px] text-[#78716c]">{details}</span>}
                     </span>
                 </div>
@@ -2997,7 +2997,7 @@ export function ConversationsView({
                 </div>
                 {!paymentView && (selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">
-                        <h1 className="text-sm font-semibold" style={{ color: "#1c2917", letterSpacing: "-0.01em" }}>
+                        <h1 className="text-[11px] font-semibold" style={{ color: "#1c2917", letterSpacing: "-0.01em" }}>
                             {selected.size} selected
                         </h1>
                         <div className="flex items-center gap-2">
@@ -3151,7 +3151,7 @@ export function ConversationsView({
                 </div>}
                 {filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
                     <div className="py-16 text-center">
-                        <p className="text-sm" style={{ color: "#b5c9a8" }}>
+                        <p className="text-[10px]" style={{ color: "#b5c9a8" }}>
                             {/* A filter's first page is on its way — "none found"
                                 would be a claim the server has not made yet. */}
                             {inbox && inbox.listState === "cold"
@@ -3165,7 +3165,7 @@ export function ConversationsView({
                             <button
                                 type="button"
                                 onClick={() => setSearchQ("")}
-                                className="mt-3 text-sm font-medium px-3 py-1.5 rounded-lg"
+                                className="mt-3 text-[10px] font-medium px-3 py-1.5 rounded-lg"
                                 style={{ color: "#2f6b14", backgroundColor: "#eef5e8" }}
                             >
                                 Clear search
@@ -3485,7 +3485,7 @@ export function ConversationsView({
                     <div className="flex-1 flex items-center justify-center" style={{ color: "#c5d5bc" }}>
                         <div className="text-center">
                             <div className="text-4xl mb-2">💬</div>
-                            <p className="text-sm">Select a conversation</p>
+                            <p className="text-[10px]">Select a conversation</p>
                         </div>
                     </div>
                 ) : (
@@ -3656,7 +3656,7 @@ export function ConversationsView({
                             )}
                             {!threadLoading && threadError && activeMessages.length === 0 && (
                                 <div className="text-center py-12">
-                                    <p className="text-sm mb-2" style={{ color: "#b45309" }}>
+                                    <p className="text-[10px] mb-2" style={{ color: "#b45309" }}>
                                         Couldn&apos;t load this conversation.
                                     </p>
                                     <button
@@ -3670,7 +3670,7 @@ export function ConversationsView({
                             )}
                             {!threadLoading && !threadError && activeMessages.length === 0 && (
                                 <div className="text-center py-12" style={{ color: "#c5d5bc" }}>
-                                    <p className="text-sm">No messages yet</p>
+                                    <p className="text-[10px]">No messages yet</p>
                                 </div>
                             )}
                             {(() => {
@@ -4075,7 +4075,7 @@ export function ConversationsView({
                                                         (msg as any).media_type
                                                             .startsWith
                                                             ? "p-1.5 max-w-[65%]"
-                                                            : "px-3 sm:px-4 py-2.5 max-w-[84%] sm:max-w-[75%]"
+                                                            : "px-3 sm:px-4 py-2.5 max-w-[84%] sm:max-w-[75%] text-[10px]"
                                                     } ${
                                                         isInbound
                                                             ? "bg-white text-[#1c2917] dark:bg-[#21364a] dark:text-slate-100 rounded-tl-sm"
@@ -4508,7 +4508,7 @@ export function ConversationsView({
                                             }
                                             className="mb-2 w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 transition-colors text-left"
                                         >
-                                            <span className="text-blue-500 text-sm flex-shrink-0">
+                                            <span className="text-blue-500 text-[10px] flex-shrink-0">
                                                 🤖
                                             </span>
                                             <span className="text-xs font-semibold text-blue-700 flex-1">
@@ -4526,7 +4526,7 @@ export function ConversationsView({
                                             {/* Header */}
                                             <div className="flex items-center justify-between px-3 py-2 border-b border-blue-100">
                                                 <div className="flex items-center gap-1.5">
-                                                    <span className="text-blue-500 text-sm">
+                                                    <span className="text-blue-500 text-[10px]">
                                                         🤖
                                                     </span>
                                                     <p className="text-xs font-semibold text-blue-700">
@@ -4774,7 +4774,7 @@ export function ConversationsView({
                                             // input under 16px makes iOS Safari zoom the
                                             // whole page on focus, which is the single
                                             // ugliest thing that happened when typing here.
-                                            className="block w-full resize-none pl-4 pr-11 py-2.5 text-[14px] sm:text-sm leading-snug rounded-2xl min-h-[44px] max-h-[132px] bg-white border border-[#e5e8e2] text-[#1c2917] dark:bg-slate-800 dark:border-slate-600 dark:text-white shadow-[0_1px_2px_rgba(28,41,23,0.04)] transition-shadow focus:outline-none focus:border-[#f5c46b] focus:ring-4 focus:ring-[#f59e0b]/10 placeholder:text-stone-400"
+                                            className="block w-full resize-none pl-4 pr-11 py-2.5 text-[14px] sm:text-[10px] leading-snug rounded-2xl min-h-[44px] max-h-[132px] bg-white border border-[#e5e8e2] text-[#1c2917] dark:bg-slate-800 dark:border-slate-600 dark:text-white shadow-[0_1px_2px_rgba(28,41,23,0.04)] transition-shadow focus:outline-none focus:border-[#f5c46b] focus:ring-4 focus:ring-[#f59e0b]/10 placeholder:text-stone-400"
                                         />
                                         <button
                                             type="button"
@@ -5029,7 +5029,7 @@ export function ConversationsView({
             onClose={() => setTransferModal(false)}
             title="Transfer Conversation"
         >
-            <p className="text-sm mb-3" style={{ color: "#8a9e80" }}>
+            <p className="text-[10px] mb-3" style={{ color: "#8a9e80" }}>
                 Select an agent to transfer this conversation to:
             </p>
             <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -5047,7 +5047,7 @@ export function ConversationsView({
                         >
                             <Avatar name={a.name} size={32} />
                             <div className="text-left">
-                                <div className="text-sm font-semibold text-[#1c2917]">
+                                <div className="text-[11px] font-semibold text-[#1c2917]">
                                     {a.name}
                                 </div>
                                 <div className="text-xs text-[#b5c9a8]">
@@ -5057,7 +5057,7 @@ export function ConversationsView({
                         </button>
                     ))}
                 {agents.filter((a) => a.is_available).length === 0 && (
-                    <p className="text-sm text-[#b5c9a8] text-center py-4">
+                    <p className="text-[10px] text-[#b5c9a8] text-center py-4">
                         No available agents
                     </p>
                 )}
@@ -5162,7 +5162,7 @@ export function ConversationsView({
             onClose={() => setClearConfirm(false)}
             title="Clear Chat History"
         >
-            <p className="text-sm text-stone-600 mb-4">
+            <p className="text-[10px] text-stone-600 mb-4">
                 This will permanently delete all messages in this conversation.
                 The conversation record and customer profile will be kept. This
                 cannot be undone.
@@ -5201,7 +5201,7 @@ export function ConversationsView({
                         <div className="relative bg-white w-full max-w-sm flex flex-col overflow-hidden shadow-xl">
                             {/* Header */}
                             <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0" style={{ borderBottom: "1px solid #edf0ea" }}>
-                                <h2 className="text-sm font-semibold" style={{ color: "#1c2917" }}>
+                                <h2 className="text-[11px] font-semibold" style={{ color: "#1c2917" }}>
                                     Customer Profile
                                 </h2>
                                 <button

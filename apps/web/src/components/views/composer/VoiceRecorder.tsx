@@ -129,7 +129,7 @@ export function VoiceBar({ v, sending, onSend }: {
                         <span className="absolute inline-flex h-full w-full rounded-full bg-[#ef4444] opacity-60 animate-ping" />
                         <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#ef4444]" />
                     </span>
-                    <span className="text-sm tabular-nums text-[#1c2917]">{fmtSeconds(v.seconds)}</span>
+                    <span className="text-[10px] tabular-nums text-[#1c2917]">{fmtSeconds(v.seconds)}</span>
                     <span className="text-xs text-stone-400 truncate">Recording…</span>
                     <button type="button" onClick={v.stop} title="Stop and listen"
                             className="ml-auto h-9 px-3 rounded-xl text-xs font-semibold text-[#1c2917] bg-white border border-[#e5e8e2] hover:bg-[#f3f5f0]">

@@ -290,7 +290,7 @@ export function ThreadNoteDock({
                     </div>
 
                     {!editing && (team?.text ? (
-                        <p className="text-[11px] leading-relaxed text-[#1c2917] whitespace-pre-wrap break-words">{team.text}</p>
+                        <p className="text-[10px] leading-relaxed text-[#1c2917] whitespace-pre-wrap break-words">{team.text}</p>
                     ) : (
                         <button type="button" onClick={startEdit}
                                 className="w-full rounded-xl border border-dashed border-[#d6e0cd] px-3 py-2.5 text-left text-[10px] text-[#8a9e80] hover:border-[#427425]/40 hover:text-[#427425]">
@@ -330,7 +330,7 @@ export function ThreadNoteDock({
                                 maxLength={MAX + 200}
                                 placeholder={"Short and factual, e.g.\nPays in rand · DHL to Durban · call after 5pm"}
                                 aria-label="Team note"
-                                className="w-full resize-none rounded-xl border border-[#d6e0cd] bg-[#fbfcfa] px-3 py-2 text-[14px] sm:text-[11px] leading-relaxed text-[#1c2917]
+                                className="w-full resize-none rounded-xl border border-[#d6e0cd] bg-[#fbfcfa] px-3 py-2 text-[14px] sm:text-[10px] leading-relaxed text-[#1c2917]
                                            placeholder:text-[#a8b8a0] focus:outline-none focus:border-[#427425]/50 focus:ring-2 focus:ring-[#427425]/15"
                             />
                             <div className="mt-1.5 flex items-center gap-2">
@@ -381,7 +381,7 @@ export function ThreadNoteDock({
                                             <span className="h-1 w-1 rounded-full bg-[#c5d1bc]" />
                                         </span>
                                     )}
-                                    <span className="flex-1 min-w-0 text-[10.5px] leading-snug text-[#1c2917] break-words">{r.text}</span>
+                                    <span className="flex-1 min-w-0 text-[10px] leading-snug text-[#1c2917] break-words">{r.text}</span>
                                     {r.label === "Say" && onUseLine && (
                                         <button type="button"
                                                 onClick={() => { onUseLine(r.text.replace(/^["“]|["”]$/g, "")); setOpenTo(false); }}

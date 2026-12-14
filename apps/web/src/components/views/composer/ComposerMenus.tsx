@@ -99,7 +99,7 @@ export function AttachMenu({ open, onToggle, onClose, onPick, channel }: {
                                     </svg>
                                 </span>
                                 <span className="min-w-0">
-                                    <span className="block text-[11px] font-medium text-[#1c2917]">{k.label}</span>
+                                    <span className="block text-[10px] font-medium text-[#1c2917]">{k.label}</span>
                                     <span className="block text-[10px] text-stone-400 truncate">{k.hint}</span>
                                 </span>
                             </button>
@@ -138,7 +138,7 @@ export function ToolsMenu({
                             className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left hover:bg-[#f6f7f5] disabled:opacity-45 disabled:hover:bg-transparent">
                         <span className="h-9 w-9 rounded-xl flex items-center justify-center bg-[#eef4ff] text-base">🤖</span>
                         <span className="min-w-0">
-                            <span className="block text-[11px] font-medium text-[#1c2917]">{drafting ? "Drafting…" : "Ask Neema for a draft"}</span>
+                            <span className="block text-[10px] font-medium text-[#1c2917]">{drafting ? "Drafting…" : "Ask Neema for a draft"}</span>
                             <span className="block text-[10px] text-stone-400">A reply you can send, edit or dismiss</span>
                         </span>
                     </button>
@@ -147,7 +147,7 @@ export function ToolsMenu({
                             className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left hover:bg-[#f6f7f5]">
                         <span className="h-9 w-9 rounded-xl flex items-center justify-center bg-[#f3f5f0] text-[11px] font-semibold text-[#64748b]">↵</span>
                         <span className="min-w-0 flex-1">
-                            <span className="block text-[11px] font-medium text-[#1c2917]">Enter sends</span>
+                            <span className="block text-[10px] font-medium text-[#1c2917]">Enter sends</span>
                             <span className="block text-[10px] text-stone-400">{enterSends ? "Shift + Enter for a new line" : "Ctrl/⌘ + Enter sends"}</span>
                         </span>
                         <Switch on={enterSends} />

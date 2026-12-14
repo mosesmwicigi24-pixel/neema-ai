@@ -1596,7 +1596,7 @@ export function CustomerSidebar({
                     />
                     <div className="flex-1 min-w-0">
                         <div
-                            className={`${nameClassName ?? "text-sm"} font-bold truncate`}
+                            className={`${nameClassName ?? "text-[11px]"} font-bold truncate`}
                             style={{ color: "#16270c" }}
                         >
                             {profile.name || (
@@ -1949,7 +1949,7 @@ export function CustomerSidebar({
                         style={{ borderRight: "1px solid #e2e8f0" }}
                     >
                         <div
-                            className="text-sm font-bold"
+                            className="text-[11px] font-bold"
                             style={{ color: "#16270c" }}
                         >
                             {s.value}
@@ -2005,7 +2005,7 @@ export function CustomerSidebar({
                                         alignItems: "center",
                                         justifyContent: "space-between",
                                         padding: "6px 0",
-                                        fontSize: 11,
+                                        fontSize: 10,
                                     }}
                                 >
                                     <span style={{ color: "var(--muted, #6b7280)" }}>

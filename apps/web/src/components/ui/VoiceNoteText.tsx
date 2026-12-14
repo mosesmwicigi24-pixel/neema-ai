@@ -42,7 +42,7 @@ export function VoiceNoteText({ status, note, transcription, translation, transl
     if (state !== "ready" || !transcription) return null;
     return (
         <div className="px-1 flex flex-col gap-0.5">
-            <p className="text-[10.5px] leading-relaxed whitespace-pre-wrap text-[#1c2917]">
+            <p className="text-[10px] leading-relaxed whitespace-pre-wrap text-[#1c2917]">
                 {translation || transcription}
             </p>
             {translation && (
