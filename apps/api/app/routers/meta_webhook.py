@@ -266,6 +266,7 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
     replies: list[tuple] = []   # (sender, text, mid, page_id, media, row_id)
     media_rehosts: list[tuple[str, str, str]] = []    # (mid, cdn_url, media_type) to re-host
     voice_jobs: list = []                             # (message row id, cdn_url) to transcribe
+    video_jobs: list = []                             # (message row id, cdn_url, sender) to read
     captured = 0
     attributed = False
     for entry in payload.get("entry", []):
@@ -317,6 +318,8 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
 
             from app.services import voice_notes
             text = voice_notes.strip_tokens(_event_text(message))
+            from app.services import video_notes as _video_tokens
+            text = _video_tokens.strip_tokens(text)
             media_type, media_url = _event_media(message)
             # A sticker is a reaction, not a photo: the thumbs-up is "👍", and
             # no image is loaded, described or priced from it.
@@ -458,6 +461,12 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                 # (runtime._run_and_send_meta), so the webhook stays fast.
                 turn_media = {"type": "audio", "url": media_url,
                               "message_id": str(row_id)}
+            if turn_media is None and media_url and media_type == "video" and settings.video_reading:
+                # A video is a turn too (owner, 2026-12-14): a few stills and
+                # its sound are read in the background (services/video_notes)
+                # and resolved on the send path, like a voice note's words.
+                turn_media = {"type": "video", "url": media_url, "message_id": str(row_id)}
+                video_jobs.append((row_id, media_url, sender))
             if (turn_text or turn_media) and conv.intercept_mode == InterceptMode.ai:
                 replies.append((sender, turn_text, mid, page_id, turn_media, str(row_id)))
             elif turn_text and conv.intercept_mode == InterceptMode.human:
@@ -489,6 +498,10 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
             from app.services import voice_notes as _vn
             for row_id, cdn_url in voice_jobs:
                 _vn.schedule(row_id, url=cdn_url, redis=redis)
+        if video_jobs:
+            from app.services import video_notes as _vid
+            for row_id, cdn_url, who in video_jobs:
+                _vid.schedule(row_id, url=cdn_url, redis=redis, owner=_vid.owner_of(channel, who))
         if media_rehosts:
             from app.services import meta_media
             for mid, cdn_url, mtype in media_rehosts:

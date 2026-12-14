@@ -704,10 +704,10 @@ def bundle_row(items: list[dict]) -> dict | None:
 # (owner, 2026-09-21: a tallit post sold anointing oil, a dress design sold
 # a bell, a cope post sold a ring — each a guess that reached a canned line).
 SOURCE_CONFIDENCE = {
-    "team": 1.0, "link": 1.0, "caption": 0.95, "image": 0.95,
+    "team": 1.0, "publisher": 1.0, "link": 1.0, "caption": 0.95, "image": 0.95,
     "vision": 0.9, "vision-name": 0.7, "model": 0.6, "legacy": 0.5,
 }
-TRUSTED_SOURCES = ("team", "link", "caption", "image", "vision")
+TRUSTED_SOURCES = ("team", "publisher", "link", "caption", "image", "vision")
 TRUST_MIN = 0.8
 
 
