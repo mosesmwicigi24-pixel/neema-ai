@@ -105,7 +105,7 @@ def turn_line(read: dict | None, *, shown: bool = True) -> str:
         stills = "a video we have on record"
     else:
         stills = "its stills are not shown in this message"
-    what = f'; what it shows: "{described[:700]}"' if described else ""
+    what = f'; what it shows: "{described[:900]}"' if described else ""
     speech = " ".join(str(r.get("speech") or "").split())
     if speech:
         sound = f'; the sound in it, transcribed: "{speech[:600]}"'
@@ -414,7 +414,7 @@ def describe_ask(words: str) -> str:
     """What the description step is asked, with our product names when known."""
     ask = (
         "These are stills from ONE video, in order from its start (left to right, "
-        "top to bottom). In at most 70 words, say what it shows: each item (what "
+        "top to bottom). In at most 90 words, say what it shows: each item (what "
         "it is, its colour or finish, how many, anything that tells one model "
         "from another such as the number of holes or tiers), any words or logo "
         "visible on screen, and the setting. If the stills are too dark or "
@@ -426,10 +426,15 @@ def describe_ask(words: str) -> str:
             "support it (a long buttoned clerical robe is a CASSOCK, not a \"coat\"; the "
             "narrow band worn round the neck over it is a STOLE, not a \"scarf\"). A church "
             "shop's metalware is for the Lord's table: read its shape for what it is used "
-            "for there before giving it a household name. When two of the shop's items would look "
-            "the same in these stills, name both and say what would tell them apart and "
-            "whether it is visible (for example: cup holes under the lid). Never name a "
-            "product the stills do not support, and never state a price.")
+            "for there before giving it a household name. This description is kept and "
+            "answered from later WITHOUT the stills, so it must not settle what the stills "
+            "leave open: describe the shape first, then end with a line starting \"Could be:\" "
+            "that lists EVERY one of the shop's items this shape fits (up to four), and what "
+            "would tell them apart and whether that is visible. A lid hides what is under it "
+            "(cup holes, a bread plate, a bowl), and a single picture does not show size or "
+            "how many tiers: in those cases there is more than one candidate. Write \"this "
+            "is\" or \"reads as\" for one item only when something visible rules the others "
+            "out. Never name a product the stills do not support, and never state a price.")
     return ask
 
 
