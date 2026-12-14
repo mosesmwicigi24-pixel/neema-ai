@@ -468,6 +468,15 @@ async def _reply_after_debounce(redis, wa_id: str, token: int | None,
         _log.warning("native: voice-note resolution failed for %s: %s", wa_id, exc)
         from app.services.voice_notes import TOKEN_RE
         text = TOKEN_RE.sub("(the customer sent a voice note)", text or "")
+    # Videos: their tokens become what the video shows and says, and its
+    # stills become the turn's picture (waited for, bounded, like a note).
+    try:
+        from app.services import video_notes
+        text, media = await video_notes.resolve(text, media, channel="whatsapp", key=wa_id, redis=redis)
+    except Exception as exc:
+        _log.warning("native: video resolution failed for %s: %s", wa_id, exc)
+        from app.services.video_notes import TOKEN_RE as _VTOK, turn_line as _vline
+        text = _VTOK.sub(_vline({"status": "failed:error"}), text or "")
     if not (text or media):
         return
 
@@ -610,6 +619,8 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # Typed text never carries a voice token (defence in depth — resolution
     # checks ownership too).
     text = voice_notes.strip_tokens(event.get("text") or "")
+    from app.services import video_notes as _vn
+    text = _vn.strip_tokens(text)
     from app.services import web_handoff
     original = text
     text, proof = web_handoff.strip_proofs(text)
@@ -652,6 +663,11 @@ async def _ingest_guarded(event: dict, redis) -> None:
     # exact rows it answers (a second message that lands while a turn composes
     # must not be answered twice — audit, 2026-11-05).
     row_id = voice_id or uuid.uuid4()
+    # A VIDEO IS READ: a few stills and its sound, in the background, exactly
+    # as a voice note is transcribed (services/video_notes; owner, 2026-12-14).
+    from app.services import video_notes
+    video_id = row_id if (media and media.get("kind") == "video" and media_path
+                          and settings.video_reading) else None
     if handoff_message:
         row_id = uuid.uuid5(uuid.NAMESPACE_URL, "neema:web-handoff:" + wamid)
 
@@ -707,7 +723,8 @@ async def _ingest_guarded(event: dict, redis) -> None:
             await svc.upsert_message(db, redis, dto, message_id=row_id, provider_message_id=wamid)
         else:
             await svc.upsert_message(db, redis, dto, message_id=row_id,
-                                     transcript_status="queued" if voice_id else None)
+                                     transcript_status="queued" if voice_id else None,
+                                     video_read=video_id is not None)
         if quoted is not None:
             try:
                 from app.models.message import Message as _Msg
@@ -740,6 +757,9 @@ async def _ingest_guarded(event: dict, redis) -> None:
 
     if voice_id is not None:
         voice_notes.schedule(voice_id, path=media_path, redis=redis)
+    if video_id is not None:
+        video_notes.schedule(video_id, path=media_path, redis=redis,
+                             owner=video_notes.owner_of("whatsapp", wa_id))
 
     # Presence and plumbing are not questions — a reaction, a sticker, a number
     # change, a call-permission tap, a deleted or edited message: show them in
@@ -763,6 +783,11 @@ async def _ingest_guarded(event: dict, redis) -> None:
         turn_text = text.replace(event.get("text") or "", agent_text, 1) if event.get("text") else agent_text
     if voice_id is not None:
         turn_text = "\n".join(p for p in (text, voice_notes.token(voice_id)) if p)
+    elif video_id is not None:
+        # its caption (if any) and a token the reply turns into what the
+        # video shows and says
+        turn_text = "\n".join(p for p in (video_notes.strip_tokens(media.get("caption") or text),
+                                          video_notes.token(video_id)) if p)
     elif not turn_text and media and not turn_media:
         turn_text = media.get("caption") or f"(the customer sent a {media['kind']})"
 

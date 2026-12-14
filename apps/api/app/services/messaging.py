@@ -654,7 +654,8 @@ async def catalog_items(db: AsyncSession, redis) -> list[dict]:
 
 async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
                          transcript_status: str | None = None,
-                         provider_message_id: str | None = None) -> list:
+                         provider_message_id: str | None = None,
+                         video_read: bool = False) -> list:
     """`message_id` / `transcript_status` are set only by in-process callers
     (wa_native, for a voice note it will transcribe in the background) — never
     from a request body."""
@@ -766,6 +767,10 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
         or bool(mime_type and mime_type.startswith("audio/"))
         or media_type == "image"
         or bool(mime_type and mime_type.startswith("image/"))
+        # A video the caller has sent to be read (services/video_notes): its
+        # stills and sound reach Neema's turn. It is flagged for the team
+        # there, and only if it could not be read.
+        or (video_read and media_type == "video")
     )
     intercept_log = None
     if direction == MsgDirection.inbound and media_type and not is_ai_handled_media:

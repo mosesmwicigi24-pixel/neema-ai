@@ -1102,7 +1102,8 @@ async def _history(db: AsyncSession, key: str, limit: int = 20,
                     from app.services.photo_memory import history_line as _photo_line
                     text = _photo_line(getattr(m, "raw_meta", None))
                 else:
-                    text = "[the customer sent a video]"
+                    from app.services.video_notes import history_text as _video_line
+                    text = _video_line(m) or "[the customer sent a video]"
             else:
                 continue
         role = "user" if m.direction == MsgDirection.inbound else "assistant"
@@ -3947,6 +3948,28 @@ async def silenced_since(redis, channel: str, external_id: str):
         return None
 
 
+async def _see_video(text: str, media: dict | None, *, channel: str = "",
+                     external_id: str = "") -> tuple[str, dict | None]:
+    """A VIDEO IS READ (owner, 2026-12-14). A Messenger/Instagram video is cut
+    into a few stills and its sound is transcribed in the background from the
+    moment it lands (services/video_notes); here its token becomes the line
+    that says what it carries, and the stills become the turn's picture, so
+    Neema answers what the video SHOWS instead of asking for a photo."""
+    from app.services import video_notes
+    text = text or ""
+    if media and media.get("type") == "video":
+        if media.get("message_id"):
+            text = "\n".join(p for p in (text.strip(), video_notes.token(media["message_id"])) if p)
+        media = None
+    if "⟦video:" in text:
+        try:
+            text, media = await video_notes.resolve(text, media, channel=channel, key=external_id)
+        except Exception as exc:
+            _log.warning("video resolution failed for %s/%s: %s", channel, external_id, exc)
+            text = video_notes.TOKEN_RE.sub(video_notes.turn_line({"status": "failed:error"}), text)
+    return text.strip(), media
+
+
 async def _hear_voice_note(text: str, media: dict | None, *, channel: str = "",
                            external_id: str = "") -> tuple[str, dict | None]:
     """A VOICE NOTE IS THE MESSAGE (owner, 2026-09-26; cycle 5, 2026-10-05).
@@ -4018,6 +4041,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
         from app.services import messaging as svc
         reply = ""
         text, media = await _hear_voice_note(text, media, channel=channel, external_id=external_id)
+        text, media = await _see_video(text, media, channel=channel, external_id=external_id)
         try:
             # Human presence: "typing…" in their Messenger while the turn composes.
             # Meta-only edge — TikTok (which also rides this path natively) has no
@@ -4264,6 +4288,12 @@ async def _meta_drain(redis, channel: str, external_id: str, token: int):
             # last attachment (services/voice_notes resolves the token).
             from app.services.voice_notes import token as _voice_token
             texts.append(_voice_token(m["message_id"]))
+            continue
+        if m and m.get("type") == "video" and m.get("message_id"):
+            # Every video in the burst is read, in order (services/video_notes
+            # resolves the token; the first one's stills become the picture).
+            from app.services.video_notes import token as _video_token
+            texts.append(_video_token(m["message_id"]))
             continue
         # Prefer an image so the agent SEES what they sent; else keep the latest.
         if m and (media is None or m.get("type") == "image"):

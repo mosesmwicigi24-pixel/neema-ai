@@ -686,6 +686,15 @@ class Settings(BaseSettings):
     # selectable (it returns the detected language itself); the language is
     # otherwise detected from the words by the translation pass.
     transcribe_model: str = "gpt-4o-transcribe"
+    # ── A customer's video (services/video_notes; owner, 2026-12-14) ──────────
+    # Read as a few stills tiled into ONE picture (it rides in the turn like a
+    # photo) plus the sound of the first minute through the voice-note engine.
+    # VIDEO_READING=false: as before, Neema asks for a photo and the team is
+    # flagged. The ceiling is paid reads a day; a file seen before is free.
+    video_reading: bool = True
+    video_read_daily_cap: int = 150
+    video_read_max_seconds: int = 60
+    video_read_max_bytes: int = 64_000_000      # WhatsApp's own video limit is 16 MB
     # The vocabulary hint sent as the provider's prompt. None = the built-in
     # bilingual trade list (services/transcribe.VOCABULARY); "" = send none.
     transcribe_vocabulary: str | None = None

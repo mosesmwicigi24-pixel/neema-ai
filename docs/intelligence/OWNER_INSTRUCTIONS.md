@@ -186,6 +186,7 @@ How to read this:
 | 04 Dec | A comment's picture that has expired is fetched again so the card always shows it. |
 | Standing | Every change the owner will test ships as two Android builds: one for all Android phones, one for the Galaxy Tab S9 Ultra. |
 | 07 Dec | Neema must open Facebook video links customers send, and never answer "I can't open Facebook videos". The inbox should show the images and the Facebook post a comment or shared link came from. |
+| 14 Dec | Neema must understand a video a customer sends, on WhatsApp, Messenger and Instagram alike, and stop answering "I can't open videos". Chosen way: a few stills from the video plus its sound, without the cost running away. Built in `services/video_notes.py`: one tiled picture per video, sound only when there is some, the first minute only, a file seen before is free, and a daily limit (`VIDEO_READ_DAILY_CAP`). `VIDEO_READING=false` returns to asking for a photo. |
 
 ## 11. Follow-ups and outreach
 
