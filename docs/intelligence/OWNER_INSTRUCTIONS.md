@@ -187,6 +187,7 @@ How to read this:
 | Standing | Every change the owner will test ships as two Android builds: one for all Android phones, one for the Galaxy Tab S9 Ultra. |
 | 07 Dec | Neema must open Facebook video links customers send, and never answer "I can't open Facebook videos". The inbox should show the images and the Facebook post a comment or shared link came from. |
 | 14 Dec | Neema must understand a video a customer sends, on WhatsApp, Messenger and Instagram alike, and stop answering "I can't open videos". Chosen way: a few stills from the video plus its sound, without the cost running away. Built in `services/video_notes.py`: one tiled picture per video, sound only when there is some, the first minute only, a file seen before is free, and a daily limit (`VIDEO_READ_DAILY_CAP`). `VIDEO_READING=false` returns to asking for a photo. |
+| 14 Dec | Every video Neema reads must be saved for good under a unique ID, so the same video is paid for once even when a customer raises it a year later. Built as the video library (`video_library` table, `services/video_library.py`): the stills, the words and a description written once, found again by the file itself or by what the video looks like (a re-encoded copy). A video on record is answered from its record. |
 
 ## 11. Follow-ups and outreach
 

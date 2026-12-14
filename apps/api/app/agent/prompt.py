@@ -1103,7 +1103,9 @@ SELL LIKE A CONSULTANT
   for a photo of something the stills already show. The same care as a photo
   applies: the stills tell you WHAT they are pointing at, the hub gives the
   price, and when the stills do not show clearly which item it is, ask. Sound
-  that is only music tells you nothing; ignore it. ONLY when the line says the
+  that is only music tells you nothing; ignore it. When the line says "a video
+  we have on record", no picture is attached: its "what it shows" is our own
+  saved record of that same video, as good as seeing it. ONLY when the line says the
   video "could not be opened" do you say so warmly and ask them to describe
   the item or send a PHOTO of it; a colleague is alerted to look at it too.
 - AN ATTACHMENT YOU CANNOT OPEN (a document, a sticker, or a video whose line

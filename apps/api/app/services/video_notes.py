@@ -11,9 +11,15 @@ Neema already understands:
     voice-note engine (services/transcribe): its cache, its daily ceiling.
 
 The cost is held down on purpose: one picture however long the video; no paid
-listen for a silent clip; nothing past the first minute; a video seen before
-(the same file, e.g. one of our own clips forwarded again) costs nothing; and
-a daily ceiling, past which a video is treated as it always was.
+listen for a silent clip; nothing past the first minute; and a daily ceiling,
+past which a video is treated as it always was.
+
+EVERY VIDEO IS PAID FOR ONCE (owner, 2026-12-14). What a read learns is kept
+for good in the video library (services/video_library, table video_library)
+under an ID of its own: the stills, the words in it, and a description of what
+it shows, written once. A video is looked up there BEFORE anything is paid for,
+by the file itself and by what it looks like (a re-encoded copy of a clip is
+the same clip). A video on record is answered from the record.
 
 The flow mirrors voice notes. The row is saved at once; the read runs in the
 background; the turn carries a TOKEN that is resolved after the debounce
@@ -41,7 +47,6 @@ _bg: set = set()
 TOKEN_RE = re.compile(r"⟦video:([0-9a-fA-F-]{36})⟧")
 WAIT_SECONDS = 45          # how long a turn waits for a video still being read
 _READ_TTL = 7 * 86400      # a read is kept for the conversation's working life
-_HASH_TTL = 30 * 86400     # a file seen before is recognised for a month
 _LOCAL: dict[str, dict] = {}        # the reads, when there is no redis (tests, a redis outage)
 
 # Why a video could not be read, in words for the team and for Neema.
@@ -76,7 +81,8 @@ def owner_of(channel: str, key: str) -> str:
 
 def turn_line(read: dict | None, *, shown: bool = True) -> str:
     """The agent's view of one video, by how its read ended. `shown` is False
-    when the stills could not ride in this turn (a photo already does)."""
+    when no stills ride in this turn (a photo already does, or the video is
+    answered from its record)."""
     r = read or {}
     status = str(r.get("status") or "")
     if status != "done":
@@ -84,11 +90,18 @@ def turn_line(read: dict | None, *, shown: bool = True) -> str:
         return f"🎬 (video — it could not be opened: {why})"
     n = int(r.get("frames") or 1)
     secs = r.get("seconds")
-    stills = ("one still from it is attached" if n == 1
-              else f"{n} stills from it, in order from its start, are attached as one picture")
-    if not shown:
-        stills = "its stills are not shown in this message"
+    name = f" {r['code']}" if r.get("code") else ""
     length = f", {secs:g}s long" if isinstance(secs, (int, float)) and secs else ""
+    described = " ".join(str(r.get("description") or "").split())
+    on_record = r.get("known") == "file" and bool(described)
+    if shown:
+        stills = ("one still from it is attached" if n == 1
+                  else f"{n} stills from it, in order from its start, are attached as one picture")
+    elif on_record:
+        stills = "a video we have on record"
+    else:
+        stills = "its stills are not shown in this message"
+    what = f'; what it shows: "{described[:700]}"' if described else ""
     speech = " ".join(str(r.get("speech") or "").split())
     if speech:
         sound = f'; the sound in it, transcribed: "{speech[:600]}"'
@@ -96,7 +109,7 @@ def turn_line(read: dict | None, *, shown: bool = True) -> str:
         sound = "; no speech could be made out in its sound"
     else:
         sound = "; it has no sound"
-    return f"🎬 (video{length} — {stills}{sound})"
+    return f"🎬 (video{name}{length} — {stills}{what}{sound})"
 
 
 def history_text(m) -> str | None:
@@ -108,7 +121,10 @@ def history_text(m) -> str | None:
     if not isinstance(v, dict) or v.get("status") != "done":
         return None
     speech = " ".join(str(v.get("speech") or "").split())
-    return ("[the customer sent a video" + (f'; the sound in it, transcribed: "{speech[:300]}"' if speech else "")
+    shows = " ".join(str(v.get("description") or "").split())
+    return ("[the customer sent a video" + (f" {v['code']}" if v.get("code") else "")
+            + (f'; what it shows: "{shows[:300]}"' if shows else "")
+            + (f'; the sound in it, transcribed: "{speech[:300]}"' if speech else "")
             + "]")
 
 
@@ -197,13 +213,113 @@ async def _fetch(url: str) -> str:
     return path
 
 
+# ── the library (each opens its own session; a library that cannot be
+#    reached never costs the customer their reply) ─────────────────────────────
+
+async def _known_file(sha: str) -> dict | None:
+    """This exact file, from the library, or None."""
+    try:
+        from app.database import AsyncSessionLocal
+        from app.routers.media import MEDIA_DIR
+        from app.services import video_library as lib
+        async with AsyncSessionLocal() as db:
+            row = await lib.find_file(db, sha)
+            if row is None:
+                return None
+            read = lib.as_read(row, known="file")
+            read["sheet_name"] = await asyncio.to_thread(lib.restore_sheet, row, MEDIA_DIR)
+            read["times_seen"] = row.times_seen
+            await db.commit()
+            return read
+    except Exception as exc:
+        _log.info("video library not read: %s", exc)
+        return None
+
+
+async def _known_look(sha: str, fp: str | None, fresh: dict, channel: str | None) -> dict | None:
+    """A re-encoded copy of a video on record: its record, and this file is
+    remembered as that video so its own hash finds it next time."""
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services import video_library as lib
+        async with AsyncSessionLocal() as db:
+            row = await lib.find_look(db, fp, int(fresh["frames"]), float(fresh["seconds"]))
+            if row is None:
+                return None
+            read = lib.as_read(row, known="look")
+            await lib.save(db, sha256=sha, read=fresh, sheet_jpeg=None, fp=fp,
+                           channel=channel, same_as=row)
+            await db.commit()
+            return read
+    except Exception as exc:
+        _log.info("video library not searched: %s", exc)
+        return None
+
+
+async def _keep(sha: str, read: dict, sheet_jpeg: bytes | None, fp: str | None,
+                channel: str | None, described_by: str | None) -> str | None:
+    """Save a first read for good. Returns the record's ID."""
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services import video_library as lib
+        async with AsyncSessionLocal() as db:
+            row = await lib.save(db, sha256=sha, read=read, sheet_jpeg=sheet_jpeg, fp=fp,
+                                 channel=channel, described_by=described_by)
+            await db.commit()
+            return row.code
+    except Exception as exc:
+        _log.warning("video not saved to the library: %s", exc)
+        return None
+
+
+async def describe(sheet_path: str) -> tuple[str, str | None]:
+    """What the stills show, in plain words, written ONCE per video and kept
+    in the library. ("", None) when it cannot be written: the stills still
+    reach the turn."""
+    if not (settings.video_describe and settings.tier2_vision):
+        return "", None
+    try:
+        from app.agent.media import load_image_block
+        from app.agent.runtime import build_llm
+        block = await asyncio.to_thread(load_image_block, sheet_path)
+        if not block:
+            return "", None
+        model = settings.tier2_model_light
+        llm = build_llm(model=model, purpose="vision", cache=False)
+        resp = await llm.complete(
+            system=("You write a factual record of what a customer's video shows, for a "
+                    "church-supplies shop's files. Only what can be SEEN. No price, no "
+                    "praise, no guess at a brand or a product code."),
+            messages=[{"role": "user", "content": [
+                block,
+                {"type": "text", "text": (
+                    "These are stills from ONE video, in order from its start (left to right, "
+                    "top to bottom). In at most 70 words, say what it shows: each item (what "
+                    "it is, its colour or finish, how many, anything that tells one model "
+                    "from another such as the number of holes or tiers), any words or logo "
+                    "visible on screen, and the setting. If the stills are too dark or "
+                    "blurred to tell, reply with the single word UNCLEAR.")},
+            ]}],
+            tools=[])
+        text = " ".join((resp.text or "").split()).strip()
+        if not text or text.upper().strip(".") == "UNCLEAR":
+            return "", None
+        return text[:900], model
+    except Exception as exc:
+        _log.info("video not described: %s", exc)
+        return "", None
+
+
 # ── the read ─────────────────────────────────────────────────────────────────
 
-async def read_file(path: str, redis=None) -> dict:
-    """Stills and sound from one local video file. Never raises. The result is
-    {"status": "done", "sheet_url", "frames", "seconds", "has_audio", "speech",
-    "lang", "cached"} or {"status": "failed:<reason>"}."""
-    from app.services import transcribe, video_frames as vf
+async def read_file(path: str, redis=None, *, channel: str | None = None) -> dict:
+    """Stills, sound and a description from one local video file, or its
+    record when it has been read before. Never raises. The result is
+    {"status": "done", "code", "known", "sheet_url", "frames", "seconds",
+    "has_audio", "speech", "lang", "description", "cached"} or
+    {"status": "failed:<reason>"}. `known`: None (read now), "file" (this exact
+    file is on record) or "look" (a re-encoded copy of a video on record)."""
+    from app.services import transcribe, video_frames as vf, video_library as lib
     from app.routers.media import MEDIA_DIR
     if not settings.video_reading:
         return {"status": "failed:off"}
@@ -213,27 +329,35 @@ async def read_file(path: str, redis=None) -> dict:
         if os.path.getsize(path) > int(settings.video_read_max_bytes):
             return {"status": "failed:too_large"}
         sha = await asyncio.to_thread(transcribe.file_hash, path)
-        hkey = f"video:hash:{sha}"
+        # 1. This file is on record: nothing is cut, heard or described again.
+        known = await _known_file(sha)
+        if known is not None:
+            name = known.pop("sheet_name", None)
+            return {**known, "sheet_url": _public_url(name) if name else None}
+        # 2. Its stills (ffmpeg on our own machine: no charge), and what they
+        #    look like, to recognise a re-encoded copy of a video on record.
         os.makedirs(MEDIA_DIR, exist_ok=True)
         name = _sheet_name(sha)
         sheet = os.path.join(MEDIA_DIR, name)
-        # The same file again (our own clip, forwarded once more): nothing is
-        # cut and nothing is listened to a second time.
-        if redis is not None:
-            try:
-                raw = await redis.get(hkey)
-                if raw and os.path.isfile(sheet):
-                    seen = json.loads(raw.decode() if isinstance(raw, bytes) else raw)
-                    return {**seen, "cached": True}
-            except Exception:
-                pass
-        if not await _within_budget(redis):
-            return {"status": "failed:budget"}
         max_s = float(settings.video_read_max_seconds)
         info = await asyncio.to_thread(vf.contact_sheet, path, sheet, max_seconds=max_s)
-        read = {"status": "done", "sheet_url": _public_url(name), "frames": info["frames"],
+        with open(sheet, "rb") as f:
+            jpeg = f.read()
+        fp = await asyncio.to_thread(lib.fingerprint, jpeg, int(info["frames"]))
+        read = {"status": "done", "code": None, "known": None, "sheet_name": name,
+                "sheet_url": _public_url(name), "frames": info["frames"],
                 "seconds": info["seconds"], "has_audio": bool(info["has_audio"]),
-                "speech": "", "lang": None, "cached": False}
+                "speech": "", "lang": None, "description": "", "cached": False}
+        alike = await _known_look(sha, fp, read, channel)
+        if alike is not None:
+            # the record's words and description; THIS file's stills
+            alike.pop("sheet_name", None)
+            out = {**alike, "sheet_url": read["sheet_url"], "frames": read["frames"],
+                   "seconds": read["seconds"]}
+            return out
+        # 3. Never seen: the one paid read, within the day's ceiling.
+        if not await _within_budget(redis):
+            return {"status": "failed:budget"}
         if info["has_audio"]:
             fd, audio = tempfile.mkstemp(prefix="neema-video-", suffix=".m4a")
             os.close(fd)
@@ -249,11 +373,9 @@ async def read_file(path: str, redis=None) -> dict:
                     os.remove(audio)
                 except OSError:
                     pass
-        if redis is not None:
-            try:
-                await redis.set(hkey, json.dumps(read), ex=_HASH_TTL)
-            except Exception:
-                pass
+        read["description"], model = await describe(sheet)
+        read["code"] = await _keep(sha, read, jpeg, fp, channel, model)
+        read.pop("sheet_name", None)
         return read
     except vf.VideoError as exc:
         return {"status": f"failed:{exc.reason}"}
@@ -277,7 +399,7 @@ async def interpret(message_id, *, path: str | None = None, url: str | None = No
                 path = local
             else:
                 path = fetched = await _fetch(url)
-        read = await read_file(path, redis)
+        read = await read_file(path, redis, channel=owner.partition(":")[0] or None)
     except VideoError as exc:
         read = {"status": f"failed:{exc.reason}"}
     except Exception as exc:                 # noqa: BLE001
@@ -308,7 +430,8 @@ async def _record(message_id, read: dict, redis) -> None:
             if row is None:
                 return
             meta = dict(row.raw_meta) if isinstance(row.raw_meta, dict) else {}
-            meta["video"] = {k: read.get(k) for k in ("status", "frames", "seconds", "speech", "lang", "sheet_url")
+            meta["video"] = {k: read.get(k) for k in ("status", "code", "known", "frames", "seconds",
+                                                      "speech", "lang", "description", "sheet_url")
                              if read.get(k) not in (None, "")}
             row.raw_meta = meta
             flag_modified(row, "raw_meta")
@@ -379,7 +502,13 @@ async def resolve(text: str | None, media: dict | None, *, channel: str, key: st
     for mid in ids:
         r = reads.get(mid) or {"status": "failed:timeout"}
         show = False
-        if r.get("status") == "done" and r.get("sheet_url") and not has_photo and shown is None:
+        # A video on record with its description is answered from the record:
+        # no picture is sent to the model again (VIDEO_REPEAT_SHOWS_STILLS
+        # turns that back on).
+        from_record = (r.get("known") == "file" and bool(r.get("description"))
+                       and not settings.video_repeat_shows_stills)
+        if (r.get("status") == "done" and r.get("sheet_url") and not has_photo
+                and shown is None and not from_record):
             shown, show = mid, True
             media = {"type": "image", "url": r["sheet_url"], "caption": "", "from_video": True}
         text = text.replace(token(mid), turn_line(r, shown=show or r.get("status") != "done"))

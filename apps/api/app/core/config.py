@@ -695,6 +695,14 @@ class Settings(BaseSettings):
     video_read_daily_cap: int = 150
     video_read_max_seconds: int = 60
     video_read_max_bytes: int = 64_000_000      # WhatsApp's own video limit is 16 MB
+    # The video library (services/video_library): what a read learns is kept
+    # for good and a video on record is answered from it. A description of
+    # what the video shows is written once per new video (one light vision
+    # call); VIDEO_DESCRIBE=false keeps stills and words only. A video on
+    # record is answered from its description without sending its stills to
+    # the model again; VIDEO_REPEAT_SHOWS_STILLS=true sends them each time.
+    video_describe: bool = True
+    video_repeat_shows_stills: bool = False
     # The vocabulary hint sent as the provider's prompt. None = the built-in
     # bilingual trade list (services/transcribe.VOCABULARY); "" = send none.
     transcribe_vocabulary: str | None = None

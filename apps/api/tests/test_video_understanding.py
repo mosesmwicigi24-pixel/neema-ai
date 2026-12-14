@@ -2,8 +2,15 @@
 from my side". A video is now read as a few stills tiled into one picture
 (it rides in the turn like a photo) plus the sound of its first minute through
 the voice-note engine, with the cost held down: one picture per video, no paid
-listen for a silent clip, nothing past a minute, a file seen before is free,
-and a daily ceiling. No model is called here; clips are generated, not real.
+listen for a silent clip, nothing past a minute, and a daily ceiling.
+
+Same day: "every video … should be saved in a database … a unique ID … if the
+video do not have a unique identifier saved, then we run the decoding, which
+now we charge once." The library (services/video_library) is looked up before
+anything is paid for; here it is an in-memory stand-in, and
+tests/test_video_library_db.py runs the real table.
+
+No model is called here; clips are generated, not real.
 """
 import asyncio
 import os
@@ -52,12 +59,58 @@ def media_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "media_public_url", "https://neema.example.test")
     monkeypatch.setattr(settings, "video_reading", True)
     monkeypatch.setattr(settings, "video_read_daily_cap", 150)
+    monkeypatch.setattr(settings, "video_repeat_shows_stills", False)
+    _library(monkeypatch)
     return tmp_path
+
+
+def _library(monkeypatch, *, down=False):
+    """An in-memory video library with the real one's three doors."""
+    from app.services import video_library as lib
+    rows, written = {}, []
+
+    async def known_file(sha):
+        if down or sha not in rows:
+            return None
+        row = rows[rows[sha].get("same_as") or sha]
+        row["times_seen"] += 1
+        return {"status": "done", "code": row["code"], "known": "file", "frames": row["frames"],
+                "seconds": row["seconds"], "has_audio": row["has_audio"], "speech": row["speech"],
+                "lang": row["lang"], "description": row["description"], "sheet_name": row["sheet_name"],
+                "times_seen": row["times_seen"], "cached": True}
+
+    async def known_look(sha, fp, fresh, channel):
+        if down or not fp:
+            return None
+        for other, row in rows.items():
+            if not row.get("same_as") and lib.same_look(fp, row["fp"]) and abs(row["seconds"] - fresh["seconds"]) <= 0.6:
+                rows[sha] = {"same_as": other}
+                row["times_seen"] += 1
+                return {"status": "done", "code": row["code"], "known": "look", "frames": row["frames"],
+                        "seconds": row["seconds"], "has_audio": row["has_audio"], "speech": row["speech"],
+                        "lang": row["lang"], "description": row["description"], "cached": True}
+        return None
+
+    async def keep(sha, read, jpeg, fp, channel, described_by):
+        if down:
+            return None
+        rows[sha] = {**read, "code": lib.code_for(sha), "fp": fp, "times_seen": 1, "channel": channel}
+        written.append(sha)
+        return rows[sha]["code"]
+    monkeypatch.setattr(vn, "_known_file", known_file)
+    monkeypatch.setattr(vn, "_known_look", known_look)
+    monkeypatch.setattr(vn, "_keep", keep)
+    return rows, written
 
 
 def _fake_cut(monkeypatch, *, has_audio=True, loud=True, said="We need forty of these trays"):
     """Stand-ins for ffmpeg and the transcriber; counts what each was asked."""
-    calls = {"sheet": 0, "sound": 0, "listen": 0}
+    calls = {"sheet": 0, "sound": 0, "listen": 0, "describe": 0}
+
+    async def describe(sheet_path):
+        calls["describe"] += 1
+        return "two round communion trays, one silver and one gold, on a purple cloth", "light-model"
+    monkeypatch.setattr(vn, "describe", describe)
 
     def sheet(src, dst, *, max_seconds=60.0):
         calls["sheet"] += 1
@@ -94,30 +147,67 @@ def test_a_video_becomes_one_picture_and_its_words(media_dir, monkeypatch):
     assert r["speech"] == "We need forty of these trays"
     assert r["sheet_url"].startswith("https://neema.example.test/api/admin/media/video_stills_")
     assert os.path.isfile(media_dir / os.path.basename(r["sheet_url"]))
-    assert calls == {"sheet": 1, "sound": 1, "listen": 1}
+    assert calls == {"sheet": 1, "sound": 1, "listen": 1, "describe": 1}
+    assert r["description"].startswith("two round communion trays")
+    assert r["code"].startswith("VID-") and len(r["code"]) == 14 and r["known"] is None
 
 
 def test_a_silent_or_soundless_video_is_never_listened_to(media_dir, monkeypatch):
     calls = _fake_cut(monkeypatch, has_audio=False)
     r = asyncio.run(vn.read_file(_clip(media_dir), _Redis()))
     assert r["status"] == "done" and r["speech"] == "" and r["has_audio"] is False
-    assert calls == {"sheet": 1, "sound": 0, "listen": 0}
+    assert calls == {"sheet": 1, "sound": 0, "listen": 0, "describe": 1}
     calls = _fake_cut(monkeypatch, has_audio=True, loud=False)
     r = asyncio.run(vn.read_file(_clip(media_dir, b"other"), _Redis()))
     assert r["status"] == "done" and r["speech"] == ""
-    assert calls == {"sheet": 1, "sound": 1, "listen": 0}      # measured, not paid for
+    assert calls == {"sheet": 1, "sound": 1, "listen": 0, "describe": 1}      # measured, not paid for
 
 
-def test_the_same_file_again_costs_nothing(media_dir, monkeypatch):
+def test_the_same_file_again_is_answered_from_its_record(media_dir, monkeypatch):
     calls = _fake_cut(monkeypatch)
     redis = _Redis()
-    first = asyncio.run(vn.read_file(_clip(media_dir, b"our own clip"), redis))
-    again = asyncio.run(vn.read_file(_clip(media_dir, b"our own clip"), redis))
-    assert calls == {"sheet": 1, "sound": 1, "listen": 1}
-    assert again["cached"] is True and again["sheet_url"] == first["sheet_url"]
-    assert again["speech"] == first["speech"]
+    first = asyncio.run(vn.read_file(_clip(media_dir, b"our own clip"), redis, channel="whatsapp"))
+    again = asyncio.run(vn.read_file(_clip(media_dir, b"our own clip"), redis, channel="messenger"))
+    # nothing is cut, heard or described a second time
+    assert calls == {"sheet": 1, "sound": 1, "listen": 1, "describe": 1}
+    assert again["known"] == "file" and again["cached"] is True
+    assert again["code"] == first["code"]
+    assert again["speech"] == first["speech"] and again["description"] == first["description"]
+    assert again["times_seen"] == 2
     # and it does not count against the day
     assert redis.d[vn._day_key()] == 1
+
+
+def test_the_id_is_the_files_own_and_never_changes():
+    from app.services import video_library as lib
+    sha = "3d7fd35bf2c41e83814236dfa2b29454" + "0" * 32
+    assert lib.code_for(sha) == lib.code_for(sha) == "VID-HV75GW7SYQ"
+    assert lib.code_for("f" * 64) != lib.code_for(sha)
+
+
+def test_a_library_that_cannot_be_reached_never_costs_the_reply(media_dir, monkeypatch):
+    calls = _fake_cut(monkeypatch)
+    _library(monkeypatch, down=True)
+    r = asyncio.run(vn.read_file(_clip(media_dir), _Redis()))
+    assert r["status"] == "done" and r["code"] is None and r["sheet_url"]
+    assert calls["sheet"] == 1 and calls["listen"] == 1
+
+
+def test_a_video_that_cannot_be_described_still_reaches_the_turn_with_its_stills(media_dir, monkeypatch):
+    _fake_cut(monkeypatch)
+
+    async def nothing(sheet_path):
+        return "", None
+    monkeypatch.setattr(vn, "describe", nothing)
+    redis = _Redis()
+    clip = _clip(media_dir, b"dark clip")
+    first = asyncio.run(vn.read_file(clip, redis))
+    assert first["status"] == "done" and first["description"] == ""
+    # on record but with no description: its stills are shown again
+    again = asyncio.run(vn.read_file(clip, redis))
+    mid = _stored(redis, "whatsapp:1", again)
+    text, media = asyncio.run(vn.resolve(vn.token(mid), None, channel="whatsapp", key="1", redis=redis))
+    assert media and media["from_video"] and "stills from it" in text
 
 
 def test_the_daily_ceiling_stops_paid_reads_and_says_why(media_dir, monkeypatch):
@@ -126,7 +216,9 @@ def test_the_daily_ceiling_stops_paid_reads_and_says_why(media_dir, monkeypatch)
     redis = _Redis()
     out = [asyncio.run(vn.read_file(_clip(media_dir, b"v%d" % i), redis))["status"] for i in range(4)]
     assert out == ["done", "done", "failed:budget", "failed:budget"]
-    assert calls["sheet"] == 2 and calls["listen"] == 2
+    assert calls["listen"] == 2 and calls["describe"] == 2      # nothing paid past the ceiling
+    # a video already on record is still answered past the ceiling
+    assert asyncio.run(vn.read_file(_clip(media_dir, b"v0"), redis))["known"] == "file"
     assert "today's limit" in vn.turn_line({"status": "failed:budget"})
 
 
@@ -167,6 +259,13 @@ def test_the_line_says_what_the_video_carries():
     assert "no speech could be made out" in vn.turn_line({**done, "speech": ""})
     assert "it has no sound" in vn.turn_line({**done, "speech": "", "has_audio": False})
     assert "one still from it is attached" in vn.turn_line({**done, "frames": 1})
+    named = vn.turn_line({**done, "code": "VID-HV75GW7SYQ", "description": "two trays, silver and gold"})
+    assert named.startswith("🎬 (video VID-HV75GW7SYQ, 12s long — 4 stills")
+    assert 'what it shows: "two trays, silver and gold"' in named
+    record = vn.turn_line({**done, "code": "VID-HV75GW7SYQ", "known": "file",
+                           "description": "two trays, silver and gold"}, shown=False)
+    assert "— a video we have on record; what it shows: \"two trays, silver and gold\"" in record
+    assert "attached" not in record
     assert "its stills are not shown in this message" in vn.turn_line(done, shown=False)
     for bad in ({"status": "failed:not_a_video"}, {"status": "failed:whatever"}, None, {}):
         assert vn.turn_line(bad).startswith("🎬 (video — it could not be opened: ")
@@ -178,6 +277,7 @@ def test_the_prompt_says_she_sees_videos_and_when_to_ask_for_a_photo():
     assert "VIDEOS — you SEE them" in p
     assert "never say you cannot open or watch videos" in p
     assert "the hub gives the\n  price" in p
+    assert 'When the line says "a video\n  we have on record", no picture is attached' in p
     assert 'ONLY when the line says the\n  video "could not be opened"' in p
     assert "AN ATTACHMENT YOU CANNOT OPEN" in p          # documents and stickers, as before
 
@@ -202,6 +302,26 @@ def test_a_video_turn_carries_the_stills_as_its_picture():
     assert text.startswith("This kind of tray\n🎬 (video, 9s long — 4 stills")
     assert media == {"type": "image", "url": DONE["sheet_url"], "caption": "", "from_video": True}
     assert "⟦video:" not in text
+
+
+def test_a_video_on_record_is_answered_from_the_record_with_no_picture(monkeypatch):
+    redis = _Redis()
+    known = {**DONE, "code": "VID-HV75GW7SYQ", "known": "file",
+             "description": "two round communion trays, one silver and one gold"}
+    mid = _stored(redis, "whatsapp:1", known)
+    text, media = asyncio.run(vn.resolve(f"how much\n{vn.token(mid)}", None, channel="whatsapp", key="1", redis=redis))
+    assert media is None                                  # no image is sent to the model again
+    assert "video VID-HV75GW7SYQ" in text and "a video we have on record" in text
+    assert "one silver and one gold" in text
+    # the switch sends the stills each time
+    monkeypatch.setattr(settings, "video_repeat_shows_stills", True)
+    text, media = asyncio.run(vn.resolve(vn.token(mid), None, channel="whatsapp", key="1", redis=redis))
+    assert media and media["url"] == DONE["sheet_url"] and "4 stills" in text
+    # a re-encoded copy shows ITS OWN stills: it is recognised by sight, not proven by the file
+    monkeypatch.setattr(settings, "video_repeat_shows_stills", False)
+    alike = _stored(redis, "whatsapp:1", {**known, "known": "look"})
+    text, media = asyncio.run(vn.resolve(vn.token(alike), None, channel="whatsapp", key="1", redis=redis))
+    assert media and media["from_video"] and "one silver and one gold" in text
 
 
 def test_a_photo_in_the_same_burst_keeps_its_place():
@@ -372,13 +492,76 @@ def test_real_sound_is_cut_only_when_it_can_be_heard(tmp_path):
 
 
 @ffmpeg
+def test_a_re_encoded_copy_is_the_same_video_and_a_recoloured_one_is_not(media_dir, monkeypatch):
+    """The clip saved from Facebook and sent on WhatsApp: another file, the same
+    pictures. And the trap: the same scene in another colour (the gold tray
+    filmed where the silver one was) must NOT be taken for it."""
+    from app.services import video_library as lib
+    heard = []
+
+    async def listen(path, *, kind="voice_note", redis=None):
+        heard.append(1)
+        return _heard("this kind of tray")
+
+    async def describe(sheet_path):
+        heard.append("described")
+        return "a colour test card with a moving bar", "light-model"
+    monkeypatch.setattr(transcribe, "transcribe_file", listen)
+    monkeypatch.setattr(vn, "describe", describe)
+    rows, written = _library(monkeypatch)
+    redis = _Redis()
+    original = _make(media_dir / "original.mp4", seconds=6, sound="sine=frequency=300:duration=6")
+    first = asyncio.run(vn.read_file(original, redis))
+    assert first["known"] is None and heard == [1, "described"]
+
+    copy = str(media_dir / "copy.mp4")          # smaller, harder compressed, other audio rate
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", original, "-vf", "scale=480:-2", "-c:v", "libx264",
+                    "-crf", "34", "-c:a", "aac", "-b:a", "32k", copy], check=True, capture_output=True)
+    assert transcribe.file_hash(copy) != transcribe.file_hash(original)
+    second = asyncio.run(vn.read_file(copy, redis))
+    assert second["known"] == "look" and second["code"] == first["code"]
+    assert second["speech"] == "this kind of tray" and second["description"] == first["description"]
+    assert heard == [1, "described"]             # nothing paid for the copy
+    assert second["sheet_url"] != first["sheet_url"]      # its own stills ride in the turn
+    # the copy is now known by its own file too
+    assert asyncio.run(vn.read_file(copy, redis))["known"] == "file"
+
+    tinted = str(media_dir / "tinted.mp4")       # same shapes, other colours
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", original, "-vf", "hue=h=90", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-c:a", "copy", tinted], check=True, capture_output=True)
+    third = asyncio.run(vn.read_file(tinted, redis))
+    assert third["known"] is None and third["code"] != first["code"]
+    bars = str(media_dir / "bars.mp4")           # another video of the same length
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "smptebars=duration=6:size=640x360:rate=25",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", bars], check=True, capture_output=True)
+    other = asyncio.run(vn.read_file(bars, redis))
+    assert other["known"] is None and len(written) == 3
+    # one object in another colour, the rest of the picture untouched: a
+    # coloured box over a quarter of the frame (the gold tray for the silver)
+    boxed = str(media_dir / "boxed.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", original, "-vf",
+                    "drawbox=x=40:y=40:w=160:h=120:color=gold@0.6:t=fill", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-c:a", "copy", boxed], check=True, capture_output=True)
+    assert asyncio.run(vn.read_file(boxed, redis))["known"] is None
+    # the fingerprint itself
+    fp = lib.fingerprint((media_dir / os.path.basename(first["sheet_url"])).read_bytes(), 4)
+    assert fp and len(fp.split(".")) == 4 and lib.same_look(fp, fp)
+    assert not lib.same_look(fp, None) and not lib.same_look(fp, fp.split(".")[0])
+    assert lib.fingerprint(b"not a picture", 4) is None
+
+
+@ffmpeg
 def test_a_real_clip_end_to_end_with_the_listener_stubbed(media_dir, monkeypatch):
     listened = []
 
     async def listen(path, *, kind="voice_note", redis=None):
         listened.append(os.path.getsize(path))
         return _heard("this kind of tray")
+
+    async def describe(sheet_path):
+        return "a colour test card", "light-model"
     monkeypatch.setattr(transcribe, "transcribe_file", listen)
+    monkeypatch.setattr(vn, "describe", describe)
     redis = _Redis()
     clip = _make(media_dir / "customer.mp4", sound="sine=frequency=300:duration=6")
     mid = uuid.uuid4()
