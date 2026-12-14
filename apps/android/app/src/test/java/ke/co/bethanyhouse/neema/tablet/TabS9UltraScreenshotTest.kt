@@ -4,6 +4,7 @@ import app.cash.paparazzi.Paparazzi
 import ke.co.bethanyhouse.neema.app.DashboardShell
 import ke.co.bethanyhouse.neema.app.ShellShots
 import ke.co.bethanyhouse.neema.app.ViewId
+import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerViewModel
 import ke.co.bethanyhouse.neema.testing.AppFrame
 import ke.co.bethanyhouse.neema.testing.DeviceMatrix
 import ke.co.bethanyhouse.neema.testing.FakeNeema
@@ -30,8 +31,10 @@ class TabS9UltraScreenshotTest {
     private class Owner : androidx.lifecycle.ViewModelStoreOwner { override val viewModelStore = androidx.lifecycle.ViewModelStore() }
 
     /** The instance the screen's `viewModel { }` will find in this store. */
-    private inline fun <reified T : androidx.lifecycle.ViewModel> Owner.vm(crossinline make: () -> T): T =
-        androidx.lifecycle.ViewModelProvider.create(this, androidx.lifecycle.viewmodel.viewModelFactory { initializer { make() } })[T::class]
+    private inline fun <reified T : androidx.lifecycle.ViewModel> Owner.vm(key: String? = null, crossinline make: () -> T): T {
+        val provider = androidx.lifecycle.ViewModelProvider.create(this, androidx.lifecycle.viewmodel.viewModelFactory { initializer { make() } })
+        return if (key == null) provider[T::class] else provider[key, T::class]
+    }
 
     private fun on(view: ViewId, devices: List<TestDevice> = DeviceMatrix.tabS9Ultra) = devices.forEach { d ->
         // These views print clock times ("11:20"): start each at the pinned moment, not
@@ -68,6 +71,12 @@ class TabS9UltraScreenshotTest {
                 }
                 val first = checkNotNull(inbox.rows.value.firstOrNull()) { "inbox rows not ready before the first frame" }
                 inbox.select(first.rep.id, openThread = false)
+                val active = checkNotNull(inbox.activeConv())
+                // The docked profile normally starts its calls fetch on its first frame.
+                // Render with that fetch already settled, as we do for the inbox list.
+                val customer = owner.vm("customer:${active.id}") { CustomerViewModel(dash, active) }
+                customer.loadCalls()
+                checkNotNull(customer.recentCalls.value) { "customer calls not ready before the first frame" }
             }
             ViewId.Calls -> owner.vm { ke.co.bethanyhouse.neema.feature.calls.CallsViewModel(dash) }
             else -> Unit
