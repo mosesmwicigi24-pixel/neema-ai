@@ -49,8 +49,10 @@ CONTACT_BASE = "1555000988"            # throwaway US numbers (the 555 exchange)
 # picture can tell those apart, and they are not asked here). `named`: every
 # pattern must appear in the reply for it to count as the right product.
 CASES = [
-    {"slug": "golden-communion-tray", "named": [r"\btrays?\b", r"\bgold(en)?\b"]},
-    {"slug": "silver-communion-tray", "named": [r"\btrays?\b", r"\bsilver\b"]},
+    # "communion tray", not just "tray": the first run (14 Dec) answered the
+    # golden communion tray with "Gold bread tray" and a looser pattern passed it.
+    {"slug": "golden-communion-tray", "named": [r"\bcommunion trays?\b", r"\bgold(en)?\b"]},
+    {"slug": "silver-communion-tray", "named": [r"\bcommunion trays?\b", r"\bsilver\b"]},
     {"slug": "chalice-cup-gold-coated-stainless-steel", "named": [r"\bchalices?\b"]},
     {"slug": "refiller-silver-kettle", "named": [r"\b(kettle|refiller)s?\b"]},
     {"slug": "gold-bread-tray", "named": [r"\bbread\b", r"\btrays?\b"]},

@@ -11,7 +11,7 @@ TRAY = next(c for c in ev.CASES if c["slug"] == "golden-communion-tray")
 
 def test_a_reply_that_names_the_product_passes():
     assert ev.check_reply(TRAY, "That is our Golden Communion Tray, KES 22,000. How many would you like?") == []
-    assert ev.check_reply(TRAY, "The gold tray in your video is KES 22,000.") == []
+    assert ev.check_reply(TRAY, "The gold communion tray in your video is KES 22,000.") == []
 
 
 def test_the_old_answer_fails_in_each_of_its_forms():
@@ -24,6 +24,16 @@ def test_the_old_answer_fails_in_each_of_its_forms():
     assert ev.check_reply(TRAY, "") == ["no reply"]
 
 
+def test_the_gold_bread_tray_is_not_the_golden_communion_tray():
+    """What the first model run actually said for the golden communion tray
+    (run 49292065463): another product with "gold" and "tray" in its name."""
+    said = ("Good afternoon, and welcome to Bethany House. The closest item we have is our Gold bread "
+            "tray at $140, a shallow gold-tone tray with a fitted lid. Is that the piece you had in mind?")
+    assert any("did not name" in f for f in ev.check_reply(TRAY, said))
+    bread = next(c for c in ev.CASES if c["slug"] == "gold-bread-tray")
+    assert ev.check_reply(bread, said) == []
+
+
 def test_the_wrong_product_or_no_product_fails():
     assert any("did not name" in f for f in ev.check_reply(TRAY, "That is our Silver Communion Tray, KES 18,000."))
     assert any("did not name" in f for f in ev.check_reply(TRAY, "Which item do you mean?"))
@@ -32,7 +42,7 @@ def test_the_wrong_product_or_no_product_fails():
 def test_a_first_read_needs_the_stills_and_a_repeat_must_not_send_them():
     done = {"status": "done", "known": None, "description": "a gold tray"}
     picture = {"type": "image", "url": "x"}
-    good = "The golden tray is KES 22,000."
+    good = "The golden communion tray is KES 22,000."
     assert ev.check_first(TRAY, done, picture, good) == []
     assert "no stills rode in the turn" in ev.check_first(TRAY, done, None, good)
     assert ev.check_first(TRAY, {"status": "failed:budget"}, None, good) == ["the video was not read: failed:budget"]
