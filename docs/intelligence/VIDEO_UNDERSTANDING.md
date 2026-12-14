@@ -61,6 +61,55 @@ and against every other product (3,003 pairs). Run locally and again in the work
   photo: the three wafer-bread packs, glass cups and silver communion cups, round and straight collar
   shirts, large and medium tallit. No picture can tell those apart.
 
+## Why the golden tray and the kettle were missed
+
+Looked at on 14 December from the run's record, the two catalogue photos and the catalogue search run
+locally on the public catalogue. The run kept the names of the tools Neema used but not what she
+searched for, so the search words below are a reproduction, not a reading of the run.
+
+**Refiller kettle: the catalogue search does not know the words for what the picture shows.**
+The picture is clear: a steel kettle with a long thin spout. The description step called it a
+"gooseneck teapot" and Neema called it a "steel pouring jug". The search finds the product only by
+"kettle" or "refiller":
+
+| Searched | Found |
+|---|---|
+| kettle, communion kettle | Communion Refiller Kettle (Silver), (Gold) |
+| refiller | the refiller bottles and both kettles |
+| teapot, gooseneck teapot, jug, pouring jug | nothing |
+| steel jug with long spout | the gold chalice (on the word "steel") |
+
+She searched twice, checked availability, found nothing that fitted and asked the team. That is the
+right behaviour for an item she cannot find; the gap is vocabulary.
+
+**Golden communion tray: the photo shows it closed, and the description never says "tray".**
+The catalogue photo shows the tray with its lid on. The cup holes, the one thing that tells a cup
+tray from a bread tray, are not visible. The description step wrote "a single gold-finished metal
+container with a domed lid". Two things follow:
+
+- The Gold bread tray is described in the catalogue as "shallow gold-tone bread tray with a fitted
+  lid", which is what the picture shows. The Golden Communion Tray's own description says "communion
+  cup tray holding 40 cups, stackable" and does not mention a lid.
+- Searching with the description's words ("gold container with lid") returns eight rows, the Gold
+  bread tray among them and the Golden Communion Tray not at all. Any search containing "tray"
+  ("gold tray", "lidded gold tray") returns the Golden Communion Tray first.
+
+She did offer it as "the closest item" and asked whether it was the piece meant, so no firm wrong
+quote was given; a customer who said yes would have been quoted the bread tray at $140 for a $220
+tray.
+
+Seen on the way: the search row for the Golden Communion Tray says it is "also sold inside" the
+Double Stacked **Silver** Tray Set.
+
+**What would fix each, in order of effect**
+
+1. Register our own reels against exact Hub items (`PRODUCT_RECORDS`): a known video then needs no
+   identification at all.
+2. Have the description step name items in the shop's own words (tray, chalice, ciborium, kettle),
+   given the catalogue's product types, so that "container" and "teapot" do not reach the search.
+3. Teach the search the everyday words for the kettle (teapot, jug, pitcher).
+4. A catalogue photo of the Golden Communion Tray with the lid off, showing the cup holes.
+
 ## Tested without a model
 
 - `tests/test_video_understanding.py`: the read, the line, tokens, ownership, the ceiling, real cuts

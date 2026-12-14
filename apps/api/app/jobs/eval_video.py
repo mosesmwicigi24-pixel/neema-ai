@@ -327,7 +327,13 @@ async def run(out_path: str | None = None, *, max_usd: float = 1.5, only: str | 
                     "picture_sent": bool(turn_media), "read": {k: read.get(k) for k in
                                                                ("status", "code", "known", "frames", "seconds",
                                                                 "description")},
-                    "reply": reply, "tools": [e.get("tool") for e in (facts.get("tools") or [])],
+                    "reply": reply,
+                    # with what was asked of each tool: the first run kept only the
+                    # names, and why a product was missed could not be read off it
+                    "tools": [{"tool": e.get("tool"), "input": e.get("input"),
+                               "found": [r.get("name") for r in ((e.get("out") or {}).get("results") or [])][:8]
+                               if isinstance(e.get("out"), dict) else None}
+                              for e in (facts.get("tools") or [])],
                     "review": facts.get("review"),
                     "usage": {k: int(usage.get(k) or 0) for k in
                               ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")},
