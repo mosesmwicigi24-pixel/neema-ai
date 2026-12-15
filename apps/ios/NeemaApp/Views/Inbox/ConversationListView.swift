@@ -129,7 +129,8 @@ struct ConversationListView: View {
             if let d = openDesk, let desk = desk {
                 desk.content(d == "paid").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                if let cap = caption { SunriseCaption(text: cap, s: s) }
+                // The Action caption folds away with the bands, as on the web.
+                if let cap = caption, !(s.phone && folded) { SunriseCaption(text: cap, s: s) }
                 list(s, rows: rows, me: me, listUi: listUi, f: f)
                 if listUi.selectMode { bulkBar(listUi: listUi, heldIds: heldIds) }
             }
@@ -137,6 +138,9 @@ struct ConversationListView: View {
         .background(s.paper)
         .animation(.easeInOut(duration: 0.2), value: folded)
         .onChange(of: queue) { _, _ in folded = false }
+        // A new channel or handler starts with the bands shown, as on the web.
+        .onChange(of: f.channel) { _, _ in folded = false }
+        .onChange(of: f.owner) { _, _ in folded = false }
         .onChange(of: folded) { _, v in app.inboxReading = v }
         .onChange(of: searchOpen) { _, v in if v { searchFocused = true } }
         .onChange(of: canSeePayments) { _, _ in if !queues.contains(where: { $0.key == queue }) { vm.chooseQueue("all") } }
@@ -216,11 +220,6 @@ struct ConversationListView: View {
         let foldable = s.phone && !listUi.selectMode && !listUi.showFilters && !(searchOpen || !listUi.search.isEmpty)
         return ScrollView {
             LazyVStack(spacing: 0) {
-                // Reports how far the list has scrolled, to fold the bands while reading down.
-                GeometryReader { g in
-                    Color.clear.preference(key: InboxScrollOffset.self, value: g.frame(in: .named("inboxList")).minY)
-                }
-                .frame(height: 0)
                 if s.phone { SunriseInboxTitle(channel: f.channel, s: s) }
                 if rows.isEmpty {
                     VStack(spacing: 4) {
@@ -281,6 +280,14 @@ struct ConversationListView: View {
                     .onAppear { if inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() } }
                 }
             }
+            // How far the list has scrolled, to fold the bands while reading down. It
+            // measures the whole stack (always laid out), not a row inside it: a lazy
+            // stack unloads its first row once it scrolls away, and the bands then
+            // never folded (owner, 2026-12-15: "when you start to scroll … it doesn't
+            // hide the bars like in the web").
+            .background(GeometryReader { g in
+                Color.clear.preference(key: InboxScrollOffset.self, value: g.frame(in: .named("inboxList")).minY)
+            })
         }
         .coordinateSpace(name: "inboxList")
         .onPreferenceChange(InboxScrollOffset.self) { y in
