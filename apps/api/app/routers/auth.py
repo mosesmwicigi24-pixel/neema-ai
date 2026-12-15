@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import MultipleResultsFound
 from app.core.config import settings
 from app.database import get_db
 from app.models.agent import Agent
@@ -20,11 +21,18 @@ def _site_url(request: Request) -> str:
     return (settings.media_public_url or str(request.headers.get("origin") or "")).rstrip("/")
 
 
-@router.post("/login", response_model=TokenResponse)
-async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Agent).where(Agent.email == body.email))
-    agent = result.scalar_one_or_none()
-    if not agent or not verify_password(body.password, agent.password_hash):
+async def _sign_in(db: AsyncSession, email: str, password: str):
+    # Match Team's case-insensitive duplicate check. Older records can differ
+    # only by case, so keep exact sign-in for them and never guess between rows.
+    email = email.strip()
+    agent = (await db.execute(select(Agent).where(Agent.email == email))).scalar_one_or_none()
+    if agent is None:
+        result = await db.execute(select(Agent).where(func.lower(Agent.email) == email.lower()).limit(2))
+        try:
+            agent = result.scalar_one_or_none()
+        except MultipleResultsFound:
+            agent = None  # Same generic refusal as an unknown email.
+    if not agent or not password or not verify_password(password, agent.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Invalid credentials")
     return {
@@ -35,6 +43,11 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
         "role": agent.role,
         "is_superuser": agent.is_superuser,
     }
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
+    return await _sign_in(db, body.email, body.password)
 
 
 @router.post("/login-basic", response_model=TokenResponse)
@@ -53,18 +66,7 @@ async def login_basic(request: Request, db: AsyncSession = Depends(get_db)):
         email, _, password = raw.partition(":")
     except (binascii.Error, UnicodeDecodeError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-    result = await db.execute(select(Agent).where(Agent.email == email.strip()))
-    agent = result.scalar_one_or_none()
-    if not agent or not password or not verify_password(password, agent.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-    return {
-        "access_token": create_access_token(str(agent.id)),
-        "refresh_token": create_refresh_token(str(agent.id)),
-        "token_type": "bearer",
-        "agent_id": str(agent.id),
-        "role": agent.role,
-        "is_superuser": agent.is_superuser,
-    }
+    return await _sign_in(db, email, password)
 
 
 @router.post("/refresh", response_model=TokenResponse)

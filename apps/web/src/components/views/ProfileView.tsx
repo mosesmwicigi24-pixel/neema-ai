@@ -5,14 +5,12 @@ import { Btn } from "@/components/ui/Btn";
 import { Toggle } from "@/components/ui/Layout";
 import { InputField } from "@/components/ui/FormFields";
 import { fmtDate } from "@/lib/utils";
-import { profileApi, agentsApi } from "@/lib/api";
+import { profileApi } from "@/lib/api";
 import { PERMS, getAgentPermissions } from "@/lib/permissions";
-import type { Agent, Session, ThemeMode, SharedViewProps } from "@/types";
+import type { Agent, ThemeMode, SharedViewProps } from "@/types";
 
 interface ProfileViewProps extends SharedViewProps {
-    session: Session;
-    agents: Agent[];
-    setAgents: React.Dispatch<React.SetStateAction<Agent[]>>;
+    agent: Agent | undefined;
     theme: ThemeMode;
     setTheme: React.Dispatch<React.SetStateAction<ThemeMode>>;
     refetchAgents?: () => void;
@@ -26,17 +24,13 @@ interface NotifSettings {
 }
 
 export function ProfileView({
-    session,
-    agents,
-    setAgents,
+    agent,
     onToast,
     theme,
     setTheme,
     isMobile,
     refetchAgents,
 }: ProfileViewProps): React.ReactElement {
-    const agent =
-        agents.find((a) => a.email === session.user.email) ?? agents[0];
     const [editMode, setEditMode] = useState(false);
     const [saving, setSaving] = useState(false);
     const [changingPassword, setChangingPassword] = useState(false);

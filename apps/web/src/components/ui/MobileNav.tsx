@@ -167,7 +167,9 @@ export function MobileBottomNav({
 }: MobileBottomNavProps): React.ReactElement {
     return (
         <nav aria-label="Main navigation" className={cn(
-            "z-50 flex border-t", sunrise.mobileDock,
+            // Team's bottom sheets use z-50 and render before the dock. Keep
+            // their Create, Save and Cancel buttons above it on narrow phones.
+            view === "agents" ? "z-40" : "z-50", "flex border-t", sunrise.mobileDock,
             workspaceLayout ? sunrise.inboxDock
                 : "fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 pb-safe",
         )}>
