@@ -200,69 +200,112 @@ struct TemplateBubble: View {
     }
 }
 
-/// A Facebook comment's private Messenger reply, folded open, with where to follow it up.
+/// A Facebook comment's private Messenger reply and its staff follow-up links.
 struct PrivateCommentReplyCard: View {
     let reply: PrivateReply
     let onOpenThread: (String) -> Void
     @Environment(\.neema) private var c
-    @Environment(\.openURL) private var openURL
-    @State private var open = true
+    @State private var open = false
 
     var body: some View {
         let bg = c.isDark ? c.bg3 : Color(hex: 0xF8FAFC)
-        let bd = c.isDark ? c.border : Color(hex: 0xCBD5E1)
-        let fg = c.isDark ? c.text : Color(hex: 0x0F172A)
-        let sub = c.isDark ? c.muted : Color(hex: 0x475569)
-        let link = c.isDark ? Color(hex: 0x93C5FD) : Color(hex: 0x1E40AF)
-        VStack(alignment: .leading, spacing: 0) {
+        let border = c.isDark ? c.border : Color(hex: 0xCBD5E1)
+        let text = c.isDark ? c.text : Color(hex: 0x0F172A)
+        let muted = c.isDark ? c.muted : Color(hex: 0x475569)
+        let tint = c.isDark ? Palette.blue200 : Palette.blue700
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let thread = reply.status == "accepted" ? reply.messengerConversationId : nil
+        let external = reply.status == "accepted" ? (reply.threadUrl ?? reply.pageInboxUrl).flatMap { URL(string: $0) } : nil
+
+        VStack(alignment: .leading, spacing: 6) {
             Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
-                HStack {
-                    Text("Private Messenger reply").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(fg)
+                HStack(spacing: 8) {
+                    Image(systemName: "bubble.left")
+                        .font(.system(size: 13, weight: .medium)).foregroundColor(tint)
+                        .frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(tint.opacity(0.10)))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Private Messenger reply").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(text)
+                        Text(reply.statusLabel).font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(statusColor(fallback: muted))
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.down").font(.system(size: 10)).foregroundColor(sub).rotationEffect(.degrees(open ? 180 : 0))
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(muted).rotationEffect(.degrees(open ? 180 : 0))
+                        .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(open ? "Hide private reply" : "Show private reply")
+
+            if thread != nil || external != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 2) { actions(thread: thread, external: external, tint: tint) }
+                    VStack(alignment: .leading, spacing: 2) { actions(thread: thread, external: external, tint: tint) }
+                }
+                .buttonStyle(.plain)
+            }
+
             if open {
-                Text(reply.statusLabel).font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(sub)
-                Text(reply.text).font(NeemaFont.manrope(ChatType.text)).lineSpacing(3).foregroundColor(fg).padding(.vertical, 8)
+                Divider()
+                Text(reply.text).font(NeemaFont.manrope(ChatType.text)).lineSpacing(3).foregroundColor(text)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if let tr = reply.translation {
-                    Rectangle().fill(bd).frame(height: 1)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("English translation").font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(sub)
-                        Text(tr).font(NeemaFont.manrope(ChatType.text)).foregroundColor(fg).fixedSize(horizontal: false, vertical: true)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("English translation").font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(muted)
+                        Text(tr).font(NeemaFont.manrope(ChatType.text)).foregroundColor(text).fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.vertical, 8)
-                }
-                if reply.status == "accepted" {
-                    FlowLayout(spacing: 8, lineSpacing: 0) {
-                        if let id = reply.messengerConversationId {
-                            Button { onOpenThread(id) } label: {
-                                Text("Open Messenger thread").font(NeemaFont.manrope(ChatType.text, .semibold)).underline().foregroundColor(link)
-                                    .padding(.horizontal, 8).frame(minHeight: 44)
-                            }
-                        }
-                        if let ext = reply.threadUrl ?? reply.pageInboxUrl, let u = URL(string: ext) {
-                            Button { openURL(u) } label: {
-                                Text(reply.threadUrl != nil ? "Open in Meta Business Suite" : "Open Page inbox in Meta")
-                                    .font(NeemaFont.manrope(ChatType.text, .semibold)).underline().foregroundColor(link)
-                                    .padding(.horizontal, 8).frame(minHeight: 44)
-                            }
-                        }
-                    }
-                    .padding(.bottom, 8)
-                } else {
-                    Spacer().frame(height: 8)
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(bg))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(bd))
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(bg, in: shape)
+        .overlay(shape.strokeBorder(border))
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Private Messenger reply")
+    }
+
+    private func statusColor(fallback: Color) -> Color {
+        switch reply.status {
+        case "accepted": c.isDark ? Palette.emerald200 : Palette.emerald700
+        case "failed": c.isDark ? Palette.red200 : Palette.red700
+        default: fallback
+        }
+    }
+
+    @ViewBuilder
+    private func actions(thread: String?, external: URL?, tint: Color) -> some View {
+        if let thread {
+            Button { onOpenThread(thread) } label: {
+                actionLabel("Messenger", icon: "arrow.right", tint: tint, primary: true)
+            }
+            .accessibilityLabel("Open Messenger thread")
+        }
+        if let external {
+            Link(destination: external) {
+                actionLabel(reply.threadUrl != nil ? "Meta thread" : "Meta inbox",
+                            icon: "arrow.up.right", tint: tint, primary: thread == nil)
+            }
+            .accessibilityLabel(reply.threadUrl != nil ? "Open in Meta Business Suite" : "Open Page inbox in Meta")
+        }
+    }
+
+    private func actionLabel(_ title: String, icon: String, tint: Color, primary: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(title).font(NeemaFont.manrope(ChatType.text, .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: icon).font(.system(size: 10, weight: .semibold)).accessibilityHidden(true)
+        }
+        .foregroundColor(tint)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .frame(minHeight: 44)
+        .background(primary ? tint.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
     }
 }

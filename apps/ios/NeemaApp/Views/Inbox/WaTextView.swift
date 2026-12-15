@@ -21,7 +21,7 @@ func waAttributed(_ text: String?, font: Font, link: Color) -> AttributedString 
         case .bold: out[r].font = font.weight(.bold)
         case .italic: out[r].font = font.italic()
         case .strike: out[r].strikethroughStyle = .single
-        case .code: out[r].font = NeemaFont.mono(10)
+        case .code: out[r].font = NeemaFont.mono(ChatType.text)
         }
     }
     for l in f.links {

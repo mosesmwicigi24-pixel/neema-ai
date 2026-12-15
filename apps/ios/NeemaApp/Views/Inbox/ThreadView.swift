@@ -327,12 +327,12 @@ private struct ThreadRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text("📝").font(.system(size: 10))
-                    Text("INTERNAL NOTE").font(NeemaFont.manrope(ChatType.text, .semibold)).tracking(0.5).foregroundColor(ink(Palette.amber600, dark: c.isDark))
+                    Text("INTERNAL NOTE").font(NeemaFont.manrope(ChatType.note, .semibold)).tracking(0.5).foregroundColor(ink(Palette.amber600, dark: c.isDark))
                 }
-                Text(msg.body).font(NeemaFont.manrope(ChatType.text)).lineSpacing(3).foregroundColor(t.fg).textSelection(.enabled)
+                Text(msg.body).font(NeemaFont.manrope(ChatType.note)).lineSpacing(3).foregroundColor(t.fg).textSelection(.enabled)
                 HStack(spacing: 4) {
                     if msg.sendState == "sending" { Image(systemName: "clock").font(.system(size: 8)).foregroundColor(Palette.amber400) }
-                    Text(msg.sendState == "sending" ? "Saving…" : (msg.createdAt.map { Fmt.timeAgo($0) } ?? "")).font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.amber400)
+                    Text(msg.sendState == "sending" ? "Saving…" : (msg.createdAt.map { Fmt.timeAgo($0) } ?? "")).font(NeemaFont.manrope(ChatType.note)).foregroundColor(Palette.amber400)
                 }
                 if msg.sendState == "failed" { FailedLine(msg: msg, color: Palette.red700, cb: cb) }
             }

@@ -100,7 +100,28 @@ final class CannedTransport: HTTPTransport, @unchecked Sendable {
             lock.sync { unmatched.append("\(request.method) \(path)\(query.isEmpty ? "" : "?\(query)")") }
             return HTTPResponse(status: 404, headers: ["x-gallery": "no fixture"], body: Data(#"{"detail":"Not Found"}"#.utf8))
         }
-        return HTTPResponse(status: hit.status, headers: ["content-type": "application/json"], body: Data(hit.body.utf8))
+        let body = path == "/admin/conversations" && ProcessInfo.processInfo.arguments.contains("-neema-scroll-fixture")
+            ? longInbox(hit.body) : Data(hit.body.utf8)
+        return HTTPResponse(status: hit.status, headers: ["content-type": "application/json"], body: body)
+    }
+
+    /// Give the gesture test enough rows to leave the header behind and reverse direction away from the top.
+    private func longInbox(_ body: String) -> Data {
+        let original = Data(body.utf8)
+        guard var page = (try? JSONSerialization.jsonObject(with: original)) as? [String: Any],
+              var rows = page["items"] as? [[String: Any]], let sample = rows.last else { return original }
+        for index in 1...24 {
+            var row = sample
+            row["id"] = "scroll-fixture-\(index)"
+            row["name"] = "Scroll test customer \(index)"
+            row["channel"] = "whatsapp"
+            row["person_id"] = NSNull()
+            row["wa_id"] = "254700001" + String(format: "%03d", index)
+            row["external_id"] = NSNull()
+            rows.append(row)
+        }
+        page["items"] = rows
+        return (try? JSONSerialization.data(withJSONObject: page)) ?? original
     }
 
     /// FastAPI's auth router for the fixtures' agent: `/agent-auth/login` takes
@@ -150,13 +171,21 @@ enum CannedBackend {
         return args[i + 1]
     }
 
-    /// The app on the canned backend, signed out, with nothing remembered
-    /// between launches (an in-memory session store; the one-time notification
+    /// The app on the canned backend, with nothing remembered between launches
+    /// (an in-memory session store; the one-time notification
     /// ask already made, so no system prompt sits over the UI tests).
     @MainActor
     static func container() -> AppContainer? {
         guard requested, let transport = try? CannedTransport.bundledWithApp() else { return nil }
-        return container(transport: transport)
+        let container = container(transport: transport)
+        if ProcessInfo.processInfo.arguments.contains("-neema-scroll-fixture") {
+            // The scroll test starts in the inbox. Separate UI tests exercise the sign-in form.
+            let agent = transport.agent
+            container.sessionStore.save(Session(accessToken: CannedTransport.token(for: agent.id),
+                                                refreshToken: "canned-refresh", agentId: agent.id, email: agent.email,
+                                                name: agent.name, role: agent.role, isSuperuser: agent.isSuperuser, mode: "direct"))
+        }
+        return container
     }
 
     /// The app on a recorded backend, in its own wiped preferences suite and

@@ -1,8 +1,6 @@
 package ke.co.bethanyhouse.neema.feature.conversations
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,7 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,7 +39,7 @@ private val Green = Palette.Moss600
  * up, and the bottom navigation steps aside with them; a tablet keeps them
  * under the plant masthead.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConversationList(
     vm: ConversationsViewModel,
@@ -76,24 +79,21 @@ internal fun ConversationList(
     val searchShown = searchOpen || listUi.search.isNotEmpty()
     LaunchedEffect(searchOpen) { if (searchOpen) runCatching { focus.requestFocus() } }
 
-    // ── Phone: fold the bands while reading down; the dock follows ──
-    var folded by remember { mutableStateOf(false) }
+    // The web keeps the controls in the scrolling list. They pin on the way up
+    // and leave with the rows on the way down, without resizing the list's viewport.
     val foldable = s.phone && openDesk == null && !listUi.selectMode && !listUi.showFilters && !searchShown
-    LaunchedEffect(state, foldable) {
-        if (!foldable) { folded = false; return@LaunchedEffect }
-        var last = state.firstVisibleItemIndex * 10_000 + state.firstVisibleItemScrollOffset
-        snapshotFlow { state.firstVisibleItemIndex * 10_000 + state.firstVisibleItemScrollOffset }.collect { at ->
-            val top = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
-            if (top) { folded = false; last = at; return@collect }
-            // Ignore tiny changes of direction.
-            if (kotlin.math.abs(at - last) >= 8) { folded = at > last; last = at }
-        }
+    var folded by remember(queue, f.channel, f.owner, foldable) { mutableStateOf(false) }
+    val scrollThreshold = with(LocalDensity.current) { 8.dp.toPx() }
+    val scrollBands = remember(state, queue, f.channel, f.owner, foldable, scrollThreshold) {
+        if (foldable) InboxBandScroll(scrollThreshold, { state.canScrollBackward }) { folded = it }
+        else null
     }
-    LaunchedEffect(queue, f.channel, f.owner) { folded = false }
-    DisposableEffect(folded) {
-        vm.dash.inboxReading.value = folded
-        onDispose { vm.dash.inboxReading.value = false }
+    LaunchedEffect(state, scrollBands) {
+        snapshotFlow { state.canScrollBackward }.collect { if (!it) scrollBands?.reset() }
     }
+    val reading = folded
+    SideEffect { vm.dash.inboxReading.value = reading }
+    DisposableEffect(vm.dash) { onDispose { vm.dash.inboxReading.value = false } }
 
     val counts = { key: String -> queueCount(key, summary, desk) }
     val channelUnread = { id: String -> (summary?.unreadChats ?: summary?.unreadMessages)?.get(id) ?: fallback?.channels?.get(id) ?: 0 }
@@ -142,16 +142,19 @@ internal fun ConversationList(
     }
 
     Column(modifier.background(s.paper)) {
-        if (s.phone) {
-            AnimatedVisibility(!folded, enter = expandVertically(), exit = shrinkVertically()) { bands() }
-        } else SunriseMast(if (openDesk != null) "Payment review" else "Inbox", summary?.human, s) { bands() }
-        if (!s.phone || !folded) HorizontalDivider(color = s.line)
+        if (!s.phone) {
+            SunriseMast(if (openDesk != null) "Payment review" else "Inbox", summary?.human, s) { bands() }
+            HorizontalDivider(color = s.line)
+        } else if (openDesk != null) {
+            bands()
+            HorizontalDivider(color = s.line)
+        }
         if (health != null && rows.isNotEmpty()) SunriseHealth(health, vm::refresh)
         if (openDesk != null && desk != null) {
             desk.content(openDesk == "paid", Modifier.fillMaxWidth().weight(1f))
             return@Column
         }
-        if (caption != null) SunriseCaption(caption, s)
+        if (!s.phone && caption != null) SunriseCaption(caption, s)
 
         // ── The list — paged: the next page loads as it nears its end ──
         val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 } }
@@ -159,8 +162,20 @@ internal fun ConversationList(
             if (nearEnd && inbox.hasMore && !inbox.loadingMore && !inbox.moreError) vm.loadMore()
         }
         PullToRefreshBox(isRefreshing = inbox.loading && rows.isNotEmpty(), onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
-            LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
-                if (s.phone) item(key = "title", contentType = "title") { SunriseInboxTitle(f.channel, s) }
+            val listModifier = if (scrollBands != null) Modifier.nestedScroll(scrollBands) else Modifier
+            LazyColumn(state = state, modifier = listModifier.fillMaxSize()) {
+                if (s.phone) {
+                    val controls: @Composable () -> Unit = {
+                        Column(Modifier.fillMaxWidth().background(s.paper)) {
+                            bands()
+                            if (caption != null) SunriseCaption(caption, s)
+                            HorizontalDivider(color = s.line)
+                        }
+                    }
+                    if (reading) item(key = "inbox-controls") { controls() }
+                    else stickyHeader(key = "inbox-controls") { controls() }
+                    item(key = "title", contentType = "title") { SunriseInboxTitle(f.channel, s) }
+                }
                 if (rows.isEmpty()) item(key = "empty") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                         when {
@@ -290,3 +305,31 @@ private fun FilterPill(label: String, active: Boolean, onClick: () -> Unit) {
     )
 }
 
+
+
+/** Reacts to consumed movement so empty lists and an outward drag at an edge stay put. */
+internal class InboxBandScroll(
+    private val threshold: Float,
+    private val canScrollBackward: () -> Boolean,
+    private val setFolded: (Boolean) -> Unit,
+) : NestedScrollConnection {
+    private var distance = 0f
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (!canScrollBackward()) {
+            reset()
+        } else {
+            distance -= consumed.y
+            if (kotlin.math.abs(distance) >= threshold) {
+                setFolded(distance > 0f)
+                distance = 0f
+            }
+        }
+        return Offset.Zero
+    }
+
+    fun reset() {
+        distance = 0f
+        setFolded(false)
+    }
+}

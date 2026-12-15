@@ -19,6 +19,7 @@ struct SunriseHeader: View {
                 Image("InboxBrand").resizable().scaledToFit().frame(width: 32, height: 32)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
                 Text("Neema").font(NeemaFont.capped(18, .bold, maxScale: 1.3)).tracking(-0.45).foregroundColor(s.ink).lineLimit(1)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
                 if !calls { SunriseLivePill(n: app.inboxHuman, s: s, phone: true) }
                 Spacer(minLength: 0)
@@ -26,7 +27,11 @@ struct SunriseHeader: View {
                     Circle().fill(Palette.amber600).frame(width: 8, height: 8).accessibilityLabel("Reconnecting to live updates")
                 }
                 if !calls && !narrow {
-                    Image("InboxBotanicalAccent").resizable().scaledToFit().frame(width: 30, height: 33).accessibilityHidden(true)
+                    Image("InboxBotanicalAccent").resizable().scaledToFit()
+                        .frame(minWidth: 0, idealWidth: 30, maxWidth: 30)
+                        .frame(height: 33)
+                        .layoutPriority(-1)
+                        .accessibilityHidden(true)
                 }
                 ZStack(alignment: .topTrailing) {
                     tile(WebIcons.bell, app.unreadBell > 0 ? "Notifications, \(app.unreadBell) unread" : "Notifications", s, size: 33, bordered: s.dark) { app.bellOpen = true }

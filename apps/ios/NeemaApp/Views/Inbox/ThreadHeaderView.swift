@@ -147,11 +147,11 @@ private struct ThreadIdentityView: View {
             VStack(alignment: .leading, spacing: 2) {
                 FlowLayout(spacing: 8, lineSpacing: 2) {
                     if let p = onProfile {
-                        Button(action: p) { Text(name).font(NeemaFont.manrope(ChatType.name, .bold)).foregroundColor(h.ink).lineLimit(2).multilineTextAlignment(.leading) }
+                        Button(action: p) { Text(name).font(NeemaFont.manrope(ChatType.name, .semibold)).foregroundColor(h.ink).lineLimit(2).multilineTextAlignment(.leading) }
                             .buttonStyle(.plain)
                             .accessibilityHint("View customer profile")
                     } else {
-                        Text(name).font(NeemaFont.manrope(ChatType.name, .bold)).foregroundColor(h.ink).lineLimit(2)
+                        Text(name).font(NeemaFont.manrope(ChatType.name, .semibold)).foregroundColor(h.ink).lineLimit(2)
                     }
                     if let country = ThreadFacts.country(iso: c.countryIso, fallback: c.country) {
                         Text(country).font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(h.muted)
@@ -161,7 +161,7 @@ private struct ThreadIdentityView: View {
                 FlowLayout(spacing: 8, lineSpacing: 2) {
                     ChannelCodeChip(channel: c.channel).accessibilityLabel(st.label)
                     if !phone.isEmpty && !duplicate {
-                        Text(phone).font(NeemaFont.mono(10, medium: true)).foregroundColor(h.ink).lineLimit(1)
+                        Text(phone).font(NeemaFont.manrope(ChatType.text, .medium)).monospacedDigit().foregroundColor(h.ink).lineLimit(1)
                     } else if Inbox.isWebVisitor(c.waId) {
                         Text("Web chat").font(NeemaFont.manrope(ChatType.text)).foregroundColor(h.muted)
                     }

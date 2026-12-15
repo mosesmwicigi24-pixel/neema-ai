@@ -1,8 +1,8 @@
 import XCTest
 
 /// The flows a person drives, on the simulator against the recorded backend
-/// (`-neema-canned`: `CannedBackend` in the app). Every test launches the app
-/// signed out; the canned sign-in takes any email with the password `neema`.
+/// (`-neema-canned`: `CannedBackend` in the app). The scroll test starts with a
+/// fixture session. The other tests sign in through the canned sign-in form.
 /// Elements are found by the accessibility labels the screens already carry
 /// for VoiceOver, and the sign-in form by its identifiers.
 final class NeemaUITests: XCTestCase {
@@ -13,6 +13,7 @@ final class NeemaUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-neema-canned"]
         if name.contains("DeepLink") { app.launchArguments += ["-neema-open", "254712345678"] }
+        if name.contains("testInboxControlsAndDockFollowScrollDirection") { app.launchArguments += ["-neema-scroll-fixture"] }
         app.launch()
     }
 
@@ -79,6 +80,50 @@ final class NeemaUITests: XCTestCase {
 
     // MARK: Navigation
 
+    func testInboxControlsAndDockFollowScrollDirection() {
+        signedIn()
+        let firstConversation = text("Fr. Peter Kamau")
+        XCTAssertTrue(firstConversation.waitForExistence(timeout: 15))
+        let list = app.scrollViews["inbox.scroll"]
+        let masthead = app.buttons["Open navigation menu"]
+        let filters = app.buttons["More filters"]
+        let dock = nav("Inbox")
+        XCTAssertTrue(list.exists)
+        XCTAssertTrue(masthead.isHittable)
+        XCTAssertTrue(filters.isHittable)
+
+        list.swipeUp(velocity: .slow)
+        let hidden = NSPredicate(format: "hittable == false")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hidden, object: dock)], timeout: 5), .completed)
+        XCTAssertFalse(filters.isHittable)
+        XCTAssertTrue(masthead.isHittable)
+        captureInbox("Reading")
+
+        // Give the reverse swipe room to restore the controls before the list reaches the top.
+        list.swipeUp(velocity: .slow)
+        list.swipeDown(velocity: .slow)
+        XCTAssertTrue(dock.waitForExistence(timeout: 10))
+        XCTAssertFalse(firstConversation.isHittable, "the dock returned only after reaching the top")
+        XCTAssertTrue(filters.isHittable)
+        XCTAssertTrue(masthead.isHittable)
+        captureInbox("Controls restored")
+
+        filters.tap()
+        let paused = app.buttons["Paused"]
+        XCTAssertTrue(paused.isHittable)
+        list.swipeUp(velocity: .slow)
+        XCTAssertTrue(filters.isHittable)
+        XCTAssertTrue(paused.isHittable)
+        XCTAssertTrue(dock.isHittable)
+    }
+
+    private func captureInbox(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testBottomTabsSwitchScreens() {
         signIn()
         signedIn()
@@ -130,7 +175,11 @@ final class NeemaUITests: XCTestCase {
         // The full-screen thread on a phone: the header's actions and the messages.
         XCTAssertTrue(app.buttons["Call on WhatsApp"].waitForExistence(timeout: 15))
         XCTAssertTrue(text("Can you deliver to Nyeri by Friday?").waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Back to inbox"].exists)
+        let back = app.buttons["Back to inbox"]
+        XCTAssertTrue(back.exists)
+        back.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(nav("Inbox").isHittable)
     }
 
     /// A deep link that arrived signed out (`neema://?open=254712345678`, a notification tap) is kept and

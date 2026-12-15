@@ -115,29 +115,39 @@ struct ConversationListView: View {
         let health: String? = !inbox.loadError ? nil
             : (inbox.errorText?.hasPrefix("No connection") == true ? "Offline" : "Couldn’t refresh chats") + (rows.isEmpty ? "" : " · Showing saved chats")
 
+        let canFold = s.phone && openDesk == nil && !listUi.selectMode && !listUi.showFilters && !searchShown
+        let controls = bands(s, queues: queues, queue: queue, openDesk: openDesk, f: f, summary: summary,
+                             fallback: fallback, allTags: allTags, searchShown: searchShown, rows: rows)
+
         VStack(spacing: 0) {
             keyShortcuts.frame(width: 0, height: 0)
-            if s.phone {
-                if !folded { bands(s, queues: queues, queue: queue, openDesk: openDesk, f: f, summary: summary, fallback: fallback, allTags: allTags, searchShown: searchShown, rows: rows) }
-            } else {
-                SunriseMast(title: openDesk != nil ? "Payment review" : "Inbox", live: summary?.human, s: s) {
-                    bands(s, queues: queues, queue: queue, openDesk: openDesk, f: f, summary: summary, fallback: fallback, allTags: allTags, searchShown: searchShown, rows: rows)
-                }
+            if !s.phone {
+                SunriseMast(title: openDesk != nil ? "Payment review" : "Inbox", live: summary?.human, s: s) { controls }
+                Hairline(color: s.line)
+            } else if openDesk != nil {
+                controls
+                Hairline(color: s.line)
             }
-            if !s.phone || !folded { Hairline(color: s.line) }
             if let h = health, !rows.isEmpty { SunriseHealth(text: h) { vm.refresh() } }
             if let d = openDesk, let desk = desk {
                 desk.content(d == "paid").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                if let cap = caption { SunriseCaption(text: cap, s: s) }
-                list(s, rows: rows, me: me, listUi: listUi, f: f)
+                if !s.phone, let cap = caption { SunriseCaption(text: cap, s: s) }
+                list(s, rows: rows, me: me, listUi: listUi, f: f, canFold: canFold) {
+                    VStack(spacing: 0) {
+                        controls
+                        if let cap = caption { SunriseCaption(text: cap, s: s) }
+                        Hairline(color: s.line)
+                    }
+                    .background(s.paper)
+                }
                 if listUi.selectMode { bulkBar(listUi: listUi, heldIds: heldIds) }
             }
         }
         .background(s.paper)
-        .animation(.easeInOut(duration: 0.2), value: folded)
-        .onChange(of: queue) { _, _ in folded = false }
-        .onChange(of: folded) { _, v in app.inboxReading = v }
+        .onChange(of: [queue, f.channel, f.owner]) { _, _ in folded = false }
+        .onChange(of: canFold) { _, value in if !value { folded = false } }
+        .onChange(of: canFold && folded, initial: true) { _, value in app.inboxReading = value }
         .onChange(of: searchOpen) { _, v in if v { searchFocused = true } }
         .onChange(of: canSeePayments) { _, _ in if !queues.contains(where: { $0.key == queue }) { vm.chooseQueue("all") } }
         .onDisappear { app.inboxReading = false }
@@ -211,81 +221,88 @@ struct ConversationListView: View {
         .background(s.phone ? s.surfaceControls : Color.clear)
     }
 
-    private func list(_ s: SunriseColors, rows: [RowGroup], me: String?, listUi: ListUi, f: InboxQuery) -> some View {
+    private func list<Controls: View>(_ s: SunriseColors, rows: [RowGroup], me: String?, listUi: ListUi,
+                                      f: InboxQuery, canFold: Bool, @ViewBuilder controls: () -> Controls) -> some View {
         let inbox = model.inbox
-        let foldable = s.phone && !listUi.selectMode && !listUi.showFilters && !(searchOpen || !listUi.search.isEmpty)
         return ScrollView {
-            LazyVStack(spacing: 0) {
-                // Reports how far the list has scrolled, to fold the bands while reading down.
+            VStack(spacing: 0) {
+                // Keep the offset probe outside the lazy rows so it survives a long scroll.
                 GeometryReader { g in
                     Color.clear.preference(key: InboxScrollOffset.self, value: g.frame(in: .named("inboxList")).minY)
                 }
                 .frame(height: 0)
-                if s.phone { SunriseInboxTitle(channel: f.channel, s: s) }
-                if rows.isEmpty {
-                    VStack(spacing: 4) {
-                        if inbox.loading {
-                            // A filter's first page is on its way — "none found" would be a claim the server has not made yet.
-                            EmptyText(text: "Loading…")
-                        } else if inbox.loadError {
-                            HStack(spacing: 0) {
-                                EmptyText(text: "Couldn't load — ")
-                                Button { vm.refresh() } label: { Text("Retry").font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(Palette.moss600).padding(.horizontal, 4).padding(.vertical, 2) }
-                                    .accessibilityLabel("Retry loading conversations")
+                LazyVStack(spacing: 0, pinnedViews: s.phone && !(canFold && folded) ? [.sectionHeaders] : []) {
+                    Section {
+                        if s.phone { SunriseInboxTitle(channel: f.channel, s: s) }
+                        if rows.isEmpty {
+                            VStack(spacing: 4) {
+                                if inbox.loading {
+                                    // A filter's first page is on its way — "none found" would be a claim the server has not made yet.
+                                    EmptyText(text: "Loading…")
+                                } else if inbox.loadError {
+                                    HStack(spacing: 0) {
+                                        EmptyText(text: "Couldn't load — ")
+                                        Button { vm.refresh() } label: { Text("Retry").font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(Palette.moss600).padding(.horizontal, 4).padding(.vertical, 2) }
+                                            .accessibilityLabel("Retry loading conversations")
+                                    }
+                                    if let e = inbox.errorText {
+                                        Text(e).font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.sage400).multilineTextAlignment(.center).padding(.horizontal, 24)
+                                    }
+                                } else if !inbox.freshLoaded {
+                                    EmptyText(text: "Loading…")
+                                } else if !f.q.trimmingCharacters(in: .whitespaces).isEmpty {
+                                    // An empty list under a search says why, and how to undo it.
+                                    EmptyText(text: "No chats match “\(f.q.trimmingCharacters(in: .whitespaces))”")
+                                    Button { vm.setSearch(""); searchOpen = false } label: {
+                                        Text("Clear search").font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(Palette.moss700)
+                                            .padding(.horizontal, 12).padding(.vertical, 6)
+                                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0xEEF5E8)))
+                                    }
+                                    .buttonStyle(.plain).padding(.top, 8)
+                                } else {
+                                    EmptyText(text: "No conversations found")
+                                }
                             }
-                            if let e = inbox.errorText {
-                                Text(e).font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.sage400).multilineTextAlignment(.center).padding(.horizontal, 24)
-                            }
-                        } else if !inbox.freshLoaded {
-                            EmptyText(text: "Loading…")
-                        } else if !f.q.trimmingCharacters(in: .whitespaces).isEmpty {
-                            // An empty list under a search says why, and how to undo it.
-                            EmptyText(text: "No chats match “\(f.q.trimmingCharacters(in: .whitespaces))”")
-                            Button { vm.setSearch(""); searchOpen = false } label: {
-                                Text("Clear search").font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(Palette.moss700)
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
-                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0xEEF5E8)))
-                            }
-                            .buttonStyle(.plain).padding(.top, 8)
-                        } else {
-                            EmptyText(text: "No conversations found")
+                            .frame(maxWidth: .infinity).padding(.vertical, 64)
                         }
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 64)
-                }
-                ForEach(Array(rows.enumerated()), id: \.element.key) { i, g in
-                    // The ACTIVE conversation is whichever sibling is open.
-                    let act = !model.thread.activeId.isEmpty && g.siblings.contains { $0.id == model.thread.activeId } ? model.thread.activeId : ""
-                    let claimed = canSeePayments && (desk?.claims.isDisjoint(with: g.siblings.map { $0.id }) == false)
-                    SunriseRowView(
-                        g: g, activeId: act, me: me, selectMode: listUi.selectMode, picked: listUi.selected.contains(g.key), claimed: claimed,
-                        s: s, first: i == 0,
-                        onOpen: { id in vm.select(id) }, onToggle: { vm.toggleRow(g.key) }, onHold: { vm.enterSelect(g.key) }
-                    )
-                    .onAppear {
-                        if i >= rows.count - 6 && inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() }
-                    }
-                }
-                if !rows.isEmpty && (inbox.loadingMore || inbox.hasMore) {
-                    Group {
-                        if inbox.loadingMore {
-                            Text("Loading more…").font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.sage300)
-                        } else if inbox.moreError {
-                            Button { vm.loadMore(force: true) } label: { Text("Couldn’t load more · Retry").font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.moss600) }
-                        } else {
-                            Button { vm.loadMore() } label: { Text("Load more conversations").font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.moss600) }
+                        ForEach(Array(rows.enumerated()), id: \.element.key) { i, g in
+                            // The ACTIVE conversation is whichever sibling is open.
+                            let act = !model.thread.activeId.isEmpty && g.siblings.contains { $0.id == model.thread.activeId } ? model.thread.activeId : ""
+                            let claimed = canSeePayments && (desk?.claims.isDisjoint(with: g.siblings.map { $0.id }) == false)
+                            SunriseRowView(
+                                g: g, activeId: act, me: me, selectMode: listUi.selectMode, picked: listUi.selected.contains(g.key), claimed: claimed,
+                                s: s, first: i == 0,
+                                onOpen: { id in vm.select(id) }, onToggle: { vm.toggleRow(g.key) }, onHold: { vm.enterSelect(g.key) }
+                            )
+                            .onAppear {
+                                if i >= rows.count - 6 && inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() }
+                            }
                         }
+                        if !rows.isEmpty && (inbox.loadingMore || inbox.hasMore) {
+                            Group {
+                                if inbox.loadingMore {
+                                    Text("Loading more…").font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.sage300)
+                                } else if inbox.moreError {
+                                    Button { vm.loadMore(force: true) } label: { Text("Couldn’t load more · Retry").font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.moss600) }
+                                } else {
+                                    Button { vm.loadMore() } label: { Text("Load more conversations").font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.moss600) }
+                                }
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 16)
+                            // Also tops up a page that doesn't fill the pane (nothing to scroll).
+                            .onAppear { if inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() } }
+                        }
+                    } header: {
+                        if s.phone { controls() }
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 16)
-                    // Also tops up a page that doesn't fill the pane (nothing to scroll).
-                    .onAppear { if inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() } }
                 }
             }
         }
         .coordinateSpace(name: "inboxList")
+        .accessibilityIdentifier("inbox.scroll")
         .onPreferenceChange(InboxScrollOffset.self) { y in
             let top = max(0, -y)
-            guard foldable else { if folded { folded = false }; lastOffset = top; return }
+            guard canFold else { if folded { folded = false }; lastOffset = top; return }
             if top <= 0 { folded = false; lastOffset = 0; return }
             // Ignore tiny changes of direction.
             if abs(top - lastOffset) >= 8 { folded = top > lastOffset; lastOffset = top }
@@ -325,7 +342,7 @@ struct ConversationListView: View {
 /// How far the inbox list has scrolled (its top's position in the list's own space).
 private struct InboxScrollOffset: PreferenceKey {
     static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
 }
 
 private struct EmptyText: View {

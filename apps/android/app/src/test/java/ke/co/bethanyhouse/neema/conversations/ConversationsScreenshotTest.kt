@@ -9,8 +9,12 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -206,6 +210,22 @@ class ConversationsScreenshotTest {
     /** Lost media, an unsupported row, a comment run under its post card, our threaded public reply. */
     @Test fun bubbles_fallbacksAndComments() = bubbles("x1", "k3", false)
     @Test fun bubbles_fallbacksAndComments_dark() = bubbles("x1", "k3", true)
+
+    @Test fun bubbles_privateReply_smallPhoneLargeText() {
+        paparazzi.unsafeUpdateConfig(deviceConfig = DeviceConfig.NEXUS_5.copy(fontScale = 2f))
+        val reply = PrivateReply(
+            commentId = "k1", text = "Here is the product link.", status = "accepted",
+            translation = null, messengerConversationId = "c1", threadUrl = null,
+            pageInboxUrl = "https://business.facebook.com/latest/inbox",
+        )
+        paparazzi.snapshot {
+            AppFrame(dark = true) {
+                Box(Modifier.width(224.dp)) {
+                    PrivateCommentReplyCard(reply, onOpenThread = {})
+                }
+            }
+        }
+    }
 
     /** A note, reply quotes (text and photo). */
     @Test fun bubbles_noteAndQuotes() = bubbles("n1", "m7", false)

@@ -238,7 +238,10 @@ private fun NotesSection(vm: CustomerViewModel, ctx: PanelCtx) {
     val base by vm.notesBase.collectAsState()
     CrmSection("Notes") {
         if (editing) {
-            SmallInput(draft, { vm.noteDraft.value = it }, "Internal notes about this customer…", Modifier.fillMaxWidth(), singleLine = false, minLines = 4)
+            SmallInput(
+                draft, { vm.noteDraft.value = it }, "Internal notes about this customer…", Modifier.fillMaxWidth(),
+                singleLine = false, minLines = 4, fontSize = ChatType.note,
+            )
             // Something (a call summary) landed on the notes mid-edit; the server merges it in on save.
             if (base != null && base != notes) {
                 Text("New notes arrived while you were typing — they'll be kept when you save.",
@@ -257,8 +260,8 @@ private fun NotesSection(vm: CustomerViewModel, ctx: PanelCtx) {
                     .then(if (ctx.canEdit) Modifier.clickable { vm.startEditNotes() } else Modifier)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                if (notes.isNotEmpty()) Text(notes, fontSize = ChatType.text, color = c.text)
-                else Text(if (ctx.canEdit) "Tap to add notes…" else "No notes", fontSize = ChatType.text,
+                if (notes.isNotEmpty()) Text(notes, style = ChatType.noteStyle, color = c.text)
+                else Text(if (ctx.canEdit) "Tap to add notes…" else "No notes", style = ChatType.noteStyle,
                     color = c.muted.copy(alpha = 0.7f), fontStyle = FontStyle.Italic)
             }
         }
