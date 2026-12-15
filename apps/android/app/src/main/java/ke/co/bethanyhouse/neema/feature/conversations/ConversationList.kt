@@ -151,7 +151,8 @@ internal fun ConversationList(
             desk.content(openDesk == "paid", Modifier.fillMaxWidth().weight(1f))
             return@Column
         }
-        if (caption != null) SunriseCaption(caption, s)
+        // The Action caption folds away with the bands, as on the web.
+        if (caption != null && !(s.phone && folded)) SunriseCaption(caption, s)
 
         // ── The list — paged: the next page loads as it nears its end ──
         val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 } }
