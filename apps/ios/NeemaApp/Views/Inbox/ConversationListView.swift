@@ -55,11 +55,8 @@ struct FitRowLayout: Layout {
     }
 }
 
-/// The Sunrise staff inbox list (SunriseInbox.tsx + ConversationsView.tsx): visible
-/// queues (Chats · Repeat · Action · Pending · Paid), channel tabs, who handles the
-/// chat, a compact search, then one row per person. On a phone the bands scroll away
-/// while reading down and come back on the way up, and the dock steps aside with
-/// them; an iPad keeps them under the plant masthead (Android `ConversationList`).
+/// The Sunrise inbox list with one row per person. The phone keeps its channel
+/// tabs below the list; wider layouts keep the filters under the masthead.
 struct ConversationListView: View {
     @ObservedObject var model: InboxScreenModel
     let perms: InboxPerms
@@ -67,12 +64,21 @@ struct ConversationListView: View {
     @Environment(\.neema) private var c
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.paymentDesk) private var desk
+    @Environment(\.mobileInboxSearch) private var mobileInboxSearch
     @FocusState private var searchFocused: Bool
-    @State private var searchOpen = false
+    @State private var localSearchOpen = false
     @State private var folded = false
     @State private var lastOffset: CGFloat = 0
 
     private var vm: InboxViewModel { model.vm }
+    private var compact: Bool { mobileInboxSearch != nil }
+    private var searchOpen: Bool {
+        get { mobileInboxSearch?.wrappedValue ?? localSearchOpen }
+        nonmutating set {
+            if let mobileInboxSearch { mobileInboxSearch.wrappedValue = newValue }
+            else { localSearchOpen = newValue }
+        }
+    }
 
     /// Alt+Down / Alt+Up on Android, Cmd+] / Cmd+[ here: the next / previous row of the list opens (`stepThrough`).
     private func walk(_ forward: Bool) {
@@ -95,7 +101,7 @@ struct ConversationListView: View {
     private var canSeePayments: Bool { app.can("view_conversations") && app.can("view_orders") }
 
     var body: some View {
-        let s = SunriseTheme.of(dark: c.isDark, phone: sizeClass != .regular)
+        let s = SunriseTheme.of(dark: c.isDark, phone: compact || sizeClass != .regular)
         let inbox = model.inbox
         let listUi = model.list
         let rows = model.rows
@@ -106,9 +112,9 @@ struct ConversationListView: View {
         let fallback = summary == nil ? localBadges(inbox.cache.values, me: me) : nil
         let allTags = summary?.tags ?? fallback?.tags ?? []
         let heldIds = vm.selectedHeldIds()
-        let queues = Sunrise.visibleQueues(canSeePayments: canSeePayments, deskAvailable: desk != nil)
+        let queues = Sunrise.visibleQueues(canSeePayments: canSeePayments, deskAvailable: desk != nil, includeMine: compact)
         let openDesk: String? = (!listUi.desk.isEmpty && desk != nil && canSeePayments) ? listUi.desk : nil
-        let queue = openDesk ?? Sunrise.queueOf(f)
+        let queue = openDesk ?? (compact && f.owner == "yours" ? Sunrise.MINE.key : Sunrise.queueOf(f))
         let searchShown = searchOpen || !listUi.search.isEmpty
         let caption: String? = openDesk == nil && queue == "attention"
             ? (summary?.attention == nil ? "Waiting for inbox data…" : "Unread requests for help and due follow-ups") : nil
@@ -116,8 +122,11 @@ struct ConversationListView: View {
             : (inbox.errorText?.hasPrefix("No connection") == true ? "Offline" : "Couldn’t refresh chats") + (rows.isEmpty ? "" : " · Showing saved chats")
 
         let canFold = s.phone && openDesk == nil && !listUi.selectMode && !listUi.showFilters && !searchShown
+        let channels = SunriseChannels(active: f.channel, unread: { id in
+            (summary?.unreadChats ?? summary?.unreadMessages)?[id] ?? fallback?.channels[id] ?? 0
+        }, s: s) { vm.setChannel($0) }
         let controls = bands(s, queues: queues, queue: queue, openDesk: openDesk, f: f, summary: summary,
-                             fallback: fallback, allTags: allTags, searchShown: searchShown, rows: rows)
+                             channels: channels, allTags: allTags, searchShown: searchShown, rows: rows)
 
         VStack(spacing: 0) {
             keyShortcuts.frame(width: 0, height: 0)
@@ -143,30 +152,60 @@ struct ConversationListView: View {
                 }
                 if listUi.selectMode { bulkBar(listUi: listUi, heldIds: heldIds) }
             }
+            if compact {
+                VStack(spacing: 0) {
+                    Hairline(color: s.line)
+                    channels.padding(.horizontal, 16).padding(.top, 5)
+                }
+                .background((s.dark ? s.surfaceControls : s.paper).ignoresSafeArea(edges: .bottom))
+            }
         }
         .background(s.paper)
+        .onAppear {
+            // A filter restored from the wider inbox must have a visible way to clear it.
+            let handler = Sunrise.handlerOf(f)
+            if compact && ["ai", "team", "waiting"].contains(handler) { vm.setHandler(handler) }
+        }
         .onChange(of: [queue, f.channel, f.owner]) { _, _ in folded = false }
         .onChange(of: canFold) { _, value in if !value { folded = false } }
-        .onChange(of: canFold && folded, initial: true) { _, value in app.inboxReading = value }
         .onChange(of: searchOpen) { _, v in if v { searchFocused = true } }
-        .onChange(of: canSeePayments) { _, _ in if !queues.contains(where: { $0.key == queue }) { vm.chooseQueue("all") } }
-        .onDisappear { app.inboxReading = false }
+        .onChange(of: canSeePayments) { _, _ in
+            let requestedQueue = listUi.desk.isEmpty ? queue : listUi.desk
+            if !queues.contains(where: { $0.key == requestedQueue }) {
+                vm.chooseQueue("all", preservingChannel: compact)
+            }
+        }
     }
 
     @ViewBuilder
     private func bands(_ s: SunriseColors, queues: [SunriseQueue], queue: String, openDesk: String?, f: InboxQuery,
-                       summary: InboxSummary?, fallback: LocalBadges?, allTags: [String], searchShown: Bool, rows: [RowGroup]) -> some View {
+                       summary: InboxSummary?, channels: SunriseChannels, allTags: [String], searchShown: Bool, rows: [RowGroup]) -> some View {
         let listUi = model.list
+        let queueTabs = SunriseQueueTabs(queues: queues, active: queue, counts: { sunriseQueueCount($0, summary, desk) }, s: s) { q in
+            vm.chooseQueue(q, preservingChannel: compact)
+            searchOpen = false
+        }
         VStack(spacing: 0) {
-            SunriseQueueTabs(queues: queues, active: queue, counts: { sunriseQueueCount($0, summary, desk) }, s: s) { q in
-                vm.chooseQueue(q); searchOpen = false
+            HStack(spacing: 4) {
+                if compact {
+                    ViewThatFits(in: .horizontal) {
+                        queueTabs
+                        ScrollView(.horizontal) {
+                            queueTabs.fixedSize(horizontal: true, vertical: false)
+                        }
+                        .scrollIndicators(.hidden)
+                    }
+                    if openDesk == nil && !listUi.selectMode {
+                        moreMenu(s, filtersOpen: listUi.showFilters)
+                    }
+                } else {
+                    queueTabs
+                }
             }
             .padding(.horizontal, s.phone ? 16 : 0).padding(.top, s.phone ? 6 : 0).padding(.bottom, 4)
             if openDesk == nil {
                 VStack(spacing: 0) {
-                    SunriseChannels(active: f.channel, unread: { id in
-                        (summary?.unreadChats ?? summary?.unreadMessages)?[id] ?? fallback?.channels[id] ?? 0
-                    }, s: s) { vm.setChannel($0) }
+                    if !compact { channels }
                     if listUi.selectMode {
                         HStack(spacing: 0) {
                             Text("\(listUi.selected.count) selected").font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(c.text)
@@ -183,16 +222,19 @@ struct ConversationListView: View {
                         }
                         .frame(minHeight: 38).padding(.bottom, 4)
                     } else {
-                        SunriseToolbar(
-                            handler: Sunrise.handlerOf(f), searchOpen: searchShown, filtersOpen: listUi.showFilters, s: s,
-                            onHandler: { vm.setHandler($0) },
-                            onSearch: { if searchShown { searchFocused = true } else { searchOpen = true } },
-                            onSelect: { vm.enterSelect() }, onFilters: { vm.toggleFilters() }
-                        )
+                        if !compact {
+                            SunriseToolbar(
+                                handler: Sunrise.handlerOf(f), searchOpen: searchShown, filtersOpen: listUi.showFilters, s: s,
+                                onHandler: { vm.setHandler($0) },
+                                onSearch: { if searchShown { searchFocused = true } else { searchOpen = true } },
+                                onSelect: { vm.enterSelect() }, onFilters: { vm.toggleFilters() }
+                            )
+                        }
                         if searchShown {
                             SunriseSearchField(value: listUi.search, s: s, focused: $searchFocused, onChange: { vm.setSearch($0) }) {
                                 vm.setSearch(""); searchOpen = false; searchFocused = false
                             }
+                            .onAppear { if searchOpen { searchFocused = true } }
                         }
                     }
                     // ── Extra filters: tags, then human / paused ──
@@ -221,6 +263,24 @@ struct ConversationListView: View {
         .background(s.phone ? s.surfaceControls : Color.clear)
     }
 
+    private func moreMenu(_ s: SunriseColors, filtersOpen: Bool) -> some View {
+        Menu {
+            Button { vm.enterSelect() } label: { Label("Select chats", systemImage: "checklist") }
+            Button { vm.toggleFilters() } label: {
+                Label(filtersOpen ? "Hide filters" : "Filters", systemImage: "line.3.horizontal.decrease")
+            }
+        } label: {
+            WebIcon(glyph: WebIcons.more, size: 18).foregroundColor(s.ink)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(s.paper))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(s.outline))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More inbox options")
+    }
+
     private func list<Controls: View>(_ s: SunriseColors, rows: [RowGroup], me: String?, listUi: ListUi,
                                       f: InboxQuery, canFold: Bool, @ViewBuilder controls: () -> Controls) -> some View {
         let inbox = model.inbox
@@ -233,7 +293,7 @@ struct ConversationListView: View {
                 .frame(height: 0)
                 LazyVStack(spacing: 0, pinnedViews: s.phone && !(canFold && folded) ? [.sectionHeaders] : []) {
                     Section {
-                        if s.phone { SunriseInboxTitle(channel: f.channel, s: s) }
+                        if s.phone && !compact { SunriseInboxTitle(channel: f.channel, s: s) }
                         if rows.isEmpty {
                             VStack(spacing: 4) {
                                 if inbox.loading {

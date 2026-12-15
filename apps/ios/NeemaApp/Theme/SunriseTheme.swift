@@ -84,6 +84,7 @@ enum SunriseTheme {
     /// Queue tints: Chats teal, Repeat blue, Action red, Pending amber, Paid green.
     static func queueColor(_ key: String, _ s: SunriseColors) -> Color {
         switch key {
+        case "yours": return handlerColor(key, dark: s.dark)
         case "returning": return s.dark ? Color(hex: 0x91C5FF) : Color(hex: 0x175AB7)
         case "attention": return s.dark ? Color(hex: 0xFFAAA4) : Color(hex: 0xA33331)
         case "pending": return s.amber

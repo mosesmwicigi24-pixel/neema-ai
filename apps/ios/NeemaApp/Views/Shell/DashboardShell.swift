@@ -2,8 +2,8 @@ import SwiftUI
 import NeemaCore
 
 /// app/dashboard/page.tsx (Android `DashboardShell`). Windows under 600 pt (a
-/// phone) get the web's mobile header, a bottom bar with the four most-used
-/// views and the navy sidebar as a drawer from the start edge; under 1200 pt
+/// phone) get a mobile header and the navy sidebar as a drawer from the start
+/// edge. The inbox uses its bottom bar for channels. Under 1200 pt
 /// (an iPad upright, Split View) the sidebar docks as its 60 pt icon rail so
 /// the view keeps its width; wider windows dock the full 208 pt sidebar. The
 /// toggle still switches it, and the choice holds until the window crosses
@@ -87,13 +87,21 @@ struct CurrentView: View {
 struct MobileShell: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
+    @State private var inboxSearchOpen = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 // The inbox and the call log wear the Sunrise header (MobileNav.tsx `workspace`).
-                if !app.immersive && (app.view == .conversations || app.view == .calls) { SunriseHeader(calls: app.view == .calls) }
-                else if !app.immersive { MobileHeader() }
+                if !app.immersive {
+                    switch app.view {
+                    case .conversations:
+                        if let model = app.inboxScreen { MobileInboxHeader(model: model) }
+                        else { SunriseHeader(calls: false) }
+                    case .calls: SunriseHeader(calls: true)
+                    default: MobileHeader()
+                    }
+                }
                 ConnectivityBanner()
                 // A minimised call / "allowed calls" sits here, above the view: nothing of the view is covered.
                 CallBar()
@@ -105,10 +113,9 @@ struct MobileShell: View {
                     // The microphone prompt: always here, wherever the card is.
                     CallMicHost()
                 }
-                if !app.immersive && (app.view == .conversations || app.view == .calls) {
-                    // Reading the inbox downwards, the dock steps aside (#450).
-                    if !app.inboxReading { SunriseDock() }
-                } else if !app.immersive { MobileBottomNav() }
+                if !app.immersive && app.view != .conversations {
+                    if app.view == .calls { SunriseDock() } else { MobileBottomNav() }
+                }
             }
             // Clear of the bottom nav (or, in an immersive thread, of the composer).
             if let t = app.toast {
@@ -118,6 +125,7 @@ struct MobileShell: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .environment(\.mobileInboxSearch, $inboxSearchOpen)
         .animation(.easeInOut(duration: 0.2), value: app.toast?.id)
         // The navy sidebar as a drawer from the start edge: 272 pt, rounded end corners, over a scrim.
         .overlay {
