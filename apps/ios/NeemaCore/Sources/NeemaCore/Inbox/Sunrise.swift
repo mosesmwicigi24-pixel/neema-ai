@@ -19,6 +19,8 @@ public enum Sunrise {
         SunriseQueue(key: "paid", short: "Paid", label: "Paid", hint: "Payments confirmed in Hub"),
     ]
 
+    public static let MINE = SunriseQueue(key: "yours", short: "Me", label: "Me", hint: "Assigned to me")
+
     /// Who handles the chat — the segmented control. A second tap returns to "all".
     public static let HANDLERS: [(key: String, label: String, hint: String)] = [
         ("ai", "Neema", "Handled by Neema"),
@@ -28,14 +30,16 @@ public enum Sunrise {
     ]
 
     /// Repeat needs inbox AND order access; Pending and Paid also need the payment desk.
-    public static func visibleQueues(canSeePayments: Bool, deskAvailable: Bool) -> [SunriseQueue] {
-        QUEUES.filter { q in
+    public static func visibleQueues(canSeePayments: Bool, deskAvailable: Bool, includeMine: Bool = false) -> [SunriseQueue] {
+        var queues = QUEUES.filter { q in
             switch q.key {
             case "returning": return canSeePayments
             case "pending", "paid": return canSeePayments && deskAvailable
             default: return true
             }
         }
+        if includeMine { queues.insert(MINE, at: 1) }
+        return queues
     }
 
     /// The queue the server filters show: Repeat is `tab=returning`, Action is `queue=attention`.
@@ -55,6 +59,7 @@ public enum Sunrise {
         switch queue {
         case "returning": out.tab = "returning"; out.queue = "all"
         case "attention": out.tab = "all"; out.queue = "attention"
+        case "yours": out.owner = "yours"
         default: out.tab = "all"; out.queue = "all"
         }
         return out
@@ -82,6 +87,7 @@ public enum Sunrise {
         case "all": return s?.total
         case "returning": return s?.returning
         case "attention": return s?.attention
+        case "yours": return s?.yours
         default: return nil
         }
     }

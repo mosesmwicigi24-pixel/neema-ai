@@ -495,10 +495,9 @@ public final class InboxViewModel {
     public func setTag(_ tag: String?) { clearPicks(); setFilters { var f = $0; f.tag = tag; return f } }
     public func toggleFilters() { mutList { $0.showFilters.toggle() } }
 
-    /// A Sunrise queue: Chats, Repeat and Action filter the list; Pending and
-    /// Paid open the payment desk in its place. Another queue (or Chats again)
-    /// starts clean — no handler, tag, channel, search or selection.
-    public func chooseQueue(_ queue: String) {
+    /// Choose a work queue or open the payment desk. The phone's separate
+    /// channel bar keeps its selection when switching queues.
+    public func chooseQueue(_ queue: String, preservingChannel: Bool = false) {
         let f = inbox.value.filters
         let desk = queue == "pending" || queue == "paid"
         let target = desk ? "all" : queue
@@ -508,7 +507,11 @@ public final class InboxViewModel {
             mutList { $0.search = ""; $0.showFilters = false; $0.selectMode = false; $0.selected = [] }
         }
         mutList { $0.desk = desk ? queue : "" }
-        setFilters { fresh ? Sunrise.chooseQueue(InboxQuery(), target) : Sunrise.chooseQueue($0, target) }
+        setFilters { current in
+            var next = Sunrise.chooseQueue(fresh ? InboxQuery() : current, target)
+            if preservingChannel { next.channel = current.channel }
+            return next
+        }
     }
 
     /// The handler segmented control (Neema / Me / Team / Wait); a second tap clears it.

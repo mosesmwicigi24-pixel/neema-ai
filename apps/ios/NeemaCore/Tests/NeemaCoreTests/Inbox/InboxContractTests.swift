@@ -62,6 +62,27 @@ final class InboxContractTests: XCTestCase {
         XCTAssertEqual(fake.calls.last?.query, "limit=50")
     }
 
+    func testPhoneQueuesKeepTheChannelAndMeUsesTheAssignedOwner() async {
+        let (_, inbox) = await vm()
+        inbox.setChannel("messenger")
+        inbox.chooseQueue("attention", preservingChannel: true)
+        XCTAssertEqual(inbox.inbox.value.filters, InboxQuery(channel: "messenger", queue: "attention"))
+        await drain()
+
+        inbox.chooseQueue("yours", preservingChannel: true)
+        XCTAssertEqual(inbox.inbox.value.filters, InboxQuery(channel: "messenger", owner: "yours"))
+        await drain()
+        let queries = calls("GET", "/admin/conversations").compactMap(\.query)
+        XCTAssertTrue(queries.contains { $0.contains("owner=yours") && $0.contains("channel=messenger") }, "\(queries)")
+
+        inbox.chooseQueue("pending", preservingChannel: true)
+        XCTAssertEqual(inbox.list.value.desk, "pending")
+        XCTAssertEqual(inbox.inbox.value.filters, InboxQuery(channel: "messenger"))
+        inbox.chooseQueue("all", preservingChannel: true)
+        XCTAssertTrue(inbox.list.value.desk.isEmpty)
+        XCTAssertEqual(inbox.inbox.value.filters, InboxQuery(channel: "messenger"))
+    }
+
     func testPageLegacyBareArrayIsOneFinalPage() async throws {
         fake.on("GET", "/admin/conversations", body: "[\(Contract.peterWa),\(Contract.maryMsgr)]")
         let res = try await api().page(InboxQuery(), limit: 50)

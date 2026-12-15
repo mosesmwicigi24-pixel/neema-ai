@@ -34,6 +34,7 @@ let SUNRISE_CHANNELS: [(id: String, label: String, short: String)] = [
 
 private func queueSymbol(_ key: String) -> String {
     switch key {
+    case "yours": return "person.crop.circle"
     case "returning": return "person.crop.circle.badge.checkmark"
     case "attention": return "hand.raised"
     case "pending": return "wallet.pass"
@@ -104,7 +105,7 @@ struct SunriseMast<Content: View>: View {
     }
 }
 
-/// The five queues: icon and count over a short label, each in its own colour.
+/// Work queues: icon and count over a short label, each in its own colour.
 struct SunriseQueueTabs: View {
     let queues: [SunriseQueue]
     let active: String
