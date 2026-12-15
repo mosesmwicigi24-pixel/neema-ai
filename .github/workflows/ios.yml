@@ -1,99 +1,80 @@
 name: iOS
-run-name: iPhone 17 inbox simulator
+run-name: Export the iPhone 17 simulator screenshots
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  actions: read
+  contents: write
 jobs:
-  simulator:
-    name: iPhone 17 (Xcode)
-    runs-on: macos-26-intel
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: apps/ios
+  export:
+    if: github.ref == 'refs/heads/codex/iphone-17-inbox-simulator'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Generate the Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate
-      - name: Select the iPhone 17 simulator
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          xcrun simctl list devices available --json > "$RUNNER_TEMP/ios-devices.json"
-          python3 - "$RUNNER_TEMP/ios-devices.json" >> "$GITHUB_ENV" <<'PY'
-          import json, sys
-          from pathlib import Path
-          devices = json.loads(Path(sys.argv[1]).read_text())["devices"]
-          runtimes = [key for key in devices if ".iOS-" in key]
-          for runtime in sorted(runtimes, key=lambda key: tuple(map(int, key.split(".iOS-")[-1].split("-"))), reverse=True):
-              for device in devices[runtime]:
-                  if device["name"] == "iPhone 17" and device["isAvailable"]:
-                      print(f"NEEMA_SIMULATOR_ID={device['udid']}")
-                      print(f"NEEMA_SIMULATOR_RUNTIME={runtime}")
-                      raise SystemExit(0)
-          raise SystemExit("An available iPhone 17 simulator is required")
-          PY
-      - name: Boot the iPhone 17
-        run: xcrun simctl bootstatus "$NEEMA_SIMULATOR_ID" -b
-      - name: Build Neema for the iPhone 17
-        run: |
-          set -euo pipefail
-          mkdir -p simulator-output
-          echo "Testing on iPhone 17 ($NEEMA_SIMULATOR_RUNTIME, $NEEMA_SIMULATOR_ID)" | tee "$GITHUB_STEP_SUMMARY"
-          xcodebuild -project Neema.xcodeproj -scheme Neema \
-            -destination "platform=iOS Simulator,id=$NEEMA_SIMULATOR_ID" \
-            -derivedDataPath "$RUNNER_TEMP/neema-build" \
-            -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
-            build-for-testing 2>&1 | tee simulator-output/build.log
-      - name: Capture the revised inbox
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          app="$RUNNER_TEMP/neema-build/Build/Products/Debug-iphonesimulator/Neema.app"
-          bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
-          xcrun simctl install "$NEEMA_SIMULATOR_ID" "$app"
-          trap 'xcrun simctl terminate "$NEEMA_SIMULATOR_ID" "$bundle" >/dev/null 2>&1 || true' EXIT
-          xcrun simctl launch "$NEEMA_SIMULATOR_ID" "$bundle" -neema-canned -neema-scroll-fixture
-          sleep 12
-          xcrun simctl io "$NEEMA_SIMULATOR_ID" screenshot simulator-output/inbox.png
-      - name: Exercise the inbox on iPhone 17
-        run: |
-          set -euo pipefail
-          xcodebuild -project Neema.xcodeproj -scheme Neema \
-            -destination "platform=iOS Simulator,id=$NEEMA_SIMULATOR_ID" \
-            -derivedDataPath "$RUNNER_TEMP/neema-build" \
-            -resultBundlePath "$RUNNER_TEMP/Neema-iPhone17.xcresult" \
-            -parallel-testing-enabled NO -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
-            -only-testing:NeemaAppUITests/NeemaUITests/testInboxLayoutKeepsChannelsAvailable \
-            test-without-building 2>&1 | tee simulator-output/xcodebuild.log
-      - name: Surface Xcode failures
-        if: failure()
-        run: |
-          python3 - <<'PYCODE'
-          from pathlib import Path
-          import re
-          for path in Path("simulator-output").glob("*.log"):
-              lines = path.read_text(errors="replace").splitlines()
-              matches = [line.strip() for line in lines if len(line) < 850 and re.search(r'error:|XCTAssert|XCTDaemonError|^Testing failed|encountered an error|Test Case.*failed', line)]
-              if matches:
-                  message = "\n".join(matches[-12:]).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-                  print(f"::warning title={path.name}::{message}")
-          PYCODE
-      - name: Export iPhone 17 screenshots
-        if: always()
-        run: |
-          if [ -d "$RUNNER_TEMP/Neema-iPhone17.xcresult" ]; then
-            xcrun xcresulttool export attachments \
-              --path "$RUNNER_TEMP/Neema-iPhone17.xcresult" \
-              --output-path simulator-output/screenshots
-          fi
-      - name: Upload simulator output
-        if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 49638951496
           name: neema-iphone-17-simulator
-          path: apps/ios/simulator-output
-          if-no-files-found: warn
+          path: ${{ runner.temp }}/neema-iphone-17-simulator
+      - name: Copy the simulator attachments
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/neema-iphone-17-simulator" <<'PY'
+          import json
+          import shutil
+          import sys
+          from pathlib import Path
+
+          names = {
+              "Inbox layout": "header-inbox.png",
+              "Inbox search": "header-search.png",
+              "Inbox while scrolling": "header-scrolling.png",
+          }
+          source = Path(sys.argv[1])
+          manifest = next(source.rglob("manifest.json"), None)
+          output = Path("apps/ios/simulator-screenshots")
+          output.mkdir(parents=True, exist_ok=True)
+
+          def records(value):
+              if isinstance(value, dict):
+                  yield value
+                  for item in value.values():
+                      yield from records(item)
+              elif isinstance(value, list):
+                  for item in value:
+                      yield from records(item)
+
+          exported = []
+          found = set()
+          for record in records(json.loads(manifest.read_text()) if manifest else []):
+              caption = str(record.get("suggestedHumanReadableName", ""))
+              filename = record.get("exportedFileName")
+              if not filename:
+                  continue
+              exported.append(caption)
+              for title, destination in names.items():
+                  if caption.startswith(title):
+                      image = manifest.parent / Path(filename).name
+                      with image.open("rb") as file:
+                          if file.read(8) != b"\x89PNG\r\n\x1a\n":
+                              raise SystemExit(f"{title} is not a PNG attachment")
+                      shutil.copyfile(image, output / destination)
+                      found.add(title)
+          if "Inbox layout" not in found:
+              direct = source / "inbox.png"
+              if not direct.is_file():
+                  raise SystemExit(f"No iPhone 17 inbox image. Found: {exported}")
+              with direct.open("rb") as file:
+                  if file.read(8) != b"\x89PNG\r\n\x1a\n":
+                      raise SystemExit("The direct simulator capture is not a PNG")
+              shutil.copyfile(direct, output / names["Inbox layout"])
+          PY
+      - name: Save screenshots on the simulator branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- apps/ios/simulator-screenshots/header-*.png
+          git commit -m "Add the revised inbox screenshots from iPhone 17"
+          git push origin HEAD:refs/heads/codex/iphone-17-inbox-simulator
