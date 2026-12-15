@@ -13,6 +13,7 @@ final class NeemaUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-neema-canned"]
         if name.contains("DeepLink") { app.launchArguments += ["-neema-open", "254712345678"] }
+        if name.contains("testInboxControlsAndDockFollowScrollDirection") { app.launchArguments += ["-neema-scroll-fixture"] }
         app.launch()
     }
 
@@ -79,6 +80,49 @@ final class NeemaUITests: XCTestCase {
 
     // MARK: Navigation
 
+    func testInboxControlsAndDockFollowScrollDirection() {
+        signIn()
+        signedIn()
+        XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 15))
+        let list = app.scrollViews["inbox.scroll"]
+        let masthead = app.buttons["Open navigation menu"]
+        let filters = app.buttons["More filters"]
+        let dock = nav("Inbox")
+        XCTAssertTrue(list.exists)
+        XCTAssertTrue(masthead.isHittable)
+        XCTAssertTrue(filters.isHittable)
+
+        list.swipeUp(velocity: .slow)
+        let hidden = NSPredicate(format: "hittable == false")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hidden, object: dock)], timeout: 5), .completed)
+        XCTAssertFalse(filters.isHittable)
+        XCTAssertTrue(masthead.isHittable)
+        captureInbox("Reading")
+
+        let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.50))
+        let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.63))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(dock.waitForExistence(timeout: 5))
+        XCTAssertTrue(filters.isHittable)
+        XCTAssertTrue(masthead.isHittable)
+        captureInbox("Controls restored")
+
+        filters.tap()
+        let paused = app.buttons["Paused"]
+        XCTAssertTrue(paused.isHittable)
+        list.swipeUp(velocity: .slow)
+        XCTAssertTrue(filters.isHittable)
+        XCTAssertTrue(paused.isHittable)
+        XCTAssertTrue(dock.isHittable)
+    }
+
+    private func captureInbox(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testBottomTabsSwitchScreens() {
         signIn()
         signedIn()
@@ -130,7 +174,11 @@ final class NeemaUITests: XCTestCase {
         // The full-screen thread on a phone: the header's actions and the messages.
         XCTAssertTrue(app.buttons["Call on WhatsApp"].waitForExistence(timeout: 15))
         XCTAssertTrue(text("Can you deliver to Nyeri by Friday?").waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Back to inbox"].exists)
+        let back = app.buttons["Back to inbox"]
+        XCTAssertTrue(back.exists)
+        back.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(nav("Inbox").isHittable)
     }
 
     /// A deep link that arrived signed out (`neema://?open=254712345678`, a notification tap) is kept and

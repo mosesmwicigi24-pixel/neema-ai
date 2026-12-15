@@ -100,7 +100,28 @@ final class CannedTransport: HTTPTransport, @unchecked Sendable {
             lock.sync { unmatched.append("\(request.method) \(path)\(query.isEmpty ? "" : "?\(query)")") }
             return HTTPResponse(status: 404, headers: ["x-gallery": "no fixture"], body: Data(#"{"detail":"Not Found"}"#.utf8))
         }
-        return HTTPResponse(status: hit.status, headers: ["content-type": "application/json"], body: Data(hit.body.utf8))
+        let body = path == "/admin/conversations" && ProcessInfo.processInfo.arguments.contains("-neema-scroll-fixture")
+            ? longInbox(hit.body) : Data(hit.body.utf8)
+        return HTTPResponse(status: hit.status, headers: ["content-type": "application/json"], body: body)
+    }
+
+    /// Give the gesture test enough rows to leave the header behind and reverse direction away from the top.
+    private func longInbox(_ body: String) -> Data {
+        let original = Data(body.utf8)
+        guard var page = (try? JSONSerialization.jsonObject(with: original)) as? [String: Any],
+              var rows = page["items"] as? [[String: Any]], let sample = rows.last else { return original }
+        for index in 1...24 {
+            var row = sample
+            row["id"] = "scroll-fixture-\(index)"
+            row["name"] = "Scroll test customer \(index)"
+            row["channel"] = "whatsapp"
+            row["person_id"] = NSNull()
+            row["wa_id"] = "254700001" + String(format: "%03d", index)
+            row["external_id"] = NSNull()
+            rows.append(row)
+        }
+        page["items"] = rows
+        return (try? JSONSerialization.data(withJSONObject: page)) ?? original
     }
 
     /// FastAPI's auth router for the fixtures' agent: `/agent-auth/login` takes
