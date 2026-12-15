@@ -24,9 +24,9 @@ jobs:
           from pathlib import Path
 
           lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
-          errors = [line.strip() for line in lines if re.search(r'error|fail|timeout|crash|invalid|unable|could not|timed out', line, re.I) and len(line) < 850]
-          excerpt = list(dict.fromkeys(errors[-25:] + [line.strip() for line in lines[-25:] if len(line) < 850]))
-          for line in excerpt:
-              safe = line[:850].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-              print("::warning title=Xcode diagnostic::" + safe)
+          tail = [line.strip() for line in lines[-100:] if line.strip() and len(line) < 1000]
+          errors = [line.strip() for line in lines if re.search(r'error:|signal|fatal|timed out|runner exited|failed|aborted', line, re.I) and len(line) < 1000 and not line.startswith(('SwiftCompile', 'SwiftDriver'))]
+          for title, excerpt in [('Xcode errors', errors[-20:]), ('Xcode output tail', tail[-24:])]:
+              safe = "\n".join(excerpt).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::warning title={title}::{safe}")
           PY
