@@ -114,10 +114,10 @@ final class NeemaUITests: XCTestCase {
 
         search.tap()
         XCTAssertTrue(app.textFields["Search chats"].waitForExistence(timeout: 5))
-        XCTAssertTrue(masthead.isHittable)
-        XCTAssertTrue(bell.isHittable)
         let keyboardTip = app.buttons["Continue"]
         if keyboardTip.waitForExistence(timeout: 2) { keyboardTip.tap() }
+        XCTAssertTrue(masthead.isHittable)
+        XCTAssertTrue(bell.isHittable)
         captureInbox("Inbox search")
         app.buttons["Close search"].tap()
 

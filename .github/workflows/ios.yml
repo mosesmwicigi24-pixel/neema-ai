@@ -1,32 +1,103 @@
 name: iOS
-run-name: Read the iPhone 17 test failure
+run-name: iPhone 17 inbox simulator
 on:
   workflow_dispatch:
 permissions:
-  actions: read
   contents: read
 jobs:
-  diagnostics:
-    if: github.ref == 'refs/heads/codex/iphone-17-inbox-simulator'
-    runs-on: ubuntu-latest
-    timeout-minutes: 4
+  simulator:
+    name: iPhone 17 (Xcode)
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/ios
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 49629420186
-          name: neema-iphone-17-simulator
-          path: ${{ runner.temp }}/neema-iphone-17-simulator
-      - name: Report compiler and test errors
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
         run: |
-          python3 - "$RUNNER_TEMP/neema-iphone-17-simulator/xcodebuild.log" <<'PY'
-          import re, sys
+          brew install xcodegen
+          xcodegen generate
+      - name: Select the iPhone 17 simulator
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+            printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/ios-devices.json"
+          python3 - "$RUNNER_TEMP/ios-devices.json" >> "$GITHUB_ENV" <<'PY'
+          import json, sys
           from pathlib import Path
-
-          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
-          tail = [line.strip() for line in lines[-100:] if line.strip() and len(line) < 1000]
-          errors = [line.strip() for line in lines if re.search(r'error:|signal|fatal|timed out|runner exited|failed|aborted', line, re.I) and len(line) < 1000 and not line.startswith(('SwiftCompile', 'SwiftDriver'))]
-          for title, excerpt in [('Xcode errors', errors[-20:]), ('Xcode output tail', tail[-24:])]:
-              safe = "\n".join(excerpt).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-              print(f"::warning title={title}::{safe}")
+          devices = json.loads(Path(sys.argv[1]).read_text())["devices"]
+          runtimes = [key for key in devices if ".iOS-" in key]
+          for runtime in sorted(runtimes, key=lambda key: tuple(map(int, key.split(".iOS-")[-1].split("-"))), reverse=True):
+              for device in devices[runtime]:
+                  if device["name"] == "iPhone 17" and device["isAvailable"]:
+                      print(f"NEEMA_SIMULATOR_ID={device['udid']}")
+                      print(f"NEEMA_SIMULATOR_RUNTIME={runtime}")
+                      raise SystemExit(0)
+          raise SystemExit("An available iPhone 17 simulator is required")
           PY
+      - name: Boot the iPhone 17
+        run: xcrun simctl bootstatus "$NEEMA_SIMULATOR_ID" -b
+      - name: Build Neema for the iPhone 17
+        run: |
+          set -euo pipefail
+          mkdir -p simulator-output
+          echo "Testing on iPhone 17 ($NEEMA_SIMULATOR_RUNTIME, $NEEMA_SIMULATOR_ID)" | tee "$GITHUB_STEP_SUMMARY"
+          xcodebuild -project Neema.xcodeproj -scheme Neema \
+            -destination "platform=iOS Simulator,id=$NEEMA_SIMULATOR_ID" \
+            -derivedDataPath "$RUNNER_TEMP/neema-build" \
+            -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
+            build-for-testing 2>&1 | tee simulator-output/build.log
+      - name: Capture the revised inbox
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/neema-build/Build/Products/Debug-iphonesimulator/Neema.app"
+          bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl install "$NEEMA_SIMULATOR_ID" "$app"
+          xcrun simctl status_bar "$NEEMA_SIMULATOR_ID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+          xcrun simctl launch "$NEEMA_SIMULATOR_ID" "$bundle" -neema-canned -neema-scroll-fixture
+          sleep 12
+          xcrun simctl io "$NEEMA_SIMULATOR_ID" screenshot simulator-output/inbox.png
+          xcrun simctl terminate "$NEEMA_SIMULATOR_ID" "$bundle"
+      - name: Exercise the inbox on iPhone 17
+        run: |
+          set -euo pipefail
+          xcodebuild -project Neema.xcodeproj -scheme Neema \
+            -destination "platform=iOS Simulator,id=$NEEMA_SIMULATOR_ID" \
+            -derivedDataPath "$RUNNER_TEMP/neema-build" \
+            -resultBundlePath "$RUNNER_TEMP/Neema-iPhone17.xcresult" \
+            -parallel-testing-enabled NO -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO \
+            -only-testing:NeemaAppUITests/NeemaUITests/testInboxLayoutKeepsChannelsAvailable \
+            test-without-building 2>&1 | tee simulator-output/xcodebuild.log
+      - name: Surface Xcode failures
+        if: failure()
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+          for path in Path("simulator-output").glob("*.log"):
+              lines = path.read_text(errors="replace").splitlines()
+              matches = [line.strip() for line in lines if len(line) < 850 and re.search(r'error:|XCTAssert|XCTDaemonError|^Testing failed|encountered an error|Test Case.*failed', line)]
+              if matches:
+                  message = "\n".join(matches[-12:]).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::warning title={path.name}::{message}")
+          PYCODE
+      - name: Export iPhone 17 screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/Neema-iPhone17.xcresult" ]; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/Neema-iPhone17.xcresult" \
+              --output-path simulator-output/screenshots
+          fi
+      - name: Upload simulator output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neema-iphone-17-simulator
+          path: apps/ios/simulator-output
+          if-no-files-found: warn
