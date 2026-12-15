@@ -112,6 +112,9 @@ def test_real_read_path_caches_only_reduced_evidence(monkeypatch):
 
 @pytest.mark.parametrize("text", [
     "Paid", "I paid for BH-42", "I’ve paid KES 22,000 by M-Pesa. Can you check?",
+    "I’ve paid, can you check?", "We paid via M-Pesa, could you please confirm?",
+    "I have paid KES 22,000, did you receive it?", "Paid, can you verify?",
+    "Nimelipa, can you confirm?", "I sent the deposit; have you received it?",
     "We have already paid", "Hi, I sent the deposit", "Nimeshalipa", "Tumetuma pesa",
     "J’ai déjà payé", "Ya pagué", "Payment made.", "Paid via M-Pesa",
 ])
@@ -121,6 +124,9 @@ def test_explicit_payment_statement(text):
 
 @pytest.mark.parametrize("text", [
     "", None, "Have I paid?", "Paid?", "What if I paid today?", "I will pay", "I haven't paid yet",
+    "I paid, or did I?", "If I paid, can you check?", "I haven’t paid, can you check?",
+    "I paid, but it failed, could you check?", "I paid for my last order",
+    "I paid for the previous order, can you confirm?", "Have I paid, can you check?",
     "He has paid", "I sent the design", "My receipt", "Here is my payment screenshot",
     "Paid orders", "I paid nothing", "I said I paid but it failed", "Can I pay by Mpesa?",
     "I paid? No", "Please confirm if I paid", "If I paid, would you send it?", "Sijalipa",
