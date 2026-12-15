@@ -2,19 +2,40 @@ import SwiftUI
 import UIKit
 import NeemaCore
 
+private struct MobileInboxSearchKey: EnvironmentKey {
+    static let defaultValue: Binding<Bool>? = nil
+}
+
+extension EnvironmentValues {
+    var mobileInboxSearch: Binding<Bool>? {
+        get { self[MobileInboxSearchKey.self] }
+        set { self[MobileInboxSearchKey.self] = newValue }
+    }
+}
+
+struct MobileInboxHeader: View {
+    @ObservedObject var model: InboxScreenModel
+
+    var body: some View {
+        SunriseHeader(calls: false, showsSearch: model.list.desk.isEmpty && !model.list.selectMode)
+    }
+}
+
 /// MobileNav.tsx's Sunrise header for the inbox (and its plain twin for Calls):
-/// ☰, the Neema mark and name, the live count, the botanical accent, then the
-/// bell and the theme switch as rounded tiles — the light and dark Figma layouts
+/// ☰, the Neema mark and name, the live count, the botanical accent, then
+/// Search, the bell and the theme switch as rounded tiles — the light and dark Figma layouts
 /// (#460). Android `SunriseHeader`.
 struct SunriseHeader: View {
     let calls: Bool
+    var showsSearch = false
     @EnvironmentObject private var app: AppModel
+    @Environment(\.mobileInboxSearch) private var searchOpen
 
     var body: some View {
         let s = SunriseTheme.of(dark: app.dark, phone: true)
         let narrow = UIScreen.main.bounds.width <= 360
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: showsSearch ? 3 : 8) {
                 tile(WebIcons.menu, "Open navigation menu", s, size: 34, bordered: true) { app.drawerOpen = true }
                 Image("InboxBrand").resizable().scaledToFit().frame(width: 32, height: 32)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
@@ -33,6 +54,11 @@ struct SunriseHeader: View {
                         .layoutPriority(-1)
                         .accessibilityHidden(true)
                 }
+                if showsSearch {
+                    tile(WebIcons.search, "Search chats", s, size: 33, bordered: s.dark) {
+                        searchOpen?.wrappedValue = true
+                    }
+                }
                 ZStack(alignment: .topTrailing) {
                     tile(WebIcons.bell, app.unreadBell > 0 ? "Notifications, \(app.unreadBell) unread" : "Notifications", s, size: 33, bordered: s.dark) { app.bellOpen = true }
                     if app.unreadBell > 0 {
@@ -45,7 +71,7 @@ struct SunriseHeader: View {
                 }
                 tile(app.dark ? WebIcons.sun : WebIcons.moon, app.dark ? "Switch to light mode" : "Switch to dark mode", s, size: 33, bordered: s.dark) { app.setDark(!app.dark) }
             }
-            .padding(.horizontal, calls ? 20 : (narrow ? 10 : 16))
+            .padding(.horizontal, calls ? 20 : (narrow || showsSearch ? 10 : 16))
             .frame(height: calls ? 54 : 64)
             if calls { Hairline(color: s.line) }
         }

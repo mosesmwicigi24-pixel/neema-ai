@@ -13,7 +13,7 @@ final class NeemaUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-neema-canned"]
         if name.contains("DeepLink") { app.launchArguments += ["-neema-open", "254712345678"] }
-        if name.contains("testInboxControlsAndDockFollowScrollDirection") { app.launchArguments += ["-neema-scroll-fixture"] }
+        if name.contains("testInboxLayoutKeepsChannelsAvailable") { app.launchArguments += ["-neema-scroll-fixture"] }
         app.launch()
     }
 
@@ -24,7 +24,7 @@ final class NeemaUITests: XCTestCase {
 
     // MARK: Helpers
 
-    /// A bottom tab or sidebar row by its label: "Inbox" also matches "Inbox, 2 new".
+    /// A labeled control that can carry a count: "Inbox" also matches "Inbox, 2 new".
     private func nav(_ label: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ",")).firstMatch
     }
@@ -54,7 +54,7 @@ final class NeemaUITests: XCTestCase {
     }
 
     private func signedIn(file: StaticString = #filePath, line: UInt = #line) {
-        let shown = nav("Inbox").waitForExistence(timeout: 20)
+        let shown = app.buttons["Open navigation menu"].waitForExistence(timeout: 20)
         // What was on screen instead, in the build log (the hierarchy as VoiceOver sees it).
         if !shown { print("neema-ui: no shell after sign-in; hierarchy:\n\(app.debugDescription)") }
         XCTAssertTrue(shown, "the shell did not appear after sign-in", file: file, line: line)
@@ -65,7 +65,7 @@ final class NeemaUITests: XCTestCase {
     func testSignInOpensTheInbox() {
         signIn()
         signedIn()
-        XCTAssertTrue(nav("Inbox").isSelected)
+        XCTAssertTrue(nav("All channels").isSelected)
         // The first thread of the fixtures is on the list.
         XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 15))
         XCTAssertFalse(app.textFields["login.email"].exists)
@@ -80,41 +80,59 @@ final class NeemaUITests: XCTestCase {
 
     // MARK: Navigation
 
-    func testInboxControlsAndDockFollowScrollDirection() {
+    func testInboxLayoutKeepsChannelsAvailable() {
         signedIn()
-        let firstConversation = text("Fr. Peter Kamau")
-        XCTAssertTrue(firstConversation.waitForExistence(timeout: 15))
+        XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 15))
         let list = app.scrollViews["inbox.scroll"]
         let masthead = app.buttons["Open navigation menu"]
-        let filters = app.buttons["More filters"]
-        let dock = nav("Inbox")
+        let search = app.buttons["Search chats"]
+        let bell = nav("Notifications")
+        let more = app.buttons["More inbox options"]
+        let whatsapp = nav("WhatsApp Business (WA)")
+        let allChannels = nav("All channels")
+        let me = nav("Me")
+        let chats = nav("Chats")
         XCTAssertTrue(list.exists)
         XCTAssertTrue(masthead.isHittable)
-        XCTAssertTrue(filters.isHittable)
+        XCTAssertTrue(more.isHittable)
+        XCTAssertTrue(text("live — human-held conversations").exists)
+        XCTAssertTrue(search.isHittable)
+        XCTAssertTrue(bell.isHittable)
+        XCTAssertEqual(search.frame.midY, bell.frame.midY, accuracy: 3)
+        XCTAssertGreaterThan(more.frame.midY, search.frame.midY)
+        XCTAssertTrue(allChannels.isSelected)
+        XCTAssertFalse(nav("Inbox").exists)
+        captureInbox("Inbox layout")
 
-        list.swipeUp(velocity: .slow)
-        let hidden = NSPredicate(format: "hittable == false")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hidden, object: dock)], timeout: 5), .completed)
-        XCTAssertFalse(filters.isHittable)
+        whatsapp.tap()
+        XCTAssertTrue(whatsapp.isSelected)
+        me.tap()
+        XCTAssertTrue(me.isSelected)
+        XCTAssertTrue(whatsapp.isSelected)
+        chats.tap()
+        allChannels.tap()
+
+        search.tap()
+        XCTAssertTrue(app.textFields["Search chats"].waitForExistence(timeout: 5))
+        let keyboardTip = app.buttons["Continue"]
+        if keyboardTip.waitForExistence(timeout: 2) { keyboardTip.tap() }
         XCTAssertTrue(masthead.isHittable)
-        captureInbox("Reading")
+        XCTAssertTrue(bell.isHittable)
+        captureInbox("Inbox search")
+        app.buttons["Close search"].tap()
 
-        // Give the reverse swipe room to restore the controls before the list reaches the top.
+        more.tap()
+        app.buttons["Select chats"].tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+
+        XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 15))
         list.swipeUp(velocity: .slow)
-        list.swipeDown(velocity: .slow)
-        XCTAssertTrue(dock.waitForExistence(timeout: 10))
-        XCTAssertFalse(firstConversation.isHittable, "the dock returned only after reaching the top")
-        XCTAssertTrue(filters.isHittable)
+        XCTAssertTrue(allChannels.isHittable)
+        XCTAssertTrue(search.isHittable)
         XCTAssertTrue(masthead.isHittable)
-        captureInbox("Controls restored")
-
-        filters.tap()
-        let paused = app.buttons["Paused"]
-        XCTAssertTrue(paused.isHittable)
-        list.swipeUp(velocity: .slow)
-        XCTAssertTrue(filters.isHittable)
-        XCTAssertTrue(paused.isHittable)
-        XCTAssertTrue(dock.isHittable)
+        captureInbox("Inbox while scrolling")
     }
 
     private func captureInbox(_ name: String) {
@@ -124,43 +142,37 @@ final class NeemaUITests: XCTestCase {
         add(attachment)
     }
 
-    func testBottomTabsSwitchScreens() {
+    func testDrawerOpensCallsAndReturnsToInbox() {
         signIn()
         signedIn()
-        for label in ["Calls", "Orders", "Inbox"] {
-            let tab = nav(label)
-            XCTAssertTrue(tab.waitForExistence(timeout: 10), label)
-            tab.tap()
-            XCTAssertTrue(tab.waitForExistence(timeout: 5))
-            XCTAssertTrue(tab.isSelected, "\(label) did not become the current tab")
-        }
+        app.buttons["Open navigation menu"].tap()
+        let calls = nav("Calls")
+        XCTAssertTrue(calls.waitForExistence(timeout: 10))
+        calls.tap()
+        XCTAssertTrue(nav("Inbox").waitForExistence(timeout: 10))
+        nav("Inbox").tap()
+        XCTAssertTrue(nav("All channels").waitForExistence(timeout: 10))
     }
 
-    func testMoreOpensTheDrawerToSettings() {
+    func testDrawerOpensSettings() {
         signIn()
         signedIn()
+        app.buttons["Open navigation menu"].tap()
+        let settings = nav("Settings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
         let more = nav("More")
-        if more.waitForExistence(timeout: 5) {
-            // A phone: the fifth tab opens the drawer with the rest of the navigation.
-            more.tap()
-            let settings = nav("Settings")
-            XCTAssertTrue(settings.waitForExistence(timeout: 10))
-            settings.tap()
-            XCTAssertTrue(more.waitForExistence(timeout: 5))
-            XCTAssertTrue(more.isSelected, "More is lit while a drawer screen is current")
-        } else {
-            // A wide window: the sidebar is docked.
-            let settings = nav("Settings")
-            XCTAssertTrue(settings.waitForExistence(timeout: 10))
-            settings.tap()
-            XCTAssertTrue(settings.isSelected)
-        }
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertTrue(more.isSelected)
     }
 
     func testOrdersShowsTheFixturesOrder() {
         signIn()
         signedIn()
-        nav("Orders").tap()
+        app.buttons["Open navigation menu"].tap()
+        let orders = nav("Orders")
+        XCTAssertTrue(orders.waitForExistence(timeout: 10))
+        orders.tap()
         XCTAssertTrue(text("BH-1042").waitForExistence(timeout: 15))
     }
 
@@ -179,7 +191,7 @@ final class NeemaUITests: XCTestCase {
         XCTAssertTrue(back.exists)
         back.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 15))
-        XCTAssertTrue(nav("Inbox").isHittable)
+        XCTAssertTrue(nav("All channels").isHittable)
     }
 
     /// A deep link that arrived signed out (`neema://?open=254712345678`, a notification tap) is kept and
@@ -196,8 +208,7 @@ final class NeemaUITests: XCTestCase {
     func testSignOutReturnsToTheForm() {
         signIn()
         signedIn()
-        let more = nav("More")
-        if more.waitForExistence(timeout: 5) { more.tap() }
+        app.buttons["Open navigation menu"].tap()
         let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Account:'")).firstMatch
         XCTAssertTrue(account.waitForExistence(timeout: 10))
         account.tap()
