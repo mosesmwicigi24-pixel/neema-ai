@@ -400,7 +400,8 @@ export default function NeemaDashboard(): React.ReactElement {
         },
     };
 
-    const currentAgent = agents.find((a) => a.email === session.user.email);
+    // The spelling typed at sign-in can differ from the saved email until /me loads.
+    const currentAgent = agents.find((a) => a.id === agentId);
 
     const can = (perm: string): boolean =>
         currentAgent ? getAgentPermissions(currentAgent as any).includes(perm) : false;
@@ -677,9 +678,7 @@ export default function NeemaDashboard(): React.ReactElement {
         ),
         profile: (
             <ProfileView
-                session={session}
-                agents={agents}
-                setAgents={setAgents}
+                agent={currentAgent}
                 theme={theme}
                 setTheme={setTheme}
                 refetchAgents={refetchAgents}

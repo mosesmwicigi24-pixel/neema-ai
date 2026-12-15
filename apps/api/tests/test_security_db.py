@@ -118,7 +118,7 @@ def client(fresh_db):
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
     from sqlalchemy.pool import NullPool
     from app.database import get_db
-    from app.routers import admin, crm, roles
+    from app.routers import admin, auth, crm, roles
 
     async_url = fresh_db.replace("postgresql+psycopg2://", "postgresql+asyncpg://")
     engine = create_async_engine(async_url, poolclass=NullPool)
@@ -134,6 +134,7 @@ def client(fresh_db):
                 raise
 
     app = FastAPI()
+    app.include_router(auth.router, prefix="/api/auth")
     app.include_router(admin.router, prefix="/api/admin")
     app.include_router(crm.router, prefix="/api/admin")
     app.include_router(roles.router, prefix="/api/admin")
@@ -213,6 +214,54 @@ def test_agent_accounts_are_validated(client, world):
     assert r.status_code == 422
     r = client.patch(f"/api/admin/agents/{world['agent']}", json={"email": "ann@x.ke"}, headers=ann)
     assert r.status_code == 409
+
+
+def _login(client, basic, email, password):
+    if basic:
+        return client.post("/api/auth/login-basic", auth=(email, password))
+    return client.post("/api/auth/login", json={"email": email, "password": password})
+
+
+@pytest.mark.parametrize("basic", [False, True])
+def test_agent_email_matches_team_rules_and_duplicate_add_keeps_original(client, world, basic):
+    admin = _as(world["admin"])
+    # A phone capitalising the first letter of a lower-case account.
+    assert _login(client, basic, "Ben@x.ke", "original-pass").json()["agent_id"] == world["agent"]
+    account = {"name": "Sam", "email": "Sam@example.test", "password": "Pass word:9 "}
+    created = client.post("/api/admin/agents", json=account, headers=admin)
+    assert created.status_code == 200
+    entered = "  sAM@EXAMPLE.test  "
+    duplicate = {"name": "Other", "email": entered, "password": "other-password", "role": "admin"}
+    assert client.post("/api/admin/agents", json=duplicate, headers=admin).status_code == 409
+
+    signed_in = _login(client, basic, entered, account["password"])
+    assert signed_in.status_code == 200
+    data = signed_in.json()
+    assert data["agent_id"] == created.json()["id"]
+    assert data["role"] == "agent" and not data["is_superuser"]
+    me = client.get("/api/admin/me", headers={"Authorization": f"Bearer {data['access_token']}"}).json()
+    assert (me["name"], me["email"]) == ("Sam", account["email"])
+    for email, password in [(entered, "other-password"), (entered, "pass word:9 "),
+                            (entered, "Pass word:9"), ("unknown@example.test", account["password"])]:
+        refused = _login(client, basic, email, password)
+        assert refused.status_code == 401 and refused.json() == {"detail": "Invalid credentials"}
+
+
+@pytest.mark.parametrize("basic", [False, True])
+def test_legacy_case_collision_needs_exact_email_and_its_own_password(client, world, fresh_db, basic):
+    from app.core.security import hash_password
+    # Older records can differ only in case. Never choose by row order or password.
+    eng = sa.create_engine(fresh_db)
+    with eng.begin() as c:
+        c.execute(sa.text("UPDATE agents SET email = 'BEN@x.ke', password_hash = :h WHERE id = :id"),
+                  {"id": world["admin"], "h": hash_password("admin-only")})
+    eng.dispose()
+    assert _login(client, basic, "ben@x.ke", "original-pass").json()["agent_id"] == world["agent"]
+    assert _login(client, basic, "BEN@x.ke", "admin-only").json()["agent_id"] == world["admin"]
+    for email, password in [("Ben@x.ke", "original-pass"), ("Ben@x.ke", "admin-only"),
+                            ("ben@x.ke", "admin-only"), ("BEN@x.ke", "original-pass")]:
+        refused = _login(client, basic, email, password)
+        assert refused.status_code == 401 and refused.json() == {"detail": "Invalid credentials"}
 
 
 def test_only_a_superuser_touches_a_superuser(client, world, fresh_db):

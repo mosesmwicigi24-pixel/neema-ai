@@ -8,7 +8,8 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Modal } from "@/components/ui/Modal";
 import { Toggle } from "@/components/ui/Layout";
 import { fmtDate } from "@/lib/utils";
-import { agentsApi, rolesApi } from "@/lib/api";
+import { agentsApi, apiErrorInfo, rolesApi } from "@/lib/api";
+import { teamEmailConflict } from "@/lib/teamEmail";
 import type { Agent, SharedViewProps } from "@/types";
 import type { CustomRole } from "@/lib/api";
 
@@ -80,10 +81,11 @@ function SmallInput({ value, onChange, placeholder, type = "text", label }: {
     value: string; onChange: (v: string) => void;
     placeholder?: string; type?: string; label?: string;
 }) {
+    const id = React.useId();
     return (
         <div className="mb-3">
-            {label && <label className="block text-xs font-semibold mb-1.5" style={{ color:"#699a32" }}>{label}</label>}
-            <input type={type} value={value} onChange={e => onChange(e.target.value)}
+            {label && <label htmlFor={id} className="block text-xs font-semibold mb-1.5" style={{ color:"#699a32" }}>{label}</label>}
+            <input id={id} type={type} value={value} onChange={e => onChange(e.target.value)}
                 placeholder={placeholder}
                 className="w-full h-8 px-2.5 text-xs rounded-lg focus:outline-none focus:ring-2"
                 style={{ backgroundColor:"#f3f9ec", border:"1px solid #b5da8b", color:"#16270c", fontSize:10 }} />
@@ -126,6 +128,8 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
     const [saving,       setSaving]       = useState(false);
 
     const [createForm,   setCreateForm]   = useState({ name:"", email:"", password:"", roleId:"agent" });
+    const [rejectedEmail, setRejectedEmail] = useState("");
+    const conflict = createModal ? teamEmailConflict(agents, createForm.email, rejectedEmail) : null;
     const [editForm,     setEditForm]     = useState({ name:"", email:"" });
     const [pwForm,       setPwForm]       = useState({ password:"", confirm:"" });
     const [assignRoleId, setAssignRoleId] = useState("");
@@ -133,19 +137,40 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
 
     // ── Agent CRUD ────────────────────────────────────────────────────────────
 
+    const closeCreate = () => {
+        setCreateModal(false);
+        setRejectedEmail("");
+        setCreateForm({ name:"", email:"", password:"", roleId:"agent" });
+    };
+
+    const openEdit = (agent: Agent) => {
+        setEditAgent(agent);
+        setEditForm({ name:agent.name, email:agent.email });
+    };
+
     const createAgent = async () => {
-        if (!createForm.name || !createForm.email || !createForm.password)
+        if (saving || conflict) return;
+        if (!createForm.name.trim() || !createForm.email.trim() || !createForm.password)
             return onToast("Name, email and password are required", "error");
         if (createForm.password.length < 8) return onToast("Password must be ≥8 characters", "error");
         setSaving(true);
         try {
-            await agentsApi.create({ name:createForm.name, email:createForm.email,
+            await agentsApi.create({ name:createForm.name.trim(), email:createForm.email.trim(),
                 password:createForm.password, role:toDbRole(createForm.roleId) });
             refetchAgents?.();
-            setCreateModal(false);
-            setCreateForm({ name:"", email:"", password:"", roleId:"agent" });
+            closeCreate();
             onToast("Agent created");
-        } catch (e: any) { onToast(e.message ?? "Failed to create agent", "error"); }
+        } catch (e) {
+            const { status, detail } = apiErrorInfo(e);
+            if (status === 409) {
+                // Another manager may have added the same person since the last poll.
+                setRejectedEmail(createForm.email);
+                setCreateForm(f => ({ ...f, password:"" }));
+                refetchAgents?.();
+            } else {
+                onToast(detail ?? "Could not create the agent. Check Team before retrying.", "error");
+            }
+        }
         finally { setSaving(false); }
     };
 
@@ -156,7 +181,11 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
         try {
             await agentsApi.update(editAgent.id, { name:editForm.name, email:editForm.email });
             refetchAgents?.(); setEditAgent(null); onToast("Agent updated");
-        } catch (e: any) { onToast(e.message ?? "Failed", "error"); }
+        } catch (e) {
+            const { status, detail } = apiErrorInfo(e);
+            onToast(status === 409 ? "Another agent uses that email. Choose a different email."
+                : detail ?? "Could not save changes. Check Team before retrying.", "error");
+        }
         finally { setSaving(false); }
     };
 
@@ -337,7 +366,7 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
                                             </svg>
                                             Role
                                         </SBtn>
-                                        <SBtn small onClick={() => { setEditAgent(agent); setEditForm({ name:agent.name, email:agent.email }); }}>
+                                        <SBtn small onClick={() => openEdit(agent)}>
                                             Edit
                                         </SBtn>
                                         <SBtn small variant="ghost" onClick={() => { setPwAgent(agent); setPwForm({ password:"", confirm:"" }); }}>🔑</SBtn>
@@ -484,26 +513,48 @@ export function AgentsView({ agents, setAgents, onToast, isMobile, refetchAgents
             </Modal>
 
             {/* Create agent */}
-            <Modal show={createModal} onClose={() => setCreateModal(false)} title="Add Agent">
-                <SmallInput label="Full Name" value={createForm.name} onChange={v => setCreateForm(f => ({ ...f, name:v }))} placeholder="Jane Doe" />
-                <SmallInput label="Email" value={createForm.email} onChange={v => setCreateForm(f => ({ ...f, email:v }))} placeholder="jane@bethanyhouse.co.ke" />
-                <SmallInput label="Password" type="password" value={createForm.password} onChange={v => setCreateForm(f => ({ ...f, password:v }))} placeholder="Min. 8 characters" />
-                <div className="mb-4">
-                    <label className="block text-xs font-semibold mb-1.5" style={{ color:"#699a32" }}>Base Role</label>
-                    <select value={createForm.roleId} onChange={e => setCreateForm(f => ({ ...f, roleId:e.target.value }))}
-                        className="w-full h-8 px-2.5 text-xs rounded-lg"
-                        style={{ backgroundColor:"#f3f9ec", border:"1px solid #b5da8b", color:"#16270c", fontSize:10 }}>
-                        <option value="agent">Agent</option>
-                        <option value="admin">Admin</option>
-                        <option value="readonly">Read Only</option>
-                    </select>
-                    <p className="text-[10px] mt-1" style={{ color:"#9ccd65" }}>
-                        Assign a detailed custom role after creating the agent using the Role button.
-                    </p>
-                </div>
+            <Modal show={createModal} onClose={() => { if (!saving) closeCreate(); }} title="Add Agent">
+                <fieldset disabled={saving}>
+                    <SmallInput label="Full Name" value={createForm.name} onChange={v => setCreateForm(f => ({ ...f, name:v }))} placeholder="Jane Doe" />
+                    <SmallInput label="Email" type="email" value={createForm.email} onChange={v => setCreateForm(f => ({ ...f, email:v }))} placeholder="jane@bethanyhouse.co.ke" />
+                    {conflict && (
+                        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                            <p role="alert" className="font-semibold break-words">{conflict.message}</p>
+                            {conflict.agent && (
+                                <p className="mt-1">If this is the same person, edit their existing account. They can sign in with their email and current password.</p>
+                            )}
+                            <div className="flex flex-wrap gap-2 mt-3">
+                                {conflict.agent && (
+                                    <SBtn variant="primary" onClick={() => {
+                                        if (!conflict.agent) return;
+                                        closeCreate();
+                                        openEdit(conflict.agent);
+                                    }}>Edit existing agent</SBtn>
+                                )}
+                                {refetchAgents && <SBtn onClick={() => { setRejectedEmail(""); refetchAgents(); }}>Refresh team</SBtn>}
+                            </div>
+                        </div>
+                    )}
+                </fieldset>
+                <fieldset disabled={saving || !!conflict} className="disabled:opacity-50">
+                    <SmallInput label="Password" type="password" value={createForm.password} onChange={v => setCreateForm(f => ({ ...f, password:v }))} placeholder="Min. 8 characters" />
+                    <div className="mb-4">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color:"#699a32" }}>Base Role</label>
+                        <select value={createForm.roleId} onChange={e => setCreateForm(f => ({ ...f, roleId:e.target.value }))}
+                            className="w-full h-8 px-2.5 text-xs rounded-lg"
+                            style={{ backgroundColor:"#f3f9ec", border:"1px solid #b5da8b", color:"#16270c", fontSize:10 }}>
+                            <option value="agent">Agent</option>
+                            <option value="admin">Admin</option>
+                            <option value="readonly">Read Only</option>
+                        </select>
+                        <p className="text-[10px] mt-1" style={{ color:"#9ccd65" }}>
+                            Assign a detailed custom role after creating the agent using the Role button.
+                        </p>
+                    </div>
+                </fieldset>
                 <div className="flex gap-2 mt-4">
-                    <SBtn variant="primary" onClick={createAgent} disabled={saving}>{saving ? "Creating…" : "Create Agent"}</SBtn>
-                    <SBtn onClick={() => setCreateModal(false)}>Cancel</SBtn>
+                    <SBtn variant="primary" onClick={createAgent} disabled={saving || !!conflict}>{saving ? "Creating…" : "Create Agent"}</SBtn>
+                    <SBtn onClick={closeCreate} disabled={saving}>Cancel</SBtn>
                 </div>
             </Modal>
 
