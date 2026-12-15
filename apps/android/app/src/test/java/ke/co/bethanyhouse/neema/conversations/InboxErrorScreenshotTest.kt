@@ -133,6 +133,8 @@ class InboxErrorScreenshotTest {
     private fun listStale(): Screen = screen().apply {
         fake.on("GET", "/admin/conversations") { _, _ -> offline() }
         vm.refresh()
+        sched.runCurrent()
+        check(vm.inbox.value.loadError && vm.rows.value.isNotEmpty()) { "Offline banner fixture did not settle" }
     }
 
     @Test fun list_refreshFailed_rowsKept() = listStale().snap()
