@@ -85,6 +85,8 @@ final class NeemaUITests: XCTestCase {
         XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 15))
         let list = app.scrollViews["inbox.scroll"]
         let masthead = app.buttons["Open navigation menu"]
+        let search = app.buttons["Search chats"]
+        let bell = nav("Notifications")
         let more = app.buttons["More inbox options"]
         let whatsapp = nav("WhatsApp Business (WA)")
         let allChannels = nav("All channels")
@@ -93,6 +95,11 @@ final class NeemaUITests: XCTestCase {
         XCTAssertTrue(list.exists)
         XCTAssertTrue(masthead.isHittable)
         XCTAssertTrue(more.isHittable)
+        XCTAssertTrue(text("live — human-held conversations").exists)
+        XCTAssertTrue(search.isHittable)
+        XCTAssertTrue(bell.isHittable)
+        XCTAssertEqual(search.frame.midY, bell.frame.midY, accuracy: 3)
+        XCTAssertGreaterThan(more.frame.midY, search.frame.midY)
         XCTAssertTrue(allChannels.isSelected)
         XCTAssertFalse(nav("Inbox").exists)
         captureInbox("Inbox layout")
@@ -105,9 +112,12 @@ final class NeemaUITests: XCTestCase {
         chats.tap()
         allChannels.tap()
 
-        let search = app.buttons["Search chats"]
         search.tap()
         XCTAssertTrue(app.textFields["Search chats"].waitForExistence(timeout: 5))
+        XCTAssertTrue(masthead.isHittable)
+        XCTAssertTrue(bell.isHittable)
+        let keyboardTip = app.buttons["Continue"]
+        if keyboardTip.waitForExistence(timeout: 2) { keyboardTip.tap() }
         captureInbox("Inbox search")
         app.buttons["Close search"].tap()
 
@@ -120,7 +130,7 @@ final class NeemaUITests: XCTestCase {
         XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 15))
         list.swipeUp(velocity: .slow)
         XCTAssertTrue(allChannels.isHittable)
-        XCTAssertTrue(more.isHittable)
+        XCTAssertTrue(search.isHittable)
         XCTAssertTrue(masthead.isHittable)
         captureInbox("Inbox while scrolling")
     }

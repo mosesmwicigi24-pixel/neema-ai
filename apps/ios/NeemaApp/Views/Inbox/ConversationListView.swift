@@ -168,7 +168,7 @@ struct ConversationListView: View {
         }
         .onChange(of: [queue, f.channel, f.owner]) { _, _ in folded = false }
         .onChange(of: canFold) { _, value in if !value { folded = false } }
-        .onChange(of: searchOpen) { _, v in if v && !compact { searchFocused = true } }
+        .onChange(of: searchOpen) { _, v in if v { searchFocused = true } }
         .onChange(of: canSeePayments) { _, _ in
             let requestedQueue = listUi.desk.isEmpty ? queue : listUi.desk
             if !queues.contains(where: { $0.key == requestedQueue }) {
@@ -181,10 +181,26 @@ struct ConversationListView: View {
     private func bands(_ s: SunriseColors, queues: [SunriseQueue], queue: String, openDesk: String?, f: InboxQuery,
                        summary: InboxSummary?, channels: SunriseChannels, allTags: [String], searchShown: Bool, rows: [RowGroup]) -> some View {
         let listUi = model.list
+        let queueTabs = SunriseQueueTabs(queues: queues, active: queue, counts: { sunriseQueueCount($0, summary, desk) }, s: s) { q in
+            vm.chooseQueue(q, preservingChannel: compact)
+            searchOpen = false
+        }
         VStack(spacing: 0) {
-            SunriseQueueTabs(queues: queues, active: queue, counts: { sunriseQueueCount($0, summary, desk) }, s: s) { q in
-                vm.chooseQueue(q, preservingChannel: compact)
-                searchOpen = false
+            HStack(spacing: 4) {
+                if compact {
+                    ViewThatFits(in: .horizontal) {
+                        queueTabs
+                        ScrollView(.horizontal) {
+                            queueTabs.fixedSize(horizontal: true, vertical: false)
+                        }
+                        .scrollIndicators(.hidden)
+                    }
+                    if openDesk == nil && !listUi.selectMode {
+                        moreMenu(s, filtersOpen: listUi.showFilters)
+                    }
+                } else {
+                    queueTabs
+                }
             }
             .padding(.horizontal, s.phone ? 16 : 0).padding(.top, s.phone ? 6 : 0).padding(.bottom, 4)
             if openDesk == nil {
@@ -205,17 +221,20 @@ struct ConversationListView: View {
                             .buttonStyle(.plain)
                         }
                         .frame(minHeight: 38).padding(.bottom, 4)
-                    } else if !compact {
-                        SunriseToolbar(
-                            handler: Sunrise.handlerOf(f), searchOpen: searchShown, filtersOpen: listUi.showFilters, s: s,
-                            onHandler: { vm.setHandler($0) },
-                            onSearch: { if searchShown { searchFocused = true } else { searchOpen = true } },
-                            onSelect: { vm.enterSelect() }, onFilters: { vm.toggleFilters() }
-                        )
+                    } else {
+                        if !compact {
+                            SunriseToolbar(
+                                handler: Sunrise.handlerOf(f), searchOpen: searchShown, filtersOpen: listUi.showFilters, s: s,
+                                onHandler: { vm.setHandler($0) },
+                                onSearch: { if searchShown { searchFocused = true } else { searchOpen = true } },
+                                onSelect: { vm.enterSelect() }, onFilters: { vm.toggleFilters() }
+                            )
+                        }
                         if searchShown {
                             SunriseSearchField(value: listUi.search, s: s, focused: $searchFocused, onChange: { vm.setSearch($0) }) {
                                 vm.setSearch(""); searchOpen = false; searchFocused = false
                             }
+                            .onAppear { if searchOpen { searchFocused = true } }
                         }
                     }
                     // ── Extra filters: tags, then human / paused ──
@@ -242,6 +261,24 @@ struct ConversationListView: View {
             }
         }
         .background(s.phone ? s.surfaceControls : Color.clear)
+    }
+
+    private func moreMenu(_ s: SunriseColors, filtersOpen: Bool) -> some View {
+        Menu {
+            Button { vm.enterSelect() } label: { Label("Select chats", systemImage: "checklist") }
+            Button { vm.toggleFilters() } label: {
+                Label(filtersOpen ? "Hide filters" : "Filters", systemImage: "line.3.horizontal.decrease")
+            }
+        } label: {
+            WebIcon(glyph: WebIcons.more, size: 18).foregroundColor(s.ink)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(s.paper))
+                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(s.outline))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More inbox options")
     }
 
     private func list<Controls: View>(_ s: SunriseColors, rows: [RowGroup], me: String?, listUi: ListUi,
