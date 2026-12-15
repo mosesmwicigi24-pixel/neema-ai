@@ -171,13 +171,21 @@ enum CannedBackend {
         return args[i + 1]
     }
 
-    /// The app on the canned backend, signed out, with nothing remembered
-    /// between launches (an in-memory session store; the one-time notification
+    /// The app on the canned backend, with nothing remembered between launches
+    /// (an in-memory session store; the one-time notification
     /// ask already made, so no system prompt sits over the UI tests).
     @MainActor
     static func container() -> AppContainer? {
         guard requested, let transport = try? CannedTransport.bundledWithApp() else { return nil }
-        return container(transport: transport)
+        let container = container(transport: transport)
+        if ProcessInfo.processInfo.arguments.contains("-neema-scroll-fixture") {
+            // The scroll test starts in the inbox. Separate UI tests exercise the sign-in form.
+            let agent = transport.agent
+            container.sessionStore.save(Session(accessToken: CannedTransport.token(for: agent.id),
+                                                refreshToken: "canned-refresh", agentId: agent.id, email: agent.email,
+                                                name: agent.name, role: agent.role, isSuperuser: agent.isSuperuser, mode: "direct"))
+        }
+        return container
     }
 
     /// The app on a recorded backend, in its own wiped preferences suite and

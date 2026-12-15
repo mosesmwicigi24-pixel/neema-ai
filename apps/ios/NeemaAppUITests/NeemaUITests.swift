@@ -1,8 +1,8 @@
 import XCTest
 
 /// The flows a person drives, on the simulator against the recorded backend
-/// (`-neema-canned`: `CannedBackend` in the app). Every test launches the app
-/// signed out; the canned sign-in takes any email with the password `neema`.
+/// (`-neema-canned`: `CannedBackend` in the app). The scroll test starts with a
+/// fixture session. The other tests sign in through the canned sign-in form.
 /// Elements are found by the accessibility labels the screens already carry
 /// for VoiceOver, and the sign-in form by its identifiers.
 final class NeemaUITests: XCTestCase {
@@ -81,9 +81,9 @@ final class NeemaUITests: XCTestCase {
     // MARK: Navigation
 
     func testInboxControlsAndDockFollowScrollDirection() {
-        signIn()
         signedIn()
-        XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 15))
+        let firstConversation = text("Fr. Peter Kamau")
+        XCTAssertTrue(firstConversation.waitForExistence(timeout: 15))
         let list = app.scrollViews["inbox.scroll"]
         let masthead = app.buttons["Open navigation menu"]
         let filters = app.buttons["More filters"]
@@ -99,10 +99,11 @@ final class NeemaUITests: XCTestCase {
         XCTAssertTrue(masthead.isHittable)
         captureInbox("Reading")
 
-        let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.50))
-        let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.63))
-        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
-        XCTAssertTrue(dock.waitForExistence(timeout: 5))
+        // Give the reverse swipe room to restore the controls before the list reaches the top.
+        list.swipeUp(velocity: .slow)
+        list.swipeDown(velocity: .slow)
+        XCTAssertTrue(dock.waitForExistence(timeout: 10))
+        XCTAssertFalse(firstConversation.isHittable, "the dock returned only after reaching the top")
         XCTAssertTrue(filters.isHittable)
         XCTAssertTrue(masthead.isHittable)
         captureInbox("Controls restored")
