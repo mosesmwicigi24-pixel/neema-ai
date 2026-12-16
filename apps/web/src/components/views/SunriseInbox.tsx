@@ -13,6 +13,7 @@ import s from "./SunriseInbox.module.css";
 
 const tabs = [
     ["all", "Chats", "Chats", "All chats, everyone", MessagesSquare],
+    ["yours", "Me", "Assigned to me", "Chats assigned to you", UserRoundCheck],
     ["returning", "Repeat", "Repeat customers", "Previous Hub buyers · read and unread chats", UserRoundCheck],
     ["attention", "Action", "Action needed", "Unread chats that need you and follow-ups due", Hand],
     ["pending", "Pending", "Pending payment confirmation", "Customer reported payment · awaiting Hub confirmation", Wallet],
@@ -202,27 +203,35 @@ export function usePayments(agent: string | undefined, open: boolean) {
         refresh: () => void read()};
 }
 
+export function PhoneInboxIcon({ name }: {name: string}) {
+    return <i aria-hidden="true" className={s.phoneIcon}
+        style={{maskImage: `url(/inbox/phone/${name}.svg)`}}/>;
+}
+
+const phoneQueueIcons = {all: "chats", yours: "me", returning: "repeat", attention: "hand", pending: "wallet", paid: "paid"};
+
 type Payments = ReturnType<typeof usePayments>;
-export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false}: {
-    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean;
+export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false}: {
+    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean; phone?: boolean;
 }) {
     const count = (rows: PaymentEvidence[]) => new Set(rows.map(r => r.person)).size;
-    const counts = {all: summary?.total, returning: summary?.returning, attention: summary?.attention,
+    const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: summary?.returning, attention: summary?.attention,
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
-    return <div className={thread ? s.compact : s.mast}>
+    return <div className={thread ? s.compact : s.mast} data-phone-queues={phone}>
         {!thread && <div className={s.heading}><h1>{queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
             {summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
             {tabs.map(([key,short,label,hint,Icon]) => {
+                if (key === "yours" && !phone) return null;
                 if (!allowed && (key === "returning" || key === "paid" || key === "pending")) return null;
                 const n = counts[key];
                 const display = n == null ? "–" : n > 999 ? "999+" : key === "paid" && payments.more ? n + "+" : n;
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
                     title={hint}
                     aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
-                    <span className={s.queueCount}><span className={s.queueIcon}><Icon aria-hidden="true"/></span>{display}</span>
+                    <span className={s.queueCount}><span className={s.queueIcon}>{phone ? <PhoneInboxIcon name={phoneQueueIcons[key]}/> : <Icon aria-hidden="true"/>}</span>{display}</span>
                     {short}
                 </button>;
             })}

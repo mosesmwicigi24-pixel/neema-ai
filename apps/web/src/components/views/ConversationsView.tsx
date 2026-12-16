@@ -6,7 +6,7 @@ import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { threadEvidence } from "@/lib/customerJourney";
 import sunrise from "./SunriseInbox.module.css";
@@ -1062,6 +1062,8 @@ interface ConversationsViewProps extends SharedViewProps {
     /** Tells the page a chat is open on a phone, so it can drop its own
      *  "Neema · Inbox" bar and give the conversation that row. */
     onMobileThreadOpen?: (open: boolean) => void;
+    mobileSearchOpen?: boolean;
+    closeMobileSearch?: () => void;
 }
 
 const CHANNEL_TABS: { id: "all" | Channel; label: string; short: string }[] = [
@@ -1112,6 +1114,8 @@ export function ConversationsView({
     canSeePayments = false,
     canManageOrders = false,
     onMobileThreadOpen,
+    mobileSearchOpen = false,
+    closeMobileSearch,
 }: ConversationsViewProps): React.ReactElement {
     // Preserve a readable thread alongside the workspace rail and chat list.
     // Only the inbox switches to a single pane on small tablets.
@@ -1156,12 +1160,17 @@ export function ConversationsView({
     const [owner, setOwner] = useState<Owner>("all");
     const [queue, setQueue] = useState<Queue>("all");
     const [paymentSearch, setPaymentSearch] = useState("");
-    const paymentView = canSeePayments && (queue === "pending" || queue === "paid");
+    const phoneSearch = phone && mobileSearchOpen;
+    const [searchAllChannels, setSearchAllChannels] = useState(false);
+    const [moreInboxOpen, setMoreInboxOpen] = useState(false);
+    useEffect(() => { if (phoneSearch || !phone) setMoreInboxOpen(false); }, [phoneSearch, phone]);
+    const paymentView = !phoneSearch && canSeePayments && (queue === "pending" || queue === "paid");
     const opening = useRef(0);
     const [inspecting, setInspecting] = useState(false);
     const fullDesk = paymentView && !isMobile && !inspecting;
-    const work = queue === "attention" ? queue : "all";
-    const readFilter = canSeePayments && queue === "returning" ? "returning" : "all";
+    const work = !phoneSearch && queue === "attention" ? queue : "all";
+    const readFilter = !phoneSearch && canSeePayments && queue === "returning" ? "returning" : "all";
+    const filterOwner = phoneSearch ? "all" : owner;
     useEffect(() => {
         if (!canSeePayments && ["returning", "paid", "pending"].includes(queue)) setQueue("all");
     }, [canSeePayments, queue]);
@@ -2767,12 +2776,12 @@ export function ConversationsView({
     const setInboxFilters = inbox?.setFilters;
     useLayoutEffect(() => {
         setInboxFilters?.({
-            tab: readFilter, owner, queue: work,
-            channel: channelTab,
-            mode: interceptFilter,
-            tag: tagFilter === "all" ? null : tagFilter,
+            tab: readFilter, owner: filterOwner, queue: work,
+            channel: phoneSearch && searchAllChannels ? "all" : channelTab,
+            mode: phoneSearch ? "all" : interceptFilter,
+            tag: phoneSearch || tagFilter === "all" ? null : tagFilter,
         });
-    }, [setInboxFilters, readFilter, owner, work, channelTab, interceptFilter, tagFilter]);
+    }, [setInboxFilters, readFilter, filterOwner, work, channelTab, interceptFilter, tagFilter, phoneSearch, searchAllChannels]);
     useEffect(() => {
         if (!setInboxFilters) return;
         const t = window.setTimeout(() => setInboxFilters({ q: searchQ }), 300);
@@ -2788,33 +2797,20 @@ export function ConversationsView({
     // Next page when the list nears its end. And if a page does not fill the
     // pane at all there is nothing to scroll, so top it up once rendered.
     const listRef = useRef<HTMLDivElement>(null);
-    const scrollBands = phone && !paymentView && mobilePanel === "list";
-    const [scrollingDown, setScrollingDown] = useState(false);
-    const scrollMark = useRef(0);
-    const foldBands = scrollingDown && !selectMode && !showFilters;
-    useEffect(() => {
-        scrollMark.current = listRef.current?.scrollTop ?? 0;
-        setScrollingDown(false);
-    }, [scrollBands, queue, channelTab, owner]);
     const loadMoreInbox = inbox?.moreError ? undefined : inbox?.loadMore;
     const onListScroll = useCallback(() => {
         const el = listRef.current;
         if (!el) return;
-        // Clamp elastic scrolling on iOS and ignore tiny changes of direction.
-        const top = Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
-        if (scrollBands && (top === 0 || Math.abs(top - scrollMark.current) >= 8)) {
-            setScrollingDown(top > scrollMark.current);
-            scrollMark.current = top;
-        }
+        const top = Math.max(0, el.scrollTop);
         if (el.scrollHeight - top - el.clientHeight < 400) loadMoreInbox?.();
-    }, [loadMoreInbox, scrollBands]);
+    }, [loadMoreInbox]);
     const inboxHasMore = inbox?.hasMore ?? false;
     const inboxLoadingMore = inbox?.loadingMore ?? false;
     useEffect(() => {
         const el = listRef.current;
-        if (!el || !loadMoreInbox || !inboxHasMore || inboxLoadingMore) return;
+        if (!el || !loadMoreInbox || !inboxHasMore || inboxLoadingMore || (phoneSearch && !searchQ.trim())) return;
         if (el.scrollHeight <= el.clientHeight + 40) loadMoreInbox();
-    }, [loadMoreInbox, inboxHasMore, inboxLoadingMore, visibleIds]);
+    }, [loadMoreInbox, inboxHasMore, inboxLoadingMore, visibleIds, phoneSearch, searchQ]);
 
     const filteredConvs = useMemo(() => conversations
         .filter((c) => {
@@ -2822,21 +2818,21 @@ export function ConversationsView({
             // below then show each person's qualifying threads, exactly as they
             // did over the full list. Returning is evaluated across all linked channels.
             if (visibleIds && !visibleIds.has(c.id)) return false;
-            if (channelTab !== "all" && c.channel !== channelTab) return false;
+            if (!(phoneSearch && searchAllChannels) && channelTab !== "all" && c.channel !== channelTab) return false;
             // Tag filter: only show conversations whose customer has the selected tag
-            if (tagFilter !== "all") {
+            if (!phoneSearch && tagFilter !== "all") {
                 const convTags: string[] = (c as any).tags ?? [];
                 if (!convTags.includes(tagFilter)) return false;
             }
             if (
-                interceptFilter !== "all" &&
+                !phoneSearch && interceptFilter !== "all" &&
                 c.intercept_mode !== interceptFilter
             )
                 return false;
             if (readFilter === "returning" && (inbox?.filters.tab !== "returning" || !visibleIds)) return false;
-            if (owner !== "all" && c.intercept_mode !== "human") return false;
-            if (owner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
-            if (owner === "waiting" && c.assigned_agent_id) return false;
+            if (filterOwner !== "all" && c.intercept_mode !== "human") return false;
+            if (filterOwner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
+            if (filterOwner === "waiting" && c.assigned_agent_id) return false;
             // A read event can clear a request for help while a follow-up remains due.
             if (work === "attention") {
                 if (inbox?.filters.queue !== work || summary?.attention == null) return false;
@@ -2845,7 +2841,7 @@ export function ConversationsView({
                 if (!needsReply && !c.follow_up_due) return false;
             }
             // "Yours" — held by a human AND that human is me.
-            if (owner === "yours" &&
+            if (filterOwner === "yours" &&
                 !(c.intercept_mode === "human" && c.assigned_agent_id === currentAgentId))
                 return false;
             // Paged: the server searched every conversation (names, phone,
@@ -2873,8 +2869,8 @@ export function ConversationsView({
                   ? new Date(b.created_at).getTime()
                   : 0;
             return bTime - aTime;
-        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, owner, work, inbox?.filters.queue, inbox?.filters.tab, summary, searchQ,
-             currentAgentId]);
+        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, filterOwner, work, inbox?.filters.queue, inbox?.filters.tab, summary, searchQ,
+             currentAgentId, phoneSearch, searchAllChannels]);
 
     // ── Collapse siblings into one row per person ─────────────────────────────
     // Conversations sharing a person_id are the SAME customer across channels
@@ -2968,6 +2964,31 @@ export function ConversationsView({
         anchorRow.current = index;
     }, [groupedConvs, rowKeyOf]);
 
+    const selectedUnread = useMemo(() => [...new Set(groupedConvs
+        .filter(row => selected.has(rowKeyOf(row)))
+        .flatMap(row => row.siblings.filter(chat => chat.unread > 0).map(chat => chat.id)))],
+        [groupedConvs, selected, rowKeyOf]);
+    const markSelectionRead = async () => {
+        if (bulkBusy || selectedUnread.length === 0) return;
+        setBulkBusy(true);
+        let failures = 0;
+        try {
+            for (let start = 0; start < selectedUnread.length; start += 12) {
+                const batch = selectedUnread.slice(start, start + 12);
+                const result = await Promise.allSettled(batch.map(id => conversationsApi.markRead(id)));
+                const readIds = new Set(batch.filter((_, index) => result[index].status === "fulfilled"));
+                setConversations(rows => rows.map(row => readIds.has(row.id) ? {...row, unread: 0} : row));
+                failures += batch.length - readIds.size;
+            }
+            if (!failures) exitSelect();
+            onToast(failures ? `Couldn’t mark ${failures} chats as read. Try again.` : "Marked as read",
+                failures ? "error" : undefined);
+            refetchConversations?.();
+        } finally {
+            setBulkBusy(false);
+        }
+    };
+
     const releaseSelected = useCallback(async () => {
         const ids = selectedHeldIds;
         if (!ids.length) {
@@ -3025,22 +3046,30 @@ export function ConversationsView({
             if (request === opening.current) onToast("Could not open this conversation.", "error");
         }
     };
+    const chosenQueue: Queue = phone && queue === "all" && owner === "yours" ? "yours" : queue;
     const choose = (next: Queue) => {
         opening.current++;
-        if (next !== queue || next === "all") {
-            setOwner("all"); setInterceptFilter("all");
+        if (next !== chosenQueue || next === "all") {
+            setOwner(next === "yours" ? "yours" : "all"); setInterceptFilter("all");
             setTagFilter("all"); setShowFilters(false); setSearchQ(""); setPaymentSearch("");
-            setChannelTab("all"); setSelectMode(false); setSelected(new Set());
+            if (!phone) setChannelTab("all");
+            setSelectMode(false); setSelected(new Set());
         }
         setInspecting(false);
         closeActivity();
         setMobileCrmOpen(false);
         setHeadMenu(false);
-        setQueue(next);
+        setQueue(next === "yours" ? "all" : next);
         setMobilePanel("list");
     };
-    const tabProps = {queue, choose, payments, allowed: canSeePayments, summary};
-    const dockChannels = !isMobile && !fullDesk;
+    const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone};
+    const dockChannels = phone || (!isMobile && !fullDesk);
+    const closePhoneSearch = () => {
+        setSearchQ("");
+        setSearchAllChannels(false);
+        closeMobileSearch?.();
+    };
+    const scopeName = phoneSearch && searchAllChannels || channelTab === "all" ? "All channels" : CHANNEL_CONFIG[channelTab]?.label ?? channelTab;
     const channelBar = (
         <div className={sunrise.channels} role="group" aria-label="Channels">
                     {CHANNEL_TABS.map(({id, label, short}) => {
@@ -3049,12 +3078,14 @@ export function ConversationsView({
                         const unread = paymentView || id === "all" ? 0 : channelCounts[id] ?? 0;
                         return <button key={id} data-source={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
                             title={title} aria-label={unread > 0 ? name + ", " + unread + " unread" : name}>
-                            <ChannelIcon channel={id}/>
+                            <span className={sunrise.channelSlot}>{phone && id === "all" ? <PhoneInboxIcon name="grid"/> : <ChannelIcon channel={id}/>}</span>
                             {short}
                             {unread > 0 && <small title={unread + " unread"}>{unread > 99 ? "99+" : unread}</small>}
                         </button>;
                     })}
-                    {dockChannels && <button type="button" onClick={() => setShowFilters(v => !v)}
+                    {phone ? <button type="button" className={sunrise.phoneDockMore} onClick={() => setMoreInboxOpen(open => !open)}
+                        aria-expanded={moreInboxOpen} aria-label="More inbox options"><PhoneInboxIcon name="more"/></button>
+                    : dockChannels && <button type="button" onClick={() => setShowFilters(v => !v)}
                         aria-expanded={showFilters} aria-label="More inbox filters" title="More inbox filters">
                         <MoreHorizontal size={19} aria-hidden/>More
                     </button>}
@@ -3090,7 +3121,7 @@ export function ConversationsView({
                                 </button>
                         </div>
                     </div>
-                ) : (
+                ) : !phone ? (
                     <div key={queue} className={sunrise.toolbar}>
                         <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner}
                             onChange={next => {
@@ -3121,10 +3152,13 @@ export function ConversationsView({
                             </svg>
                         </button>
                     </div>
-                ))}
+                ) : null)}
                 {/* Extra filters */}
                 {!paymentView && showFilters && (
                     <div className="mt-2 mb-2 flex gap-1.5 flex-wrap overflow-y-auto max-h-32">
+                        {phone && <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner} onChange={next => {
+                            setOwner(next === "ai" ? "all" : next); setInterceptFilter(next === "ai" ? "ai" : "all");
+                        }}/>}
                         {/* Tag filter */}
                         {allTags.length > 0 && (
                             <>
@@ -3186,19 +3220,32 @@ export function ConversationsView({
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
-            data-reading={scrollBands && foldBands}
             style={{
                 width: listWidth,
                 minWidth: listWidth,
                 borderRight: phone ? undefined : "1px solid #edf0ea",
             }}
         >
-            {!scrollBands && inboxBands}
+            {phoneSearch ? <div className={sunrise.phoneSearch} role="search" aria-label="Search conversations">
+                <header><h1>Search conversations</h1><button type="button" onClick={closePhoneSearch}>Close</button></header>
+                <div className={sunrise.phoneSearchFields}>
+                    <div className={sunrise.searchScope}>Searching in <span>{scopeName}</span>
+                        {scopeName !== "All channels" && <button type="button" onClick={() => setSearchAllChannels(true)}>Search all channels</button>}
+                    </div>
+                    <label className={sunrise.phoneSearchInput}>
+                        <PhoneInboxIcon name="search"/>
+                        <input type="search" aria-label="Search by name" placeholder="Search by name" value={searchQ}
+                            autoFocus autoComplete="off" onChange={e => setSearchQ(e.target.value)}
+                            onKeyDown={e => { if (e.key === "Escape") {e.preventDefault(); closePhoneSearch();} }}/>
+                        {searchQ && <button type="button" aria-label="Clear search" onClick={() => setSearchQ("")}>×</button>}
+                    </label>
+                </div>
+            </div> : inboxBands}
 
             <InboxHealth inbox={inbox}/>
             {paymentView ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} paid={queue === "paid"}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}/> : <>
-            {!scrollBands && work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
+            {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
                 "Unread requests for help and due follow-ups"}</div>}
             {/* Conversation list — paged: the next page of people loads as the
                 list nears its end. */}
@@ -3208,16 +3255,14 @@ export function ConversationsView({
                 className={`flex-1 overflow-y-auto scrollbar-none ${sunrise.chatList}`}
                 style={{ backgroundColor: "#ffffff" }}
             >
-                {scrollBands && <div className={sunrise.scrollBands} data-fold={foldBands}>
-                    {inboxBands}
-                    {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null
-                        ? "Waiting for inbox data…" : "Unread requests for help and due follow-ups"}</div>}
+                {phoneSearch && !searchQ.trim() && <div className={sunrise.phoneSearchEmpty}>
+                    <h2>Find a conversation</h2><p>Search by name in {scopeName.toLowerCase()}.</p>
                 </div>}
-                {phone && <div className={sunrise.inboxTitle}>
+                {phone && !phoneSearch && <div className={sunrise.inboxTitle}>
                     <h1>Inbox</h1>
-                    <span>{channelTab === "all" ? "All channels" : CHANNEL_CONFIG[channelTab]?.label ?? channelTab}</span>
+                    <span>{scopeName}</span>
                 </div>}
-                {filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
+                {(!phoneSearch || searchQ.trim()) && filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
                     <div className="py-16 text-center">
                         <p className="text-[10px]" style={{ color: "#b5c9a8" }}>
                             {/* A filter's first page is on its way — "none found"
@@ -3241,7 +3286,7 @@ export function ConversationsView({
                         )}
                     </div>
                 )}
-                {groupedConvs.map((group, rowIndex) => {
+                {(phoneSearch && !searchQ.trim() ? [] : groupedConvs).map((group, rowIndex) => {
                     // The row shows the person; the ACTIVE conversation is whichever
                     // sibling (channel) is open — default to the representative.
                     const activeSib =
@@ -3476,7 +3521,7 @@ export function ConversationsView({
                         </button>
                     );
                 })}
-                {inbox && filteredConvs.length > 0 && (inbox.loadingMore || inbox.hasMore) && (
+                {(!phoneSearch || searchQ.trim()) && inbox && filteredConvs.length > 0 && (inbox.loadingMore || inbox.hasMore) && (
                     <div className="py-4 text-center">
                         {inbox.loadingMore ? (
                             <p className="text-xs" style={{ color: "#b5c9a8" }}>Loading more…</p>
@@ -3496,7 +3541,6 @@ export function ConversationsView({
                 )}
             </div>
 
-            {dockChannels && <div className={sunrise.channelDock}>{channelBar}</div>}
             {/* Bulk action bar — only while selecting, so it never costs space */}
             {selectMode && (
                 <div
@@ -3517,6 +3561,8 @@ export function ConversationsView({
                             </p>
                         )}
                     </div>
+                    {phone && <button type="button" className={sunrise.markSelectionRead}
+                        onClick={() => void markSelectionRead()} disabled={bulkBusy || selectedUnread.length === 0}>Mark as read</button>}
                     <button
                         onClick={releaseSelected}
                         disabled={bulkBusy || selectedHeldIds.length === 0}
@@ -3528,6 +3574,19 @@ export function ConversationsView({
                 </div>
             )}
             </>}
+            {dockChannels && !phoneSearch && (!phone || !selectMode) && (phone || !paymentView) && <div className={sunrise.channelDock} data-phone-dock={phone}>{channelBar}</div>}
+            {phone && moreInboxOpen && !phoneSearch && !selectMode &&
+                <div className={sunrise.phoneMoreLayer} onKeyDown={e => { if (e.key === "Escape") setMoreInboxOpen(false); }}>
+                    <button type="button" className={sunrise.phoneMoreScrim} aria-label="Dismiss more options" onClick={() => setMoreInboxOpen(false)}/>
+                    <div role="group" aria-label="More inbox options" className={sunrise.phoneMorePanel}>
+                        {!paymentView && <button type="button" onClick={() => {setMoreInboxOpen(false); setSelectMode(true);}}>
+                            <PhoneInboxIcon name="clip"/>Select
+                        </button>}
+                        <button type="button" onClick={() => {setMoreInboxOpen(false); if (paymentView) choose("all"); setShowFilters(v => paymentView || !v);}}>
+                            <PhoneInboxIcon name="filter"/>Filter
+                        </button>
+                    </div>
+                </div>}
         </div>
     );
 

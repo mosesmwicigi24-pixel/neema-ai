@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -55,6 +57,9 @@ internal fun ConversationList(
     searchFocus: FocusRequester? = null,
     /** Inbox AND order access: Repeat, Pending and Paid. */
     canSeePayments: Boolean = false,
+    compactInbox: Boolean = false,
+    phoneSearchOpen: Boolean = false,
+    onClosePhoneSearch: (() -> Unit)? = null,
 ) {
     val c = Neema.colors
     val s = SunriseTheme.colors()
@@ -67,21 +72,24 @@ internal fun ConversationList(
     val fallback = remember(inbox.cache, summary, me) { if (summary == null) localBadges(inbox.cache.values, me) else null }
     val allTags = summary?.tags ?: fallback?.tags.orEmpty()
     val heldIds = remember(rows, listUi.selected) { vm.selectedHeldIds() }
-    val queues = Sunrise.visibleQueues(canSeePayments, desk != null)
-    val openDesk = listUi.desk.takeIf { it.isNotEmpty() && desk != null && canSeePayments }
-    val queue = openDesk ?: Sunrise.queueOf(f)
+    val queues = Sunrise.visibleQueues(canSeePayments, desk != null, includeMine = compactInbox)
+    val openDesk = listUi.desk.takeIf { !phoneSearchOpen && it.isNotEmpty() && desk != null && canSeePayments }
+    val queue = openDesk ?: if (compactInbox && f.owner == "yours") "yours" else Sunrise.queueOf(f)
     // Lost access (or the desk went away) while a gated queue was open: back to Chats.
     LaunchedEffect(canSeePayments, desk != null, queue) {
         if (queues.none { it.key == queue }) vm.chooseQueue("all")
     }
     val focus = searchFocus ?: remember { FocusRequester() }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    val searchShown = searchOpen || listUi.search.isNotEmpty()
+    val searchShown = if (compactInbox) phoneSearchOpen else searchOpen || listUi.search.isNotEmpty()
+    var moreOpen by rememberSaveable { mutableStateOf(false) }
+    val selectedUnread = if (compactInbox && listUi.selectMode) vm.selectedUnreadIds() else emptyList()
+    LaunchedEffect(phoneSearchOpen) { if (phoneSearchOpen) runCatching { focus.requestFocus() } }
     LaunchedEffect(searchOpen) { if (searchOpen) runCatching { focus.requestFocus() } }
 
     // The web keeps the controls in the scrolling list. They pin on the way up
     // and leave with the rows on the way down, without resizing the list's viewport.
-    val foldable = s.phone && openDesk == null && !listUi.selectMode && !listUi.showFilters && !searchShown
+    val foldable = s.phone && !compactInbox && openDesk == null && !listUi.selectMode && !listUi.showFilters && !searchShown
     var folded by remember(queue, f.channel, f.owner, foldable) { mutableStateOf(false) }
     val scrollThreshold = with(LocalDensity.current) { 8.dp.toPx() }
     val scrollBands = remember(state, queue, f.channel, f.owner, foldable, scrollThreshold) {
@@ -100,21 +108,26 @@ internal fun ConversationList(
     val bands = @Composable {
         Column(Modifier.fillMaxWidth().background(if (s.phone) s.surfaceControls else Color.Transparent)) {
             Box(Modifier.padding(start = if (s.phone) 16.dp else 0.dp, end = if (s.phone) 16.dp else 0.dp, top = if (s.phone) 6.dp else 0.dp, bottom = 4.dp)) {
-                SunriseQueueTabs(queues, queue, counts, s) { vm.chooseQueue(it); searchOpen = false }
+                SunriseQueueTabs(queues, queue, counts, s, compactInbox) { vm.chooseQueue(it, preservingChannel = compactInbox); searchOpen = false }
             }
             if (openDesk == null) Column(Modifier.padding(horizontal = if (s.phone) 16.dp else 2.dp).padding(bottom = if (s.phone) 5.dp else 0.dp)) {
-                SunriseChannels(f.channel, if (openDesk != null) { _ -> 0 } else channelUnread, s, vm::setChannel)
+                if (!compactInbox) SunriseChannels(f.channel, channelUnread, s, onChoose = vm::setChannel)
                 if (listUi.selectMode) SelectBar(listUi, rows, vm)
-                else SunriseToolbar(
+                else if (!compactInbox) SunriseToolbar(
                     handler = Sunrise.handlerOf(f), searchOpen = searchShown, filtersOpen = listUi.showFilters, s = s,
                     onHandler = vm::setHandler,
                     onSearch = { if (searchShown) runCatching { focus.requestFocus() } else searchOpen = true },
                     onSelect = { vm.enterSelect() }, onFilters = vm::toggleFilters,
                 )
-                if (searchShown && !listUi.selectMode) SunriseSearchField(listUi.search, s, focus, vm::setSearch) { vm.setSearch(""); searchOpen = false }
+                if (!compactInbox && searchShown && !listUi.selectMode) SunriseSearchField(listUi.search, s, focus, vm::setSearch) { vm.setSearch(""); searchOpen = false }
                 // ── Extra filters: tags, then human / paused ──
                 if (listUi.showFilters) {
                     Spacer(Modifier.height(8.dp))
+                    if (compactInbox) FlowRowCompat {
+                        Sunrise.HANDLERS.forEach { (id, label) ->
+                            FilterPill(label, Sunrise.handlerOf(f) == id) { vm.setHandler(id) }
+                        }
+                    }
                     if (allTags.isNotEmpty()) {
                         FlowRowCompat {
                             FilterPill("All tags", f.tag == null) { vm.setTag(null) }
@@ -142,41 +155,47 @@ internal fun ConversationList(
     }
 
     Column(modifier.background(s.paper)) {
-        if (!s.phone) {
+        if (compactInbox && phoneSearchOpen) {
+            PhoneConversationSearch(f.channel, listUi.search, s, focus, vm::setSearch, onAll = { vm.setChannel("all") }) {
+                vm.setSearch("")
+                onClosePhoneSearch?.invoke()
+            }
+        } else if (!s.phone) {
             SunriseMast(if (openDesk != null) "Payment review" else "Inbox", summary?.human, s) { bands() }
             HorizontalDivider(color = s.line)
-        } else if (openDesk != null) {
+        } else if (openDesk != null || compactInbox) {
             bands()
             HorizontalDivider(color = s.line)
         }
         if (health != null && rows.isNotEmpty()) SunriseHealth(health, vm::refresh)
         if (openDesk != null && desk != null) {
             desk.content(openDesk == "paid", Modifier.fillMaxWidth().weight(1f))
-            return@Column
-        }
-        if (!s.phone && caption != null) SunriseCaption(caption, s)
+            if (!compactInbox) return@Column
+        } else {
+            if (caption != null && (!s.phone || compactInbox) && !phoneSearchOpen) SunriseCaption(caption, s)
 
-        // ── The list — paged: the next page loads as it nears its end ──
-        val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 } }
-        LaunchedEffect(nearEnd, inbox.hasMore, inbox.loadingMore, rows.size) {
-            if (nearEnd && inbox.hasMore && !inbox.loadingMore && !inbox.moreError) vm.loadMore()
-        }
-        PullToRefreshBox(isRefreshing = inbox.loading && rows.isNotEmpty(), onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
-            val listModifier = if (scrollBands != null) Modifier.nestedScroll(scrollBands) else Modifier
-            LazyColumn(state = state, modifier = listModifier.fillMaxSize()) {
-                if (s.phone) {
-                    val controls: @Composable () -> Unit = {
-                        Column(Modifier.fillMaxWidth().background(s.paper)) {
-                            bands()
-                            if (caption != null) SunriseCaption(caption, s)
-                            HorizontalDivider(color = s.line)
+            // ── The list — paged: the next page loads as it nears its end ──
+            val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 } }
+            LaunchedEffect(nearEnd, inbox.hasMore, inbox.loadingMore, rows.size) {
+                if ((!phoneSearchOpen || listUi.search.isNotBlank()) && nearEnd && inbox.hasMore && !inbox.loadingMore && !inbox.moreError) vm.loadMore()
+            }
+            PullToRefreshBox(isRefreshing = inbox.loading && rows.isNotEmpty(), onRefresh = vm::refresh, modifier = Modifier.weight(1f)) {
+                val listModifier = if (scrollBands != null) Modifier.nestedScroll(scrollBands) else Modifier
+                LazyColumn(state = state, modifier = listModifier.fillMaxSize()) {
+                    if (s.phone && !compactInbox) {
+                        val controls: @Composable () -> Unit = {
+                            Column(Modifier.fillMaxWidth().background(s.paper)) {
+                                bands()
+                                if (caption != null) SunriseCaption(caption, s)
+                                HorizontalDivider(color = s.line)
+                            }
                         }
-                    }
-                    if (reading) item(key = "inbox-controls") { controls() }
-                    else stickyHeader(key = "inbox-controls") { controls() }
-                    item(key = "title", contentType = "title") { SunriseInboxTitle(f.channel, s) }
+                        if (reading) item(key = "inbox-controls") { controls() }
+                        else stickyHeader(key = "inbox-controls") { controls() }
+                        item(key = "title", contentType = "title") { SunriseInboxTitle(f.channel, s) }
                 }
-                if (rows.isEmpty()) item(key = "empty") {
+                if (compactInbox && !phoneSearchOpen) item(key = "title", contentType = "title") { SunriseInboxTitle(f.channel, s, prominent = true) }
+                if ((!phoneSearchOpen || listUi.search.isNotBlank()) && rows.isEmpty()) item(key = "empty") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                         when {
                             // A filter's first page is on its way — "none found" would be a
@@ -210,7 +229,7 @@ internal fun ConversationList(
                         }
                     }
                 }
-                itemsIndexed(rows, key = { _, g -> g.key }, contentType = { _, _ -> "row" }) { i, g ->
+                itemsIndexed(if (phoneSearchOpen && listUi.search.isBlank()) emptyList() else rows, key = { _, g -> g.key }, contentType = { _, _ -> "row" }) { i, g ->
                     // Only what THIS row draws: typing in the search box or picking another
                     // row leaves every other row's parameters equal, so they skip.
                     val act = if (activeId.isNotEmpty() && g.siblings.any { it.id == activeId }) activeId else ""
@@ -220,7 +239,7 @@ internal fun ConversationList(
                         onOpen = { id -> vm.select(id) }, onToggle = { vm.toggleRow(g.key) }, onHold = { vm.enterSelect(g.key) },
                     )
                 }
-                if (rows.isNotEmpty() && (inbox.loadingMore || inbox.hasMore)) item(key = "more") {
+                if ((!phoneSearchOpen || listUi.search.isNotBlank()) && rows.isNotEmpty() && (inbox.loadingMore || inbox.hasMore)) item(key = "more") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                         if (inbox.loadingMore) Text("Loading more…", fontSize = ChatType.text, color = Palette.Sage300)
                         else if (inbox.moreError) TextButton(onClick = { vm.loadMore(force = true) }) {
@@ -229,6 +248,29 @@ internal fun ConversationList(
                         else TextButton(onClick = { vm.loadMore() }) { Text("Load more conversations", fontSize = ChatType.text, color = Green) }
                     }
                 }
+            }
+        }
+
+        }
+        if (compactInbox && !phoneSearchOpen && !listUi.selectMode) {
+            HorizontalDivider(color = s.line)
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 7.dp, bottom = 4.dp)) {
+                SunriseChannels(f.channel, if (openDesk == null) channelUnread else { _ -> 0 }, s, onChoose = vm::setChannel, more = {
+                    Box {
+                        IconButton(onClick = { moreOpen = true }, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Filled.MoreHoriz, "More inbox options", tint = s.ink)
+                        }
+                        DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                            if (openDesk == null) DropdownMenuItem(text = { Text("Select") },
+                                onClick = { moreOpen = false; vm.enterSelect() })
+                            DropdownMenuItem(text = { Text("Filter") }, onClick = {
+                                moreOpen = false
+                                if (openDesk != null) vm.chooseQueue("all", preservingChannel = true)
+                                vm.toggleFilters()
+                            })
+                    }
+                }
+            })
             }
         }
 
@@ -245,6 +287,9 @@ internal fun ConversationList(
                         if (heldIds.isEmpty()) "none are human-held" else "${heldIds.size} to hand back to Neema",
                         fontSize = ChatType.text, color = c.muted,
                     )
+                }
+                if (compactInbox) TextButton(onClick = vm::markSelectedRead, enabled = !listUi.bulkBusy && selectedUnread.isNotEmpty()) {
+                    Text("Mark as read", fontSize = ChatType.text)
                 }
                 Button(
                     onClick = vm::releaseSelected, enabled = !listUi.bulkBusy && heldIds.isNotEmpty(),
@@ -331,5 +376,36 @@ internal class InboxBandScroll(
     fun reset() {
         distance = 0f
         setFolded(false)
+    }
+}
+
+@Composable
+private fun PhoneConversationSearch(channel: String, query: String, s: ke.co.bethanyhouse.neema.core.ui.theme.SunriseColors,
+                                    focus: FocusRequester, change: (String) -> Unit, onAll: () -> Unit, close: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(s.paper)) {
+        Row(Modifier.fillMaxWidth().background(s.surfaceControls).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Search conversations", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                color = s.ink, modifier = Modifier.weight(1f))
+            TextButton(onClick = close) { Text("Close", color = s.ink) }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val label = channel.replaceFirstChar { it.uppercase() }
+                Text("Searching in ", fontSize = 13.sp, color = s.mutedInk)
+                Text(if (channel == "all") "All channels" else label, fontSize = 12.sp, color = s.teal,
+                    modifier = Modifier.background(s.subtle, RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+                if (channel != "all") TextButton(onClick = onAll) { Text("Search all channels", fontSize = 11.sp) }
+            }
+            Spacer(Modifier.height(8.dp))
+            SunriseSearchField(query, s, focus, change) { change("") }
+        }
+        HorizontalDivider(color = s.line)
+        if (query.isBlank()) {
+            Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Find a conversation", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = s.ink)
+                Text("Search by name in this channel.", fontSize = 13.sp, color = s.mutedInk)
+            }
+        }
     }
 }

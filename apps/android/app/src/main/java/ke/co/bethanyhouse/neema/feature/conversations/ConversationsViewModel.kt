@@ -536,17 +536,21 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
      * Paid open the payment desk in its place. Another queue (or Chats again)
      * starts clean — no handler, tag, channel, search or selection.
      */
-    fun chooseQueue(queue: String) {
+    fun chooseQueue(queue: String, preservingChannel: Boolean = false) {
         val f = _inbox.value.filters
         val desk = queue == "pending" || queue == "paid"
         val target = if (desk) "all" else queue
-        val fresh = desk || queue == "all" || target != Sunrise.queueOf(f) || _list.value.desk.isNotEmpty()
+        val selected = if (preservingChannel && f.owner == "yours") "yours" else Sunrise.queueOf(f)
+        val fresh = desk || queue == "all" || target != selected || _list.value.desk.isNotEmpty()
         if (fresh) {
             searchJob?.cancel()
             _list.update { it.copy(search = "", showFilters = false, selectMode = false, selected = emptySet()) }
         }
         _list.update { it.copy(desk = if (desk) queue else "") }
-        setFilters { if (fresh) Sunrise.chooseQueue(InboxQuery(), target) else Sunrise.chooseQueue(it, target) }
+        setFilters {
+            val next = if (fresh) Sunrise.chooseQueue(InboxQuery(), target) else Sunrise.chooseQueue(it, target)
+            if (preservingChannel) next.copy(channel = f.channel) else next
+        }
     }
 
     /** The handler segmented control (Neema / Me / Team / Wait); a second tap clears it. */
@@ -605,6 +609,39 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     fun selectedHeldIds(): List<String> {
         val sel = _list.value.selected
         return rows.value.filter { it.key in sel }.flatMap { g -> g.siblings.filter { it.interceptMode == "human" }.map { it.id } }
+    }
+
+    fun selectedUnreadIds(): List<String> {
+        val selected = _list.value.selected
+        return rows.value.filter { it.key in selected }
+            .flatMap { group -> group.siblings.filter { it.unread > 0 }.map { it.id } }.distinct()
+    }
+
+    fun markSelectedRead() {
+        val ids = selectedUnreadIds()
+        if (_list.value.bulkBusy || ids.isEmpty()) return
+        _list.update { it.copy(bulkBusy = true) }
+        viewModelScope.launch {
+            var failed = 0
+            try {
+                for (id in ids) {
+                    try {
+                        inboxApi.markRead(id)
+                        patchRow(id) { it.copy(unread = 0) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failed++
+                    }
+                }
+                if (failed == 0) exitSelect()
+                if (failed == 0) dash.toast("Marked as read")
+                else dash.toast("Could not mark $failed chats as read. Try again.", ToastType.Error)
+                refresh()
+            } finally {
+                _list.update { it.copy(bulkBusy = false) }
+            }
+        }
     }
 
     fun releaseSelected() {

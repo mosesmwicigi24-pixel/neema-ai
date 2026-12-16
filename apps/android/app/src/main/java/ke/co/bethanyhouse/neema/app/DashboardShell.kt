@@ -77,10 +77,15 @@ fun DashboardShell(
     initialCollapsed: Boolean = false,
 ) {
     val view by dash.view.collectAsStateWithLifecycle()
+    var inboxSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var inboxMenuOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(view) {
+        if (view != ViewId.Conversations) { inboxSearchOpen = false; inboxMenuOpen = false }
+    }
     // The inbox runs from sign-in, whatever view is open (the web's useInbox lives
     // in page.tsx): its badge and summary stay live even if the app opened on
     // Orders. ConversationsScreen asks for the same default-keyed instance.
-    androidx.lifecycle.viewmodel.compose.viewModel { ke.co.bethanyhouse.neema.feature.conversations.ConversationsViewModel(dash) }
+    val inboxVm = androidx.lifecycle.viewmodel.compose.viewModel { ke.co.bethanyhouse.neema.feature.conversations.ConversationsViewModel(dash) }
     val summary by dash.inboxSummary.collectAsStateWithLifecycle()
     val orders by dash.orders.collectAsStateWithLifecycle()
     val me by dash.me.collectAsStateWithLifecycle()
@@ -209,13 +214,24 @@ fun DashboardShell(
         )
     }
 
+    BackHandler(!wide && inboxSearchOpen && !immersive) { inboxVm.setSearch(""); inboxSearchOpen = false }
+    if (!wide && inboxMenuOpen) {
+        PhoneInboxMenu(items, dismiss = { inboxMenuOpen = false }) {
+            inboxMenuOpen = false
+            dash.navigate(it)
+        }
+    }
+
     val content = @Composable {
         Scaffold(
             topBar = {
                 // The inbox and the call log wear the Sunrise header (MobileNav.tsx `workspace`).
-                if (!wide && !immersive && (view == ViewId.Conversations || view == ViewId.Calls)) SunriseHeader(
+                if (!wide && !immersive && view == ViewId.Conversations && inboxSearchOpen) {
+                    // The Inbox search screen provides its own heading.
+                } else if (!wide && !immersive && (view == ViewId.Conversations || view == ViewId.Calls)) SunriseHeader(
                     calls = view == ViewId.Calls, live = summary?.human, connected = connected || !online, dark = dark, bell = unreadBell,
-                    onMenu = { scope.launch { drawer.open() } },
+                    onMenu = { if (view == ViewId.Conversations) inboxMenuOpen = true else scope.launch { drawer.open() } },
+                    onSearch = if (view == ViewId.Conversations) ({ inboxVm.chooseQueue("all", preservingChannel = true); inboxSearchOpen = true }) else null,
                     onBell = { showBell = true }, onTheme = { dash.setDark(!dark) },
                 )
                 else if (!wide && !immersive) MobileHeader(
@@ -227,7 +243,7 @@ fun DashboardShell(
             bottomBar = {
                 val workspace = view == ViewId.Conversations || view == ViewId.Calls
                 // Reading the inbox downwards, the dock steps aside (#450).
-                if (!wide && !immersive && workspace && !inboxReading) SunriseDock(items.take(4), view, moreActive = items.drop(4).any { it.id == view },
+                if (!wide && !immersive && view == ViewId.Calls && !inboxReading) SunriseDock(items.take(4), view, moreActive = items.drop(4).any { it.id == view },
                     dark = dark, onSelect = dash::navigate, onMore = { scope.launch { drawer.open() } })
                 else if (!wide && !immersive && !workspace) MobileBottomNav(items.take(4), view, moreActive = items.drop(4).any { it.id == view },
                     onSelect = dash::navigate, onMore = { scope.launch { drawer.open() } })
@@ -287,7 +303,8 @@ fun DashboardShell(
                     ke.co.bethanyhouse.neema.core.ui.LocalContentWidthDp provides (viewWidth - if (callDocked) CALL_PANEL_WIDTH + 1 else 0),
                 ) {
                 when (view) {
-                    ViewId.Conversations -> ConversationsScreen(dash)
+                    ViewId.Conversations -> ConversationsScreen(dash, inboxSearchOpen,
+                        onClosePhoneSearch = if (wide) null else ({ inboxSearchOpen = false }))
                     ViewId.Calls -> CallsScreen(dash)
                     ViewId.Orders -> OrdersScreen(dash)
                     ViewId.Reports -> ReportsScreen(dash)

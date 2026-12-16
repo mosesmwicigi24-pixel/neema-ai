@@ -213,6 +213,10 @@ public final class NeemaApi {
             return rows
         }
 
+        public func markRead(id: String) async throws -> OkResponse {
+            try await api.http.post("/admin/conversations/\(enc(id))/read", NeemaApi.empty)
+        }
+
         public func get(id: String) async throws -> Conversation {
             let c: Conversation = try await api.http.get("/admin/conversations/\(id)")
             api.onConversationsSeen?([c])

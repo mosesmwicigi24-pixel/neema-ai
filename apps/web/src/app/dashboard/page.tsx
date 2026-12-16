@@ -176,6 +176,10 @@ export default function NeemaDashboard(): React.ReactElement {
     const isMobile = useIsMobile();
     // A chat open on a phone takes the row the "Neema · Inbox" bar used.
     const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
+    const [mobileInboxSearch, setMobileInboxSearch] = useState(false);
+    useEffect(() => {
+        if (view !== "conversations" || !isMobile) setMobileInboxSearch(false);
+    }, [view, isMobile]);
     const hideMobileHeader = isMobile && view === "conversations" && mobileThreadOpen;
 
     // ── Deep links (?open=<wa_id> opens the chat; ?view=calls&caller=<wa_id>
@@ -622,6 +626,8 @@ export default function NeemaDashboard(): React.ReactElement {
                 canSeePayments={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.VIEW_ORDERS)}
                 inbox={inbox}
                 onMobileThreadOpen={setMobileThreadOpen}
+                mobileSearchOpen={mobileInboxSearch}
+                closeMobileSearch={() => setMobileInboxSearch(false)}
                 {...viewProps}
             />
         ),
@@ -737,9 +743,10 @@ export default function NeemaDashboard(): React.ReactElement {
             )}
 
             <div className="flex flex-col flex-1 overflow-hidden">
-                {isMobile && !hideMobileHeader && (
+                {isMobile && !hideMobileHeader && !(view === "conversations" && mobileInboxSearch) && (
                     <MobileHeader
                         liveCount={inbox.summary?.human}
+                        onInboxSearch={() => setMobileInboxSearch(true)}
                         navItems={desktopNavItems}
                         navigate={setView}
                         tray={tray}
@@ -765,7 +772,7 @@ export default function NeemaDashboard(): React.ReactElement {
                     <CallStage onOpenConversation={openConversationFor} desktopCalls={!isMobile && view === "calls"}
                         onOpenCallingSettings={can(PERMS.MANAGE_SETTINGS) ? openCallingSettings : undefined} />
                 </main>
-                {isMobile && (
+                {isMobile && (view !== "conversations" || hideMobileHeader) && (
                     <MobileBottomNav
                         navItems={baseNavItems}
                         view={view}

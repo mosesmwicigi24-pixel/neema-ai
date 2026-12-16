@@ -88,6 +88,7 @@ struct MobileShell: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
     @State private var inboxSearchOpen = false
+    @State private var inboxMenuOpen = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -96,8 +97,10 @@ struct MobileShell: View {
                 if !app.immersive {
                     switch app.view {
                     case .conversations:
-                        if let model = app.inboxScreen { MobileInboxHeader(model: model) }
-                        else { SunriseHeader(calls: false) }
+                        if !inboxSearchOpen {
+                            if let model = app.inboxScreen { MobileInboxHeader(model: model) { inboxMenuOpen = true } }
+                            else { SunriseHeader(calls: false) }
+                        }
                     case .calls: SunriseHeader(calls: true)
                     default: MobileHeader()
                     }
@@ -126,6 +129,12 @@ struct MobileShell: View {
             }
         }
         .environment(\.mobileInboxSearch, $inboxSearchOpen)
+        .onChange(of: app.view) { _, view in
+            if view != .conversations { inboxMenuOpen = false; inboxSearchOpen = false }
+        }
+        .overlay(alignment: .topLeading) {
+            if inboxMenuOpen { PhoneInboxMenu(open: $inboxMenuOpen) }
+        }
         .animation(.easeInOut(duration: 0.2), value: app.toast?.id)
         // The navy sidebar as a drawer from the start edge: 272 pt, rounded end corners, over a scrim.
         .overlay {
@@ -133,6 +142,57 @@ struct MobileShell: View {
         }
         // The bell's list as a bottom sheet.
         .background(BellHost(wide: false))
+    }
+}
+
+private struct PhoneInboxMenu: View {
+    @Binding var open: Bool
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        let s = SunriseTheme.of(dark: app.dark, phone: true)
+        ZStack(alignment: .topLeading) {
+            Color.black.opacity(0.28).ignoresSafeArea()
+                .onTapGesture { open = false }.accessibilityHidden(true)
+            ScrollView {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Menu").font(NeemaFont.manrope(22, .extrabold)).foregroundColor(s.ink)
+                        Spacer()
+                        Button("Close") { open = false }.font(NeemaFont.manrope(12))
+                            .foregroundColor(s.mutedInk).frame(minHeight: 44)
+                    }
+                    ForEach(app.navItems, id: \.view) { item in
+                        Button {
+                            open = false
+                            app.navigate(item.view)
+                        } label: {
+                            HStack(spacing: 10) {
+                                WebIcon(glyph: WebIcons.icon(for: item.view), size: 18)
+                                    .foregroundColor(item.view == app.view ? s.amber : s.mutedInk)
+                                    .frame(width: 48, height: 28)
+                                    .background(Capsule().fill(item.view == app.view ? s.accentSurface : .clear))
+                                Text(item.view.label).font(NeemaFont.manrope(14)).foregroundColor(s.ink)
+                                Spacer()
+                                if item.badge > 0 { Text("\(item.badge)").font(NeemaFont.manrope(10)).foregroundColor(s.mutedInk) }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            .frame(width: 264)
+            .frame(maxHeight: 390)
+            .background(s.paper, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(s.outline))
+            .shadow(color: .black.opacity(0.2), radius: 9, y: 6)
+            .padding(.leading, 16).padding(.top, 62)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityAddTraits(.isModal)
     }
 }
 

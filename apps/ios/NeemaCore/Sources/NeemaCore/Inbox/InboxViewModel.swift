@@ -583,6 +583,36 @@ public final class InboxViewModel {
         return rows.filter { sel.contains($0.key) }.flatMap { g in g.siblings.filter { $0.interceptMode == "human" }.map { $0.id } }
     }
 
+    public func selectedUnreadIds() -> [String] {
+        let selected = list.value.selected
+        return Array(Set(rows.filter { selected.contains($0.key) }
+            .flatMap { $0.siblings.filter { $0.unread > 0 }.map(\.id) }))
+    }
+
+    public func markSelectedRead() {
+        let ids = selectedUnreadIds()
+        guard !ids.isEmpty, !list.value.bulkBusy else { return }
+        mutList { $0.bulkBusy = true }
+        launch { [weak self] in
+            guard let self else { return }
+            defer { self.mutList { $0.bulkBusy = false } }
+            var failed = 0
+            for id in ids {
+                do {
+                    _ = try await self.api.conversations.markRead(id: id)
+                    self.patchRow(id) { row in var updated = row; updated.unread = 0; return updated }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    failed += 1
+                }
+            }
+            if failed == 0 { self.exitSelect(); self.toast("Marked as read", .success) }
+            else { self.toast("Could not mark \(failed) chats as read. Try again.", .error) }
+            self.refresh()
+        }
+    }
+
     public func releaseSelected() {
         let ids = selectedHeldIds()
         if ids.isEmpty { toast("None of those are held by a human", .warning); return }

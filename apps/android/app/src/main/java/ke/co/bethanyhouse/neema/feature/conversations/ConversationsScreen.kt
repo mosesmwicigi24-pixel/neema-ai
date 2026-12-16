@@ -70,7 +70,11 @@ import ke.co.bethanyhouse.neema.core.ui.theme.Palette
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationsScreen(dash: DashboardViewModel) {
+fun ConversationsScreen(
+    dash: DashboardViewModel,
+    phoneSearchOpen: Boolean = false,
+    onClosePhoneSearch: (() -> Unit)? = null,
+) {
     // The panes follow the room the inbox really has (the window minus the
     // navigation, from the shell): a Tab S9 Ultra full screen, split in half,
     // a ⅓ split and a pop-up window each get their own arrangement
@@ -78,12 +82,14 @@ fun ConversationsScreen(dash: DashboardViewModel) {
     // the inbox after the shell and put its back handlers above the shell's.
     val w = contentWidthDp()
     val panes = remember(w) { inboxPanes(w) }
-    ConversationsBody(dash, panes)
+    ConversationsBody(dash, panes, phoneSearchOpen, onClosePhoneSearch)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
+private fun ConversationsBody(
+    dash: DashboardViewModel, panes: InboxPanes, phoneSearchOpen: Boolean, onClosePhoneSearch: (() -> Unit)?,
+) {
     val vm: ConversationsViewModel = viewModel { ConversationsViewModel(dash) }
     val inbox by vm.inbox.collectAsStateWithLifecycle()
     val listUi by vm.list.collectAsStateWithLifecycle()
@@ -239,7 +245,8 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
     // Text reads in the theme's ink wherever it sits (the shell's Scaffold does the same).
     CompositionLocalProvider(LocalContentColor provides Neema.colors.text, LocalPaymentDesk provides paymentDesk) { if (!wide) {
         if (phoneThread) threadPane(Modifier.fillMaxSize())
-        else ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.fillMaxSize(), listState, searchFocus, canSeePayments)
+        else ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.fillMaxSize(), listState, searchFocus, canSeePayments,
+            compactInbox = onClosePhoneSearch != null && !shellWide, phoneSearchOpen = phoneSearchOpen, onClosePhoneSearch = onClosePhoneSearch)
     } else Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
             ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.width(panes.listWidth.dp).fillMaxHeight(), listState, searchFocus, canSeePayments)

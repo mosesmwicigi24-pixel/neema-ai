@@ -121,7 +121,7 @@ struct ConversationListView: View {
         let health: String? = !inbox.loadError ? nil
             : (inbox.errorText?.hasPrefix("No connection") == true ? "Offline" : "Couldn’t refresh chats") + (rows.isEmpty ? "" : " · Showing saved chats")
 
-        let canFold = s.phone && openDesk == nil && !listUi.selectMode && !listUi.showFilters && !searchShown
+        let canFold = s.phone && !compact && openDesk == nil && !listUi.selectMode && !listUi.showFilters && !searchShown
         let channels = SunriseChannels(active: f.channel, unread: { id in
             (summary?.unreadChats ?? summary?.unreadMessages)?[id] ?? fallback?.channels[id] ?? 0
         }, s: s) { vm.setChannel($0) }
@@ -130,7 +130,12 @@ struct ConversationListView: View {
 
         VStack(spacing: 0) {
             keyShortcuts.frame(width: 0, height: 0)
-            if !s.phone {
+            if compact && searchOpen {
+                phoneSearch(s, channel: f.channel)
+            } else if compact {
+                controls
+                Hairline(color: s.line)
+            } else if !s.phone {
                 SunriseMast(title: openDesk != nil ? "Payment review" : "Inbox", live: summary?.human, s: s) { controls }
                 Hairline(color: s.line)
             } else if openDesk != nil {
@@ -152,10 +157,14 @@ struct ConversationListView: View {
                 }
                 if listUi.selectMode { bulkBar(listUi: listUi, heldIds: heldIds) }
             }
-            if compact {
+            if compact && !searchOpen && !listUi.selectMode {
                 VStack(spacing: 0) {
                     Hairline(color: s.line)
-                    channels.padding(.horizontal, 16).padding(.top, 5)
+                    HStack(spacing: 6) {
+                        channels
+                        moreMenu(s, filtersOpen: listUi.showFilters)
+                    }
+                    .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 2)
                 }
                 .background((s.dark ? s.surfaceControls : s.paper).ignoresSafeArea(edges: .bottom))
             }
@@ -195,9 +204,6 @@ struct ConversationListView: View {
                         }
                         .scrollIndicators(.hidden)
                     }
-                    if openDesk == nil && !listUi.selectMode {
-                        moreMenu(s, filtersOpen: listUi.showFilters)
-                    }
                 } else {
                     queueTabs
                 }
@@ -230,7 +236,7 @@ struct ConversationListView: View {
                                 onSelect: { vm.enterSelect() }, onFilters: { vm.toggleFilters() }
                             )
                         }
-                        if searchShown {
+                        if searchShown && !compact {
                             SunriseSearchField(value: listUi.search, s: s, focused: $searchFocused, onChange: { vm.setSearch($0) }) {
                                 vm.setSearch(""); searchOpen = false; searchFocused = false
                             }
@@ -240,6 +246,14 @@ struct ConversationListView: View {
                     // ── Extra filters: tags, then human / paused ──
                     if listUi.showFilters {
                         Spacer().frame(height: 8)
+                        if compact {
+                            FlowLayout(spacing: 6, lineSpacing: 6) {
+                                ForEach(["ai", "yours", "team", "waiting"], id: \.self) { key in
+                                    let name = key == "ai" ? "Neema" : key == "yours" ? "Me" : key == "waiting" ? "Wait" : "Team"
+                                    FilterPill(label: name, active: Sunrise.handlerOf(f) == key) { vm.setHandler(key) }
+                                }
+                            }
+                        }
                         if !allTags.isEmpty {
                             FlowLayout(spacing: 6, lineSpacing: 6) {
                                 FilterPill(label: "All tags", active: f.tag == nil) { vm.setTag(nil) }
@@ -263,11 +277,58 @@ struct ConversationListView: View {
         .background(s.phone ? s.surfaceControls : Color.clear)
     }
 
+    private func phoneSearch(_ s: SunriseColors, channel: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Search conversations").font(NeemaFont.manrope(21, .extrabold)).foregroundColor(s.ink)
+                Spacer(minLength: 0)
+                Button("Close") { vm.setSearch(""); searchOpen = false; searchFocused = false }
+                    .font(NeemaFont.manrope(13, .bold)).foregroundColor(s.ink)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(s.paper, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityIdentifier("inbox.close-search")
+            }
+            .padding(.horizontal, 20).padding(.vertical, 10)
+            .background(LinearGradient(colors: [s.paper, s.accentSurface], startPoint: .leading, endPoint: .trailing))
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Searching in").font(NeemaFont.manrope(13)).foregroundColor(s.mutedInk)
+                    Text(channel == "all" ? "All channels" : channel.capitalized)
+                        .font(NeemaFont.manrope(11)).foregroundColor(s.ink).padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(s.subtle, in: Capsule())
+                    if channel != "all" {
+                        Button("Search all channels") { vm.setChannel("all") }
+                            .font(NeemaFont.manrope(12, .semibold)).foregroundColor(s.teal)
+                    }
+                }
+                SunriseSearchField(value: model.list.search, s: s, focused: $searchFocused, onChange: { vm.setSearch($0) }) {
+                    vm.setSearch("")
+                }
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
+            Hairline(color: s.line)
+            if model.list.search.isEmpty {
+                VStack(spacing: 5) {
+                    Text("Find a conversation").font(NeemaFont.manrope(16, .extrabold)).foregroundColor(s.ink)
+                    Text("Search by name in this channel.").font(NeemaFont.manrope(13)).foregroundColor(s.mutedInk)
+                }
+                .frame(maxWidth: .infinity).padding(.top, 32).padding(.bottom, 12)
+            }
+        }
+        .background(s.paper)
+        .onAppear { searchFocused = true }
+    }
+
     private func moreMenu(_ s: SunriseColors, filtersOpen: Bool) -> some View {
         Menu {
-            Button { vm.enterSelect() } label: { Label("Select chats", systemImage: "checklist") }
-            Button { vm.toggleFilters() } label: {
-                Label(filtersOpen ? "Hide filters" : "Filters", systemImage: "line.3.horizontal.decrease")
+            if model.list.desk.isEmpty {
+                Button { vm.enterSelect() } label: { Label("Select", systemImage: "checklist") }
+            }
+            Button {
+                if !model.list.desk.isEmpty { vm.chooseQueue("all", preservingChannel: true) }
+                vm.toggleFilters()
+            } label: {
+                Label(filtersOpen ? "Hide filters" : "Filter", systemImage: "line.3.horizontal.decrease")
             }
         } label: {
             WebIcon(glyph: WebIcons.more, size: 18).foregroundColor(s.ink)
@@ -293,8 +354,8 @@ struct ConversationListView: View {
                 .frame(height: 0)
                 LazyVStack(spacing: 0, pinnedViews: s.phone && !(canFold && folded) ? [.sectionHeaders] : []) {
                     Section {
-                        if s.phone && !compact { SunriseInboxTitle(channel: f.channel, s: s) }
-                        if rows.isEmpty {
+                        if s.phone && !(compact && searchOpen) { SunriseInboxTitle(channel: f.channel, s: s, prominent: compact) }
+                        if rows.isEmpty && !(compact && searchOpen && listUi.search.isEmpty) {
                             VStack(spacing: 4) {
                                 if inbox.loading {
                                     // A filter's first page is on its way — "none found" would be a claim the server has not made yet.
@@ -325,7 +386,7 @@ struct ConversationListView: View {
                             }
                             .frame(maxWidth: .infinity).padding(.vertical, 64)
                         }
-                        ForEach(Array(rows.enumerated()), id: \.element.key) { i, g in
+                        ForEach(Array((compact && searchOpen && listUi.search.trimmingCharacters(in: .whitespaces).isEmpty ? [] : rows).enumerated()), id: \.element.key) { i, g in
                             // The ACTIVE conversation is whichever sibling is open.
                             let act = !model.thread.activeId.isEmpty && g.siblings.contains { $0.id == model.thread.activeId } ? model.thread.activeId : ""
                             let claimed = canSeePayments && (desk?.claims.isDisjoint(with: g.siblings.map { $0.id }) == false)
@@ -338,7 +399,7 @@ struct ConversationListView: View {
                                 if i >= rows.count - 6 && inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() }
                             }
                         }
-                        if !rows.isEmpty && (inbox.loadingMore || inbox.hasMore) {
+                        if !(compact && searchOpen && listUi.search.isEmpty) && !rows.isEmpty && (inbox.loadingMore || inbox.hasMore) {
                             Group {
                                 if inbox.loadingMore {
                                     Text("Loading more…").font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.sage300)
@@ -353,7 +414,7 @@ struct ConversationListView: View {
                             .onAppear { if inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() } }
                         }
                     } header: {
-                        if s.phone { controls() }
+                        if s.phone && !compact { controls() }
                     }
                 }
             }
@@ -385,6 +446,13 @@ struct ConversationListView: View {
                     }
                 }
                 Spacer()
+                if compact {
+                    Button("Mark as read") { vm.markSelectedRead() }
+                        .font(NeemaFont.manrope(ChatType.text, .semibold))
+                        .foregroundColor(c.isDark ? c.text : Palette.moss600)
+                        .frame(minHeight: 44)
+                        .disabled(listUi.bulkBusy || vm.selectedUnreadIds().isEmpty)
+                }
                 Button { vm.releaseSelected() } label: {
                     Text(listUi.bulkBusy ? "Releasing…" : "Release" + (heldIds.isEmpty ? "" : " \(heldIds.count)"))
                         .font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(.white)
