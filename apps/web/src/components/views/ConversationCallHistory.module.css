@@ -191,6 +191,18 @@
 .threadCall { display: none; }
 
 @media (max-width: 639px) {
+    .panel {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+        font-size: .75rem;
+        line-height: 1.1rem;
+    }
+    .head { padding: 0 16px 12px; }
+    .head h2 { font-size: 1.125rem; line-height: 1.5rem; }
+    .head p, .back { font-size: .75rem; line-height: 1.1rem; }
+    .body { padding: 12px 16px; }
+    .panel h3 { font-size: .875rem; }
+    .rows small, .nextLine, .hint, .unavailable { font-size: .6875rem; line-height: 1rem; }
     .threadExpanded { display: none; }
     .threadCall {
         display: grid;

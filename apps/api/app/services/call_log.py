@@ -667,7 +667,20 @@ def serialize(c: Call, *, person=None, agent_name: str | None = None,
     }
 
 
-async def serialize_rows(db, rows: list[Call]) -> list[dict]:
+def _history_insights(insights: dict | None, agent_name: str | None) -> dict | None:
+    """The generated next step is advice, not a source of agent attribution."""
+    if not insights or not isinstance(action := insights.get("next_action"), str):
+        return insights
+    prefix, colon, text = action.partition(":")
+    labels = {"agent", "human agent", "staff"}
+    if agent_name and (name := agent_name.strip().casefold()):
+        labels.update((name, name.split()[0]))
+    if colon and prefix.strip().casefold() in labels:
+        return {**insights, "next_action": text.strip() or None}
+    return insights
+
+
+async def serialize_rows(db, rows: list[Call], *, for_history: bool = False) -> list[dict]:
     """[serialize] for many rows with their people, agents and chats batch-loaded."""
     from app.models.agent import Agent
     from app.models.person import Person
@@ -679,7 +692,7 @@ async def serialize_rows(db, rows: list[Call]) -> list[dict]:
     agent_ids = {c.agent_id for c in rows if c.agent_id}
     amap = {}
     if agent_ids:
-        amap = {a.id: a.name for a in (await db.execute(
+        amap = {a.id: a for a in (await db.execute(
             select(Agent).where(Agent.id.in_(agent_ids)))).scalars().all()}
     convs = await conversation_ids_by_channel(db, [_who(c) for c in rows])
     # Later connected calls (same customer, same channel) close a missed call's follow-up.
@@ -699,9 +712,24 @@ async def serialize_rows(db, rows: list[Call]) -> list[dict]:
             .where(Call.channel == MESSENGER, Call.external_id.in_(psids),
                    Call.status.in_(("answered", "completed", "ended")))
         )).all() if r.started_at}
-    return [serialize(c, person=pmap.get(c.person_id), agent_name=amap.get(c.agent_id),
-                      conversation_id=convs.get(_who(c)) if _who(c) else None,
-                      follow_up=follow_up_open(c, later)) for c in rows]
+    result = []
+    for c in rows:
+        agent = amap.get(c.agent_id)
+        name = agent.name if agent else None
+        display_name = name
+        if for_history:
+            # Ring claims, callers, agents who decline and unconnected outbound
+            # attempts do not establish that a staff member spoke on the call.
+            connected = c.status in CONNECTED and (c.answered_at is not None or (c.duration or 0) > 0)
+            display_name = (name.strip() or None) if connected and agent and agent.is_available and name else None
+        who = _who(c)
+        item = serialize(c, person=pmap.get(c.person_id), agent_name=display_name,
+                         conversation_id=convs.get(who) if who else None,
+                         follow_up=follow_up_open(c, later))
+        if for_history:
+            item["insights"] = _history_insights(item["insights"], name)
+        result.append(item)
+    return result
 
 
 async def row(db, call_id: str) -> dict | None:

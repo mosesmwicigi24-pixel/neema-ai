@@ -263,3 +263,35 @@ def test_history_matches_a_whatsapp_account_and_legacy_phone_on_the_same_thread(
     response = env.client.get(f"/api/admin/conversations/{env.ids['conv']}/call-history", headers=_as(env.ids["ann"]))
     assert response.status_code == 200, response.text
     assert {row["call_id"] for row in response.json()["items"]} == {"wacid.ID", "wacid.PHONE"}
+
+
+def test_call_history_labels_only_available_agents_who_connected(env):
+    _call(env, "wacid.ACTIVE", status="completed", agent="ann", duration=20)
+    _call(env, "wacid.UNAVAILABLE", status="completed", agent="ben", duration=30, summary="Discussed delivery",
+          recording="synthetic-recording.webm", insights={"next_action": "Ben: Confirm the delivery address."})
+    _call(env, "wacid.DECLINED", status="declined", agent="ann")
+    _call(env, "wacid.AUDIO-FAILED", status="audio_failed", agent="ann", duration=2)
+    _call(env, "wacid.UNANSWERED", status="no_answer", direction="outbound", agent="ann")
+    _call(env, "wacid.NO-AGENT", status="completed", duration=12)
+    _call(env, "wacid.NO-CONNECTION-EVIDENCE", status="completed", agent="ann")
+    eng = sa.create_engine(env.db_url)
+    with eng.begin() as conn:
+        conn.execute(sa.text("UPDATE agents SET is_available = FALSE WHERE id = :id"), {"id": env.ids["ben"]})
+    eng.dispose()
+
+    path = f"/api/admin/conversations/{env.ids['conv']}/call-history"
+    response = env.client.get(path, headers=_as(env.ids["ann"]))
+    assert response.status_code == 200, response.text
+    by_call = {row["call_id"]: row for row in response.json()["items"]}
+    assert {cid: row["agent_name"] for cid, row in by_call.items() if row["agent_name"]} == {
+        "wacid.ACTIVE": "Ann Wanjiru",
+    }
+    assert by_call["wacid.UNAVAILABLE"]["insights"]["next_action"] == "Confirm the delivery address."
+    assert by_call["wacid.UNAVAILABLE"]["summary"] == "Discussed delivery"
+    assert by_call["wacid.UNAVAILABLE"]["has_recording"]
+
+    thread, _ = _calls_in_thread(env)
+    historical = thread["wacid.UNAVAILABLE"]["call"]
+    assert historical["agent_id"] == env.ids["ben"]
+    assert historical["agent_name"] == "Ben Otieno"
+    assert historical["insights"]["next_action"] == "Ben: Confirm the delivery address."
