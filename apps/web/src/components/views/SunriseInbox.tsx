@@ -105,8 +105,8 @@ export function CustomerFacts({ conversation, agent, handler = conversation, loc
     </span>;
 }
 
-export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
-    conversation: Conversation; agent?: string; locked: boolean; onProfile?: () => void;
+export function ThreadIdentity({ conversation: c, agent, locked, onProfile, compact }: {
+    conversation: Conversation; agent?: string; locked: boolean; onProfile?: () => void; compact?: boolean;
 }) {
     const phone = formatPhone(chatNumber(c));
     const name = displayName(c.name, phone);
@@ -116,7 +116,7 @@ export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
         ? Array.from(countryCode, char => String.fromCodePoint(127397 + char.charCodeAt(0))).join("") : null;
     return <div className={s.identity}>
         <div className={s.photo}>
-            <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={44}/>
+            <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={compact ? 36 : 44}/>
             {flag && <span className={s.avatarFlag} aria-label={countryName(countryCode!)}>{flag}</span>}
         </div>
         <div className={s.contact}>

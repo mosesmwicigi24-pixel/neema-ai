@@ -1,5 +1,6 @@
 "use client";
 
+import { History, Phone } from "lucide-react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { HistoryIcon, type CallHistoryIconName } from "./CallHistoryIcon";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -64,13 +65,20 @@ function StoryLines({ rows }: { rows: Entry[] }) {
     ))}</ul>;
 }
 
-export function ConversationCallHistoryEntry({ calls, onOpen }: { calls: ApiCall[]; onOpen: () => void }) {
+export function ConversationCallHistoryEntry({ calls, onOpen, compact }: {
+    calls: ApiCall[]; onOpen: () => void; compact?: boolean;
+}) {
     const summaries = calls.filter(hasSummary).length;
+    const detail = calls.length > 0
+        ? `${calls.length >= 50 ? count(calls.length, "recent call") : count(calls.length, "call")} · ${count(summaries, "summary", "summaries")} available`
+        : "See calls and summaries";
+    if (compact) return <button type="button" onClick={onOpen} aria-description={detail}>
+        <History size={15} aria-hidden/> <span>Call history</span>
+    </button>;
+
     return <button type="button" className={s.entry} onClick={onOpen}>
         <span className={s.entryIcon}><HistoryIcon name="history"/></span>
-        <span><strong>Call history</strong><small>{calls.length > 0
-            ? `${calls.length >= 50 ? count(calls.length, "recent call") : count(calls.length, "call")} · ${count(summaries, "summary", "summaries")} available`
-            : "See calls and summaries"}</small></span>
+        <span><strong>Call history</strong><small>{detail}</small></span>
         <HistoryIcon name="chatChevron"/>
     </button>;
 }
@@ -93,7 +101,9 @@ function CallConfirmation({ dialog, name, channel, callback, busy, onConfirm }: 
     </dialog>;
 }
 
-export function ConversationCallButton({ conversation, onError }: { conversation: Conversation; onError: (message: string) => void }) {
+export function ConversationCallButton({ conversation, onError, compact }: {
+    conversation: Conversation; onError: (message: string) => void; compact?: boolean;
+}) {
     const presence = useCallPresence();
     const dialog = useRef<HTMLDialogElement>(null);
     const messenger = conversation.channel === "messenger" && !!presence?.channels?.messenger?.outbound;
@@ -117,7 +127,7 @@ export function ConversationCallButton({ conversation, onError }: { conversation
     };
     return <>
         <button type="button" className={s.headerCall} disabled={presence.busy} onClick={() => dialog.current?.showModal()}>
-            <HistoryIcon name="phone"/> Call
+            {compact ? <Phone size={15} aria-hidden/> : <HistoryIcon name="phone"/>} Call
         </button>
         <CallConfirmation dialog={dialog} name={conversation.name || "this customer"} busy={presence.busy}
             channel={messenger ? "Messenger" : "WhatsApp"} onConfirm={() => void placeCall()}/>
