@@ -31,7 +31,8 @@ export function callBackHistory(rows: ApiCall[]): Map<string, Callback> {
             const callback = { original, attempt: row, answered: true };
             callbacks.set(original.call_id, callback);
             callbacks.set(row.call_id, callback);
-        } else if (row.direction === "outbound" && row.status === "no_answer" && original.follow_up_open) {
+        } else if (row.direction === "outbound" && (row.audio_failed || row.status === "no_answer" || row.status === "failed")
+            && original.follow_up_open) {
             callbacks.set(original.call_id, { original, attempt: row, answered: false });
         }
         if (connected) missed.delete(key);
