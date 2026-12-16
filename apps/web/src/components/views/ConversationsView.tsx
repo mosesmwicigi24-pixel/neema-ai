@@ -140,6 +140,7 @@ function ContactWorkspaceDrawer({ activeTab, close, children }: {
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
+    const currentTab = useRef(activeTab);
     const covering = useCallPresence()?.covering ?? false;
 
     useLayoutEffect(() => {
@@ -150,24 +151,33 @@ function ContactWorkspaceDrawer({ activeTab, close, children }: {
     }, [covering]);
 
     useLayoutEffect(() => {
-        if (covering || activeTab === "profile") return;
         const scroll = scroller.current;
-        const tabs = scroll?.querySelector('[aria-label="Customer workspace views"]');
-        if (scroll && tabs) scroll.scrollTop += tabs.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+        const identity = scroll?.querySelector<HTMLElement>("[data-workspace-identity]");
+        if (!scroll || !identity || covering) return;
+        const update = () => scroll.style.setProperty("--workspace-identity-height", `${identity.offsetHeight}px`);
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(identity);
+        return () => observer.disconnect();
+    }, [covering]);
+
+    useLayoutEffect(() => {
+        if (covering) return;
+        const changed = currentTab.current !== activeTab;
+        currentTab.current = activeTab;
+        if (!changed && activeTab === "profile") return;
+        const scroll = scroller.current;
+        const identity = scroll?.querySelector<HTMLElement>("[data-workspace-identity]");
+        const anchor = scroll?.querySelector("[data-workspace-tabs-anchor]");
+        if (scroll && identity && anchor) {
+            scroll.scrollTop += anchor.getBoundingClientRect().top - scroll.getBoundingClientRect().top - identity.offsetHeight;
+        }
     }, [activeTab, covering]);
 
     return <dialog ref={dialog} className={sunrise.workspaceDrawer} aria-label="Contact workspace"
         onCancel={event => { event.preventDefault(); close(); }}
         onClick={event => { if (event.target === event.currentTarget) close(); }}>
         <section className={sunrise.workspaceDrawerPane}>
-            <header>
-                <h2>Contact workspace</h2>
-                <button type="button" aria-label="Close contact workspace" onClick={close} autoFocus>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                        <path d="M6 18 18 6M6 6l12 12"/>
-                    </svg>
-                </button>
-            </header>
             <div ref={scroller} className={sunrise.workspaceDrawerScroll} data-workspace-scroll>
                 {children}
             </div>
@@ -5470,7 +5480,7 @@ export function ConversationsView({
     );
 
     const profilePanel = profileDrawer && mobileCrmOpen && activeConv && !noChat && (
-        <ContactWorkspaceDrawer activeTab={workspaceTab} close={() => setMobileCrmOpen(false)}>
+        <ContactWorkspaceDrawer key={activeConv.id} activeTab={workspaceTab} close={() => setMobileCrmOpen(false)}>
             <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                 conversation={activeConv}
                 orders={orders}
@@ -5481,6 +5491,7 @@ export function ConversationsView({
                 className="w-full"
                 nameClassName={sunrise.profileName}
                 hideHeader
+                compactWorkspace
                 workspace={activityWorkspace}
                 hideNeemaTools
                 onFactsChange={refetchConversations}
