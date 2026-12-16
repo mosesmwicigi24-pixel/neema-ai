@@ -8,7 +8,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { LatestRead } from "@/lib/inboxLists";
 import { canEditProfile, editBlockedReason, tagsWith } from "@/lib/profileGuard";
-import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target } from "lucide-react";
+import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target, X } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Btn } from "@/components/ui/Btn";
 import {
@@ -283,6 +283,7 @@ interface Props {
     /** Override root container width — pass "w-full" when used inside mobile drawer */
     className?: string;
     nameClassName?: string;
+    compactWorkspace?: boolean;
     /** Hide the built-in "Customer" header bar — useful when a parent drawer provides its own header */
     hideHeader?: boolean;
     /** Put text in the reply composer (never sends) — e.g. asking a Messenger
@@ -1235,6 +1236,7 @@ export function CustomerSidebar({
     onOpenIdentity,
     className,
     nameClassName,
+    compactWorkspace,
     hideHeader,
     onPrefillReply,
     hideActivityTab,
@@ -1540,6 +1542,17 @@ export function CustomerSidebar({
     if (!profile) return null;
 
     const stageMeta = STAGE_META[profile.lead_stage] ?? STAGE_META.new;
+    const senderId = conversation.external_id || conversation.wa_id;
+    const contactPhone = compactWorkspace && [profile.phone, conversation.channel === "whatsapp" ? conversation.wa_id : null]
+        .find((value) => {
+            if (!value || !/^\+?[\d\s().-]+$/.test(value)) return false;
+            const length = value.replace(/\D/g, "").length;
+            return length >= 7 && length <= 15;
+        });
+    const profileName = <>
+        {profile.name || <span className="text-stone-400 italic font-normal">Unknown</span>}
+        {profile.name_confirmed && <span className="ml-1 text-[10px] text-emerald-600 font-bold">✓</span>}
+    </>;
 
     return (
         <div
@@ -1549,6 +1562,20 @@ export function CustomerSidebar({
                 ...(className ? {} : { borderLeft: "1px solid #e2e8f0" }),
             }}
         >
+            {compactWorkspace && <header data-workspace-identity>
+                <div data-workspace-contact>
+                    <h2 title={profile.name || undefined}>{profileName}</h2>
+                    {contactPhone && <div className="tabular-nums">{formatPhone(contactPhone)}</div>}
+                    {senderId && <div data-workspace-sender title={senderId}>Sender ID <span>{senderId}</span></div>}
+                </div>
+                <div data-workspace-score>
+                    <span>Lead score</span>
+                    <strong>{detail === "ready" ? `${computedScore}/100` : "—"}</strong>
+                </div>
+                <button type="button" aria-label="Close contact workspace" onClick={onClose} autoFocus>
+                    <X size={18} aria-hidden/>
+                </button>
+            </header>}
             {detail !== "ready" && (
                 <div role="status" className="px-4 py-1.5 flex items-center gap-2 text-[10px]"
                     style={{ backgroundColor: detail === "failed" ? "#fffbeb" : "#f8fafc",
@@ -1607,21 +1634,10 @@ export function CustomerSidebar({
                         size={44}
                     />
                     <div className="flex-1 min-w-0">
-                        <div
+                        {!compactWorkspace && <div
                             className={`${nameClassName ?? "text-[11px]"} font-bold truncate`}
                             style={{ color: "#16270c" }}
-                        >
-                            {profile.name || (
-                                <span className="text-stone-400 italic font-normal">
-                                    Unknown
-                                </span>
-                            )}
-                            {profile.name_confirmed && (
-                                <span className="ml-1 text-[10px] text-emerald-600 font-bold">
-                                    ✓
-                                </span>
-                            )}
-                        </div>
+                        >{profileName}</div>}
                         {profile.name_info?.label && (
                             <div
                                 className="text-[10px] text-stone-400 truncate"
@@ -1637,14 +1653,14 @@ export function CustomerSidebar({
                                 )}
                             </div>
                         )}
-                        <div className={`mt-1 text-xs text-stone-600 dark:text-stone-300 tabular-nums ${workspace ? "truncate" : "break-words"}`}
+                        {!compactWorkspace && <div className={`mt-1 text-xs text-stone-600 dark:text-stone-300 tabular-nums ${workspace ? "truncate" : "break-words"}`}
                             title={workspace ? profile.phone || profile.wa_id : undefined}>
                             <span>{formatPhone(
                                 (profile.phone || "").replace(/\D/g, "").length >= 7
                                     ? profile.phone!
                                     : profile.wa_id,
                             )}</span>
-                        </div>
+                        </div>}
                         <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                             <span
                                 className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${stageMeta.bg} ${stageMeta.color}`}
@@ -1706,7 +1722,7 @@ export function CustomerSidebar({
                     </div>
                 </div>
 
-                <div className="mb-2">
+                {!compactWorkspace && <div className="mb-2">
                     <div className="flex justify-between mb-1">
                         <span className="text-[10px] text-stone-600 dark:text-stone-300 font-medium">
                             Lead score
@@ -1716,7 +1732,7 @@ export function CustomerSidebar({
                         </span>
                     </div>
                     {detail === "ready" && <ScoreBar score={computedScore} />}
-                </div>
+                </div>}
 
                 {/* Segment badge + buying rhythm — quick read while chatting */}
                 {profile.tier && (
@@ -1983,7 +1999,9 @@ export function CustomerSidebar({
                 <span><strong className="block">Latest activity</strong>{workspace.latest.label}</span>
                 {workspace.latest.at && <span className="shrink-0">{timeAgo(workspace.latest.at)}</span>}
             </button>}
-            <div className="flex shrink-0" role="group" aria-label="Customer workspace views" style={{ borderBottom: "1px solid #e2e8f0" }}>
+            {compactWorkspace && <div data-workspace-tabs-anchor aria-hidden/>}
+            <div className="flex shrink-0" role="group" aria-label="Customer workspace views"
+                style={compactWorkspace ? undefined : { borderBottom: "1px solid #e2e8f0" }}>
                 {(hideActivityTab ? (["profile", "insights"] as const) : (["profile", "insights", "activity"] as const)).map((tab) => (
                     <button
                         key={tab}
@@ -2002,9 +2020,11 @@ export function CustomerSidebar({
                 ))}
             </div>
 
-            {workspace && activeTab === "activity" && workspace.activity}
+            {workspace && activeTab === "activity" && (compactWorkspace
+                ? <div data-workspace-content>{workspace.activity}</div>
+                : workspace.activity)}
             {/* Tab content */}
-            <div hidden={!!workspace && activeTab === "activity"}
+            <div data-workspace-content={compactWorkspace || undefined} hidden={!!workspace && activeTab === "activity"}
                 className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
                 style={{ backgroundColor: "#f8fafc" }}
             >

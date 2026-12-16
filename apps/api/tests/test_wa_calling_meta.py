@@ -287,6 +287,27 @@ def test_media_id_is_found_where_meta_puts_it():
     assert media_id_of({}, "recording") is None
 
 
+def test_media_id_distinguishes_whatsapp_artifacts_from_call_id():
+    from app.services.call_transcribe import media_id_of
+
+    recording = {
+        "id": "wacid.test",
+        "event": "call_recording_available",
+        "call_recording": {"type": "audio", "audio": {"id": "1001"}},
+    }
+    transcript = {
+        "id": "wacid.test",
+        "event": "call_transcription_available",
+        "call_transcript": {"document": {"id": "1002"}},
+    }
+    assert media_id_of(recording, "recording") == "1001"
+    assert media_id_of(transcript, "transcription") == "1002"
+    assert media_id_of(recording, "transcription") is None
+    assert media_id_of(transcript, "recording") is None
+    assert media_id_of({"id": "wacid.test", "call_recording": {"audio": None}}, "recording") is None
+
+
+
 # ── C6 Graph version expiry ──────────────────────────────────────────────────
 
 def test_graph_version_probe(monkeypatch):

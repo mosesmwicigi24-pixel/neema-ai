@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
+import type { ReactNode } from "react";
 import { ReelRecordLine } from "./ReelRecordPanel";
 import { Activity, ArrowUpRight, Hand, MessageCircle, MoreHorizontal, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
@@ -132,6 +133,56 @@ function NoChatPane({ waId, name, prefill, onBack, onToast }: {
             </div>
         </div>
     );
+}
+
+function ContactWorkspaceDrawer({ activeTab, close, children }: {
+    activeTab: "profile" | "insights" | "activity"; close: () => void; children: ReactNode;
+}) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const scroller = useRef<HTMLDivElement>(null);
+    const currentTab = useRef(activeTab);
+    const covering = useCallPresence()?.covering ?? false;
+
+    useLayoutEffect(() => {
+        const element = dialog.current;
+        if (!element || covering) return;
+        element.showModal();
+        return () => element.close();
+    }, [covering]);
+
+    useLayoutEffect(() => {
+        const scroll = scroller.current;
+        const identity = scroll?.querySelector<HTMLElement>("[data-workspace-identity]");
+        if (!scroll || !identity || covering) return;
+        const update = () => scroll.style.setProperty("--workspace-identity-height", `${identity.offsetHeight}px`);
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(identity);
+        return () => observer.disconnect();
+    }, [covering]);
+
+    useLayoutEffect(() => {
+        if (covering) return;
+        const changed = currentTab.current !== activeTab;
+        currentTab.current = activeTab;
+        if (!changed && activeTab === "profile") return;
+        const scroll = scroller.current;
+        const identity = scroll?.querySelector<HTMLElement>("[data-workspace-identity]");
+        const anchor = scroll?.querySelector("[data-workspace-tabs-anchor]");
+        if (scroll && identity && anchor) {
+            scroll.scrollTop += anchor.getBoundingClientRect().top - scroll.getBoundingClientRect().top - identity.offsetHeight;
+        }
+    }, [activeTab, covering]);
+
+    return <dialog ref={dialog} className={sunrise.workspaceDrawer} aria-label="Contact workspace"
+        onCancel={event => { event.preventDefault(); close(); }}
+        onClick={event => { if (event.target === event.currentTarget) close(); }}>
+        <section className={sunrise.workspaceDrawerPane}>
+            <div ref={scroller} className={sunrise.workspaceDrawerScroll} data-workspace-scroll>
+                {children}
+            </div>
+        </section>
+    </dialog>;
 }
 
 // ── AudioBubble ───────────────────────────────────────────────────────────────
@@ -5429,71 +5480,36 @@ export function ConversationsView({
     );
 
     const profilePanel = profileDrawer && mobileCrmOpen && activeConv && !noChat && (
-                    <div className="fixed inset-0 z-50 flex justify-end">
-                        {/* Backdrop */}
-                        <div
-                            className="absolute inset-0 bg-black/40"
-                            onClick={() => setMobileCrmOpen(false)}
-                        />
-                        {/* Drawer */}
-                        <div className={`relative bg-white dark:bg-slate-900 w-full max-w-sm flex flex-col overflow-hidden shadow-xl ${sunrise.focus}`}>
-                            {/* Header */}
-                            <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0" style={{ borderBottom: "1px solid #edf0ea" }}>
-                                <h2 className="text-[11px] font-semibold" style={{ color: "#1c2917" }}>
-                                    Contact workspace
-                                </h2>
-                                <button
-                                    onClick={() => setMobileCrmOpen(false)}
-                                    aria-label="Close contact workspace"
-                                    className="w-7 h-7 rounded-full flex items-center justify-center transition-colors"
-                                    style={{ backgroundColor: "#f5f7f2", color: "#589b31" }}
-                                >
-                                    <svg
-                                        className="w-4 h-4"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        viewBox="0 0 24 24"
-                                    >
-                                        <path
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            strokeWidth={2}
-                                            d="M6 18L18 6M6 6l12 12"
-                                        />
-                                    </svg>
-                                </button>
-                            </div>
-                            <div className="min-h-0 flex flex-col flex-1 w-full">
-                                <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
-                                    conversation={activeConv}
-                                    orders={orders}
-                                    onToast={onToast}
-                                    onClose={() => setMobileCrmOpen(false)}
-                                    onOpenIdentity={openIdentityConversation}
-                                    onPrefillReply={putInComposer}
-                                    className="w-full min-h-0 flex flex-1 flex-col overflow-hidden"
-                                    nameClassName={sunrise.profileName}
-                                    hideHeader
-                                    workspace={activityWorkspace}
-                                    hideNeemaTools
-                                    onFactsChange={refetchConversations}
-                                    onNameChange={(wa_id, newName) => {
-                                        setConversations((prev) =>
-                                            prev.map((c) =>
-                                                c.wa_id === wa_id
-                                                    ? {
-                                                          ...c,
-                                                          name: newName,
-                                                          contact_name: newName,
-                                                      }
-                                                    : c,
-                                            ),
-                                        );
-                                    }}
-                                />
-                            </div>
-                        </div>
-                    </div>
+        <ContactWorkspaceDrawer key={activeConv.id} activeTab={workspaceTab} close={() => setMobileCrmOpen(false)}>
+            <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
+                conversation={activeConv}
+                orders={orders}
+                onToast={onToast}
+                onClose={() => setMobileCrmOpen(false)}
+                onOpenIdentity={openIdentityConversation}
+                onPrefillReply={putInComposer}
+                className="w-full"
+                nameClassName={sunrise.profileName}
+                hideHeader
+                compactWorkspace
+                workspace={activityWorkspace}
+                hideNeemaTools
+                onFactsChange={refetchConversations}
+                onNameChange={(wa_id, newName) => {
+                    setConversations((prev) =>
+                        prev.map((c) =>
+                            c.wa_id === wa_id
+                                ? {
+                                      ...c,
+                                      name: newName,
+                                      contact_name: newName,
+                                  }
+                                : c,
+                        ),
+                    );
+                }}
+            />
+        </ContactWorkspaceDrawer>
     );
 
     if (isMobile) {

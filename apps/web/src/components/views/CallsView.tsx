@@ -117,7 +117,10 @@ function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (tex
         request.current = current;
         try {
             const next = await callsApi.transcript(callId);
-            if (current === request.current) { setData(next); setFailed(false); }
+            if (current !== request.current) return;
+            if (next.call_id !== callId) { setFailed(true); return; }
+            setData(next);
+            setFailed(false);
         } catch {
             if (current === request.current) setFailed(true);
         }
@@ -125,16 +128,24 @@ function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (tex
     useEffect(() => {
         void load();
         return () => { request.current = null; };
-    }, [load, call.transcript_status, call.summary]);
+    }, [load, call.has_recording, call.has_transcript, call.transcript_status, call.summary]);
     const state = data?.state ?? (data?.status === "pending" ? "queued"
         : data?.status?.startsWith("failed") ? "failed" : data?.status);
+    const endedAt = Date.parse(call.ended_at ?? "");
+    const waitingForRecording = !!data && !data.has_recording && !data.transcript && state === "none";
     useEffect(() => {
-        if (state !== "queued" && state !== "processing") return;
+        const processing = state === "queued" || state === "processing";
+        const uploadWindowEnds = endedAt + 120_000;
+        if (!processing && !(waitingForRecording && Date.now() < uploadWindowEnds)) return;
         const timer = window.setInterval(() => {
-            if (document.visibilityState === "visible") void load();
+            if (!processing && Date.now() >= uploadWindowEnds) {
+                window.clearInterval(timer);
+            } else if (document.visibilityState === "visible") {
+                void load();
+            }
         }, 5000);
         return () => window.clearInterval(timer);
-    }, [state, load]);
+    }, [state, load, endedAt, waitingForRecording]);
 
     const runTranscribe = async () => {
         setBusy(true);
@@ -144,8 +155,8 @@ function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (tex
         finally { setBusy(false); }
     };
 
-    const insights = data?.insights ?? call.insights;
-    const summary = data?.summary ?? call.summary;
+    const insights = data?.insights;
+    const summary = data?.summary;
     const followUp = insights?.follow_up_message?.trim();
     const src = mediaSrc(data?.recording_url, process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api");
     const turns = showFull ? speakerTurns(data?.transcript) : null;
@@ -192,7 +203,11 @@ function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (tex
                 {busy ? "Starting…" : state === "failed" ? "Retry" : "Transcribe & summarise"}
             </button>
         </div>}
-        {data && (state === "none" || !state) && !data.has_recording && <p>No recording was captured for this call.</p>}
+        {data && !data.has_recording && <div className={s.message}>
+            <span>No recording is attached to this call.</span>
+            {!failed && <button type="button" onClick={load}>Check again</button>}
+        </div>}
+        {data?.transcript && !summary && state === "done" && <p>No summary is available. Review the transcript for the call details.</p>}
         {data?.has_recording && !src && <p>The recording couldn’t be loaded.</p>}
         {err && <div role="status" className={s.message} data-kind="error">
             <span>{err}</span>
@@ -285,9 +300,8 @@ function CallDetail({ c, recent, onBack, onCallBack, onOpenChat, onUseReply, onF
         </button>}
         <section className={s.recording}>
             <h2>Recording &amp; notes</h2>
-            {hasNotes ? <CallTranscript call={c} onUseReply={onUseReply}/>
-                : <p>{status.live ? "The call is still going." : connected ? "No recording was captured for this call."
-                    : "The call didn’t connect. There’s no recording."}</p>}
+            {hasNotes || connected ? <CallTranscript call={c} onUseReply={onUseReply}/>
+                : <p>{status.live ? "The call is still going." : "The call didn’t connect. There’s no recording."}</p>}
         </section>
         <section className={s.timeline}>
             <div className={s.sectionHeading}><h2>Timeline</h2><span>{dayLabel(c.started_at)}</span></div>
@@ -381,12 +395,17 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     }, []);
     useEffect(() => {
         load();
-        // Live events keep the list current; this is only the missed-event
-        // fallback, so a slow cadence is enough.
-        const t = setInterval(() => {
-            if (typeof document === "undefined" || document.visibilityState === "visible") load();
-        }, 60000);
-        return () => { listRequest.current = null; clearInterval(t); };
+        // Mobile browsers can suspend live events while the dashboard is in the background.
+        const refreshWhenVisible = () => {
+            if (document.visibilityState === "visible") load();
+        };
+        document.addEventListener("visibilitychange", refreshWhenVisible);
+        const timer = window.setInterval(refreshWhenVisible, 60000);
+        return () => {
+            listRequest.current = null;
+            document.removeEventListener("visibilitychange", refreshWhenVisible);
+            window.clearInterval(timer);
+        };
     }, [load]);
 
     useEffect(() => {
