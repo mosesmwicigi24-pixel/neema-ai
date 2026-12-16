@@ -19,7 +19,6 @@ const count = (n: number, noun: string, plural = noun + "s") => `${n} ${n === 1 
 const hasSummary = (call: ApiCall) => Boolean(call.summary?.trim());
 type Entry = { call: ApiCall; number: number };
 const label = (n: number) => `Call ${String(n).padStart(2, "0")}`;
-const handler = (call: ApiCall) => call.agent_name || call.name || "Customer";
 const dayKey = (date: Date | null) => date
     ? `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
     : "unknown";
@@ -58,9 +57,13 @@ function storyText(call: ApiCall) {
         ? o.description : "No summary available.");
 }
 
+function AgentSuffix({ name }: { name: string | null }) {
+    return name ? <> · <strong>{name}</strong></> : null;
+}
+
 function StoryLines({ rows }: { rows: Entry[] }) {
     return <ul className={s.storyLines}>{rows.map(({ call, number }) => (
-        <li key={call.id}>{label(number)} · <strong>{handler(call)}</strong>{" — "}<em>{storyText(call)}</em></li>
+        <li key={call.id}>{label(number)}<AgentSuffix name={call.agent_name}/>{" — "}<em>{storyText(call)}</em></li>
     ))}</ul>;
 }
 
@@ -166,6 +169,10 @@ export function ConversationCallHistory({
     const entries = calls.map((call, i) => ({ call, number: Math.max(total, calls.length) - i }));
     const entry = entries.find(row => row.call.call_id === selected);
     const call = entry?.call ?? (initialCall?.call_id === selected ? initialCall : null);
+    // The thread preview may predate a change in availability. Only history
+    // returns agent attribution and generated next steps for this view.
+    const detailAgent = entry?.call.agent_name;
+    const detailNextStep = entry?.call.insights?.next_action;
     const started = dateOf(call?.started_at ?? null);
     const number = entry?.number;
     const callPosition = entry ? entries.indexOf(entry) : -1;
@@ -319,7 +326,7 @@ export function ConversationCallHistory({
                                     <HistoryIcon name={attempt ? "callback" : o.icon}/>
                                 </span>
                                 <span className={s.rowText}>
-                                    <span>{label(number)} · <strong>{handler(row)}</strong></span>
+                                    <span>{label(number)}<AgentSuffix name={row.agent_name}/></span>
                                     <small>{attempt ? "Outgoing callback" : rowDirection} · {o.icon === "missed" ? "Not answered" : o.icon === "failed" ? "No connection" : o.description}</small>
                                 </span>
                                 <span className={s.rowMeta}>
@@ -350,10 +357,10 @@ export function ConversationCallHistory({
                         <span className={s.badge} data-tone={currentOutcome.tone}>{currentOutcome.badge}</span>
                     </div>
                     {(currentOutcome.tone === "bad" || currentOutcome.tone === "attention") && <p>{currentOutcome.description}</p>}
-                    {!callStatus(call).live && (!!call.duration || call.agent_name) && <dl className={s.facts}>
+                    {!callStatus(call).live && (!!call.duration || detailAgent) && <dl className={s.facts}>
                         {started && <div><dt>Time</dt><dd>{clock.format(started)}</dd></div>}
                         {fmtDuration(call.duration) && <div><dt>Duration</dt><dd>{fmtDuration(call.duration)}</dd></div>}
-                        {call.agent_name && <div><dt>Handled by</dt><dd><strong>{call.agent_name}</strong></dd></div>}
+                        {detailAgent && <div><dt>Handled by</dt><dd><strong>{detailAgent}</strong></dd></div>}
                     </dl>}
                 </section>
                 {!callStatus(call).live && <CallHistoryRecording key={call.call_id} call={call}/>}
@@ -370,9 +377,9 @@ export function ConversationCallHistory({
                         .filter(([, values]) => values?.length)
                         .map(([heading, values]) => <div key={heading}><h4>{heading}</h4><ul>{values?.map((item, i) => <li key={i}>{item}</li>)}</ul></div>)}
                 </section>}
-                {(call.insights?.next_action || canCallback) && <section className={s.result}>
-                    <h3><HistoryIcon name="next"/> {call.insights?.next_action || currentOutcome.tone === "attention" ? "Next step" : "Follow up"}</h3>
-                    {call.insights?.next_action && <p>{call.insights.next_action}</p>}
+                {(detailNextStep || canCallback) && <section className={s.result}>
+                    <h3><HistoryIcon name="next"/> {detailNextStep || currentOutcome.tone === "attention" ? "Next step" : "Follow up"}</h3>
+                    {detailNextStep && <p>{detailNextStep}</p>}
                     {canCallback && <button type="button" className={s.action} data-tone="attention" disabled={presence?.busy}
                         onClick={() => callbackDialog.current?.showModal()}><HistoryIcon name="callback"/> Call back</button>}
                     {callbackError && <p role="alert">{callbackError}</p>}

@@ -1569,7 +1569,7 @@ async def conversation_call_history(
     page = list(rows[:page_size])
     next_cursor = _encode_cursor(page[-1].started_at, str(page[-1].id)) if len(rows) > page_size else None
     return {
-        "items": await call_log.serialize_rows(db, page),
+        "items": await call_log.serialize_rows(db, page, for_history=True),
         "next_cursor": next_cursor,
         "total": total,
         "with_summaries": with_summaries,
