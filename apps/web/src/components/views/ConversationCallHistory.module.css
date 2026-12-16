@@ -146,6 +146,7 @@
 .rowIcon img, .entryIcon img { flex: none; }
 .rows .rowIcon { width: 34px; height: 34px; }
 .rows .rowIcon[data-has-summary=true]:not([data-tone]) { background: var(--ch-mint); }
+.playerDialog .recordingTitle p { color: var(--ch-muted); font-size: 13px; }
 .rows .badge:not([data-tone]) { background: transparent; padding: 0; }
 .rows .rowMeta time { font-family: var(--font-mono, ui-monospace, monospace); }
 .playerTime > span { font-family: inherit; }

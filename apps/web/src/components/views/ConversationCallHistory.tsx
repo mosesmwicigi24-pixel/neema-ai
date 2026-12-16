@@ -66,6 +66,7 @@ function StoryLines({ rows, onOpen, preview }: { rows: Entry[]; onOpen: (id: str
         <li key={call.call_id}>
             <button type="button" data-story-call={call.call_id} onClick={() => onOpen(call.call_id)}>
                 {label(number)}{handler(call) && <> · <strong>{handler(call)}</strong></>}{" — "}<em>{storyText(call)}</em>
+                {!preview && call.reviewed_at && <> <span className={s.badge} data-tone="ready">Reviewed</span></>}
             </button>
         </li>
     ))}</ul>;
@@ -237,7 +238,7 @@ export function ConversationCallHistory({
     }
     async function markReviewed(id: string) {
         const review = await callsApi.markReviewed(conversation.id, id);
-        if (review.call_id !== id) throw new Error("Review was returned for a different call.");
+        if (review.call_id !== id || !review.reviewed_at) throw new Error("Couldn’t verify that the review was saved.");
         client.setQueryData<InfiniteData<ConversationCallPage>>(queryKey(conversation.id), current => current && ({
             ...current,
             pages: current.pages.map(page => ({
@@ -288,6 +289,7 @@ export function ConversationCallHistory({
     }
 
     const recordingPanel = call && !callStatus(call).live && <CallHistoryRecording key={call.call_id} call={call}
+        callLabel={number ? label(number) : name}
         onReview={pages?.[0]?.can_review && !call.reviewed_at ? () => markReviewed(call.call_id) : undefined} onBack={back}/>;
     const older = query.hasNextPage && <div className={s.loadMore}>
         {query.isFetchNextPageError && <p role="alert">Couldn’t load older calls.</p>}
@@ -416,11 +418,11 @@ export function ConversationCallHistory({
                                 </span>
                                 <span className={s.rowMeta}>
                                     {rowDate && <time dateTime={row.started_at ?? undefined}>{clock.format(rowDate)}</time>}
-                                    {(!summaryOnly || exceptional || row.reviewed_at) && <span className={s.badge}
-                                        data-tone={row.reviewed_at ? "ready" : exceptional ? o.tone : undefined}>
-                                        {attempt && callbackResult.answered ? "Answered" : row.reviewed_at ? "Reviewed" : o.badge}
+                                    {(!summaryOnly || exceptional) && <span className={s.badge} data-tone={exceptional ? o.tone : undefined}>
+                                        {attempt && callbackResult.answered ? "Answered" : o.badge}
                                     </span>}
-                                    {!summaryOnly && !row.reviewed_at && !exceptional && row.has_recording && <small>Not reviewed</small>}
+                                    {row.reviewed_at ? <span className={s.badge} data-tone="ready">Reviewed</span>
+                                        : !summaryOnly && !exceptional && row.has_recording ? <small>Not reviewed</small> : null}
                                 </span>
                                 {(longHistory || exceptional || row.reviewed_at) && <HistoryIcon name="chevron"/>}
                                 {summaryOnly && <span className={s.rowSummary}>{row.summary?.trim()}</span>}
