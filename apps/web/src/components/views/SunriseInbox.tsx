@@ -105,8 +105,8 @@ export function CustomerFacts({ conversation, agent, handler = conversation, loc
     </span>;
 }
 
-export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
-    conversation: Conversation; agent?: string; locked: boolean; onProfile?: () => void;
+export function ThreadIdentity({ conversation: c, agent, locked, onProfile, compact }: {
+    conversation: Conversation; agent?: string; locked: boolean; onProfile?: () => void; compact?: boolean;
 }) {
     const phone = formatPhone(chatNumber(c));
     const name = displayName(c.name, phone);
@@ -116,7 +116,7 @@ export function ThreadIdentity({ conversation: c, agent, locked, onProfile }: {
         ? Array.from(countryCode, char => String.fromCodePoint(127397 + char.charCodeAt(0))).join("") : null;
     return <div className={s.identity}>
         <div className={s.photo}>
-            <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={44}/>
+            <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={compact ? 36 : 44}/>
             {flag && <span className={s.avatarFlag} aria-label={countryName(countryCode!)}>{flag}</span>}
         </div>
         <div className={s.contact}>
@@ -474,6 +474,11 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
         </details>}
         {sheet && <InboxReviewSheet title={sheet === "history" ? "Payment history" : sheet === "review" ? "Review payment" : "Reference mismatch"}
             subtitle={[name, CHANNEL_CONFIG[row.channel as Channel]?.label, ref].filter(Boolean).join(" · ")} close={() => setSheet(undefined)}>
+            {sheet !== "history" && <dl className={s.reviewFacts}>
+                <div><dt>Order</dt><dd>{row.hub_id && ref ? <HubOrderLink row={row}/> : "Order not linked"}</dd></div>
+                {row.amount != null && <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>}
+                {!row.hub_id && row.reference && <div><dt>Reported reference</dt><dd>{row.reference}</dd></div>}
+            </dl>}
             <div className={s.reviewHighlight}>
                 <strong>{hubStatus(row)}</strong>
                 {(row.confirmed_amount || (paid && row.amount)) && <span>{amount(row.currency, row.confirmed_amount ?? row.amount)} confirmed in Hub</span>}
@@ -487,9 +492,10 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
                     </li>)}
             </ul>}
             <div className={s.reviewButtons}>
-                <button type="button" onClick={() => setSheet(undefined)}>Done</button>
+                <button type="button" onClick={() => setSheet(undefined)}>{sheet === "history" ? "Done" : "Cancel"}</button>
                 <button type="button" onClick={() => { setSheet(undefined); open(row.conversation_id); }}>Open chat</button>
                 {sheet === "review" && <button type="button" onClick={() => setSheet("mismatch")}>Reference mismatch</button>}
+                {sheet === "mismatch" && <button type="button" onClick={() => setSheet("review")}>Back to payment review</button>}
                 {sheet !== "history" && canManage && row.claim_id && (canLink || !!row.suggestions?.length) &&
                     <OrderLink claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined} options={row.suggestions} allowRelink
                         refresh={() => { setSheet(undefined); refresh(); }}/>}

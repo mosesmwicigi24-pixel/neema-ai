@@ -1,10 +1,11 @@
 "use client";
 
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { History, Phone } from "lucide-react";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { HistoryIcon, type CallHistoryIconName } from "./CallHistoryIcon";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Conversation } from "@/types";
-import { callsApi, type ApiCall } from "@/lib/api";
+import { callsApi, type ApiCall, type ConversationCallPage } from "@/lib/api";
 import { callBackHandle, callCardView, fmtDuration, isWhatsAppAccountId } from "@/lib/callCard";
 import { useCallPresence } from "@/lib/callContext";
 import { callBackHistory } from "@/lib/callHistory";
@@ -12,14 +13,14 @@ import { callStatus } from "@/lib/callStatus";
 import { CallHistoryRecording } from "./CallHistoryRecording";
 import s from "./ConversationCallHistory.module.css";
 
-const dateLabel = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
 const shortDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const count = (n: number, noun: string, plural = noun + "s") => `${n} ${n === 1 ? noun : plural}`;
 const hasSummary = (call: ApiCall) => Boolean(call.summary?.trim());
 type Entry = { call: ApiCall; number: number };
 const label = (n: number) => `Call ${String(n).padStart(2, "0")}`;
-const handler = (call: ApiCall) => call.agent_name || call.name || "Customer";
+const handler = (call: ApiCall) => !call.audio_failed && ["completed", "ended", "answered"].includes(call.status) ? call.agent_name : null;
 const dayKey = (date: Date | null) => date
     ? `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
     : "unknown";
@@ -48,7 +49,7 @@ function outcome(call: ApiCall): { title: string; badge: string; tone: string; i
     const summary = hasSummary(call);
     return { title: card.title, badge: status.live || card.tone === "bad" || card.tone === "warn" ? status.word
         : summary ? "Summary ready" : "No summary", tone: summary ? "ready" : card.tone === "bad" ? "bad" : "neutral",
-        icon: call.direction === "outbound" ? "outgoing" : summary ? "incoming" : "incomingNeutral",
+        icon: call.direction === "outbound" ? "figma-outgoing" : "incoming",
         description: card.duration || card.outcome };
 }
 
@@ -60,17 +61,24 @@ function storyText(call: ApiCall) {
 
 function StoryLines({ rows }: { rows: Entry[] }) {
     return <ul className={s.storyLines}>{rows.map(({ call, number }) => (
-        <li key={call.id}>{label(number)} · <strong>{handler(call)}</strong>{" — "}<em>{storyText(call)}</em></li>
+        <li key={call.id}>{label(number)}{handler(call) && <> · <strong>{handler(call)}</strong></>}{" — "}<em>{storyText(call)}</em></li>
     ))}</ul>;
 }
 
-export function ConversationCallHistoryEntry({ calls, onOpen }: { calls: ApiCall[]; onOpen: () => void }) {
+export function ConversationCallHistoryEntry({ calls, onOpen, compact }: {
+    calls: ApiCall[]; onOpen: () => void; compact?: boolean;
+}) {
     const summaries = calls.filter(hasSummary).length;
+    const detail = calls.length > 0
+        ? `${calls.length >= 50 ? count(calls.length, "recent call") : count(calls.length, "call")} · ${count(summaries, "summary", "summaries")} available`
+        : "See calls and summaries";
+    if (compact) return <button type="button" onClick={onOpen} aria-description={detail}>
+        <History size={15} aria-hidden/> <span>Call history</span>
+    </button>;
+
     return <button type="button" className={s.entry} onClick={onOpen}>
         <span className={s.entryIcon}><HistoryIcon name="history"/></span>
-        <span><strong>Call history</strong><small>{calls.length > 0
-            ? `${calls.length >= 50 ? count(calls.length, "recent call") : count(calls.length, "call")} · ${count(summaries, "summary", "summaries")} available`
-            : "See calls and summaries"}</small></span>
+        <span><strong>Call history</strong><small>{detail}</small></span>
         <HistoryIcon name="chatChevron"/>
     </button>;
 }
@@ -93,7 +101,9 @@ function CallConfirmation({ dialog, name, channel, callback, busy, onConfirm }: 
     </dialog>;
 }
 
-export function ConversationCallButton({ conversation, onError }: { conversation: Conversation; onError: (message: string) => void }) {
+export function ConversationCallButton({ conversation, onError, compact }: {
+    conversation: Conversation; onError: (message: string) => void; compact?: boolean;
+}) {
     const presence = useCallPresence();
     const dialog = useRef<HTMLDialogElement>(null);
     const messenger = conversation.channel === "messenger" && !!presence?.channels?.messenger?.outbound;
@@ -117,7 +127,7 @@ export function ConversationCallButton({ conversation, onError }: { conversation
     };
     return <>
         <button type="button" className={s.headerCall} disabled={presence.busy} onClick={() => dialog.current?.showModal()}>
-            <HistoryIcon name="phone"/> Call
+            {compact ? <Phone size={15} aria-hidden/> : <HistoryIcon name="phone"/>} Call
         </button>
         <CallConfirmation dialog={dialog} name={conversation.name || "this customer"} busy={presence.busy}
             channel={messenger ? "Messenger" : "WhatsApp"} onConfirm={() => void placeCall()}/>
@@ -141,6 +151,8 @@ export function ConversationCallHistory({
     const scroll = useRef<HTMLDivElement>(null);
     const historyScroll = useRef(0);
     const backButton = useRef<HTMLButtonElement>(null);
+    const historyOpener = useRef<string | null>(null);
+    const recapButton = useRef<HTMLButtonElement>(null);
     const callbackDialog = useRef<HTMLDialogElement>(null);
     const groupsRef = useRef(new Map<string, HTMLElement>());
     const name = conversation.name || "Customer";
@@ -172,8 +184,9 @@ export function ConversationCallHistory({
     const nearby = callPosition >= 0 ? (entries[callPosition + 1] ?? entries[callPosition - 1]) : null;
     const callback = callbackRequest && callBackHistory(calls).get(callbackRequest.originalId);
     const callbackResult = callback && callback.attempt.call_id !== callbackRequest?.previous ? callback : null;
-    const topRows = entries.slice(0, 3);
-    const nextStep = entries.find(({ call }) => call.insights?.next_action?.trim())?.call.insights?.next_action;
+    const recapCall = calls.find(hasSummary);
+    const nextStep = recapCall?.insights?.next_action?.trim();
+    const showDateJumps = total >= 100 && !summaryOnly;
     const groups = new Map<string, { date: Date | null; rows: Entry[] }>();
     for (const row of entries) {
         if (summaryOnly && !hasSummary(row.call)) continue;
@@ -199,9 +212,24 @@ export function ConversationCallHistory({
         historyScroll.current = scroll.current?.scrollTop ?? 0;
     }
     function openCall(id: string) {
-        if (!selected) saveHistoryPosition();
+        if (!selected) {
+            saveHistoryPosition();
+            historyOpener.current = id;
+        }
         setSelected(id);
         setCallbackError("");
+    }
+    async function markReviewed(id: string) {
+        const review = await callsApi.markReviewed(conversation.id, id);
+        if (review.call_id !== id) throw new Error("Review was returned for a different call.");
+        client.setQueryData<InfiniteData<ConversationCallPage>>(queryKey(conversation.id), current => current && ({
+            ...current,
+            pages: current.pages.map(page => ({
+                ...page,
+                items: page.items.map(row => row.call_id === id ? { ...row, ...review } : row),
+            })),
+        }));
+        setSelected(current => current === id ? null : current);
     }
     function back() {
         if (selected || storyOpen) { setSelected(null); setStoryOpen(false); }
@@ -209,7 +237,11 @@ export function ConversationCallHistory({
     }
     useLayoutEffect(() => {
         if (scroll.current) scroll.current.scrollTop = history ? historyScroll.current : 0;
-        backButton.current?.focus({ preventScroll: true });
+        const target = history && historyOpener.current
+            ? historyOpener.current === "recap" ? recapButton.current
+                : scroll.current?.querySelector<HTMLButtonElement>(`[data-call-id="${CSS.escape(historyOpener.current)}"]`)
+            : backButton.current;
+        (target ?? backButton.current)?.focus({ preventScroll: true });
     }, [history, selected, storyOpen]);
 
     async function placeCallback() {
@@ -233,6 +265,8 @@ export function ConversationCallHistory({
         }
     }
 
+    const recordingPanel = call && !callStatus(call).live && <CallHistoryRecording key={call.call_id} call={call}
+        onReview={pages?.[0]?.can_review && !call.reviewed_at ? () => markReviewed(call.call_id) : undefined} onBack={back}/>;
     const older = query.hasNextPage && <div className={s.loadMore}>
         {query.isFetchNextPageError && <p role="alert">Couldn’t load older calls.</p>}
         <button type="button" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
@@ -247,15 +281,63 @@ export function ConversationCallHistory({
         }
     }}>
         <header className={s.head}>
-            <button ref={backButton} type="button" className={s.back} onClick={back}>
-                <HistoryIcon name="back"/> {selected || storyOpen ? "Call history" : "Conversation"}
-            </button>
-            <div className={s.recordingTitle}><h2>{title}</h2>
+            <div className={s.recordingTitle}>
+                <button ref={backButton} type="button" className={s.back} onClick={back}>
+                    <HistoryIcon name={selected && summaryOnly ? "figma-detailBack" : "back"}/>
+                    {selected && summaryOnly ? "With summaries" : selected || storyOpen ? "Call history" : "Conversation"}
+                </button>
                 {selected && <button type="button" className={s.action} onClick={onClose}>Open chat</button>}
             </div>
-            <p><strong>{name}</strong>{selected ? ` · ${direction} ${callChannel} call`
-                : storyOpen ? ` · ${count(total, "call")} · Newest first` : channel && ` · ${channel}`}</p>
+            <div className={s.historyTitle}>
+                {selected && summaryOnly && currentOutcome && <span className={s.summaryDetailIcon}>
+                    <HistoryIcon name={direction === "Incoming" ? "figma-detailIncoming" : currentOutcome.icon}/>
+                </span>}
+                <div>
+                    <h2>{title}</h2>
+                    <p>{name}{selected ? ` · ${direction} ${callChannel} call`
+                        : storyOpen ? ` · ${count(total, "call")} · Newest first` : channel && ` · ${channel}`}</p>
+                </div>
+                {selected && summaryOnly && currentOutcome && <span className={s.badge} data-tone="ready">
+                    {call?.reviewed_at ? "Reviewed" : "Summary ready"}
+                </span>}
+            </div>
         </header>
+        {history && total > 0 && <div className={s.historyControls}>
+            <div>
+                <section className={s.recap} aria-label="Across calls">
+                    <button ref={recapButton} type="button" className={s.storyHead} aria-label={`Read all ${total} calls`}
+                        onClick={() => { saveHistoryPosition(); historyOpener.current = "recap"; setStoryOpen(true); }}>
+                        <span><HistoryIcon name="figma-layers"/></span>
+                        <span><strong>Across calls</strong><small>{summaryTotal} of {count(total, "call")} with summaries</small></span>
+                    </button>
+                    {recapCall?.summary && <p>{recapCall.summary.trim()}</p>}
+                    {nextStep && <p className={s.nextLine}><HistoryIcon name="storyArrow"/> <span>Next: {nextStep}</span></p>}
+                </section>
+                <div className={s.filters} aria-label="Filter call history" role="group">
+                    <button type="button" aria-pressed={!summaryOnly} onClick={() => {
+                        setSummaryOnly(false);
+                        if (scroll.current) scroll.current.scrollTop = 0;
+                    }}>
+                        {!summaryOnly && <HistoryIcon name="check"/>} All calls · {total}
+                    </button>
+                    <button type="button" aria-pressed={summaryOnly} onClick={() => {
+                        setSummaryOnly(true);
+                        if (scroll.current) scroll.current.scrollTop = 0;
+                    }}>
+                        {summaryOnly && <HistoryIcon name="check"/>} With summaries · {summaryTotal}
+                    </button>
+                </div>
+                {showDateJumps && groups.size > 1 && <nav className={s.jump} aria-label="Jump to call date">
+                    <strong>Jump to</strong>
+                    <div>{Array.from(groups, ([key, group]) => group.date && <button type="button" key={key}
+                        onClick={() => {
+                            const target = groupsRef.current.get(key);
+                            target?.focus({ preventScroll: true });
+                            target?.scrollIntoView({ block: "start" });
+                        }}>{shortDate.format(group.date)}</button>)}</div>
+                </nav>}
+            </div>
+        </div>}
         <div className={s.body} ref={scroll}>
             {history && <>
                 {callbackResult && <section className={s.result} data-tone={callbackResult.answered ? "neutral" : "attention"} aria-live="polite">
@@ -274,65 +356,45 @@ export function ConversationCallHistory({
                 </section>}
                 {pages && !total && <section className={s.card}><h3>No calls yet</h3><p>Calls with this customer will appear here.</p></section>}
                 {total > 0 && <>
-                    <section className={s.story}>
-                        <div className={s.storyHead}>
-                            <span><HistoryIcon name="layers"/></span>
-                            <div><h3>Call story</h3><small>Based on {summaryTotal} of {count(total, "call")}</small></div>
-                        </div>
-                        <StoryLines rows={topRows}/>
-                        {nextStep && <p className={s.nextLine}><HistoryIcon name="storyArrow"/> <span>{nextStep}</span></p>}
-                        {total > topRows.length && <button type="button" className={s.readStory}
-                            onClick={() => { saveHistoryPosition(); setStoryOpen(true); }}>
-                            Read all {total} calls <HistoryIcon name="storyChevron"/>
-                        </button>}
-                    </section>
-                    <div className={s.stickyControls}>
-                    <div className={s.filters} aria-label="Filter call history" role="group">
-                        <button type="button" aria-pressed={!summaryOnly} onClick={() => setSummaryOnly(false)}>
-                            {!summaryOnly && <HistoryIcon name="check"/>} All calls · {total}
-                        </button>
-                        <button type="button" aria-pressed={summaryOnly} onClick={() => setSummaryOnly(true)}>
-                            {summaryOnly && <HistoryIcon name="check"/>} With summaries · {summaryTotal}
-                        </button>
+                    <div className={s.listMeta}>
+                        <strong>{count(summaryOnly ? summaryTotal : total, "call")}{summaryOnly && " with summaries"}</strong>
+                        <span>Newest first</span>
                     </div>
-                    {groups.size > 1 && <nav className={s.jump} aria-label="Jump to call date">
-                        <strong>Jump to</strong>
-                        <div>{Array.from(groups, ([key, group]) => group.date && <button type="button" key={key}
-                            onClick={() => {
-                                const target = groupsRef.current.get(key);
-                                target?.focus({ preventScroll: true });
-                                target?.scrollIntoView({ block: "start" });
-                            }}>{shortDate.format(group.date)}</button>)}</div>
-                    </nav>}
-                    </div>
-                    <div className={s.listMeta}><span>{count(summaryOnly ? summaryTotal : total, "call")}</span><span>Newest first</span></div>
                     {Array.from(groups, ([key, group]) => <section key={key} tabIndex={-1} className={s.group}
                         ref={el => { if (el) groupsRef.current.set(key, el); else groupsRef.current.delete(key); }}>
-                        <div><h3>{group.date ? dateLabel.format(group.date) : "Date unavailable"}</h3><small>{count(group.rows.length, "call")}</small></div>
+                        <div><h3>{group.date ? `${weekday.format(group.date)}, ${shortDate.format(group.date)}` : "Date unavailable"}</h3><small>{count(group.rows.length, "call")}</small></div>
                         <ul className={s.rows}>{group.rows.map(({ call: row, number }) => {
                             const o = outcome(row);
                             const rowDate = dateOf(row.started_at);
                             const rowDirection = row.direction === "outbound" ? "Outgoing" : "Incoming";
                             const attempt = callbackResult?.attempt.call_id === row.call_id;
-                            return <li key={row.id}><button type="button" onClick={() => openCall(row.call_id)}>
-                                <span className={s.rowIcon} data-tone={o.tone}>
+                            const exceptional = o.tone === "bad" || o.tone === "attention" || attempt;
+                            return <li key={row.id}><button type="button" data-mode={summaryOnly ? "summary" : "all"}
+                                data-call-id={row.call_id} onClick={() => openCall(row.call_id)}>
+                                <span className={s.rowIcon} data-tone={exceptional || row.reviewed_at ? o.tone : undefined}
+                                    data-has-summary={hasSummary(row)}>
                                     <HistoryIcon name={attempt ? "callback" : o.icon}/>
                                 </span>
                                 <span className={s.rowText}>
-                                    <span>{label(number)} · <strong>{handler(row)}</strong></span>
+                                    <span>{label(number)}{handler(row) && <> · {handler(row)}</>}</span>
                                     <small>{attempt ? "Outgoing callback" : rowDirection} · {o.icon === "missed" ? "Not answered" : o.icon === "failed" ? "No connection" : o.description}</small>
                                 </span>
                                 <span className={s.rowMeta}>
                                     {rowDate && <time dateTime={row.started_at ?? undefined}>{clock.format(rowDate)}</time>}
-                                    <span className={s.badge} data-tone={o.tone}>{attempt && callbackResult.answered ? "Answered" : o.badge}</span>
+                                    {(!summaryOnly || exceptional || row.reviewed_at) && <span className={s.badge}
+                                        data-tone={row.reviewed_at ? "ready" : exceptional ? o.tone : undefined}>
+                                        {attempt && callbackResult.answered ? "Answered" : row.reviewed_at ? "Reviewed" : o.badge}
+                                    </span>}
+                                    {!summaryOnly && !row.reviewed_at && !exceptional && row.has_recording && <small>Not reviewed</small>}
                                 </span>
-                                <HistoryIcon name="chevron"/>
+                                {exceptional && <HistoryIcon name="chevron"/>}
+                                {summaryOnly && <span className={s.rowSummary}>{row.summary?.trim()}</span>}
                             </button></li>;
                         })}</ul>
                     </section>)}
                     {summaryOnly && !groups.size && <p role="status">{summaryTotal ? "Load older calls to see more summaries." : "No summaries available."}</p>}
-                    {!summaryOnly && total > summaryTotal && <p className={s.hint}><HistoryIcon name="info"/> Calls without summaries are still listed in the history.</p>}
                     {older}
+                    {!query.hasNextPage && <p className={s.historyEnd}>{summaryOnly ? "End of call summaries" : "End of call history"}</p>}
                 </>}
             </>}
             {storyOpen && <section className={s.card}>
@@ -342,28 +404,32 @@ export function ConversationCallHistory({
             </section>}
             {selected && call && currentOutcome && <>
                 <section className={s.card}>
-                    <div className={s.detailHeading}>
+                    {(!summaryOnly || currentOutcome.tone === "bad" || currentOutcome.tone === "attention") && <div className={s.detailHeading}>
                         <span className={s.rowIcon} data-tone={currentOutcome.tone}><HistoryIcon name={currentOutcome.icon}/></span>
                         <div><h3>{currentOutcome.title}</h3>
                             {started && <small>{shortDate.format(started)} · {clock.format(started)}</small>}
                         </div>
-                        <span className={s.badge} data-tone={currentOutcome.tone}>{currentOutcome.badge}</span>
-                    </div>
+                        <span className={s.badge} data-tone={call.reviewed_at ? "ready" : currentOutcome.tone}>
+                            {call.reviewed_at ? "Reviewed" : currentOutcome.icon === "missed" && currentOutcome.tone === "attention"
+                                ? "Needs attention" : currentOutcome.badge}
+                        </span>
+                    </div>}
                     {(currentOutcome.tone === "bad" || currentOutcome.tone === "attention") && <p>{currentOutcome.description}</p>}
-                    {!callStatus(call).live && (!!call.duration || call.agent_name) && <dl className={s.facts}>
-                        {started && <div><dt>Time</dt><dd>{clock.format(started)}</dd></div>}
+                    {!callStatus(call).live && (!!call.duration || handler(call)) && <dl className={s.facts}>
+                        {started && <div><dt>Date &amp; time</dt><dd>{shortDate.format(started)} · {clock.format(started)}</dd></div>}
                         {fmtDuration(call.duration) && <div><dt>Duration</dt><dd>{fmtDuration(call.duration)}</dd></div>}
-                        {call.agent_name && <div><dt>Handled by</dt><dd><strong>{call.agent_name}</strong></dd></div>}
+                        {handler(call) && <div><dt>Handled by</dt><dd>{handler(call)}</dd></div>}
                     </dl>}
                 </section>
-                {!callStatus(call).live && <CallHistoryRecording key={call.call_id} call={call}/>}
+                {!summaryOnly && recordingPanel}
                 {hasSummary(call) ? <section className={s.story}>
                     <h3><HistoryIcon name="summary"/> Call summary</h3>
-                    <p><em>{call.summary}</em></p>
+                    <p>{call.summary}</p>
                 </section> : !callStatus(call).live && currentOutcome.tone !== "bad" && currentOutcome.tone !== "attention" && <section className={s.card}>
                     <span className={s.rowIcon}><HistoryIcon name="emptySummary"/></span>
                     <h3>No summary available</h3><p className={s.muted}>This call is in the history, but there’s no summary to review.</p>
                 </section>}
+                {summaryOnly && recordingPanel}
                 {call.insights && <section className={s.metadata} aria-label="Call notes">
                     {([["Products", call.insights.products], ["Prices mentioned", call.insights.prices],
                         ["Objections", call.insights.objections], ["Commitments", call.insights.commitments]] as const)
@@ -371,8 +437,9 @@ export function ConversationCallHistory({
                         .map(([heading, values]) => <div key={heading}><h4>{heading}</h4><ul>{values?.map((item, i) => <li key={i}>{item}</li>)}</ul></div>)}
                 </section>}
                 {(call.insights?.next_action || canCallback) && <section className={s.result}>
-                    <h3><HistoryIcon name="next"/> {call.insights?.next_action || currentOutcome.tone === "attention" ? "Next step" : "Follow up"}</h3>
-                    {call.insights?.next_action && <p>{call.insights.next_action}</p>}
+                    <h3><HistoryIcon name="figma-next"/> {call.insights?.next_action || currentOutcome.tone === "attention" ? "Next step" : "Follow up"}</h3>
+                    {call.insights?.next_action ? <p>{call.insights.next_action}</p>
+                        : currentOutcome.icon === "missed" && canCallback ? <p>Call the customer back when you’re available.</p> : null}
                     {canCallback && <button type="button" className={s.action} data-tone="attention" disabled={presence?.busy}
                         onClick={() => callbackDialog.current?.showModal()}><HistoryIcon name="callback"/> Call back</button>}
                     {callbackError && <p role="alert">{callbackError}</p>}

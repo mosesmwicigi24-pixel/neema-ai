@@ -1531,6 +1531,9 @@ def _conversation_call_conditions(conv: Conversation) -> list:
     return conds
 
 
+CALL_REVIEW_PERMISSIONS = {"view_conversations", "add_notes"}
+
+
 @router.get("/conversations/{conv_id}/call-history")
 async def conversation_call_history(
     conv_id: UUID,
@@ -1573,6 +1576,44 @@ async def conversation_call_history(
         "next_cursor": next_cursor,
         "total": total,
         "with_summaries": with_summaries,
+        "can_review": CALL_REVIEW_PERMISSIONS <= await permissions_of(db, agent),
+    }
+
+
+@router.post("/conversations/{conv_id}/call-history/{call_id}/review")
+async def review_conversation_call(
+    conv_id: UUID,
+    call_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    """Record the first staff review of a completed call with saved audio."""
+    from datetime import datetime, timezone
+    from app.services import call_log
+
+    if not CALL_REVIEW_PERMISSIONS <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and internal notes access are required to review a call")
+    conv = await db.get(Conversation, conv_id)
+    conds = _conversation_call_conditions(conv) if conv is not None else []
+    call = None
+    if conds:
+        call = (await db.execute(select(Call).where(
+            Call.call_id == call_id, or_(*conds),
+        ).with_for_update())).scalar_one_or_none()
+    if call is None:
+        raise HTTPException(status_code=404, detail="Call not found in this conversation")
+    if call.reviewed_at is None:
+        if call_log.normalize_status(call.status) != "completed" or not call.recording_url:
+            raise HTTPException(status_code=409, detail="Only completed calls with a recording can be reviewed")
+        call.reviewed_at = datetime.now(timezone.utc)
+        call.reviewed_by_agent_id = agent.id
+        await db.commit()
+        await call_log.publish_update(_redis(request), call_id)
+    return {
+        "call_id": call.call_id,
+        "reviewed_at": call.reviewed_at,
+        "reviewed_by_agent_id": call.reviewed_by_agent_id,
     }
 
 

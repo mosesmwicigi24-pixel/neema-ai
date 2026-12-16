@@ -664,6 +664,8 @@ def serialize(c: Call, *, person=None, agent_name: str | None = None,
         "has_voicemail": bool(getattr(c, "voicemail_message_id", None)),
         "follow_up_open": follow_up,
         "follow_up_done_at": _iso(c.follow_up_done_at),
+        "reviewed_at": _iso(c.reviewed_at),
+        "reviewed_by_agent_id": str(c.reviewed_by_agent_id) if c.reviewed_by_agent_id else None,
     }
 
 

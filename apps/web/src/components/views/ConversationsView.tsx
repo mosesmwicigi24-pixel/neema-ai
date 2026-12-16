@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { ReelRecordLine } from "./ReelRecordPanel";
-import { Activity, ArrowUpRight, Hand, MessageCircle, MoreHorizontal, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
@@ -1602,6 +1602,7 @@ export function ConversationsView({
     }, [conversations]);
     const activeMessages: Message[] = messages[activeConvId] ?? NO_MESSAGES;
     const threadCalls = useMemo(() => activeMessages.flatMap(message => message.call ? [message.call] : []), [activeMessages]);
+    const showCallHistoryEntry = threadCalls.length > 0 || activeConv?.channel === "whatsapp" || activeConv?.channel === "messenger";
     // Memoized: this sort ran inline in the thread JSX on EVERY render of the
     // view (each keystroke, poll, ws event), allocating Dates per comparison.
     const sortedActiveMessages = useMemo(() => [...activeMessages].sort((a, b) => {
@@ -3733,7 +3734,7 @@ export function ConversationsView({
                             onUseReply={text => { setCallHistory(null); putInComposer(text); }}/>}
                         <div className={callHistoryOpen ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
                         {/* Thread header */}
-                        <div className={sunrise.threadHead}>
+                        <div className={sunrise.threadHead} data-phone={phone}>
                             {(isMobile || paymentView) && (
                                 <button
                                     onClick={() => {opening.current++; closeActivity(); setInspecting(false); setMobilePanel("list");}}
@@ -3755,27 +3756,32 @@ export function ConversationsView({
                                 </button>
                             )}
                             <ThreadIdentity conversation={identities.get(activeConv.id) ?? activeConv} agent={currentAgentId}
-                                locked={convOwnedByOther && !canOverride}
+                                locked={convOwnedByOther && !canOverride} compact={phone}
                                 onProfile={profileDrawer ? showProfile : undefined}/>
                             <div className={sunrise.headerControls}>
-                                <ConversationCallButton key={activeConv.id} conversation={activeConv} onError={message => onToast(message, "error")}/>
-                                {canHandleConversations && (
-                                    <Btn small className={sunrise.headerNote} onClick={() => setNoteEditSignal(n => n + 1)} variant="secondary">
-                                        <StickyNote size={14} aria-hidden/> Note
-                                    </Btn>
-                                )}
-                                {activeConv.intercept_mode === "ai" && canHandleConversations && (
-                                    <Btn small className={sunrise.headerIntercept} disabled={!!convBusy}
-                                        onClick={() => intercept(activeConv.id)} variant="primary">
-                                        {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Hand size={14} aria-hidden/>} Intercept
-                                    </Btn>
-                                )}
-                                {activeConv.intercept_mode === "human" && (isOwner || adminHere) && (
-                                    <Btn small className={sunrise.headerRelease} disabled={!!convBusy}
-                                        onClick={() => release(activeConv.id)} variant="secondary">
-                                        {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : "↩"} Release
-                                    </Btn>
-                                )}
+                                <div className={sunrise.headerShortcuts}
+                                    role={phone ? "group" : undefined} aria-label={phone ? "Conversation shortcuts" : undefined}>
+                                    <ConversationCallButton key={activeConv.id} conversation={activeConv} compact={phone} onError={message => onToast(message, "error")}/>
+                                    {phone && showCallHistoryEntry &&
+                                        <ConversationCallHistoryEntry calls={threadCalls} compact onOpen={() => openCallHistory(null)}/>}
+                                    {canHandleConversations && (
+                                        <Btn small className={sunrise.headerNote} onClick={() => setNoteEditSignal(n => n + 1)} variant="secondary">
+                                            <StickyNote size={14} aria-hidden/> Note
+                                        </Btn>
+                                    )}
+                                    {activeConv.intercept_mode === "ai" && canHandleConversations && (
+                                        <Btn small className={sunrise.headerIntercept} disabled={!!convBusy}
+                                            onClick={() => intercept(activeConv.id)} variant="primary">
+                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Hand size={14} aria-hidden/>} Intercept
+                                        </Btn>
+                                    )}
+                                    {activeConv.intercept_mode === "human" && (isOwner || adminHere) && (
+                                        <Btn small className={sunrise.headerRelease} disabled={!!convBusy}
+                                            onClick={() => release(activeConv.id)} variant="secondary">
+                                            {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <CornerUpLeft size={14} aria-hidden/>} Release
+                                        </Btn>
+                                    )}
+                                </div>
                                 <div className={sunrise.headerMore}>
                                     <button onClick={() => setHeadMenu(v => !v)} aria-label="More actions"
                                         aria-expanded={headMenu} className={sunrise.more}>
@@ -3866,7 +3872,7 @@ export function ConversationsView({
                             }</span>
                         </div>}
                         <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>
-                        {(threadCalls.length > 0 || activeConv.channel === "whatsapp" || activeConv.channel === "messenger") &&
+                        {!phone && showCallHistoryEntry &&
                             <ConversationCallHistoryEntry calls={threadCalls} onOpen={() => openCallHistory(null)}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
                         <div ref={threadScrollRef}
