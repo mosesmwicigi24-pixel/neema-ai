@@ -263,3 +263,44 @@ def test_history_matches_a_whatsapp_account_and_legacy_phone_on_the_same_thread(
     response = env.client.get(f"/api/admin/conversations/{env.ids['conv']}/call-history", headers=_as(env.ids["ann"]))
     assert response.status_code == 200, response.text
     assert {row["call_id"] for row in response.json()["items"]} == {"wacid.ID", "wacid.PHONE"}
+
+
+def test_review_is_shared_and_preserves_the_first_agent(env):
+    from concurrent.futures import ThreadPoolExecutor
+
+    _call(env, "wacid.REVIEW", status="completed", agent="ann", duration=11, recording="fixture.ogg")
+    history = f"/api/admin/conversations/{env.ids['conv']}/call-history"
+    path = f"{history}/wacid.REVIEW/review"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(lambda who: env.client.post(path, headers=_as(env.ids[who])), ("ann", "ben")))
+    assert [r.status_code for r in replies] == [200, 200]
+    review = replies[0].json()
+    assert replies[1].json() == review
+    assert review["reviewed_by_agent_id"] in (env.ids["ann"], env.ids["ben"])
+    assert review["reviewed_at"]
+    page = env.client.get(history, headers=_as(env.ids["ben"])).json()
+    assert page["can_review"] is True
+    call = next(row for row in page["items"] if row["call_id"] == "wacid.REVIEW")
+    assert call["reviewed_by_agent_id"] == review["reviewed_by_agent_id"]
+    assert call["reviewed_at"]
+
+
+def test_review_requires_scope_permission_and_playable_audio(env):
+    _call(env, "wacid.REVIEW_MISSED", status="missed", recording="fixture.ogg")
+    _call(env, "wacid.REVIEW_NO_AUDIO", status="completed", duration=11)
+    _call(env, "wacid.REVIEW_OTHER", channel="messenger", status="completed", duration=11, recording="fixture.ogg")
+    history = f"/api/admin/conversations/{env.ids['conv']}/call-history"
+    headers = _as(env.ids["ann"])
+    for call_id in ("wacid.REVIEW_MISSED", "wacid.REVIEW_NO_AUDIO"):
+        assert env.client.post(f"{history}/{call_id}/review", headers=headers).status_code == 409
+    assert env.client.post(f"{history}/wacid.REVIEW_OTHER/review", headers=headers).status_code == 404
+
+    engine = sa.create_engine(env.db_url)
+    with engine.begin() as conn:
+        conn.execute(sa.text("UPDATE agents SET custom_permissions = '[\"view_conversations\"]'::jsonb WHERE id = :id"),
+                     {"id": env.ids["ben"]})
+    engine.dispose()
+    readonly = _as(env.ids["ben"])
+    assert env.client.get(history, headers=readonly).json()["can_review"] is False
+    assert env.client.post(f"{history}/wacid.REVIEW_MISSED/review", headers=readonly).status_code == 403

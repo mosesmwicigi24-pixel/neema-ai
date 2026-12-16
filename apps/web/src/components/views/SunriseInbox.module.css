@@ -966,6 +966,19 @@
     color: #233126;
 }
 :global(.dark) .reviewSheet { background: #19242c; color: #f3faf6; }
+.reviewFacts {
+    display: grid;
+    gap: 5px;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--subtle);
+    font-size: 11px;
+    line-height: 16px;
+}
+.reviewFacts > div { display: flex; justify-content: space-between; gap: 8px; }
+.reviewFacts dt { flex: none; color: var(--muted-ink); }
+.reviewFacts dd { min-width: 0; margin: 0; font-weight: 700; text-align: end; overflow-wrap: anywhere; }
 .reviewHighlight {
     display: grid;
     gap: 4px;

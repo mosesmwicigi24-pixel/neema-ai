@@ -1230,6 +1230,8 @@ export interface ApiCall {
     has_voicemail?: boolean;
     follow_up_open?: boolean;
     follow_up_done_at?: string | null;
+    reviewed_at?: string | null;
+    reviewed_by_agent_id?: string | null;
 }
 
 export interface ConversationCallPage {
@@ -1237,6 +1239,7 @@ export interface ConversationCallPage {
     next_cursor: string | null;
     total: number;
     with_summaries: number;
+    can_review?: boolean;
 }
 
 export interface CallTranscriptResp {
@@ -1493,6 +1496,10 @@ export const callsApi = {
             `/admin/conversations/${encodeURIComponent(conversationId)}/call-history?${q}`, signal,
         );
     },
+    markReviewed: (conversationId: string, callId: string) =>
+        post<{ call_id: string; reviewed_at: string; reviewed_by_agent_id: string | null }>(
+            `/admin/conversations/${encodeURIComponent(conversationId)}/call-history/${encodeURIComponent(callId)}/review`, {},
+        ),
     /** Recent calls, newest first. `wa_id` narrows to one customer;
      *  `view: "follow_up"` to the missed / callback calls nobody returned yet. */
     list: (params: { wa_id?: string; psid?: string; channel?: CallChannel; view?: "follow_up"; limit?: number } = {}) => {
