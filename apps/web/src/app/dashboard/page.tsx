@@ -642,6 +642,7 @@ export default function NeemaDashboard(): React.ReactElement {
         calls: (
             <CallsView
                 conversations={conversations}
+                canViewHistory={can(PERMS.VIEW_CONVERSATIONS)}
                 canSeeOrders={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.VIEW_ORDERS)}
                 onOpenConversation={openConversationFor}
                 focusWaId={callsFocusKey}

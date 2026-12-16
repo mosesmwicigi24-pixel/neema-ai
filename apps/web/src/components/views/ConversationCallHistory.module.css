@@ -93,7 +93,20 @@
 .storyHead > span:first-child { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: #e7f4ec; }
 .storyHead strong { display: block; font-size: 16px; line-height: 18px; font-weight: 700; }
 .storyHead small { color: #d9e1e9; display: block; }
-.story .storyLines, .card .storyLines { display: grid; gap: 7px; padding: 0; list-style: none; }
+.storyLines { display: grid; gap: 7px; padding: 0; list-style: none; }
+.storyLines button { display: block; width: 100%; padding: 2px 0; text-align: start; border-radius: 4px; }
+.storyLines button:hover strong, .readStory:hover { text-decoration: underline; }
+.storyLines[data-preview] button {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding: 0;
+}
+.readStory {
+    display: inline-flex; width: fit-content; align-items: center; gap: 5px; min-height: 28px;
+    font-size: 11px; font-weight: 800; color: var(--ch-accent);
+}
+.jump > div { min-width: 0; }
+@media (max-height: 740px) {
+    .storyLines[data-preview] button { -webkit-line-clamp: 2; }
+}
 .nextLine { display: flex; align-items: center; gap: 7px; }
 .nextLine { font-size: 13px; line-height: 19px; color: #e0ebe5; }
 .nextLine img { flex: none; }
