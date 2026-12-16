@@ -262,6 +262,7 @@ type WorkspaceTab = "profile" | "insights" | "activity";
 
 interface Props {
     workspace?: {
+        context?: "calls";
         tab: WorkspaceTab;
         select: (tab: WorkspaceTab) => void;
         activity: React.ReactNode;
@@ -846,10 +847,12 @@ function EditableField({
 
     return (
         <div
+            data-contact-field
             className="group flex items-start gap-2 py-1.5 border-b last:border-0"
             style={{ borderColor: "#f1f5f9" }}
         >
             <span
+                data-contact-field-label
                 className="text-[10px] w-16 flex-shrink-0 pt-0.5"
                 style={{ color: "#334155" }}
             >
@@ -902,6 +905,7 @@ function EditableField({
             ) : (
                 <button
                     onClick={() => setEditing(true)}
+                    data-contact-field-value
                     className="flex-1 text-xs text-left transition-colors truncate"
                     style={{ color: "#16270c" }}
                 >
@@ -1300,7 +1304,7 @@ export function CustomerSidebar({
     // IGSID). WhatsApp's wa_id IS its external_id, so this is wa_id there too.
     // Without this, Messenger/IG/FB contacts (wa_id === null) hit
     // /admin/customers/null and every edit silently reverts on reload.
-    const custId = conversation.wa_id ?? conversation.external_id ?? "";
+    const custId = conversation.wa_id || conversation.external_id || "";
     const chParam = conversation.channel
         ? `?channel=${encodeURIComponent(conversation.channel)}`
         : "";
@@ -1554,6 +1558,8 @@ export function CustomerSidebar({
         {profile.name_confirmed && <span className="ml-1 text-[10px] text-emerald-600 font-bold">✓</span>}
     </>;
 
+    const callsWorkspace = workspace?.context === "calls";
+    const ProfileTools = callsWorkspace ? "details" : React.Fragment;
     return (
         <div
             className={className ?? "w-80 flex-shrink-0 flex flex-col overflow-hidden"}
@@ -1621,6 +1627,8 @@ export function CustomerSidebar({
             </div>
             )}
 
+            <ProfileTools {...(callsWorkspace ? { "data-customer-workspace-actions": true, hidden: activeTab !== "profile" } : {})}>
+            {callsWorkspace && <summary>Contact actions and call permissions</summary>}
             {/* Profile hero */}
             <div
                 className="px-4 pt-4 pb-3"
@@ -1993,10 +2001,13 @@ export function CustomerSidebar({
                 ))}
             </div>
 
+            </ProfileTools>
+
             {workspace?.latest && <button type="button"
                 className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-stone-200 dark:border-slate-700 text-start text-xs text-[#276754] dark:text-[#9bdfc8]"
+                data-customer-workspace-latest
                 onClick={() => setActiveTab("activity")}>
-                <span><strong className="block">Latest activity</strong>{workspace.latest.label}</span>
+                <span><strong className="block">{callsWorkspace ? "Recent activity" : "Latest activity"}</strong>{" "}{workspace.latest.label}</span>
                 {workspace.latest.at && <span className="shrink-0">{timeAgo(workspace.latest.at)}</span>}
             </button>}
             {compactWorkspace && <div data-workspace-tabs-anchor aria-hidden/>}
@@ -2024,7 +2035,7 @@ export function CustomerSidebar({
                 ? <div data-workspace-content>{workspace.activity}</div>
                 : workspace.activity)}
             {/* Tab content */}
-            <div data-workspace-content={compactWorkspace || undefined} hidden={!!workspace && activeTab === "activity"}
+            <div data-workspace-content={compactWorkspace || callsWorkspace || undefined} hidden={!!workspace && activeTab === "activity"}
                 className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
                 style={{ backgroundColor: "#f8fafc" }}
             >
@@ -2508,6 +2519,7 @@ export function CustomerSidebar({
                             ) : (
                                 <button
                                     onClick={() => setEditNotes(true)}
+                                    data-contact-note
                                     className="w-full text-left text-xs rounded-lg px-2.5 py-2 transition-colors min-h-[40px]"
                                     style={{
                                         backgroundColor: "white",
@@ -2573,7 +2585,8 @@ export function CustomerSidebar({
                                 >
                                     <ChannelBadge channel={ch.channel} />
                                     <div className="flex-1 min-w-0">
-                                        <div className="text-[10px] font-semibold text-stone-700 capitalize">
+                                        <div data-contact-channel-label
+                                            className="text-[10px] font-semibold text-stone-700 capitalize">
                                             {ch.channel}
                                         </div>
                                         <div className="text-[10px] text-stone-400 truncate font-mono">
