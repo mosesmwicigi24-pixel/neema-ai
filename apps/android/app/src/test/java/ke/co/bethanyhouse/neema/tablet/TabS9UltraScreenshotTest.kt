@@ -51,12 +51,20 @@ class TabS9UltraScreenshotTest {
                 200 to body.withReadThread()
             }
             fake.on("GET", "/admin/conversations/c1", body = Fixtures.conversations.first().withReadThread())
+            // The Inbox-specific screenshots exercise the loaded activity tabs. Keep
+            // this shell capture independent of when its background activity read finishes.
+            fake.hang("GET", "/admin/conversations/c1/activity")
             fake.on(
                 "GET", "/admin/conversations/c1/messages",
                 body = Fixtures.messages.replace(",\"media_url\":\"https://neema.test/media/collar.jpg\"", ""),
             )
             fake.on("GET", "/admin/customers/${CustomerFixtures.PETER}", body = CustomerFixtures.peter)
             fake.on("GET", "/admin/calls", body = "[]")
+        }
+        if (view == ViewId.Calls) {
+            // The original shell snapshots show the recording loading. The
+            // dedicated Calls tests cover playback and every transcript state.
+            fake.hang("GET", "/admin/calls/[^/]+/transcript")
         }
         val dash = ShellShots.live(paparazzi.context, d.dark, fake = fake)
         dash.navigate(view)
