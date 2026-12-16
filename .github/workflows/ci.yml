@@ -138,7 +138,8 @@ jobs:
         working-directory: apps/api
     services:
       postgres:
-        image: postgres:16
+        # Docker Official Image on ECR Public. Service pulls run before job steps.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: neema
           POSTGRES_PASSWORD: neema

@@ -223,10 +223,21 @@ def test_reconcile_without_history_page_or_matching_timestamp(env, world, monkey
             assert await review.link_claim(db, unlinked.id, 42, staff.id)
             assert not await review.link_claim(db, unlinked.id, 43, staff.id)
             assert public_meta(unlinked.raw_meta) == {"kind": "plain"}
-            assert len(next(r for r in await page() if r.get("order") == "BH-42")["reports"]) == 3
-            assert await review.link_claim(db, unlinked.id, None, staff.id, previous=42)
-            assert unlinked.raw_meta == {"kind": "plain"}
+            paid = next(r for r in await page() if r.get("order") == "BH-42")
+            assert len(paid["reports"]) == 3
+            linked = next(r for r in paid["reports"] if r["claim_id"] == str(unlinked.id))
+            assert linked["suggestions"] == [{"id": oid, "number": f"BH-{oid}"} for oid in range(51, 42, -1)]
+            assert not await review.link_claim(db, unlinked.id, 52, staff.id, previous=42)
+            replace = admin.PaymentLinkRequest(order_id=43, previous=42)
+            assert await admin.link_payment_report(unlinked.id, replace, db, staff) == {"ok": True}
+            paid = next(r for r in await page() if r.get("order") == "BH-43")
+            relinked = next(r for r in paid["reports"] if r["claim_id"] == str(unlinked.id))
+            assert relinked["linked_by_staff"] and relinked["reference"] == "BH-43"
             assert not await review.link_claim(db, unlinked.id, None, staff.id, previous=42)
+            assert await review.link_claim(db, unlinked.id, None, staff.id, previous=43)
+            assert unlinked.raw_meta == {"kind": "plain"}
+            restored = next(r for r in await page() if r.get("claim_id") == str(unlinked.id))
+            assert restored["reference"] is None and not restored.get("linked_by_staff")
             assert row.hub_payment_status == "pending"
             hub.update(fulfillment_status="shipped")
             await review.invalidate_order(cache, row)
