@@ -77,15 +77,46 @@ public struct ActionsResponse: Equatable, Sendable, Decodable {
     public init(from decoder: Decoder) throws { self.init(actions: (try decoder.lenient(K.self)).list(.actions)) }
 }
 
+public struct WorkspaceHold: Equatable, Sendable, Decodable {
+    public let reason: String
+    public let until: String
+    public let checkInAt: String?
+
+    enum CodingKeys: String, CodingKey { case reason, until, checkInAt = "check_in_at" }
+
+    public var active: Bool { (Fmt.millis(until) ?? 0) > AppClock.now() }
+    public var timeLabel: String {
+        let at = checkInAt ?? until
+        return (checkInAt == nil ? "Pause until" : "Check-in") + " · " + Fmt.dayLabel(at) + " · " + Fmt.time(at)
+    }
+}
+
+public struct WorkspaceQuote: Equatable, Sendable, Decodable {
+    public struct Line: Equatable, Sendable, Decodable {
+        public let name: String
+        public let currency: String
+        public let price: String
+    }
+    public let messageId: String
+    public let at: String
+    public let lines: [Line]
+
+    enum CodingKeys: String, CodingKey { case at, lines, messageId = "message_id" }
+}
+
 public struct ActivityResponse: Equatable, Sendable, Decodable {
     public var events: [ActivityEvent]
     /// Whether the viewer may see orders in this ledger (#441); nil on older API builds.
     public var ordersVisible: Bool? = nil
     public init(events: [ActivityEvent] = [], ordersVisible: Bool? = nil) { self.events = events; self.ordersVisible = ordersVisible }
-    enum K: String, CodingKey { case events, orders_visible }
+    public var hold: WorkspaceHold? = nil
+    public var quote: WorkspaceQuote? = nil
+    enum K: String, CodingKey { case events, orders_visible, hold, quote }
     public init(from decoder: Decoder) throws {
         let c = try decoder.lenient(K.self)
         self.init(events: c.list(.events), ordersVisible: c.bool(.orders_visible))
+        hold = c.object(.hold)
+        quote = c.object(.quote)
     }
 }
 

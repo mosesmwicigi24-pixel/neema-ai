@@ -1669,6 +1669,7 @@ async def get_conversation_activity(
     agent: Agent = Depends(get_current_agent),
     level: str | None = None,
     fold: bool = True,
+    workspace: bool = False,
 ):
     """The customer's journey, person-scoped — everything the system did and
     observed for this human across channels: pickups/escalations, the check-ins
@@ -1756,19 +1757,24 @@ async def get_conversation_activity(
     acts = (await db.execute(
         select(AgentAction).where(AgentAction.conversation_id.in_(conv_ids))
         .order_by(AgentAction.created_at.desc()).limit(40))).scalars().all()
-    ACT_LABEL = {"planned": "Check-in planned", "sent": "Check-in sent",
+    ACT_LABEL = {"planned": "Follow-up scheduled" if workspace else "Check-in planned", "sent": "Check-in sent",
                  "vetoed": "Check-in vetoed", "needs_approval": "Check-in awaiting approval",
                  "failed": "Check-in failed"}
     for a in acts:
-        due = a.due_at.strftime("%a %d %b, %H:%M") if a.due_at else None
+        scheduled = a.due_at if a.status == "planned" else None
+        detail = a.reason or ""
+        if scheduled and not workspace:
+            detail += f" (due {scheduled.strftime('%a %d %b, %H:%M')} UTC)"
         events.append({
             "id": f"act-{a.id}",
             "kind": f"checkin_{a.status}",
             "label": ACT_LABEL.get(a.status, f"Check-in {a.status}")
                      + (f" — {a.kind.replace('_', ' ')}" if a.kind and a.kind != "follow_up" else ""),
-            "detail": (a.reason or "") + (f" (due {due} UTC)" if due and a.status == "planned" else ""),
+            "detail": detail,
             "at": (a.updated_at or a.created_at).isoformat() if (a.updated_at or a.created_at) else None,
+            **({"due_at": scheduled.isoformat()} if workspace and scheduled else {}),
             "source_conversation_id": str(a.conversation_id) if a.conversation_id else None,
+            "actor": "neema" if getattr(a, "created_by", None) == "ai" else None,
         })
 
     # ── Deals ─────────────────────────────────────────────────────────────────
@@ -1876,6 +1882,50 @@ async def get_conversation_activity(
                 "at": c.started_at.isoformat() if c.started_at else None,
             })
 
+    # Only the selected chat's live hold and latest verified quote go in its
+    # workspace. The activity feed itself remains person-scoped.
+    from datetime import datetime, timezone
+    from app.services.customer_state import hold_open
+    from app.services.deals import open_deal_for
+    from app.services.insights import STATE_LABELS
+
+    hold = quote = None
+    if workspace:
+        now = datetime.now(timezone.utc)
+        current_deal = await open_deal_for(db, conversation_id=conv.id)
+        active_hold = hold_open(current_deal, now=now) if current_deal else None
+        if active_hold:
+            until, said = active_hold
+            next_check_in = await db.scalar(select(AgentAction.due_at).where(
+                AgentAction.conversation_id == conv.id,
+                AgentAction.status == "planned", AgentAction.due_at >= until,
+                AgentAction.kind.in_(("check_in", "customer_promise")),
+            ).order_by(AgentAction.due_at).limit(1))
+            hold = {"reason": STATE_LABELS.get(said) or "Customer asked for time",
+                    "until": until.isoformat(),
+                    "check_in_at": next_check_in.isoformat() if next_check_in else None}
+
+        if show_orders:
+            from app.models.message import MsgDirection, MsgSender
+            from app.services.quote_followup import QUOTE_META
+            last_outbound = (await db.scalars(select(Message).where(
+                Message.conversation_id == conv.id, Message.direction == MsgDirection.outbound,
+            ).order_by(Message.created_at.desc(), Message.id.desc()).limit(1))).first()
+            if last_outbound and last_outbound.sender == MsgSender.ai and isinstance(last_outbound.raw_meta, dict):
+                lines = last_outbound.raw_meta.get(QUOTE_META)
+                if isinstance(lines, list):
+                    recorded = [{"name": line["name"], "currency": line["currency"], "price": str(line["price"])}
+                                for line in lines if isinstance(line, dict)
+                                and isinstance(line.get("name"), str) and isinstance(line.get("currency"), str)
+                                and isinstance(line.get("price"), (int, float, str))
+                                and not isinstance(line["price"], bool)]
+                    if recorded:
+                        quote = {"message_id": str(last_outbound.id), "lines": recorded[:3],
+                                 "at": last_outbound.created_at.isoformat()}
+                        events.append({"id": f"quote-{last_outbound.id}", "kind": "quote",
+                                       "label": "Quote sent", "at": quote["at"], "actor": "neema",
+                                       "source_conversation_id": str(conv.id), "source_message_id": quote["message_id"]})
+
     # Two levels (customer / technical), the repeated technical steps folded,
     # an optional filter — services/timeline (directive of 2026-11-09, §5).
     from app.services import timeline as _tl
@@ -1886,7 +1936,10 @@ async def get_conversation_activity(
     # This event is assembled from the enquiry UUID and reference only.
     events.extend(website_events)
     events.sort(key=lambda x: x["at"] or "", reverse=True)
-    return _tl.annotate(events[:120], level=level, fold=fold) | {"events_cut": 120, "orders_visible": show_orders}
+    data = _tl.annotate(events[:120], level=level, fold=fold) | {"events_cut": 120, "orders_visible": show_orders}
+    if workspace:
+        data.update(hold=hold, quote=quote)
+    return data
 
 
 @router.get("/conversations/{conv_id}/latest-draft")

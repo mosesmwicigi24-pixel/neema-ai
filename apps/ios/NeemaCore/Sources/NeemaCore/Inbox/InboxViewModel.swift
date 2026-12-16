@@ -796,6 +796,31 @@ public final class InboxViewModel {
         useAsReply(p.text)
     }
 
+    /// Resolve a journal source that can be outside the paged inbox.
+    public func openActivityChat(_ id: String, from origin: String,
+                                 onOpen: @escaping @MainActor () -> Void) {
+        guard thread.value.activeId == origin else { return }
+        if inbox.value.cache[id] != nil {
+            if id != origin { select(id) }
+            onOpen()
+            return
+        }
+        launch { [weak self] in
+            guard let self else { return }
+            do {
+                let row = try await self.inboxApi.get(id: id)
+                guard !Task.isCancelled, self.thread.value.activeId == origin else { return }
+                self.reveal([row])
+                self.select(id)
+                onOpen()
+            } catch is CancellationError {
+                return
+            } catch {
+                if self.thread.value.activeId == origin { self.toast("Could not open this chat.", .error) }
+            }
+        }
+    }
+
     /// A private reply's "Open Messenger thread": that conversation, revealed in the list and opened.
     public func openMessenger(_ id: String) {
         launch { [weak self] in

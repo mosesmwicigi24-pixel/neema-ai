@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { ReelRecordLine } from "./ReelRecordPanel";
-import { Activity, ArrowUpRight, Hand, MessageCircle, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, Hand, MessageCircle, MoreHorizontal, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
@@ -22,7 +22,7 @@ import { Toggle } from "@/components/ui/Layout";
 import { timeAgo, formatPhone, displayName, dayLabel, dayKey, clockTime } from "@/lib/utils";
 import { formatWa } from "@/lib/waText";
 import { CHANNEL_CONFIG, ALL_CHANNELS } from "@/lib/channels";
-import { conversationsApi, mapConversation, profileApi, whatsappApi, type ApiActivityEvent, type PostIdentity } from "@/lib/api";
+import { conversationsApi, mapConversation, profileApi, whatsappApi, type ApiActivityEvent, type WorkspaceHold, type WorkspaceQuote, type PostIdentity } from "@/lib/api";
 import { useCallPresence } from "@/lib/callContext";
 import type { Inbox } from "@/hooks/useInbox";
 import { useConversationEvents, buildSystemEventFromWs } from "@/lib/websocket";
@@ -1206,11 +1206,13 @@ export function ConversationsView({
         human_agent_until?: string | null;
         reason?: string;
     } | null>(null);
-    const [activityLogOpen, setActivityLogOpen] = useState(false);
+    const [workspaceTab, setWorkspaceTab] = useState<"profile" | "insights" | "activity">("profile");
+    const activityLogOpen = workspaceTab === "activity";
     const profileDrawer = isMobile || drawer;
-    const threadObscured = activityLogOpen && profileDrawer;
+    const [activitySource, setActivitySource] = useState<{id: string; at: string | null; messageId?: string | null}>();
+    const closeActivity = () => setWorkspaceTab("profile");
     const [neemaTool, setNeemaTool] = useState<{id: string; mode: "ask" | "answer"}>();
-    const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; orders?:boolean; failed?:boolean}>();
+    const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; orders?:boolean; failed?:boolean; hold?: WorkspaceHold | null; quote?: WorkspaceQuote | null}>();
     const [activityRetry, retryActivity] = useState(0);
     const [clearConfirm, setClearConfirm] = useState(false);
     const [clearing, setClearing] = useState(false);
@@ -1555,6 +1557,37 @@ export function ConversationsView({
     // chat (owner, 2026-11-15: "too many and too long").
     const threadNotes = useMemo(() => activeMessages.filter((m) => m.isNote), [activeMessages]);
 
+    useEffect(() => {
+        if (!activitySource || activitySource.id !== activeConvId || threadLoading || mobileCrmOpen) return;
+        const target = activitySource.at ? Date.parse(activitySource.at) : NaN;
+        const frame = requestAnimationFrame(() => {
+            const nodes = Array.from(threadScrollRef.current?.querySelectorAll<HTMLElement>("[data-activity-message-at]") || []);
+            let closest: HTMLElement | undefined;
+            let distance = Infinity;
+            for (const node of nodes) {
+                if (activitySource.messageId === node.dataset.activityMessageId) {
+                    closest = node;
+                    distance = 0;
+                    break;
+                }
+                if (activitySource.messageId) continue;
+                const gap = Math.abs(Date.parse(node.dataset.activityMessageAt || "") - target);
+                if (gap < distance) { closest = node; distance = gap; }
+            }
+            // Older or deleted sources may be outside the messages currently loaded.
+            if (closest && distance <= 10 * 60 * 1000) {
+                closest.scrollIntoView({block: "center"});
+                if (activitySource.messageId) {
+                    const bubble = closest.firstElementChild ?? closest;
+                    bubble.animate([{opacity: 0.65}, {opacity: 1}], {duration: 1000});
+                }
+            } else if (activitySource.messageId) {
+                onToast("Chat opened. Scroll up to find the quoted message.");
+            }
+            setActivitySource(undefined);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [activitySource, activeConvId, mobileCrmOpen, threadLoading, onToast]);
     const threadItems = useMemo(() => {
         if (!threadHasMore[activeConvId]) return sortedActiveMessages;
         const oldest = sortedActiveMessages.find((m) => m.type !== "system_event" && m.created_at);
@@ -1658,7 +1691,7 @@ export function ConversationsView({
         const land = (id: string) => {
             setInspecting(true);
             opening.current++;
-            setActivityLogOpen(false);
+            closeActivity();
             setNoChat(null);
             if (id === activeConvId) { if (isMobile) setMobilePanel("thread"); }
             else handleSelectConv(id);
@@ -1817,7 +1850,7 @@ export function ConversationsView({
     // Keep the latest message visible without moving a reader in older history.
     useEffect(() => {
         const el = threadScrollRef.current;
-        if (!el || fullDesk || noChat || threadObscured || !activeConvId) return;
+        if (!el || fullDesk || noChat || !activeConvId) return;
         const observer = new ResizeObserver(() => {
             if (nearBottomRef.current && !holdAutoScroll.current && el.clientHeight > 0) {
                 el.scrollTop = el.scrollHeight;
@@ -1825,7 +1858,7 @@ export function ConversationsView({
         });
         observer.observe(el);
         return () => observer.disconnect();
-    }, [activeConvId, mobilePanel, fullDesk, noChat, threadObscured, isMobile, !!activeConv]);
+    }, [activeConvId, mobilePanel, fullDesk, noChat, isMobile, !!activeConv]);
 
     // ── Poll active thread as a WebSocket fallback (WS is primary; skip
     // ticks while the tab is hidden) ──────────────────────────────────────────
@@ -1842,8 +1875,10 @@ export function ConversationsView({
     // previous chat must never flash in the next customer's Journey.
     const activityScope = JSON.stringify([activeConvId, activeConv?.person_id, currentAgentId, canSeePayments]);
     const ledger = activity?.scope === activityScope ? activity : undefined;
+    const workspaceHold = ledger?.hold && Date.parse(ledger.hold.until) > Date.now() ? ledger.hold : null;
+    const workspaceQuote = canSeePayments && ledger?.orders ? ledger.quote : null;
     useEffect(() => {
-        if (!activityLogOpen || !activeConvId) return;
+        if (!activeConvId || noChat) return;
         setActivity(undefined);
         let stale = false;
         let busy = false;
@@ -1851,8 +1886,8 @@ export function ConversationsView({
             if (busy || document.hidden) return;
             busy = true;
             try {
-                const data = await conversationsApi.activity(activeConvId, "customer");
-                if (!stale) setActivity({scope:activityScope, events:data.events, orders:canSeePayments && data.orders_visible === true});
+                const data = await conversationsApi.activity(activeConvId, "customer", true);
+                if (!stale) setActivity({scope:activityScope, events:data.events, orders:canSeePayments && data.orders_visible === true, hold:data.hold, quote:data.quote});
             } catch {
                 if (!stale) setActivity({scope:activityScope, events:[], failed:true});
             } finally { busy = false; }
@@ -1865,7 +1900,7 @@ export function ConversationsView({
             clearInterval(timer);
             document.removeEventListener("visibilitychange", load);
         };
-    }, [activeConvId, activityScope, activityLogOpen, activityRetry]);
+    }, [activeConvId, activityScope, noChat, activityRetry]);
 
     // ── Messaging window for the open thread ──────────────────────────────────
     // Refreshed on open and on every new message (an inbound reopens it).
@@ -2124,8 +2159,9 @@ export function ConversationsView({
     useEffect(() => () => { if (readTimer.current) clearTimeout(readTimer.current); }, []);
 
     const handleSelectConv = (id: string) => {
+        setActivitySource(undefined);
         opening.current++;
-        setActivityLogOpen(false);
+        closeActivity();
         setHeadMenu(false);
         setInspecting(true);
         // Snapshot the unread count before clearing it so we can show the divider
@@ -2996,17 +3032,16 @@ export function ConversationsView({
             setChannelTab("all"); setSelectMode(false); setSelected(new Set());
         }
         setInspecting(false);
-        setActivityLogOpen(false);
+        closeActivity();
         setMobileCrmOpen(false);
         setHeadMenu(false);
         setQueue(next);
         setMobilePanel("list");
     };
     const tabProps = {queue, choose, payments, allowed: canSeePayments, summary};
-    const inboxBands = (<>
-            <SunriseTabs {...tabProps}/>
-            <div className={sunrise.filters}>
-                <div className={sunrise.channels} role="group" aria-label="Channels">
+    const dockChannels = !isMobile && !fullDesk;
+    const channelBar = (
+        <div className={sunrise.channels} role="group" aria-label="Channels">
                     {CHANNEL_TABS.map(({id, label, short}) => {
                         const title = id === "all" ? "All channels" : label;
                         const name = id === "all" ? title : title + " (" + short + ")";
@@ -3018,7 +3053,16 @@ export function ConversationsView({
                             {unread > 0 && <small title={unread + " unread"}>{unread > 99 ? "99+" : unread}</small>}
                         </button>;
                     })}
+                    {dockChannels && <button type="button" onClick={() => setShowFilters(v => !v)}
+                        aria-expanded={showFilters} aria-label="More inbox filters" title="More inbox filters">
+                        <MoreHorizontal size={19} aria-hidden/>More
+                    </button>}
                 </div>
+    );
+    const inboxBands = (<>
+            <SunriseTabs {...tabProps}/>
+            <div className={sunrise.filters}>
+                {!dockChannels && channelBar}
                 {!paymentView && (selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">
                         <h1 className="text-[11px] font-semibold" style={{ color: "#1c2917", letterSpacing: "-0.01em" }}>
@@ -3136,8 +3180,7 @@ export function ConversationsView({
                 )}
             </div>
     </>);
-    const listWidth = isMobile || fullDesk ? "100%"
-        : activityLogOpen && !profileDrawer ? "clamp(300px, 24vw, 385px)" : LIST_WIDTH;
+    const listWidth = isMobile || fullDesk ? "100%" : profileDrawer ? LIST_WIDTH : "clamp(302px,22.25vw,360px)";
     const ConvList = (
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
@@ -3452,6 +3495,7 @@ export function ConversationsView({
                 )}
             </div>
 
+            {dockChannels && <div className={sunrise.channelDock}>{channelBar}</div>}
             {/* Bulk action bar — only while selecting, so it never costs space */}
             {selectMode && (
                 <div
@@ -3486,17 +3530,42 @@ export function ConversationsView({
         </div>
     );
 
-    const ActivityPanel = activeConv && activityLogOpen && (<CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} conversationId={activeConv.id}
-                            events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
-                            partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
-                            retry={() => retryActivity(n => n + 1)} close={() => setActivityLogOpen(false)}
-                            closeLabel={profileDrawer ? "Back to chat" : "Close activity"}/>);
-
-    const toggleActivity = () => setActivityLogOpen(open => !open);
-    const activityButton = <button type="button" className={sunrise.contextAction}
-        aria-expanded={activityLogOpen} onClick={toggleActivity}>
-        <Activity size={15} aria-hidden/> Activity
-    </button>;
+    const openActivityChat = async (id: string, at: string | null, messageId?: string | null) => {
+        const request = ++opening.current;
+        if (id !== activeConvId && !conversations.some(c => c.id === id)) {
+            try {
+                const row = mapConversation(await conversationsApi.get(id));
+                if (request !== opening.current) return;
+                if (inbox) inbox.reveal([row]);
+                else setConversations(rows => rows.some(c => c.id === id) ? rows : [row, ...rows]);
+            } catch {
+                if (request === opening.current) onToast("Couldn’t open this chat. Try again.");
+                return;
+            }
+        }
+        setMobileCrmOpen(false);
+        closeActivity();
+        if (id !== activeConvId) handleSelectConv(id);
+        if (at || messageId) setActivitySource({id, at, messageId});
+    };
+    const latestActivity = ledger?.events.find(event => event.kind !== "flag" && event.level !== "technical");
+    const activityWorkspace = {
+        tab: workspaceTab,
+        select: setWorkspaceTab,
+        hold: workspaceHold,
+        quote: workspaceQuote,
+        openQuote: workspaceQuote && activeConv ? () => openActivityChat(activeConv.id, workspaceQuote.at, workspaceQuote.message_id) : undefined,
+        latest: latestActivity && {label: latestActivity.label, at: latestActivity.at},
+        activity: <CustomerJourney key={activityScope}
+            onOpenChat={openActivityChat} ordersAllowed={!!ledger?.orders}
+            events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
+            partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
+            retry={() => retryActivity(n => n + 1)} close={closeActivity}/>,
+    };
+    const showActivity = () => {
+        setWorkspaceTab("activity");
+        showProfile();
+    };
 
     const ThreadPanel = (
         <div className={fullDesk ? "hidden" : "flex flex-1 min-w-0 overflow-hidden relative"}>
@@ -3522,7 +3591,7 @@ export function ConversationsView({
                         <div className={sunrise.threadHead}>
                             {(isMobile || paymentView) && (
                                 <button
-                                    onClick={() => {opening.current++; setActivityLogOpen(false); setInspecting(false); setMobilePanel("list");}}
+                                    onClick={() => {opening.current++; closeActivity(); setInspecting(false); setMobilePanel("list");}}
                                     aria-label={paymentView ? "Back to payment desk" : "Back to inbox"} className={sunrise.back}
                                 >
                                     <svg
@@ -3625,7 +3694,7 @@ export function ConversationsView({
                                                     setHeadMenu(false); setNeemaTool({id:activeConv.id, mode:"answer"});
                                                 }}><MessageCircle size={15} aria-hidden/> Neema team answer</button>}
                                                 <button aria-expanded={activityLogOpen} onClick={() => {
-                                                    setHeadMenu(false); toggleActivity();
+                                                    setHeadMenu(false); showActivity();
                                                 }}><Activity size={15} aria-hidden/> Activity log</button>
                                                 {isAdminOrSuper && (
                                                     <button data-danger
@@ -3642,21 +3711,27 @@ export function ConversationsView({
                                 panel={panelFacts?.id === activeConv.id ? panelFacts.facts : undefined}/>
                         </div>
 
-                        {!threadObscured && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
-                        {!threadObscured && (threadCalls.length > 0 || activeConv.channel === "whatsapp" || activeConv.channel === "messenger") &&
+                        {workspaceHold && <div className={sunrise.waitingBanner} role="status">
+                            <div><strong>Waiting · {workspaceHold.reason}</strong>
+                                <small>Automatic sales follow-ups are paused</small></div>
+                            <span>{workspaceHold.check_in_at ? "Check-in" : "Pause until"} · {
+                                new Date(workspaceHold.check_in_at || workspaceHold.until).toLocaleString(undefined, {
+                                    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+                                })
+                            }</span>
+                        </div>}
+                        <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>
+                        {(threadCalls.length > 0 || activeConv.channel === "whatsapp" || activeConv.channel === "messenger") &&
                             <ConversationCallHistoryEntry calls={threadCalls} onOpen={() => openCallHistory(null)}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
-                        {profileDrawer && ActivityPanel}
-                        {/* Keep the real thread mounted so going back preserves media and scroll position. */}
-                        <div inert={threadObscured}
-                            ref={threadScrollRef}
+                        <div ref={threadScrollRef}
                             onScroll={(e) => {
                                 const el = e.currentTarget;
                                 nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                                if (!threadObscured && !fullDesk && el.scrollTop < 80) loadOlder();
+                                if (!fullDesk && el.scrollTop < 80) loadOlder();
                             }}
                             className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3 bg-[#f5f7f2] dark:bg-[#0b1424]"
-                            style={{ visibility: threadObscured ? "hidden" : undefined, paddingBottom: kbLift ? kbLift + 12 : undefined }}
+                            style={{ paddingBottom: kbLift ? kbLift + 12 : undefined }}
                         >
                             {activeConvId && threadHasMore[activeConvId] && (
                                 <div className="flex justify-center py-1">
@@ -4477,7 +4552,8 @@ export function ConversationsView({
                                                     </span>
                                                 </div>
                                             )}
-                                            {node}
+                                            {msg.created_at && msg.type !== "system_event" && !msg.call
+                                                ? <div data-activity-message-at={msg.created_at} data-activity-message-id={msg.id}>{node}</div> : node}
                                         </React.Fragment>
                                     );
                                 });
@@ -5011,16 +5087,10 @@ export function ConversationsView({
                     </>
                 )}
             </div>
-            {activeConv && !noChat && !profileDrawer && ActivityPanel && (
-                <aside className={`${sunrise.focus} ${sunrise.activityColumn}`} aria-label="Activity column">
-                    {ActivityPanel}
-                </aside>
-            )}
             {activeConv && !noChat && !profileDrawer && (
-                <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Customer profile">
+                <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Contact workspace">
                     <div className={sunrise.profileHeading}>
-                        <h2><UserRound size={16} aria-hidden/> Profile</h2>
-                        {activityButton}
+                        <h2><UserRound size={16} aria-hidden/> Contact workspace</h2>
                     </div>
                     <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
@@ -5029,7 +5099,7 @@ export function ConversationsView({
                         className="min-h-0 flex flex-1 flex-col overflow-hidden"
                         nameClassName={sunrise.profileName}
                         hideHeader
-                        hideActivityTab
+                        workspace={activityWorkspace}
                         hideNeemaTools
                         onOpenIdentity={openIdentityConversation}
                         onPrefillReply={putInComposer}
@@ -5230,15 +5300,15 @@ export function ConversationsView({
                             onClick={() => setMobileCrmOpen(false)}
                         />
                         {/* Drawer */}
-                        <div className="relative bg-white w-full max-w-sm flex flex-col overflow-hidden shadow-xl">
+                        <div className={`relative bg-white dark:bg-slate-900 w-full max-w-sm flex flex-col overflow-hidden shadow-xl ${sunrise.focus}`}>
                             {/* Header */}
                             <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0" style={{ borderBottom: "1px solid #edf0ea" }}>
                                 <h2 className="text-[11px] font-semibold" style={{ color: "#1c2917" }}>
-                                    Customer Profile
+                                    Contact workspace
                                 </h2>
                                 <button
                                     onClick={() => setMobileCrmOpen(false)}
-                                    aria-label="Close customer profile"
+                                    aria-label="Close contact workspace"
                                     className="w-7 h-7 rounded-full flex items-center justify-center transition-colors"
                                     style={{ backgroundColor: "#f5f7f2", color: "#589b31" }}
                                 >
@@ -5257,7 +5327,7 @@ export function ConversationsView({
                                     </svg>
                                 </button>
                             </div>
-                            <div className="overflow-y-auto flex-1 w-full">
+                            <div className="min-h-0 flex flex-col flex-1 w-full">
                                 <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                                     conversation={activeConv}
                                     orders={orders}
@@ -5265,10 +5335,10 @@ export function ConversationsView({
                                     onClose={() => setMobileCrmOpen(false)}
                                     onOpenIdentity={openIdentityConversation}
                                     onPrefillReply={putInComposer}
-                                    className="w-full flex flex-col overflow-hidden"
+                                    className="w-full min-h-0 flex flex-1 flex-col overflow-hidden"
                                     nameClassName={sunrise.profileName}
                                     hideHeader
-                                    hideActivityTab
+                                    workspace={activityWorkspace}
                                     hideNeemaTools
                                     onFactsChange={refetchConversations}
                                     onNameChange={(wa_id, newName) => {

@@ -7,16 +7,18 @@ import NeemaCore
 /// another channel), `onNameChange` (the inbox patches its rows), and `hideHeader`
 /// when a sheet shows its own header. The panel scrolls on its own; the
 /// made-to-order card stays pinned under the scroll, as on the web (Quick Actions
-/// left the panel in #459). Beside the thread, `onActivity` puts the Activity
-/// toggle in the Profile heading (#455).
+/// left the panel in #459). The Inbox can provide a shared selection for the
+/// docked panel and sheet.
 struct CustomerPanelView: View {
     let conversation: Conversation
     let onClose: () -> Void
     let onOpenIdentity: (String, String) -> Void
     let onNameChange: (String, String) -> Void
     var hideHeader: Bool = false
-    var onActivity: (() -> Void)? = nil
-    var activityOpen: Bool = false
+    var workspaceTab: Binding<CustomerTab>? = nil
+    var onOpenChat: ((String, String?, String?) -> Void)? = nil
+    var ledger: JourneyModel.Ledger? = nil
+    var retryActivity: () -> Void = {}
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
 
@@ -24,7 +26,7 @@ struct CustomerPanelView: View {
         if let screen = app.inboxScreen {
             CustomerPanelBody(model: screen.customer(for: conversation), conversation: conversation, onClose: onClose,
                               onOpenIdentity: onOpenIdentity, onNameChange: onNameChange, hideHeader: hideHeader,
-                              onActivity: onActivity, activityOpen: activityOpen)
+                              workspaceTab: workspaceTab, onOpenChat: onOpenChat, ledger: ledger, retryActivity: retryActivity)
                 .id(conversation.id)
         } else {
             Color.clear
@@ -42,12 +44,19 @@ private struct CustomerPanelBody: View {
     let onOpenIdentity: (String, String) -> Void
     let onNameChange: (String, String) -> Void
     let hideHeader: Bool
-    let onActivity: (() -> Void)?
-    let activityOpen: Bool
+    let workspaceTab: Binding<CustomerTab>?
+    let onOpenChat: ((String, String?, String?) -> Void)?
+    let ledger: JourneyModel.Ledger?
+    let retryActivity: () -> Void
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
 
     private var vm: CustomerViewModel { model.vm }
+    private var selectedTab: CustomerTab { workspaceTab?.wrappedValue ?? model.ui.tab }
+
+    private func selectTab(_ tab: CustomerTab) {
+        if let workspaceTab { workspaceTab.wrappedValue = tab } else { vm.setTab(tab) }
+    }
 
     var body: some View {
         let ui = model.ui
@@ -56,8 +65,37 @@ private struct CustomerPanelBody: View {
         // PUT /settings/pipeline-stages admits, so nobody gets an editor that 403s.
         let isAdmin = InboxPerms.canEditPipelineStages(agent: app.currentAgent)
         VStack(spacing: 0) {
-            if !hideHeader { PanelHeader(onClose: onClose, onActivity: onActivity, activityOpen: activityOpen) }
-            if ui.loading && ui.profile == nil {
+            if !hideHeader { PanelHeader(onClose: onClose, workspace: workspaceTab != nil) }
+            if workspaceTab != nil {
+                Text(ui.profile?.name ?? conversation.name ?? "Contact")
+                    .font(NeemaFont.manrope(ChatType.name, .bold))
+                    .foregroundColor(c.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .accessibilityAddTraits(.isHeader)
+                if let last = ledger?.events.first(where: { $0.kind != "flag" && $0.level != "technical" }) {
+                    Button { selectTab(.activity) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Latest activity").font(NeemaFont.manrope(ChatType.text, .bold))
+                                Text(last.label).lineLimit(2)
+                            }
+                            Spacer(minLength: 8)
+                            if let at = last.at { Text(Fmt.timeAgo(at)) }
+                        }
+                        .font(NeemaFont.manrope(ChatType.text))
+                        .foregroundColor(SunriseInk.teal(c.isDark))
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(SunriseInk.subtle(c.isDark))
+                    }
+                    .buttonStyle(.plain)
+                }
+                TabsBar(active: selectedTab, activity: true, onSelect: selectTab)
+            }
+            if selectedTab == .activity, let onOpenChat {
+                CustomerJourneyView(conversation: conversation, ledger: ledger, retry: retryActivity, onClose: { selectTab(.profile) },
+                                    onOpenChat: onOpenChat, closeLabel: "Close activity")
+            } else if ui.loading && ui.profile == nil {
                 ProgressView().tint(c.gold).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let p = ui.profile {
                 let ctx = PanelCtx.make(profile: p, allOrders: app.inboxHost.orders.value, waId: conversation.waId, customStages: ui.customStages, isAdmin: isAdmin,
@@ -81,13 +119,34 @@ private struct CustomerPanelBody: View {
                                 QuickStats(ctx: ctx)
                                 CrmHairline()
                                 if !pinEnquiry { EnquiryCard(model: model, canProduce: true, inline: true) }
-                                TabsBar(active: ui.tab) { vm.setTab($0) }
+                                if workspaceTab == nil { TabsBar(active: ui.tab, activity: false, onSelect: selectTab) }
                                 Group {
-                                    switch ui.tab {
-                                    // The journey lives in the Activity panel beside the thread (#455/#459),
-                                    // so an old "activity" choice shows the profile rather than an empty panel.
+                                    switch selectedTab {
                                     case .profile, .activity: ProfileTab(model: model, ctx: ctx, onNameChange: onNameChange, onOpenIdentity: onOpenIdentity)
-                                    case .insights: InsightsTab(ctx: ctx)
+                                    case .insights:
+                                        VStack(alignment: .leading, spacing: 14) {
+                                            if let hold = ledger?.hold, hold.active {
+                                                WorkspaceWaitingCard(hold: hold)
+                                            }
+                                            if ctx.showOrders, let quote = ledger?.quote, let onOpenChat {
+                                                VStack(alignment: .leading, spacing: 6) {
+                                                    Text("Latest verified quote").font(NeemaFont.manrope(ChatType.name, .bold))
+                                                    ForEach(Array(quote.lines.enumerated()), id: \.offset) { _, line in
+                                                        HStack {
+                                                            Text(line.name)
+                                                            Spacer()
+                                                            Text(line.currency + " " + line.price)
+                                                        }
+                                                    }
+                                                    Button("View quoted message") { onOpenChat(conversation.id, quote.at, quote.messageId) }
+                                                        .foregroundColor(SunriseInk.teal(c.isDark))
+                                                }
+                                                .font(NeemaFont.manrope(ChatType.text))
+                                                .padding(12)
+                                                .background(SunriseInk.subtle(c.isDark), in: RoundedRectangle(cornerRadius: 12))
+                                            }
+                                            InsightsTab(ctx: ctx)
+                                        }
                                     }
                                 }
                                 .padding(16)
@@ -116,31 +175,17 @@ private struct CustomerPanelBody: View {
     }
 }
 
-/// The profile column's heading (#455): "Profile", the Activity toggle, and collapse.
+/// The docked workspace heading and collapse control.
 private struct PanelHeader: View {
     let onClose: () -> Void
-    let onActivity: (() -> Void)?
-    let activityOpen: Bool
+    let workspace: Bool
     @Environment(\.neema) private var c
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "person").font(.system(size: 11)).foregroundColor(SunriseInk.ink(c.isDark))
-                Text("Profile").font(NeemaFont.manrope(ChatType.name, .bold)).foregroundColor(SunriseInk.ink(c.isDark)).accessibilityAddTraits(.isHeader)
+                Text(workspace ? "Contact workspace" : "Profile").font(NeemaFont.manrope(ChatType.name, .bold)).foregroundColor(SunriseInk.ink(c.isDark)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                if let onActivity = onActivity {
-                    Button(action: onActivity) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "waveform.path.ecg").font(.system(size: 10))
-                            Text("Activity").font(NeemaFont.manrope(ChatType.name, .semibold))
-                        }
-                        .foregroundColor(SunriseInk.teal(c.isDark))
-                        .padding(.horizontal, 8).frame(minHeight: 36)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(activityOpen ? SunriseInk.subtle(c.isDark) : Color.clear))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(activityOpen ? "Close activity" : "Open activity")
-                }
                 Button(action: onClose) { Image(systemName: "chevron.right").foregroundColor(c.muted).frame(width: 44, height: 44) }
                     .accessibilityLabel("Collapse sidebar")
             }
@@ -402,19 +447,19 @@ private struct QuickStats: View {
 
 private struct TabsBar: View {
     let active: CustomerTab
+    let activity: Bool
     let onSelect: (CustomerTab) -> Void
     @Environment(\.neema) private var c
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                // Profile and Insights: Activity has its own panel beside the conversation.
-                ForEach(CustomerTab.allCases.filter { $0 != .activity }, id: \.self) { t in
+                ForEach(CustomerTab.allCases.filter { activity || $0 != .activity }, id: \.self) { t in
                     let on = t == active
                     Button { onSelect(t) } label: {
                         VStack(spacing: 0) {
                             // One line each, even at a large text size — the three labels never run together.
-                            Text(t.rawValue.uppercased()).font(NeemaFont.manrope(ChatType.text, .semibold)).tracking(1).foregroundColor(on ? c.text : c.muted).lineLimit(1)
-                                .padding(.horizontal, 4).padding(.vertical, 8)
+                            Text(activity ? t.rawValue.capitalized : t.rawValue.uppercased()).font(NeemaFont.manrope(ChatType.text, .semibold)).tracking(1).foregroundColor(on ? c.text : c.muted).lineLimit(1)
+                                .padding(.horizontal, 4).padding(.vertical, activity ? 0 : 8).frame(minHeight: activity ? 44 : nil)
                             Rectangle().fill(on ? c.text : .clear).frame(height: 2)
                         }
                         .frame(maxWidth: .infinity)

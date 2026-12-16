@@ -16,7 +16,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -71,9 +70,11 @@ fun CustomerPanel(
     onNameChange: (waId: String, newName: String) -> Unit,
     modifier: Modifier = Modifier,
     hideHeader: Boolean = false,
-    /** Beside the thread (tablet): the header's Activity button opens / closes the Activity column. */
-    onActivity: (() -> Unit)? = null,
-    activityOpen: Boolean = false,
+    workspaceTab: CustomerTab? = null,
+    onTabChange: ((CustomerTab) -> Unit)? = null,
+    onOpenChat: ((String, String?, String?) -> Unit)? = null,
+    ledger: JourneyViewModel.Ledger? = null,
+    retryActivity: () -> Unit = {},
 ) {
     val c = Neema.colors
     val me by dash.me.collectAsState()
@@ -90,7 +91,7 @@ fun CustomerPanel(
         access.can(ke.co.bethanyhouse.neema.core.perm.Perms.VIEW_ORDERS)
 
     Column(modifier.fillMaxSize().background(c.bg2)) {
-        if (!hideHeader) PanelHeader(onClose, onActivity, activityOpen)
+        if (!hideHeader) PanelHeader(onClose, workspaceTab != null)
         val vm: CustomerViewModel = viewModel(key = "customer:${conversation.id}") { CustomerViewModel(dash, conversation) }
         // The web reloads the profile when the thread's row changes (new message, rename).
         LaunchedEffect(vm, conversation) { vm.sync(conversation) }
@@ -99,7 +100,27 @@ fun CustomerPanel(
             vm.onShown()
             onDispose { vm.onHidden() }
         }
-        PanelBody(
+        if (workspaceTab != null && onTabChange != null) {
+            val profile by vm.profile.collectAsState()
+            Text(profile?.name ?: conversation.name ?: "Contact", fontSize = ChatType.name,
+                fontWeight = FontWeight.Bold, color = c.text,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
+            ledger?.events?.firstOrNull { it.kind != "flag" && it.level != "technical" }?.let { last ->
+                Row(Modifier.fillMaxWidth().background(Sunrise.subtle).clickable { onTabChange(CustomerTab.Activity) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Latest activity", fontSize = ChatType.text, fontWeight = FontWeight.Bold, color = Sunrise.teal)
+                        Text(last.label, fontSize = ChatType.text, color = Sunrise.teal, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    last.at?.let { Text(Fmt.timeAgo(it), fontSize = ChatType.text, color = Sunrise.teal) }
+                }
+            }
+            Tabs(workspaceTab, activity = true, onSelect = onTabChange)
+        }
+        if (workspaceTab == CustomerTab.Activity && onOpenChat != null && onTabChange != null) {
+            CustomerJourney(dash, conversation, ledger, retryActivity, onClose = { onTabChange(CustomerTab.Profile) }, onOpenChat = onOpenChat,
+                modifier = Modifier.weight(1f).fillMaxWidth(), closeLabel = "Close activity")
+        } else PanelBody(
             vm = vm, dash = dash, conversation = conversation,
             canEdit = true,
             canReply = true,
@@ -107,7 +128,7 @@ fun CustomerPanel(
             isAdmin = isAdmin,
             canSeeOrders = canSeeOrders,
             onOpenIdentity = onOpenIdentity,
-            onNameChange = onNameChange,
+            onNameChange = onNameChange, workspaceTab = workspaceTab, ledger = ledger, onOpenChat = onOpenChat,
         )
     }
 }
@@ -127,27 +148,14 @@ internal fun canEditPipelineStages(dash: DashboardViewModel): Boolean {
     return a.isSuperuser || a.role == "admin"
 }
 
-/** The profile column's heading (#455): "Profile", the Activity toggle, and collapse. */
+/** The docked panel heading and collapse control. */
 @Composable
-private fun PanelHeader(onClose: () -> Unit, onActivity: (() -> Unit)?, activityOpen: Boolean) {
+private fun PanelHeader(onClose: () -> Unit, workspace: Boolean) {
     val c = Neema.colors
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.Person, null, tint = Sunrise.ink, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Profile", fontSize = ChatType.name, fontWeight = FontWeight.Bold, color = Sunrise.ink, modifier = Modifier.weight(1f))
-        if (onActivity != null) {
-            Row(
-                Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (activityOpen) Sunrise.subtle else Color.Transparent)
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (activityOpen) "Close activity" else "Open activity", onClick = onActivity)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.Timeline, null, tint = Sunrise.teal, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Activity", fontSize = ChatType.name, fontWeight = FontWeight.SemiBold, color = Sunrise.teal)
-            }
-        }
+        Text(if (workspace) "Contact workspace" else "Profile", fontSize = ChatType.name, fontWeight = FontWeight.Bold, color = Sunrise.ink, modifier = Modifier.weight(1f))
         IconButton(onClick = onClose) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Collapse sidebar", tint = c.muted)
         }
@@ -175,13 +183,17 @@ private fun ColumnScope.PanelBody(
     canSeeOrders: Boolean,
     onOpenIdentity: (String, String) -> Unit,
     onNameChange: (String, String) -> Unit,
+    workspaceTab: CustomerTab?,
+    ledger: JourneyViewModel.Ledger?,
+    onOpenChat: ((String, String?, String?) -> Unit)?,
 ) {
     val c = Neema.colors
     val loading by vm.loading.collectAsState()
     val refreshing by vm.refreshing.collectAsState()
     val profile by vm.profile.collectAsState()
     val saving by vm.saving.collectAsState()
-    val tab by vm.tab.collectAsState()
+    val storedTab by vm.tab.collectAsState()
+    val tab = workspaceTab ?: storedTab
     val customStages by vm.customStages.collectAsState()
     val allOrders by dash.orders.collectAsState()
 
@@ -219,14 +231,28 @@ private fun ColumnScope.PanelBody(
                     QuickStats(ctx)
                     HorizontalDivider(color = c.hairline)
                     if (!pinEnquiry) EnquiryCard(vm, canProduce, inline = true)
-                    Tabs(tab) { vm.tab.value = it }
+                    if (workspaceTab == null) Tabs(tab, activity = false) { vm.tab.value = it }
                     Column(Modifier.fillMaxWidth().background(c.surface).padding(16.dp)) {
                         when (tab) {
-                            // The journey lives in the Activity panel beside the thread (#455/#459):
-                            // the panel no longer repeats it as a tab, so an old "activity" choice
-                            // shows the profile rather than an empty panel.
                             CustomerTab.Profile, CustomerTab.Activity -> ProfileTab(vm, ctx, onNameChange, onOpenIdentity)
-                            CustomerTab.Insights -> InsightsTab(ctx)
+                            CustomerTab.Insights -> {
+                                ledger?.hold?.takeIf { it.isActive() }?.let { WorkspaceWaitingCard(it) }
+                                if (showOrders && onOpenChat != null) ledger?.quote?.let { quote ->
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).background(Sunrise.subtle).padding(12.dp)) {
+                                        Text("Latest verified quote", fontSize = ChatType.name, fontWeight = FontWeight.Bold)
+                                        quote.lines.forEach { line ->
+                                            Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(line.name, fontSize = ChatType.text, modifier = Modifier.weight(1f))
+                                                Text("${line.currency} ${line.price}", fontSize = ChatType.text)
+                                            }
+                                        }
+                                        TextButton(onClick = { onOpenChat(conversation.id, quote.at, quote.messageId) }) {
+                                            Text("View quoted message", color = Sunrise.teal)
+                                        }
+                                    }
+                                }
+                                InsightsTab(ctx)
+                            }
                         }
                     }
                 }
@@ -495,21 +521,21 @@ private fun QuickStats(ctx: PanelCtx) {
 }
 
 @Composable
-private fun Tabs(active: CustomerTab, onSelect: (CustomerTab) -> Unit) {
+private fun Tabs(active: CustomerTab, activity: Boolean, onSelect: (CustomerTab) -> Unit) {
     val c = Neema.colors
     Row(Modifier.fillMaxWidth().background(c.bg2)) {
-        // Profile and Insights: Activity has its own panel beside the conversation.
-        CustomerTab.entries.filter { it != CustomerTab.Activity }.forEach { t ->
-            val on = t == active || (t == CustomerTab.Profile && active == CustomerTab.Activity)
+        CustomerTab.entries.filter { activity || it != CustomerTab.Activity }.forEach { t ->
+            val on = t == active || (!activity && t == CustomerTab.Profile && active == CustomerTab.Activity)
             Column(
                 Modifier.weight(1f).clickable(onClickLabel = t.label) { onSelect(t) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // One line each, even at font scale 2.0 — the three labels never run together.
                 Text(
-                    t.label.uppercase(), fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+                    if (activity) t.label.replaceFirstChar { it.uppercase() } else t.label.uppercase(), fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                     color = if (on) c.text else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    modifier = if (activity) Modifier.heightIn(min = 44.dp).padding(horizontal = 4.dp, vertical = 10.dp)
+                    else Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                 )
                 Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) c.text else Color.Transparent))
             }

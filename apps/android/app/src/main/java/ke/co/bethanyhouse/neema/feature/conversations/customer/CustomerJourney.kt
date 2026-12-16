@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,6 +52,10 @@ import ke.co.bethanyhouse.neema.app.DashboardViewModel
 import ke.co.bethanyhouse.neema.core.model.ActivityEvent
 import ke.co.bethanyhouse.neema.core.model.Conversation
 import ke.co.bethanyhouse.neema.core.model.PaymentEvidence
+import ke.co.bethanyhouse.neema.core.model.WorkspaceHold
+import ke.co.bethanyhouse.neema.core.model.WorkspaceQuote
+import ke.co.bethanyhouse.neema.core.perm.Perms
+import ke.co.bethanyhouse.neema.core.util.AppClock
 import ke.co.bethanyhouse.neema.core.ui.theme.Neema
 import ke.co.bethanyhouse.neema.core.util.Fmt
 import kotlinx.coroutines.CancellationException
@@ -90,7 +93,13 @@ internal object Sunrise {
  * can never flash in the next customer's Activity.
  */
 class JourneyViewModel(private val dash: DashboardViewModel, private val conversationId: String) : ViewModel() {
-    data class Ledger(val events: List<ActivityEvent>, val ordersVisible: Boolean, val failed: Boolean = false)
+    data class Ledger(
+        val events: List<ActivityEvent>,
+        val ordersVisible: Boolean,
+        val failed: Boolean = false,
+        val hold: WorkspaceHold? = null,
+        val quote: WorkspaceQuote? = null,
+    )
 
     private val _ledger = MutableStateFlow<Ledger?>(null)
     /** null while the first read is in flight. */
@@ -113,7 +122,7 @@ class JourneyViewModel(private val dash: DashboardViewModel, private val convers
     private suspend fun load() {
         try {
             val r = dash.api.conversations.journey(conversationId)
-            _ledger.value = Ledger(r.events, ordersVisible = r.ordersVisible == true)
+            _ledger.value = Ledger(r.events, ordersVisible = r.ordersVisible == true, hold = r.hold, quote = r.quote.takeIf { r.ordersVisible == true })
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -124,6 +133,32 @@ class JourneyViewModel(private val dash: DashboardViewModel, private val convers
     fun onShown() { shown.value++ }
     fun onHidden() { shown.value-- }
     fun retry() { _ledger.value = null; retries.value++ }
+}
+
+@Composable
+fun rememberJourney(dash: DashboardViewModel, conversation: Conversation): JourneyViewModel {
+    val access by dash.access.collectAsState()
+    val session by dash.session.collectAsState()
+    val scope = listOf(conversation.id, conversation.personId, session?.agentId, access.can(Perms.VIEW_ORDERS)).toString()
+    val journey: JourneyViewModel = viewModel(key = "journey:$scope") { JourneyViewModel(dash, conversation.id) }
+    DisposableEffect(journey) {
+        journey.onShown()
+        onDispose { journey.onHidden() }
+    }
+    return journey
+}
+
+internal fun WorkspaceHold.isActive(): Boolean = (Fmt.millis(until) ?: 0) > AppClock.now()
+
+@Composable
+internal fun WorkspaceWaitingCard(hold: WorkspaceHold) {
+    val at = hold.checkInAt ?: hold.until
+    Column(Modifier.fillMaxWidth().background(Sunrise.peach).padding(horizontal = 14.dp, vertical = 9.dp)) {
+        Text("Waiting · ${hold.reason}", fontSize = ChatType.name, fontWeight = FontWeight.Bold, color = Sunrise.amber)
+        Text((if (hold.checkInAt != null) "Check-in" else "Pause until") + " · ${Fmt.dayLabel(at)} · ${Fmt.time(at)}",
+            fontSize = ChatType.text, fontWeight = FontWeight.SemiBold, color = Sunrise.amber)
+        Text("Automatic sales follow-ups are paused", fontSize = ChatType.text, color = Sunrise.amber)
+    }
 }
 
 /** The shared payment evidence (one per screen), shown while [desk] or a strip is on screen. */
@@ -147,31 +182,25 @@ fun rememberPayments(dash: DashboardViewModel, desk: Boolean = false): PaymentsV
 fun CustomerJourney(
     dash: DashboardViewModel,
     conversation: Conversation,
+    ledger: JourneyViewModel.Ledger?,
+    retry: () -> Unit,
     onClose: () -> Unit,
-    onOpenChat: (String) -> Unit,
+    onOpenChat: (String, String?, String?) -> Unit,
     modifier: Modifier = Modifier,
     closeLabel: String = "Back to chat",
 ) {
     val payments = rememberPayments(dash)
     val pay by payments.state.collectAsState()
-    val viewer by payments.viewer.collectAsState()
-    val scope = listOf(conversation.id, conversation.personId, dash.session.collectAsState().value?.agentId, viewer != null).toString()
-    val journey: JourneyViewModel = viewModel(key = "journey:$scope") { JourneyViewModel(dash, conversation.id) }
-    DisposableEffect(journey) {
-        journey.onShown()
-        onDispose { journey.onHidden() }
-    }
-    val ledger by journey.ledger.collectAsState()
     val ordersAllowed = pay.allowed && ledger?.ordersVisible == true
     val evidence = remember(pay, conversation.id, conversation.personId) { pay.forThread(conversation) }
-    val entries = remember(ledger, evidence, ordersAllowed) { journeyEntries(ledger?.events ?: emptyList(), evidence, ordersAllowed) }
+    val entries = remember(ledger, evidence, ordersAllowed) { journeyEntries(ledger?.events ?: emptyList(), evidence, ordersAllowed).asReversed() }
     val loading = ledger == null
     val uri = LocalUriHandler.current
     val open: (String) -> Unit = { url -> runCatching { uri.openUri(url) } }
 
     Column(modifier.background(Sunrise.paper)) {
         Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Activity", fontSize = ChatType.name, fontWeight = FontWeight.ExtraBold, color = Sunrise.ink,
+            Text("Activity history", fontSize = ChatType.name, fontWeight = FontWeight.ExtraBold, color = Sunrise.ink,
                 modifier = Modifier.weight(1f).semantics { heading() })
             LinkText(closeLabel, onClick = onClose)
         }
@@ -181,23 +210,17 @@ fun CustomerJourney(
         ) {
             val small = ChatType.text
             Text("Key updates across channels", fontSize = small, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically))
-            if (ledger?.failed == true) LinkText("Activity unavailable · Retry", onClick = journey::retry)
+            if (ledger?.failed == true) LinkText("Activity unavailable · Retry", onClick = retry)
             if (loading) Text("Loading activity…", fontSize = small, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically))
             if (pay.allowed && pay.error) Text("Payment records unavailable", fontSize = small, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically))
             else if (pay.allowed && pay.partial) Text("Payment list incomplete", fontSize = small, color = Sunrise.mutedInk, modifier = Modifier.align(Alignment.CenterVertically))
         }
         HorizontalDivider(color = Sunrise.line)
 
-        // Newest at the bottom; the ledger follows new entries only while the reader is at the end.
-        val list = rememberLazyListState()
-        val atEnd by remember { derivedStateOf { !list.canScrollForward } }
-        LaunchedEffect(entries) {
-            if (entries.isNotEmpty() && (atEnd || list.firstVisibleItemIndex == 0)) list.scrollToItem(entries.size - 1)
+        if (entries.isEmpty() && !loading && ledger?.failed != true) {
+            Text("No activity yet.", fontSize = ChatType.text, color = Sunrise.mutedInk, modifier = Modifier.padding(16.dp))
         }
-        if (entries.isEmpty() && !loading) {
-            Text("No activity recorded yet.", fontSize = ChatType.text, color = Sunrise.mutedInk, modifier = Modifier.padding(16.dp))
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 15.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 15.dp)) {
             items(entries.size, key = { entries[it].key }) { i ->
                 val entry = entries[i]
                 val at = entry.at?.takeIf { evidenceMillis(it) != null }
@@ -206,8 +229,8 @@ fun CustomerJourney(
                     Text(Fmt.dayLabel(at), fontSize = ChatType.text, fontWeight = FontWeight.Bold, color = Sunrise.mutedInk,
                         modifier = Modifier.padding(vertical = 10.dp).semantics { heading() })
                 }
-                JourneyRow(entry, at, last = i == entries.size - 1, ordersAllowed, conversation.id,
-                    onOpenUrl = open, onClose = onClose, onOpenChat = onOpenChat)
+                JourneyRow(entry, at, last = i == entries.size - 1, ordersAllowed,
+                    onOpenUrl = open, onOpenChat = onOpenChat)
             }
         }
     }
@@ -215,8 +238,8 @@ fun CustomerJourney(
 
 @Composable
 private fun JourneyRow(
-    entry: JourneyEntry, at: String?, last: Boolean, ordersAllowed: Boolean, conversationId: String,
-    onOpenUrl: (String) -> Unit, onClose: () -> Unit, onOpenChat: (String) -> Unit,
+    entry: JourneyEntry, at: String?, last: Boolean, ordersAllowed: Boolean,
+    onOpenUrl: (String) -> Unit, onOpenChat: (String, String?, String?) -> Unit,
 ) {
     val event = (entry as? JourneyEntry.Activity)?.event
     val pay = (entry as? JourneyEntry.Payment)?.evidence
@@ -263,6 +286,9 @@ private fun JourneyRow(
                 Text(title, fontSize = ChatType.name, fontWeight = FontWeight.Bold, color = ink,
                     modifier = if (fromNeema) Modifier.semantics { contentDescription = "Neema · $title" } else Modifier)
                 event.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = ChatType.text, lineHeight = ChatType.textLine, color = Sunrise.mutedInk, modifier = Modifier.padding(top = 4.dp)) }
+                event.dueAt?.takeIf { evidenceMillis(it) != null }?.let {
+                    Text("Scheduled for ${Fmt.dayLabel(it)} · ${Fmt.time(it)}", fontSize = ChatType.text, color = Sunrise.mutedInk)
+                }
                 if (customerHref != null) JourneyLink("Hub customer #${event.hubCustomerId}") { onOpenUrl(customerHref) }
                 if (orderHref != null) JourneyLink("Hub order ${event.hubOrderNumber?.ifEmpty { null } ?: "#${event.hubOrderId}"}") { onOpenUrl(orderHref) }
             }
@@ -282,7 +308,7 @@ private fun JourneyRow(
                     if (open) EvidenceDetail(pay, onOpenUrl, compact = true)
                 }
             }
-            if (source != null) JourneyLink("View chat") { if (source == conversationId) onClose() else onOpenChat(source) }
+            if (source != null) JourneyLink("View chat") { onOpenChat(source, at, event?.sourceMessageId) }
         }
     }
 }

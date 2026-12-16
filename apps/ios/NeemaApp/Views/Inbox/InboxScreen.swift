@@ -15,7 +15,8 @@ struct InboxScreen: View {
             // navigation): a 13" iPad full screen, Split View, Slide Over and a
             // Stage Manager window each get their own arrangement (Adaptive.swift).
             GeometryReader { g in
-                InboxBody(model: m, panes: inboxPanes(contentWidth: Int(g.size.width)))
+                InboxBody(model: m, panes: inboxPanes(contentWidth: Int(g.size.width)),
+                          api: app.container.api, foreground: app.container.foreground)
             }
         } else {
             Color.clear
@@ -25,7 +26,7 @@ struct InboxScreen: View {
 
 /// What the inbox shows over its panes — one at a time.
 enum InboxSheet: Identifiable {
-    case customer, activity, transfer, note, clear, ask, answer, invite
+    case customer, transfer, note, clear, ask, answer, invite
     var id: Int { hashValue }
 }
 
@@ -37,6 +38,13 @@ struct ViewerItem: Identifiable {
 struct InboxBody: View {
     @ObservedObject var model: InboxScreenModel
     let panes: InboxPanes
+    @StateObject private var journey: JourneyModel
+
+    init(model: InboxScreenModel, panes: InboxPanes, api: NeemaApi, foreground: Watched<Bool>) {
+        self.model = model
+        self.panes = panes
+        _journey = StateObject(wrappedValue: JourneyModel(api: api, foreground: foreground))
+    }
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
     @State private var viewer: ViewerItem?
@@ -44,7 +52,8 @@ struct InboxBody: View {
     // The panes a phone or a tablet had open come back after iOS reclaims the app (Android rememberSaveable).
     @SceneStorage("inbox.customerOpen") private var customerOpen = true      // wide side pane (open by default)
     @SceneStorage("inbox.customerSheet") private var customerSheet = false    // phone / narrow wide
-    @SceneStorage("inbox.activitySheet") private var activitySheet = false
+    @State private var workspaceTab: CustomerTab = .profile
+    @State private var activitySource: ActivityChatSource?
     // The reach-out dialogs remember WHICH conversation they were opened for: a
     // deep link or a notification tap that switches threads closes them, so a
     // team answer or an invite can never go to the next customer opened.
@@ -57,6 +66,13 @@ struct InboxBody: View {
     /// The customer panel docks beside the thread only when the thread keeps its room.
     private var roomy: Bool { panes.customer == .docked }
     private var active: Conversation? { model.inbox.cache[model.thread.activeId] }
+    private var journeyScope: String? {
+        guard let active else { return nil }
+        return [active.id, active.personId ?? "", app.session?.agentId ?? "",
+                app.can(Perms.VIEW_ORDERS) ? "orders" : ""].joined(separator: "|")
+    }
+    private var workspaceLedger: JourneyModel.Ledger? { journey.forScope(journeyScope) }
+
     private var phoneThread: Bool { !wide && model.thread.threadOpen && active != nil }
 
     var body: some View {
@@ -87,15 +103,7 @@ struct InboxBody: View {
                         if let a = active { threadPane(a, perms) } else { emptyThread }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // The activity log's rail and the customer panel dock only while the
-                    // thread keeps its room; the log docks open only if it still does.
                     if roomy, let a = active {
-                        if panes.activityDocks {
-                            ActivityPane(conversation: a, events: model.thread.activity, open: model.thread.activityOpen, width: CGFloat(panes.activityWidth),
-                                         onOpenChat: { vm.select($0) }) { vm.setActivityOpen($0) }
-                        } else {
-                            SideRail(label: "Activity", count: model.thread.activity.count) { activitySheet = true; vm.setActivityOpen(true) }
-                        }
                         if customerOpen {
                             Rectangle().fill(hairline(c)).frame(width: 1)
                             CustomerPanelView(
@@ -103,34 +111,25 @@ struct InboxBody: View {
                                 onClose: { customerOpen = false },
                                 onOpenIdentity: { ch, ext in vm.openIdentity(channel: ch, externalId: ext) },
                                 onNameChange: { w, n in vm.renameCustomer(waId: w, newName: n) },
-                                // The profile's Activity button (#455): the Activity column beside the conversation.
-                                onActivity: {
-                                    if panes.activityDocks { vm.setActivityOpen(!model.thread.activityOpen) } else { activitySheet = true; vm.setActivityOpen(true) }
-                                },
-                                activityOpen: model.thread.activityOpen
+                                workspaceTab: $workspaceTab, onOpenChat: openActivityChat,
+                                ledger: workspaceLedger, retryActivity: journey.retry
                             )
                             .frame(width: CGFloat(panes.customerWidth))
                         } else {
-                            SideRail(label: "Customer", flipArrow: true) { customerOpen = true }
+                            SideRail(label: "Contact workspace", flipArrow: true) { customerOpen = true }
                         }
                     }
                 }
-                // Tablet windows where the thread needs the room: the customer panel and
-                // the activity log slide over the thread from the end edge instead of
-                // docking — the conversation stays in view beside them.
                 if let a = active {
-                    SideSheet(open: $customerSheet, width: CGFloat(panes.customerWidth), title: "Customer profile") {
+                    SideSheet(open: $customerSheet, width: CGFloat(panes.customerWidth), title: "Contact workspace") {
                         CustomerPanelView(
                             conversation: a,
                             onClose: { customerSheet = false },
                             onOpenIdentity: { ch, ext in customerSheet = false; vm.openIdentity(channel: ch, externalId: ext) },
                             onNameChange: { w, n in vm.renameCustomer(waId: w, newName: n) },
-                            hideHeader: true
+                            hideHeader: true, workspaceTab: $workspaceTab, onOpenChat: openActivityChat,
+                                ledger: workspaceLedger, retryActivity: journey.retry
                         )
-                    }
-                    SideSheet(open: activitySheetBinding, width: CGFloat(max(300, panes.activityWidth)), title: "Activity log") {
-                        CustomerJourneyView(conversation: a, onClose: { activitySheetBinding.wrappedValue = false },
-                                            onOpenChat: { id in activitySheetBinding.wrappedValue = false; vm.select(id) })
                     }
                 }
             }
@@ -138,23 +137,27 @@ struct InboxBody: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(c.bg2)
         // The shell hides its bars while a thread owns the phone screen.
-        .onAppear { app.immersive = phoneThread; autoSelect() }
-        .onDisappear { app.immersive = false }
+        .onAppear { app.immersive = phoneThread; autoSelect(); journey.onShown() }
+        .onDisappear { app.immersive = false; journey.onHidden() }
+        .onChange(of: journeyScope, initial: true) { _, scope in
+            journey.select(active?.id, scope: scope)
+        }
         .onChange(of: phoneThread) { app.immersive = $1 }
         .onChange(of: wide) { autoSelect() }
         .onChange(of: model.rows.isEmpty) { autoSelect() }
         .onChange(of: model.thread.activeId) { _, id in
+            workspaceTab = .profile
+            if activitySource?.id != id { activitySource = nil }
             if id.isEmpty { autoSelect(); return }
             if askFor != nil && askFor != id { askFor = nil }
             if answerFor != nil && answerFor != id { answerFor = nil }
             if inviteFor != nil && inviteFor != id { inviteFor = nil }
         }
-        // Rotating or resizing into room for the docked pane: the slide-over one
-        // closes (the docked one shows it) — never the panel twice. The activity
-        // log that was open over the thread stays open, docked.
-        .onChange(of: roomy) { _, r in if r && wide { customerSheet = false } }
-        .onChange(of: panes.activityDocks) { _, docks in
-            if docks && activitySheet { activitySheet = false; vm.setActivityOpen(true) }
+        .onChange(of: roomy) { _, docks in
+            if docks && wide && customerSheet {
+                customerSheet = false
+                customerOpen = true
+            }
         }
         .sheet(item: sheetBinding) { which in sheetContent(which) }
         .fullScreenCover(item: $viewer) { item in
@@ -167,8 +170,17 @@ struct InboxBody: View {
         if wide && model.thread.activeId.isEmpty, let first = model.rows.first { vm.select(first.rep.id, openThread: false) }
     }
 
-    private var activitySheetBinding: Binding<Bool> {
-        Binding(get: { activitySheet }, set: { v in activitySheet = v; if !v { vm.setActivityOpen(false) } })
+    private func showWorkspace(_ tab: CustomerTab) {
+        workspaceTab = tab
+        if wide && roomy { customerOpen = true } else { customerSheet = true }
+    }
+
+    private func openActivityChat(_ id: String, _ at: String?, _ messageId: String?) {
+        vm.openActivityChat(id, from: model.thread.activeId) {
+            customerSheet = false
+            workspaceTab = .profile
+            activitySource = at.map { ActivityChatSource(id: id, at: $0, messageId: messageId) }
+        }
     }
 
     private var emptyThread: some View {
@@ -185,8 +197,10 @@ struct InboxBody: View {
             model: model, conv: conv, perms: perms, wide: wide, roomy: roomy, roomyHeader: panes.roomyThread,
             brokenVideos: brokenVideos,
             onView: { viewer = ViewerItem(viewer: $0) },
-            onProfile: (!wide || !roomy) ? { customerSheet = true } : nil,
-            onActivity: !panes.activityRail ? { activitySheet = true; vm.setActivityOpen(true) } : nil,
+            onProfile: { showWorkspace(.profile) },
+            onActivity: { showWorkspace(.activity) },
+            activitySource: activitySource?.id == conv.id ? activitySource : nil,
+            workspaceHold: workspaceLedger?.hold,
             onAsk: { askFor = conv.id }, onAnswer: { answerFor = conv.id }, onInvite: { inviteFor = conv.id }
         )
     }
@@ -203,7 +217,6 @@ struct InboxBody: View {
             if answerFor == a.id { return .answer }
             if inviteFor == a.id { return .invite }
             if !wide && customerSheet { return .customer }
-            if !wide && activitySheet { return .activity }
         }
         return nil
     }
@@ -221,7 +234,6 @@ struct InboxBody: View {
         case .answer: answerFor = nil
         case .invite: inviteFor = nil
         case .customer: customerSheet = false
-        case .activity: activitySheet = false; vm.setActivityOpen(false)
         case nil: break
         }
     }
@@ -233,7 +245,7 @@ struct InboxBody: View {
             if let a = active {
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Customer Profile").font(NeemaFont.manrope(ChatType.name, .semibold)).foregroundColor(c.text)
+                        Text("Contact workspace").font(NeemaFont.manrope(ChatType.name, .semibold)).foregroundColor(c.text)
                         Spacer()
                         Button { customerSheet = false } label: { Image(systemName: "xmark").foregroundColor(Palette.moss600).frame(width: 44, height: 44) }
                             .accessibilityLabel("Close")
@@ -245,23 +257,14 @@ struct InboxBody: View {
                         onClose: { customerSheet = false },
                         onOpenIdentity: { ch, ext in customerSheet = false; vm.openIdentity(channel: ch, externalId: ext) },
                         onNameChange: { w, n in vm.renameCustomer(waId: w, newName: n) },
-                        hideHeader: true
+                        hideHeader: true, workspaceTab: $workspaceTab, onOpenChat: openActivityChat,
+                                ledger: workspaceLedger, retryActivity: journey.retry
                     )
                 }
                 .background(c.bg2)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             }
-        case .activity:
-            Group {
-                if let a = active {
-                    CustomerJourneyView(conversation: a, onClose: { activitySheet = false; vm.setActivityOpen(false) },
-                                        onOpenChat: { id in activitySheet = false; vm.setActivityOpen(false); vm.select(id) })
-                }
-            }
-            .background(c.bg2)
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         case .transfer:
             TransferDialog(conv: active, busy: active.map { !model.thread.busyFor($0.id).isEmpty } ?? false,
                            onPick: { id, name in vm.transfer(agentId: id, agentName: name) }, onDismiss: { vm.showTransfer(false) })
@@ -315,30 +318,6 @@ struct SideRail: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Show \(label.lowercased())")
-    }
-}
-
-/// Activity — the collapsible column beside the conversation (wide, #455): the customer journey.
-struct ActivityPane: View {
-    let conversation: Conversation
-    let events: [ActivityEvent]
-    let open: Bool
-    let width: CGFloat
-    let onOpenChat: (String) -> Void
-    let setOpen: (Bool) -> Void
-    @Environment(\.neema) private var c
-
-    var body: some View {
-        if !open {
-            SideRail(label: "Activity", count: events.count) { setOpen(true) }
-        } else {
-            HStack(spacing: 0) {
-                CustomerJourneyView(conversation: conversation, onClose: { setOpen(false) }, onOpenChat: onOpenChat, closeLabel: "Close activity")
-                Rectangle().fill(hairline(c)).frame(width: 1)
-            }
-            .frame(width: width)
-            .frame(maxHeight: .infinity)
-        }
     }
 }
 

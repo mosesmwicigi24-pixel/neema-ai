@@ -258,7 +258,18 @@ interface ProductionEnquiry {
 export type CustomerProfileOverview = Pick<CustomerProfile,
     "name" | "phone" | "country" | "country_iso" | "lead_stage" | "lead_score">;
 
+type WorkspaceTab = "profile" | "insights" | "activity";
+
 interface Props {
+    workspace?: {
+        tab: WorkspaceTab;
+        select: (tab: WorkspaceTab) => void;
+        activity: React.ReactNode;
+        latest?: { label: string; at: string | null };
+        hold?: import("@/lib/api").WorkspaceHold | null;
+        quote?: import("@/lib/api").WorkspaceQuote | null;
+        openQuote?: () => void;
+    };
     conversation: Conversation;
     orders?: Order[];
     onToast: (msg: string, type?: "success" | "error" | "warning") => void;
@@ -1232,15 +1243,16 @@ export function CustomerSidebar({
     initialTab = "profile",
     onSummary,
     onOverview,
+    workspace,
 }: Props) {
     // Presence only (who we're on a call with) — not the whole call state, so a
     // mute toggle or a device notice doesn't re-render this whole panel.
     const callCtx = useCallPresence();
     const [templateBusy, setTemplateBusy] = useState(false);
     const [callSheetOpen, setCallSheetOpen] = useState(false);
-    const [activeTab, setActiveTab] = useState<
-        "profile" | "insights" | "activity"
-    >(initialTab);
+    const [localTab, setLocalTab] = useState<WorkspaceTab>(initialTab);
+    const activeTab = workspace?.tab ?? localTab;
+    const setActiveTab = workspace?.select ?? setLocalTab;
     const [profile, setProfile] = useState<CustomerProfile | null>(
         () => rowProfile(conversation, conversation.wa_id ?? conversation.external_id ?? ""));
     /** The full profile read: on its way, landed, or failed (the row's own
@@ -1625,7 +1637,8 @@ export function CustomerSidebar({
                                 )}
                             </div>
                         )}
-                        <div className="mt-1 text-xs text-stone-600 dark:text-stone-300 tabular-nums break-words">
+                        <div className={`mt-1 text-xs text-stone-600 dark:text-stone-300 tabular-nums ${workspace ? "truncate" : "break-words"}`}
+                            title={workspace ? profile.phone || profile.wa_id : undefined}>
                             <span>{formatPhone(
                                 (profile.phone || "").replace(/\D/g, "").length >= 7
                                     ? profile.phone!
@@ -1964,31 +1977,35 @@ export function CustomerSidebar({
                 ))}
             </div>
 
-            {/* Tabs */}
-            <div className="flex" style={{ borderBottom: "1px solid #e2e8f0" }}>
+            {workspace?.latest && <button type="button"
+                className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-stone-200 dark:border-slate-700 text-start text-xs text-[#276754] dark:text-[#9bdfc8]"
+                onClick={() => setActiveTab("activity")}>
+                <span><strong className="block">Latest activity</strong>{workspace.latest.label}</span>
+                {workspace.latest.at && <span className="shrink-0">{timeAgo(workspace.latest.at)}</span>}
+            </button>}
+            <div className="flex shrink-0" role="group" aria-label="Customer workspace views" style={{ borderBottom: "1px solid #e2e8f0" }}>
                 {(hideActivityTab ? (["profile", "insights"] as const) : (["profile", "insights", "activity"] as const)).map((tab) => (
                     <button
                         key={tab}
+                        type="button"
+                        aria-pressed={activeTab === tab}
                         onClick={() => setActiveTab(tab)}
-                        className={`flex-1 py-2 text-[10px] font-semibold uppercase tracking-wider transition-colors border-b-2 ${
-                            activeTab === tab
-                                ? ""
-                                : "border-transparent text-[#94a3b8]"
+                        className={`flex-1 font-semibold transition-colors border-b-2 ${
+                            workspace ? "min-h-11 px-1 text-xs capitalize" : "py-2 text-[10px] uppercase tracking-wider"
+                        } ${activeTab === tab
+                            ? "border-[#276754] text-[#276754] dark:border-emerald-300 dark:text-emerald-300"
+                            : "border-transparent text-slate-500 dark:text-slate-400"
                         }`}
-                        style={
-                            activeTab === tab
-                                ? { color: "#1e293b", borderColor: "#1e293b" }
-                                : undefined
-                        }
                     >
                         {tab}
                     </button>
                 ))}
             </div>
 
+            {workspace && activeTab === "activity" && workspace.activity}
             {/* Tab content */}
-            <div
-                className="flex-1 overflow-y-auto px-4 py-4"
+            <div hidden={!!workspace && activeTab === "activity"}
+                className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
                 style={{ backgroundColor: "#f8fafc" }}
             >
                 {activeTab === "profile" && (
@@ -2768,6 +2785,25 @@ export function CustomerSidebar({
 
                 {activeTab === "insights" && (
                     <>
+                        {workspace?.hold && <Section title="Right now">
+                            <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                                <p className="font-semibold">Waiting · {workspace.hold.reason}</p>
+                                <p className="mt-1">{workspace.hold.check_in_at ? "Next check-in" : "Pause until"} · {
+                                    new Date(workspace.hold.check_in_at || workspace.hold.until).toLocaleString()
+                                }</p>
+                            </div>
+                        </Section>}
+                        {canSeeOrders && workspace?.quote && <Section title="Latest verified quote">
+                            <div className="rounded-xl border border-stone-200 p-3 text-xs dark:border-slate-700">
+                                {workspace.quote.lines.map((line, i) => <div key={i} className="flex justify-between gap-3 py-1">
+                                    <span>{line.name}</span>
+                                    <span className="shrink-0 font-semibold">{line.currency} {line.price}</span>
+                                </div>)}
+                                <button type="button" className="mt-2 min-h-8 font-semibold text-emerald-800 underline dark:text-emerald-300"
+                                    onClick={workspace.openQuote}>View quoted message</button>
+                            </div>
+                        </Section>}
+
                         {showOrders && profile.snapshot && (
                             <Section title="Right now" cardIcon={<Target size={15} aria-hidden/>}>
                                 {/* The commercial snapshot — every line a recorded fact
@@ -3060,7 +3096,7 @@ export function CustomerSidebar({
                     </>
                 )}
 
-                {activeTab === "activity" && !hideActivityTab && (
+                {activeTab === "activity" && !hideActivityTab && !workspace && (
                     <>
                         <CustomerTimeline conversationId={conversation.id} />
                         {showOrders && <Section title="Recent Orders">

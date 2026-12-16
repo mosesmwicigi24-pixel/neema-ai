@@ -362,6 +362,8 @@ export interface ApiActivityEvent {
     label: string;
     detail?: string | null;
     at: string | null;
+    due_at?: string | null;
+    source_message_id?: string | null;
     source_conversation_id?: string | null;
     hub_customer_id?: number | null;
     hub_order_id?: number | null;
@@ -375,7 +377,21 @@ export interface ApiActivityEvent {
     first_at?: string | null;
 }
 
+export interface WorkspaceHold {
+    reason: string;
+    until: string;
+    check_in_at?: string | null;
+}
+
+export interface WorkspaceQuote {
+    message_id: string;
+    at: string;
+    lines: { name: string; currency: string; price: string }[];
+}
+
 export interface ApiActivity {
+    hold?: WorkspaceHold | null;
+    quote?: WorkspaceQuote | null;
     orders_visible?: boolean;
     events: ApiActivityEvent[];
     /** Counts per level before any filter. Absent on older API builds. */
@@ -555,8 +571,13 @@ export const conversationsApi = {
     summary: () => get<InboxSummary>(`/admin/conversations/summary`),
 
     /** The person-scoped journey ledger the Activity Log panel renders. */
-    activity: (id: string, level?: "customer" | "technical") =>
-        get<ApiActivity>(`/admin/conversations/${id}/activity${level ? `?level=${level}` : ""}`),
+    activity: (id: string, level?: "customer" | "technical", workspace = false) => {
+        const query = new URLSearchParams();
+        if (level) query.set("level", level);
+        if (workspace) query.set("workspace", "true");
+        const search = query.toString();
+        return get<ApiActivity>(`/admin/conversations/${id}/activity${search ? "?" + search : ""}`);
+    },
 
     /** Fetch ONE PAGE of the merged message + system-event timeline.
      *  Default: the newest 50 (plus the full event timeline). Pass `before`

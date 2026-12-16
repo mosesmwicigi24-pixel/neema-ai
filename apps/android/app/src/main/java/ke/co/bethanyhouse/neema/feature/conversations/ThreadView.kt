@@ -174,6 +174,8 @@ internal class ThreadCallbacks(
     val onOpenMessenger: (String) -> Unit = {},
 )
 
+internal data class ActivityChatSource(val id: String, val at: String, val messageId: String?, private val request: java.util.UUID = java.util.UUID.randomUUID())
+
 @Composable
 internal fun ThreadMessages(
     convId: String,
@@ -192,6 +194,7 @@ internal fun ThreadMessages(
     errorText: String? = null,
     /** The older page failed: offer a tap instead of waiting on a scroll that can't come. */
     olderError: Boolean = false,
+    activitySource: ActivityChatSource? = null,
 ) {
     val sorted = remember(messages) { sortThread(messages) }
     val rows = remember(sorted, unreadSnap) { buildThreadRows(sorted, unreadSnap).asReversed() }
@@ -201,8 +204,28 @@ internal fun ThreadMessages(
     // Saveable per thread: a reader scrolled back through history keeps their place across rotation.
     val state: LazyListState = androidx.compose.runtime.saveable.rememberSaveable(convId, saver = LazyListState.Saver) { LazyListState() }
     val newest = sorted.lastOrNull()
+    var focusedSource by remember(convId) { mutableStateOf<ActivityChatSource?>(null) }
+    LaunchedEffect(activitySource, loading, rows) {
+        val source = activitySource ?: return@LaunchedEffect
+        if (loading || focusedSource == source || rows.isEmpty()) return@LaunchedEffect
+        if (source.messageId != null) {
+            val index = rows.indexOfFirst { row ->
+                row.key == source.messageId || (row as? TBubble)?.album?.any { it.id == source.messageId } == true
+            }
+            if (index >= 0) state.scrollToItem(index)
+            focusedSource = source
+            return@LaunchedEffect
+        }
+        val at = Fmt.millis(source.at) ?: return@LaunchedEffect
+        val nearest = rows.withIndex().mapNotNull { (index, row) ->
+            val time = (row as? TBubble)?.msg?.let { Fmt.millis(it.createdAt) } ?: return@mapNotNull null
+            index to kotlin.math.abs(time - at)
+        }.minByOrNull { it.second }
+        if (nearest != null && nearest.second <= 600_000) state.scrollToItem(nearest.first)
+        focusedSource = source
+    }
     LaunchedEffect(convId, newest?.id) {
-        if (rows.isNotEmpty() && (state.firstVisibleItemIndex <= 2 || newest?.isLocal == true)) state.animateScrollToItem(0)
+        if ((activitySource == null || focusedSource == activitySource) && rows.isNotEmpty() && (state.firstVisibleItemIndex <= 2 || newest?.isLocal == true)) state.animateScrollToItem(0)
     }
     val nearTop by remember(state, rows.size) {
         derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= rows.size - 3 }

@@ -44,14 +44,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ke.co.bethanyhouse.neema.app.DashboardViewModel
 import ke.co.bethanyhouse.neema.app.ToastType
-import ke.co.bethanyhouse.neema.core.model.ActivityEvent
+import ke.co.bethanyhouse.neema.core.model.WorkspaceHold
 import ke.co.bethanyhouse.neema.core.model.Conversation
 import ke.co.bethanyhouse.neema.core.perm.Perms
 import ke.co.bethanyhouse.neema.core.ui.components.Avatar
 import ke.co.bethanyhouse.neema.core.ui.theme.Neema
 import ke.co.bethanyhouse.neema.core.util.Fmt
 import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerPanel
-import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerJourney
+import ke.co.bethanyhouse.neema.feature.conversations.customer.CustomerTab
+import ke.co.bethanyhouse.neema.feature.conversations.customer.rememberJourney
+import ke.co.bethanyhouse.neema.feature.conversations.customer.WorkspaceWaitingCard
+import ke.co.bethanyhouse.neema.feature.conversations.customer.isActive
 import ke.co.bethanyhouse.neema.feature.conversations.customer.ThreadPayments
 import ke.co.bethanyhouse.neema.feature.conversations.customer.rememberPaymentDesk
 import kotlinx.coroutines.launch
@@ -131,13 +134,31 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
     val brokenSet by remember { derivedStateOf { brokenVideos.toSet() } }
     var customerOpen by rememberSaveable { mutableStateOf(true) }      // wide side pane (open by default)
     var customerSheet by rememberSaveable { mutableStateOf(false) }    // phone / narrow wide
-    var activitySheet by rememberSaveable { mutableStateOf(false) }
-    // Rotating or resizing into room for the docked pane: the slide-over one
-    // closes (the docked one shows it) — never the panel twice. The activity
-    // log that was open over the thread stays open, docked.
-    LaunchedEffect(roomy) { if (roomy && wide) customerSheet = false }
-    LaunchedEffect(panes.activityDocks) {
-        if (panes.activityDocks && activitySheet) { activitySheet = false; vm.setActivityOpen(true) }
+    var detailsTab by rememberSaveable(thread.activeId) { mutableStateOf(CustomerTab.Profile) }
+    val workspaceTab = if (thread.activityOpen) CustomerTab.Activity else detailsTab
+    val selectWorkspaceTab: (CustomerTab) -> Unit = { tab ->
+        if (tab != CustomerTab.Activity) detailsTab = tab
+        vm.setActivityOpen(tab == CustomerTab.Activity)
+    }
+    var activitySource by remember { mutableStateOf<ActivityChatSource?>(null) }
+    val showWorkspace: (CustomerTab) -> Unit = {
+        selectWorkspaceTab(it)
+        if (roomy && wide) customerOpen = true else customerSheet = true
+    }
+    val journey = active?.let { rememberJourney(dash, it) }
+    val workspaceLedger = journey?.ledger?.collectAsState()?.value
+    val openActivityChat: (String, String?, String?) -> Unit = { id, at, messageId ->
+        vm.openActivityChat(id, thread.activeId) {
+            customerSheet = false
+            selectWorkspaceTab(CustomerTab.Profile)
+            activitySource = at?.let { ActivityChatSource(id, it, messageId) }
+        }
+    }
+    LaunchedEffect(roomy, wide) {
+        if (roomy && wide && customerSheet) {
+            customerSheet = false
+            customerOpen = true
+        }
     }
     // The reach-out dialogs remember WHICH conversation they were opened for: a
     // deep link or a notification tap that switches threads closes them, so a
@@ -147,6 +168,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
     var inviteFor by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(thread.activeId) {
         val id = thread.activeId
+        if (activitySource?.id != id) activitySource = null
         if (id.isEmpty()) return@LaunchedEffect
         if (askFor != null && askFor != id) askFor = null
         if (answerFor != null && answerFor != id) answerFor = null
@@ -199,8 +221,10 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                 wide = wide, roomy = roomy, brokenVideos = brokenSet, edgeToEdge = !shellWide,
                 roomyHeader = panes.roomyThread,
                 onView = { viewer = it },
-                onProfile = if (!wide || !roomy) ({ customerSheet = true }) else null,
-                onActivity = if (!panes.activityRail) ({ activitySheet = true; vm.setActivityOpen(true) }) else null,
+                onProfile = { showWorkspace(CustomerTab.Profile) },
+                onActivity = { showWorkspace(CustomerTab.Activity) },
+                activitySource = activitySource?.takeIf { it.id == active.id },
+                workspaceHold = workspaceLedger?.hold,
                 onAsk = { askFor = active.id }, onAnswer = { answerFor = active.id }, onInvite = { inviteFor = active.id },
                 modifier = mod,
             )
@@ -221,11 +245,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
             ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.width(panes.listWidth.dp).fillMaxHeight(), listState, searchFocus, canSeePayments)
             VerticalDivider(color = hairline())
             threadPane(Modifier.weight(1f).fillMaxHeight())
-            // The activity log's rail and the customer panel dock only while the
-            // thread keeps its room; the log docks open only if it still does.
             if (roomy && active != null) {
-                if (panes.activityDocks) ActivityPane(dash, active, thread.activity, thread.activityOpen, panes.activityWidth.dp, onOpenChat = { vm.select(it) }) { vm.setActivityOpen(it) }
-                else SideRail("Activity", count = thread.activity.size) { activitySheet = true; vm.setActivityOpen(true) }
                 if (customerOpen) {
                     VerticalDivider(color = hairline())
                     CustomerPanel(
@@ -234,20 +254,19 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                         onOpenIdentity = vm::openIdentity,
                         onNameChange = vm::renameCustomer,
                         modifier = Modifier.width(panes.customerWidth.dp).fillMaxHeight(),
-                        // The profile's Activity button (#455): the Activity column beside the conversation.
-                        onActivity = { if (panes.activityDocks) vm.setActivityOpen(!thread.activityOpen) else { activitySheet = true; vm.setActivityOpen(true) } },
-                        activityOpen = thread.activityOpen,
+                        workspaceTab = workspaceTab, onTabChange = selectWorkspaceTab, onOpenChat = openActivityChat,
+                ledger = workspaceLedger, retryActivity = { journey?.retry() },
                     )
-                } else SideRail("Customer", flipArrow = true) { customerOpen = true }
+                } else SideRail("Contact workspace", flipArrow = true) { customerOpen = true }
             }
         }
         // Tablet windows where the thread needs the room: the customer panel and
         // the activity log slide over the thread from the end edge instead of
         // docking — the conversation stays in view beside them.
         if (active != null) {
-            SideSheet(customerSheet, panes.customerWidth.dp, "Customer profile", onDismiss = { customerSheet = false }) {
+            SideSheet(customerSheet, panes.customerWidth.dp, "Contact workspace", onDismiss = { customerSheet = false }) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Customer Profile", fontSize = ChatType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("Contact workspace", fontSize = ChatType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     IconButton(onClick = { customerSheet = false }) { Icon(Icons.Filled.Close, "Close", tint = Palette.Moss600) }
                 }
                 HorizontalDivider(color = hairline())
@@ -258,12 +277,9 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                     onNameChange = vm::renameCustomer,
                     modifier = Modifier.fillMaxSize(),
                     hideHeader = true,
+                    workspaceTab = workspaceTab, onTabChange = selectWorkspaceTab, onOpenChat = openActivityChat,
+                ledger = workspaceLedger, retryActivity = { journey?.retry() },
                 )
-            }
-            SideSheet(activitySheet, panes.activityWidth.coerceAtLeast(300).dp, "Activity log", onDismiss = { activitySheet = false; vm.setActivityOpen(false) }) {
-                CustomerJourney(dash, active, onClose = { activitySheet = false; vm.setActivityOpen(false) },
-                    onOpenChat = { activitySheet = false; vm.setActivityOpen(false); vm.select(it) },
-                    modifier = Modifier.fillMaxSize(), closeLabel = "Back to chat")
             }
         }
     } }
@@ -273,7 +289,7 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
         // The web's mobile CRM drawer backdrop: bg-black/40.
         ModalBottomSheet(onDismissRequest = { customerSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), scrimColor = Color.Black.copy(alpha = 0.4f)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Customer Profile", fontSize = ChatType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Contact workspace", fontSize = ChatType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { customerSheet = false }) { Icon(Icons.Filled.Close, "Close", tint = Palette.Moss600) }
             }
             HorizontalDivider(color = hairline())
@@ -284,17 +300,11 @@ private fun ConversationsBody(dash: DashboardViewModel, panes: InboxPanes) {
                 onNameChange = vm::renameCustomer,
                 modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f),
                 hideHeader = true,
+                    workspaceTab = workspaceTab, onTabChange = selectWorkspaceTab, onOpenChat = openActivityChat,
+                ledger = workspaceLedger, retryActivity = { journey?.retry() },
             )
         }
     }
-    if (!wide && activitySheet && active != null) {
-        ModalBottomSheet(onDismissRequest = { activitySheet = false; vm.setActivityOpen(false) }) {
-            CustomerJourney(dash, active, onClose = { activitySheet = false; vm.setActivityOpen(false) },
-                onOpenChat = { activitySheet = false; vm.setActivityOpen(false); vm.select(it) },
-                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f), closeLabel = "Back to chat")
-        }
-    }
-
     // ── Dialogs ──
     if (dialogs.transfer) TransferDialog(dash, active, active != null && thread.busyFor(active.id).isNotEmpty(), onPick = { id, name -> vm.transfer(id, name) }) { vm.showTransfer(false) }
     if (dialogs.note) NoteDialog(dialogs.noteText, vm::setNoteText, vm::saveNote) { vm.showNote(false) }
@@ -395,6 +405,8 @@ private fun ThreadPane(
     onView: (Viewer) -> Unit,
     onProfile: (() -> Unit)?,
     onActivity: (() -> Unit)?,
+    activitySource: ActivityChatSource?,
+    workspaceHold: WorkspaceHold?,
     onAsk: () -> Unit,
     onAnswer: () -> Unit,
     onInvite: () -> Unit,
@@ -477,6 +489,7 @@ private fun ThreadPane(
             modifier = if (edgeToEdge) Modifier.statusBarsPadding() else Modifier,
         )
         HorizontalDivider(color = hairline())
+        workspaceHold?.takeIf { it.isActive() }?.let { WorkspaceWaitingCard(it) }
         // Read-only Hub payment evidence for this chat (#439/#446): a report or a confirmed order.
         ThreadPayments(dash, conv)
         ThreadMessages(
@@ -486,7 +499,7 @@ private fun ThreadPane(
             hasMore = thread.hasMore[conv.id] == true,
             loading = thread.loading, error = thread.error, loadingOlder = thread.olderLoading == conv.id,
             errorText = thread.errorText, olderError = thread.olderError == conv.id,
-            recovered = thread.recovered, brokenVideos = brokenVideos,
+            recovered = thread.recovered, brokenVideos = brokenVideos, activitySource = activitySource,
             cb = remember(vm) {
                 ThreadCallbacks(
                     onView = onView,
@@ -607,20 +620,6 @@ private fun SideRail(label: String, count: Int = 0, flipArrow: Boolean = false, 
                 Text(if (count > 20) "20+" else "$count", fontSize = ChatType.text, fontWeight = FontWeight.Bold, color = Palette.Amber700)
             }
         }
-    }
-}
-
-/** Activity — the collapsible column beside the conversation (wide, #455): the customer journey. */
-@Composable
-private fun ActivityPane(
-    dash: DashboardViewModel, conv: Conversation, events: List<ActivityEvent>, open: Boolean, width: androidx.compose.ui.unit.Dp,
-    onOpenChat: (String) -> Unit, setOpen: (Boolean) -> Unit,
-) {
-    if (!open) { SideRail("Activity", events.size) { setOpen(true) }; return }
-    Row(Modifier.width(width).fillMaxHeight()) {
-        CustomerJourney(dash, conv, onClose = { setOpen(false) }, onOpenChat = onOpenChat,
-            modifier = Modifier.weight(1f).fillMaxHeight(), closeLabel = "Close activity")
-        VerticalDivider(color = hairline())
     }
 }
 

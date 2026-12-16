@@ -201,7 +201,7 @@ class NeemaApi(val http: NeemaHttp) {
 
         /** The customer journey's ledger: `level=customer`, with whether orders may be shown (#439/#441). */
         suspend fun journey(id: String): ActivityResponse =
-            http.get("/admin/conversations/$id/activity?level=customer")
+            http.get("/admin/conversations/$id/activity?level=customer&workspace=true")
 
         /** Read-only Hub payment evidence for the review desk and the thread strip (#433–#446). */
         suspend fun paymentReview(verify: Boolean, before: Long? = null): PaymentReviewPage =

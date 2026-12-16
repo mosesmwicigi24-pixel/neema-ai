@@ -22,6 +22,13 @@ struct ThreadCallbacks {
     var onOpenMessenger: (String) -> Void = { _ in }
 }
 
+struct ActivityChatSource: Equatable {
+    let id: String
+    let at: String
+    let messageId: String?
+    private let request = UUID()
+}
+
 struct ThreadPaneView: View {
     @ObservedObject var model: InboxScreenModel
     let conv: Conversation
@@ -34,6 +41,8 @@ struct ThreadPaneView: View {
     let onView: (Viewer) -> Void
     let onProfile: (() -> Void)?
     let onActivity: (() -> Void)?
+    var activitySource: ActivityChatSource? = nil
+    var workspaceHold: WorkspaceHold? = nil
     let onAsk: () -> Void
     let onAnswer: () -> Void
     let onInvite: () -> Void
@@ -139,6 +148,9 @@ struct ThreadPaneView: View {
                     }
                 }
                 Hairline(color: hairline(c))
+                if let workspaceHold, workspaceHold.active {
+                    WorkspaceWaitingCard(hold: workspaceHold)
+                }
                 // Read-only Hub payment evidence for this chat (#439/#446): a report or a confirmed order.
                 ThreadPaymentsView(conversation: conv)
                 ThreadMessagesView(
@@ -148,7 +160,7 @@ struct ThreadPaneView: View {
                     hasMore: thread.hasMore[conv.id] == true,
                     loading: thread.loading, error: thread.error, loadingOlder: thread.olderLoading == conv.id,
                     errorText: thread.errorText, olderError: thread.olderError == conv.id,
-                    recovered: thread.recovered, brokenVideos: brokenVideos, cb: callbacks
+                    recovered: thread.recovered, brokenVideos: brokenVideos, cb: callbacks, activitySource: activitySource
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Reply box — when the agent owns the conversation, or is admin/superuser.
@@ -198,6 +210,8 @@ struct ThreadMessagesView: View {
     let recovered: [String: String]
     let brokenVideos: Set<String>
     let cb: ThreadCallbacks
+    var activitySource: ActivityChatSource? = nil
+    @State private var focusedRequest: ActivityChatSource?
     @Environment(\.neema) private var c
 
     var body: some View {
@@ -229,13 +243,14 @@ struct ThreadMessagesView: View {
                 // so a spacer FIRST (the visual bottom) takes the spare height; once the
                 // messages fill the screen it is zero and nothing changes.
                 GeometryReader { geo in
+                ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     LazyVStack(spacing: 8) {
                         ForEach(rows.reversed()) { row in
                             ThreadRowView(row: row, channel: channel, recovered: recovered, brokenVideos: brokenVideos, cb: cb, replyAnchors: replyAnchors)
-                                .flipped()
+                                .flipped().id(row.key)
                         }
                         if hasMore {
                             Group {
@@ -261,6 +276,31 @@ struct ThreadMessagesView: View {
                     .frame(minHeight: geo.size.height)
                 }
                 .flipped()
+                .task(id: loading ? nil : activitySource) {
+                    guard !loading, let source = activitySource, source != focusedRequest,
+                          let at = InboxEvidence.millis(source.at) else { return }
+                    if let id = source.messageId {
+                        if let row = rows.first(where: { row in
+                            if row.key == id { return true }
+                            if case .bubble(_, let album) = row { return album?.contains(where: { $0.id == id }) == true }
+                            return false
+                        }) {
+                            proxy.scrollTo(row.key, anchor: .center)
+                        }
+                        focusedRequest = source
+                        return
+                    }
+                    let candidate = rows.compactMap { row -> (String, Double)? in
+                        guard case .bubble(let msg, _) = row,
+                              let time = InboxEvidence.millis(msg.createdAt) else { return nil }
+                        return (row.key, Double(abs(time - at)))
+                    }.min { $0.1 < $1.1 }
+                    if let candidate, candidate.1 <= 600_000 {
+                        proxy.scrollTo(candidate.0, anchor: .center)
+                    }
+                    focusedRequest = source
+                }
+                }
                 }
             }
             if loading && !messages.isEmpty {
@@ -630,5 +670,22 @@ private struct BubbleBody: View {
                 DocumentTile(url: mu, name: name, inbound: inbound)
             }
         }
+    }
+}
+
+struct WorkspaceWaitingCard: View {
+    let hold: WorkspaceHold
+    @Environment(\.neema) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Waiting · " + hold.reason).font(NeemaFont.manrope(ChatType.name, .bold))
+            Text(hold.timeLabel).font(NeemaFont.manrope(ChatType.text, .semibold))
+            Text("Automatic sales follow-ups are paused").font(NeemaFont.manrope(ChatType.text))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .foregroundColor(SunriseInk.amber(c.isDark))
+        .background(SunriseInk.peach(c.isDark))
     }
 }

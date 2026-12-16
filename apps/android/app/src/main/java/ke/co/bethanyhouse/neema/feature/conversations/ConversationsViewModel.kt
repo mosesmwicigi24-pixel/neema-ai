@@ -13,7 +13,6 @@ import ke.co.bethanyhouse.neema.NeemaApplication
 import ke.co.bethanyhouse.neema.app.DashboardViewModel
 import ke.co.bethanyhouse.neema.app.ToastType
 import ke.co.bethanyhouse.neema.core.api.InboxQuery
-import ke.co.bethanyhouse.neema.core.model.ActivityEvent
 import ke.co.bethanyhouse.neema.core.model.Conversation
 import ke.co.bethanyhouse.neema.core.model.ConversationPage
 import ke.co.bethanyhouse.neema.core.model.ConversationWindow
@@ -106,7 +105,6 @@ data class ThreadUi(
     /** Unread count when each thread was opened — places the "N new" divider. */
     val unreadSnapshot: Map<String, Int> = emptyMap(),
     val window: ConversationWindow? = null,
-    val activity: List<ActivityEvent> = emptyList(),
     val activityOpen: Boolean = false,
     /**
      * Per conversation: "intercept" | "release" | "pause" while that control is
@@ -251,7 +249,6 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     private var txJob: Job? = null
     private var draftJob: Job? = null
     private var windowJob: Job? = null
-    private var activityJob: Job? = null
     /**
      * The page-one request in flight. A refresh for the SAME filters joins it and
      * asks for one more run after it ([refreshAgain]) — never cancels it: on a busy
@@ -725,7 +722,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
             val note = noteStash.remove(id)
             _dialogs.update { it.copy(transfer = false, clearConfirm = false, note = note != null, noteText = note ?: "") }
         }
-        _thread.update { it.copy(activeId = id, threadOpen = openThread || it.threadOpen, window = if (changed) null else it.window, activity = if (changed) emptyList() else it.activity) }
+        _thread.update { it.copy(activeId = id, threadOpen = openThread || it.threadOpen, window = if (changed) null else it.window, activityOpen = if (changed) false else it.activityOpen) }
         watched = id
         keepRecent(id)
         loadMessages(id)
@@ -760,7 +757,6 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         draftJob?.cancel()
         if (!_composer.value.draftVisible) fetchLatestDraft(id)
         refreshWindow()
-        loadActivity()
         scheduleTranslate()
         loadReach(id)
     }
@@ -834,6 +830,28 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
             }
         }
         dash.openConvKey.value = null
+    }
+
+    /** Resolve a journal source that can be outside the paged inbox. */
+    fun openActivityChat(id: String, origin: String, onOpen: () -> Unit) {
+        if (_thread.value.activeId != origin) return
+        if (id in _inbox.value.cache) {
+            if (id != origin) select(id)
+            onOpen()
+            return
+        }
+        viewModelScope.launch {
+            val row = try { inboxApi.get(id) } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (_thread.value.activeId == origin) dash.toast("Could not open this chat.", ToastType.Error)
+                return@launch
+            }
+            if (_thread.value.activeId != origin) return@launch
+            reveal(listOf(row))
+            select(id)
+            onOpen()
+        }
     }
 
     /** A private reply's "Open Messenger thread": that conversation, revealed in the list and opened. */
@@ -978,25 +996,8 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         }
     }
 
-    /** The person-scoped journey ledger; refreshed each minute while the panel is open. */
-    private fun loadActivity() {
-        val id = _thread.value.activeId.ifEmpty { return }
-        activityJob?.cancel()
-        activityJob = viewModelScope.launch {
-            while (isActive) {
-                val ev = runCatching { inboxApi.activity(id) }.getOrDefault(emptyList())
-                if (_thread.value.activeId != id) return@launch
-                _thread.update { it.copy(activity = ev) }
-                if (!_thread.value.activityOpen) return@launch
-                delay(60_000)
-                if (!fg.value) fg.first { it }
-            }
-        }
-    }
-
     fun setActivityOpen(open: Boolean) {
         _thread.update { it.copy(activityOpen = open) }
-        if (open) loadActivity()
     }
 
     /**
@@ -1088,7 +1089,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
                 messages = it.messages - convId,
                 activeId = if (open) "" else it.activeId, threadOpen = if (open) false else it.threadOpen,
                 error = if (open) false else it.error, loading = if (open) false else it.loading,
-                window = if (open) null else it.window, activity = if (open) emptyList() else it.activity,
+                window = if (open) null else it.window, activityOpen = if (open) false else it.activityOpen,
             )
         }
         if (_thread.value.activeId.isEmpty()) _composer.update { ComposerUi(txMode = it.txMode) }

@@ -275,9 +275,8 @@
 .threadContext {display:flex;align-items:center;gap:5px;margin-left:auto}
 .contextAction {display:inline-flex;align-items:center;gap:5px;padding:0 7px;min-height:36px;border-radius:8px;color:var(--teal);font-size:10px;font-weight:700}
 .contextAction:hover,.contextAction[aria-expanded=true] {background:var(--subtle)}
-.profileColumn,.activityColumn {position:relative;flex:none;min-height:0;background:var(--paper);border-left:1px solid var(--line)}
-.profileColumn {display:flex;flex-direction:column;width:clamp(255px,21vw,360px)}
-.activityColumn {width:clamp(240px,21vw,340px)}
+.profileColumn {position:relative;flex:none;min-height:0;background:var(--paper);border-left:1px solid var(--line)}
+.profileColumn {display:flex;flex-direction:column;width:clamp(300px,24vw,382px)}
 .profileHeading {display:flex;align-items:center;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--line);color:var(--ink)}
 .profileHeading h2 {display:flex;align-items:center;gap:7px;font-size:11px;font-weight:750}
 .threadMenu {position:absolute;right:0;top:calc(100% + 4px);z-index:40;width:14rem;max-height:min(70dvh, 480px);overflow-y:auto;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 10px 28px #001d1926;color:var(--ink)}
@@ -602,8 +601,7 @@
 .proof strong {font-size:10px;font-weight:700;color:var(--ink)}
 .proof p {margin-top:4px;white-space:pre-wrap;line-height:1.55;color:var(--ink)}
 .proof span {display:block;color:var(--muted-ink);margin-top:4px}
-/* Preserve the actual conversation below Journey, including scroll & media state. */
-.journey {--journey-amber:#f59e0c;position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
+.journey {--journey-amber:#f59e0c;flex:1;min-height:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
 .journeyNav,.scope {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .journeyNav {padding:10px 15px;justify-content:space-between}
 .journeyNav h2 {font-size:11px;font-weight:750}
@@ -616,12 +614,12 @@
     display:grid;grid-template-columns:var(--event-time) var(--marker-size) minmax(0,1fr);
     gap:var(--event-gap);position:relative;padding:8px 0 14px;
 }
-.event time {font-size:10px;color:var(--muted-ink);font-variant-numeric:tabular-nums;padding-top:7px}
+.event > time {font-size:10px;color:var(--muted-ink);font-variant-numeric:tabular-nums;padding-top:7px}
 .eventMarker {
     display:grid;place-items:center;background:var(--subtle);color:var(--teal);border-radius:50%;
     width:var(--marker-size);height:var(--marker-size);position:relative;
 }
-.ledger>div:not(:last-child)>.event::before {
+.ledger>div[data-connect=true]>.event::before {
     content:"";position:absolute;top:calc(6px + var(--marker-size));bottom:-8px;
     left:calc(var(--event-time) + var(--event-gap) + var(--marker-size) / 2 - 1px);width:2px;
     background:linear-gradient(var(--rail-start,var(--teal)),var(--rail-end,var(--teal)));
@@ -738,3 +736,24 @@
    text is 10px. Text that sets no size of its own inherits this. Fields a
    person types in on a phone keep 14px: under that, iOS zooms the page. */
 .inbox,.focus {font-size:10px}
+
+.channelDock {
+    flex: none;
+    padding: 6px 10px;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+}
+.channelDock .channels { margin: 0; }
+.channelDock .channels button { min-width: 0; }
+.waitingBanner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 10px 15px;
+    background: var(--peach);
+    color: var(--amber);
+    font-size: 12px;
+}
+.waitingBanner small { display: block; margin-top: 3px; font-size: 11px; }

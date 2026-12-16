@@ -150,20 +150,37 @@ final class JourneyModel: ObservableObject {
     struct Ledger: Equatable {
         var events: [ActivityEvent]
         var ordersVisible: Bool
+        var hold: WorkspaceHold? = nil
+        var quote: WorkspaceQuote? = nil
         var failed = false
     }
     /// nil while the first read is in flight.
     @Published private(set) var ledger: Ledger?
     private let api: NeemaApi
-    private let conversationId: String
+    private var conversationId: String?
+    private var scope: String?
     private let foreground: Watched<Bool>
     private var loop: Task<Void, Never>?
     private var fgSub: NeemaCore.Subscription?
     private var shown = false
 
-    init(api: NeemaApi, conversationId: String, foreground: Watched<Bool>) {
-        self.api = api; self.conversationId = conversationId; self.foreground = foreground
+    init(api: NeemaApi, foreground: Watched<Bool>) {
+        self.api = api; self.foreground = foreground
         fgSub = foreground.observe { [weak self] _ in onMainActor { self?.restart() } }
+    }
+
+    func select(_ id: String?, scope newScope: String?) {
+        guard scope != newScope || conversationId != id else { return }
+        loop?.cancel()
+        loop = nil
+        ledger = nil
+        conversationId = id
+        scope = newScope
+        restart()
+    }
+
+    func forScope(_ visibleScope: String?) -> Ledger? {
+        scope == visibleScope ? ledger : nil
     }
 
     func onShown() { shown = true; restart() }
@@ -171,7 +188,7 @@ final class JourneyModel: ObservableObject {
     func retry() { ledger = nil; loop?.cancel(); loop = nil; restart(force: true) }
 
     private func restart(force: Bool = false) {
-        let live = shown && foreground.value
+        let live = shown && foreground.value && conversationId != nil
         if !live { loop?.cancel(); loop = nil; return }
         if loop != nil && !force { return }
         loop = Task { [weak self] in
@@ -183,10 +200,11 @@ final class JourneyModel: ObservableObject {
     }
 
     private func load() async {
+        guard let conversationId else { return }
         do {
             let r = try await api.conversations.journey(id: conversationId)
             if Task.isCancelled { return }
-            ledger = Ledger(events: r.events, ordersVisible: r.ordersVisible == true)
+            ledger = Ledger(events: r.events, ordersVisible: r.ordersVisible == true, hold: r.hold, quote: r.ordersVisible == true ? r.quote : nil)
         } catch {
             if Task.isCancelled { return }
             ledger = Ledger(events: [], ordersVisible: false, failed: true)
@@ -199,14 +217,16 @@ final class JourneyModel: ObservableObject {
 /// customer's chats from "View chat" — the open chat's own link just closes.
 struct CustomerJourneyView: View {
     let conversation: Conversation
+    let ledger: JourneyModel.Ledger?
+    let retry: () -> Void
     let onClose: () -> Void
-    let onOpenChat: (String) -> Void
+    let onOpenChat: (String, String?, String?) -> Void
     var closeLabel: String = "Back to chat"
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
         CustomerJourneyBody(payments: PaymentsModel.shared(app),
-                            journey: JourneyModel(api: app.container.api, conversationId: conversation.id, foreground: app.container.foreground),
+                            ledger: ledger, retry: retry,
                             conversation: conversation, onClose: onClose, onOpenChat: onOpenChat, closeLabel: closeLabel)
             .id([conversation.id, conversation.personId ?? "", app.session?.agentId ?? "", PaymentsModel.shared(app).viewer ?? ""].joined(separator: "|"))
     }
@@ -214,39 +234,32 @@ struct CustomerJourneyView: View {
 
 private struct CustomerJourneyBody: View {
     @ObservedObject var payments: PaymentsModel
-    @StateObject var journey: JourneyModel
+    let ledger: JourneyModel.Ledger?
+    let retry: () -> Void
     let conversation: Conversation
     let onClose: () -> Void
-    let onOpenChat: (String) -> Void
+    let onOpenChat: (String, String?, String?) -> Void
     let closeLabel: String
     @Environment(\.neema) private var c
     @Environment(\.openURL) private var openURL
 
-    init(payments: PaymentsModel, journey: @autoclosure @escaping () -> JourneyModel, conversation: Conversation,
-         onClose: @escaping () -> Void, onOpenChat: @escaping (String) -> Void, closeLabel: String) {
-        self.payments = payments
-        _journey = StateObject(wrappedValue: journey())
-        self.conversation = conversation; self.onClose = onClose; self.onOpenChat = onOpenChat; self.closeLabel = closeLabel
-    }
-
     var body: some View {
         let dark = c.isDark
         let pay = payments.state
-        let ledger = journey.ledger
         let ordersAllowed = pay.allowed && ledger?.ordersVisible == true
         let evidence = pay.forThread(id: conversation.id, person: conversation.personId)
-        let entries = CustomerJourney.entries(ledger?.events ?? [], evidence, ordersAllowed: ordersAllowed)
+        let entries = Array(CustomerJourney.entries(ledger?.events ?? [], evidence, ordersAllowed: ordersAllowed).reversed())
         let loading = ledger == nil
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Activity").font(NeemaFont.manrope(ChatType.name, .extrabold)).foregroundColor(SunriseInk.ink(dark)).accessibilityAddTraits(.isHeader)
+                Text("Activity history").font(NeemaFont.manrope(ChatType.name, .extrabold)).foregroundColor(SunriseInk.ink(dark)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 JourneyLinkButton(text: closeLabel, action: onClose)
             }
             .padding(.leading, 15).padding(.trailing, 6).padding(.vertical, 4)
             FlowLine(spacing: 14) {
                 Text("Key updates across channels").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark))
-                if ledger?.failed == true { JourneyLinkButton(text: "Activity unavailable · Retry") { journey.retry() } }
+                if ledger?.failed == true { JourneyLinkButton(text: "Activity unavailable · Retry") { retry() } }
                 if loading { Text("Loading activity…").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark)) }
                 if pay.allowed && pay.error {
                     Text("Payment records unavailable").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark))
@@ -256,12 +269,10 @@ private struct CustomerJourneyBody: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 10)
             Rectangle().fill(SunriseInk.line(dark)).frame(height: 1)
-            if entries.isEmpty && !loading {
-                Text("No activity recorded yet.").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark)).padding(16)
+            if entries.isEmpty && !loading && ledger?.failed != true {
+                Text("No activity yet.").font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark)).padding(16)
             }
-            // Newest at the bottom: the ledger opens at its end, as on the web.
-            ScrollViewReader { proxy in
-                ScrollView {
+            ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(entries.enumerated()), id: \.element.key) { i, entry in
                             let at = entry.at.flatMap { InboxEvidence.millis($0) != nil ? $0 : nil }
@@ -270,23 +281,16 @@ private struct CustomerJourneyBody: View {
                                     .padding(.vertical, 10).accessibilityAddTraits(.isHeader)
                             }
                             JourneyRow(entry: entry, at: at, last: i == entries.count - 1, ordersAllowed: ordersAllowed,
-                                       conversationId: conversation.id, onOpenURL: openHref, onClose: onClose, onOpenChat: onOpenChat)
+                                       onOpenURL: openHref, onOpenChat: onOpenChat)
                                 .id(entry.key)
                         }
                     }
                     .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 15)
-                }
-                .onChange(of: entries.map(\.key)) { _, keys in
-                    if let last = keys.last { proxy.scrollTo(last, anchor: .bottom) }
-                }
-                .onAppear { if let last = entries.last { proxy.scrollTo(last.key, anchor: .bottom) } }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(SunriseInk.paper(dark))
         .watchingPayments(payments)
-        .onAppear { journey.onShown() }
-        .onDisappear { journey.onHidden() }
     }
 
     private func openHref(_ href: String) { if let u = URL(string: href) { openURL(u) } }
@@ -297,10 +301,8 @@ private struct JourneyRow: View {
     let at: String?
     let last: Bool
     let ordersAllowed: Bool
-    let conversationId: String
     let onOpenURL: (String) -> Void
-    let onClose: () -> Void
-    let onOpenChat: (String) -> Void
+    let onOpenChat: (String, String?, String?) -> Void
     @State private var detailsOpen = false
     @Environment(\.neema) private var c
 
@@ -336,6 +338,10 @@ private struct JourneyRow: View {
                     Text(title).font(NeemaFont.manrope(ChatType.name, .bold)).foregroundColor(ink)
                         .accessibilityLabel(fromNeema ? "Neema · " + title : title)
                     if let d = e.detail, !d.isEmpty { Text(d).font(NeemaFont.manrope(ChatType.text)).lineSpacing(3).foregroundColor(SunriseInk.mutedInk(dark)) }
+                    if let due = e.dueAt, InboxEvidence.millis(due) != nil {
+                        Text("Scheduled for " + Fmt.dayLabel(due) + " · " + Fmt.time(due))
+                            .font(NeemaFont.manrope(ChatType.text)).foregroundColor(SunriseInk.mutedInk(dark))
+                    }
                     if let h = customerHref { JourneyArrowLink(text: "Hub customer #\(e.hubCustomerId ?? 0)") { onOpenURL(h) } }
                     if let h = orderHref {
                         JourneyArrowLink(text: "Hub order " + ((e.hubOrderNumber ?? "").isEmpty ? "#\(e.hubOrderId ?? 0)" : e.hubOrderNumber!)) { onOpenURL(h) }
@@ -362,7 +368,7 @@ private struct JourneyRow: View {
                     }
                 }
                 if let s = source {
-                    JourneyArrowLink(text: "View chat") { if s == conversationId { onClose() } else { onOpenChat(s) } }
+                    JourneyArrowLink(text: "View chat") { onOpenChat(s, at, event?.sourceMessageId) }
                 }
             }
             .padding(.horizontal, pay != nil ? 14 : 0)
