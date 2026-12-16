@@ -8,7 +8,7 @@
 // 24-hour rules apply there, not here). Words: lib/callCard.ts.
 import React, { useCallback, useState } from "react";
 import type { Message } from "@/types";
-import { callsApi, type CallTranscriptResp } from "@/lib/api";
+import { callsApi, type ApiCall, type CallTranscriptResp } from "@/lib/api";
 import { callStatus, CALL_ICON_PATH, speakerTurns } from "@/lib/callStatus";
 import { callCardView, canCallBack, callBackHandle, actionItems, transcriptSlot, transcriptFailure, callLanguage, callFacts, whenText, mediaSrc, type CallTone } from "@/lib/callCard";
 import { voiceWords } from "@/lib/voiceNote";
@@ -16,6 +16,8 @@ import { VoiceNoteText } from "@/components/ui/VoiceNoteText";
 import { useCallPresence } from "@/lib/callContext";
 import { ChannelGlyph } from "@/components/CallStage";
 import { detailsLine } from "@/lib/messageKinds";
+import { HistoryIcon } from "./CallHistoryIcon";
+import history from "./ConversationCallHistory.module.css";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
 
@@ -27,7 +29,7 @@ const TONE: Record<CallTone, { ink: string; chip: string; border: string }> = {
     live: { ink: "#128C4B", chip: "#E7F6EC", border: "#b7e4c7" },
 };
 
-export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = true, onToast }: {
+export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = true, onToast, onOpenDetails }: {
     msg: Message;
     /** The WhatsApp voicemail audio for this call, folded in from the thread. */
     voicemail?: Message | null;
@@ -36,6 +38,7 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
     onUseReply?: (text: string) => void;
     composerReady?: boolean;
     onToast?: (text: string, type?: "success" | "error" | "warning") => void;
+    onOpenDetails?: (call: ApiCall) => void;
 }) {
     const call = msg.call;
     const presence = useCallPresence();
@@ -142,11 +145,25 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
     }
 
     const turns = showTranscript && details?.transcript ? speakerTurns(details.transcript) : null;
+    const compact = !!onOpenDetails && !voicemail && !notices?.length && !call.has_voicemail;
 
     return (
         <div className="flex justify-center my-3" data-call-card={call.status}>
+            {compact && <button type="button" className={history.threadCall} onClick={() => onOpenDetails(call)}>
+                <span className={history.threadCallIcon} data-tone={v.owed || !!summary ? "attention" : v.tone}>
+                    <HistoryIcon name={call.audio_failed || call.status === "failed" ? "failed" : v.owed ? "missed"
+                        : call.direction === "outbound" ? "outgoing" : summary ? "incomingAttention" : "incomingNeutral"}/>
+                </span>
+                <span>
+                    <strong>{v.title === "Incoming call" ? `Incoming ${v.app} call`
+                        : v.title === "Outgoing call" ? `Outgoing ${v.app} call` : v.title}</strong>
+                    <small>{[call.agent_name, whenText(at), v.duration].filter(Boolean).join(" · ") || v.app}</small>
+                    <small>{call.audio_failed ? "Audio failed" : summary ? "View summary" : v.owed ? "Needs attention" : "No summary available"}</small>
+                </span>
+                <HistoryIcon name="chatChevron"/>
+            </button>}
             <section aria-label={`${v.app} call — ${v.outcome}`}
-                className="w-full max-w-[92%] sm:max-w-md rounded-2xl border bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(28,41,23,0.04)]"
+                className={`w-full max-w-[92%] sm:max-w-md rounded-2xl border bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(28,41,23,0.04)] ${compact ? history.threadExpanded : ""}`}
                 style={{ borderColor: t.border }}>
                 {/* Header: direction icon · title · app · time */}
                 <div className="flex items-center gap-2.5">
@@ -179,6 +196,9 @@ export function CallCard({ msg, voicemail, notices, onUseReply, composerReady = 
                         </time>
                     )}
                 </div>
+                {onOpenDetails && <button type="button" className={history.detailLink} onClick={() => onOpenDetails(call)}>
+                    {summary ? "View call summary" : "View call details"} <HistoryIcon name="chatChevron"/>
+                </button>}
 
                 {/* A missed call: when they called, and the way back */}
                 {(v.owed || (v.returned && (call.status === "missed" || call.status === "callback"))) && (

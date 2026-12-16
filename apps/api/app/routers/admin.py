@@ -3,7 +3,7 @@ from pydantic import BaseModel, PositiveInt
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, func, delete, or_, null
+from sqlalchemy import select, update, func, delete, or_, null, tuple_
 from app.core import money
 from app.core.config import settings
 from app.core.media_urls import sign_media_url
@@ -1516,20 +1516,71 @@ async def get_thread(
     return thread
 
 
-async def _call_thread_items(db: AsyncSession, conv_id: str) -> list[dict]:
-    """The customer's calls as `system_event` thread items (event_kind "call")."""
+def _conversation_call_conditions(conv: Conversation) -> list:
+    """Match calls the same way in the timeline and the full history."""
     from app.services import call_log
-    conv = (await db.execute(select(Conversation).where(Conversation.id == conv_id))).scalar_one_or_none()
-    if conv is None:
-        return []
-    wa = conv.external_id if conv.channel == "whatsapp" else None
     conds = []
-    if wa:
-        conds.append(call_log.whatsapp_call_matches(wa))
+    if conv.channel == "whatsapp":
+        for handle in dict.fromkeys((conv.external_id, conv.wa_id)):
+            if handle:
+                conds.append(call_log.whatsapp_call_matches(handle))
     if conv.channel == "messenger" and conv.external_id:
         conds.append((Call.channel == "messenger") & (Call.external_id == conv.external_id))
     if getattr(conv, "person_id", None):
         conds.append(Call.person_id == conv.person_id)
+    return conds
+
+
+@router.get("/conversations/{conv_id}/call-history")
+async def conversation_call_history(
+    conv_id: UUID,
+    cursor: str | None = None,
+    limit: int = 120,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    """Read-only, paginated call history. The chat timeline stays bounded separately."""
+    from app.services import call_log
+
+    conv = await db.get(Conversation, conv_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    conds = _conversation_call_conditions(conv)
+    if not conds:
+        return {"items": [], "next_cursor": None, "total": 0, "with_summaries": 0}
+    scope = or_(*conds)
+    total, with_summaries = (await db.execute(
+        select(func.count(), func.count().filter(Call.summary.op("~")(r"[^[:space:]]")))
+        .select_from(Call).where(scope)
+    )).one()
+    q = select(Call).where(scope)
+    if cursor:
+        decoded = _decode_cursor(cursor)
+        if not decoded or decoded[0] == _NEG_INF or decoded[0].tzinfo is None:
+            raise HTTPException(status_code=400, detail="Invalid call history cursor")
+        started_at, row_id = decoded
+        try:
+            call_uuid = UUID(row_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid call history cursor") from None
+        q = q.where(tuple_(Call.started_at, Call.id) < (started_at, call_uuid))
+    page_size = max(1, min(limit, 200))
+    rows = (await db.execute(q.order_by(Call.started_at.desc(), Call.id.desc()).limit(page_size + 1))).scalars().all()
+    page = list(rows[:page_size])
+    next_cursor = _encode_cursor(page[-1].started_at, str(page[-1].id)) if len(rows) > page_size else None
+    return {
+        "items": await call_log.serialize_rows(db, page),
+        "next_cursor": next_cursor,
+        "total": total,
+        "with_summaries": with_summaries,
+    }
+
+
+async def _call_thread_items(db: AsyncSession, conv_id: str) -> list[dict]:
+    """The customer's calls as `system_event` thread items (event_kind "call")."""
+    from app.services import call_log
+    conv = (await db.execute(select(Conversation).where(Conversation.id == conv_id))).scalar_one_or_none()
+    conds = _conversation_call_conditions(conv) if conv is not None else []
     if not conds:
         return []
     rows = (await db.execute(
