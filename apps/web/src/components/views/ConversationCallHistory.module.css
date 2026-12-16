@@ -190,19 +190,21 @@
 
 .threadCall { display: none; }
 
-@media (max-width: 639px) {
+@media (max-width: 767px) {
     .panel {
         -webkit-text-size-adjust: 100%;
         text-size-adjust: 100%;
-        font-size: .75rem;
-        line-height: 1.1rem;
+        font-size: .6875rem;
+        line-height: 1.1875rem;
     }
-    .head { padding: 0 16px 12px; }
     .head h2 { font-size: 1.125rem; line-height: 1.5rem; }
-    .head p, .back { font-size: .75rem; line-height: 1.1rem; }
-    .body { padding: 12px 16px; }
-    .panel h3 { font-size: .875rem; }
-    .rows small, .nextLine, .hint, .unavailable { font-size: .6875rem; line-height: 1rem; }
+    .head p, .nextLine, .hint, .unavailable { font-size: inherit; line-height: inherit; }
+    .back { font-size: .625rem; line-height: 1rem; }
+    .panel h3 { font-size: .875rem; line-height: 1.375rem; }
+    .rowText small { font-size: .625rem; line-height: 1rem; }
+}
+
+@media (max-width: 639px) {
     .threadExpanded { display: none; }
     .threadCall {
         display: grid;
@@ -218,8 +220,8 @@
         padding: 12px;
         cursor: pointer;
     }
-    .threadCall strong { display: block; font-weight: 800; font-size: 16px; }
-    .threadCall small { display: block; font-size: 12px; color: #535e57; overflow-wrap: anywhere; }
+    .threadCall strong { display: block; font-weight: 800; font-size: .6875rem; }
+    .threadCall small { display: block; font-size: .625rem; color: #535e57; overflow-wrap: anywhere; }
     .threadCall small:last-child { color: #286f55; margin-top: 2px; }
     .threadCallIcon { width: 38px; height: 38px; border-radius: 11px; background: #f0f4ee; display: grid; place-items: center; }
     .threadCallIcon[data-tone="attention"] { background: #f19f3b; }

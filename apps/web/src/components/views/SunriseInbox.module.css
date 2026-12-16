@@ -846,9 +846,6 @@
 
 @media (max-width:767px) {
     .inbox .inboxTitle h1 {font-size:22px}
-    .inbox .rowSummary .name {font-size:16px}
-    .inbox .rowSummary .rowMetrics {font-size:11px}
-    .inbox .preview {font-size:13px}
     .mast[data-phone-queues=true] .tabs [data-view=returning] {background:color-mix(in srgb,#ddad7f 24%,var(--paper))}
     .mast[data-phone-queues=true] .tabs [data-view=attention] {background:color-mix(in srgb,#df9174 29%,var(--paper))}
     .mast[data-phone-queues=true] .tabs [data-view=pending] {background:color-mix(in srgb,#dcb87a 36%,var(--paper))}
