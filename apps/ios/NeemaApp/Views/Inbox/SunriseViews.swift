@@ -396,9 +396,10 @@ struct SunriseSearchField: View {
 struct SunriseInboxTitle: View {
     let channel: String
     let s: SunriseColors
+    var prominent = false
     var body: some View {
         HStack(spacing: 6) {
-            Text("Inbox").font(NeemaFont.manrope(ChatType.name, .extrabold)).tracking(-0.55).foregroundColor(s.ink).accessibilityAddTraits(.isHeader)
+            Text("Inbox").font(NeemaFont.manrope(prominent ? 22 : ChatType.name, .extrabold)).tracking(-0.55).foregroundColor(s.ink).accessibilityAddTraits(.isHeader)
             Spacer()
             HStack(spacing: 5) {
                 Circle().fill(s.ink).frame(width: 5, height: 5)

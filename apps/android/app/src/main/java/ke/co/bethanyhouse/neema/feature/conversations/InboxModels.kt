@@ -455,7 +455,10 @@ class InboxApi(private val http: NeemaHttp) {
     }
 
     /** GET /admin/conversations/{id}/glance (crm.py conversation_glance): null when there is no profile to read. */
-    internal suspend fun glance(id: String): CustomerGlance? = CustomerGlance.of(parse(http.raw("GET", "/admin/conversations/$id/glance")))
+    internal suspend fun glance(id: String, purchases: Boolean = false): CustomerGlance? {
+        val query = if (purchases) "?purchases=true" else ""
+        return CustomerGlance.of(parse(http.raw("GET", "/admin/conversations/$id/glance$query")))
+    }
 
     /**
      * GET /admin/post-media/{post_id}?channel= — a picture of the post that

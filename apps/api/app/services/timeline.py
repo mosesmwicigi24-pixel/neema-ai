@@ -53,6 +53,8 @@ _TECHNICAL_KINDS = {"checkin_planned", "checkin_vetoed", "checkin_needs_approval
 def level_of(event: dict) -> str:
     """'customer' or 'technical' for one ledger event."""
     kind = str(event.get("kind") or "")
+    if kind == "checkin_planned" and event.get("due_at"):
+        return "customer"
     if kind in _TECHNICAL_KINDS:
         return "technical"
     if kind == "tool":
@@ -148,6 +150,13 @@ _RESTRICTED_LABELS = {
 
 
 def restricted_events(events: list[dict]) -> list[dict]:
-    return [{"id": e["id"], "at": e["at"], "kind": e["kind"],
-             "label": _RESTRICTED_LABELS[e["kind"]]}
-            for e in events if e["kind"] in _RESTRICTED_LABELS]
+    redacted = []
+    for event in events:
+        kind = event["kind"]
+        if kind not in _RESTRICTED_LABELS:
+            continue
+        safe = {"id": event["id"], "at": event["at"], "kind": kind, "label": _RESTRICTED_LABELS[kind]}
+        if kind == "checkin_planned" and event.get("due_at"):
+            safe.update(label="Follow-up scheduled", due_at=event["due_at"])
+        redacted.append(safe)
+    return redacted

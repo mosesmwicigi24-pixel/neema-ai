@@ -13,7 +13,6 @@ import ke.co.bethanyhouse.neema.NeemaApplication
 import ke.co.bethanyhouse.neema.app.DashboardViewModel
 import ke.co.bethanyhouse.neema.app.ToastType
 import ke.co.bethanyhouse.neema.core.api.InboxQuery
-import ke.co.bethanyhouse.neema.core.model.ActivityEvent
 import ke.co.bethanyhouse.neema.core.model.Conversation
 import ke.co.bethanyhouse.neema.core.model.ConversationPage
 import ke.co.bethanyhouse.neema.core.model.ConversationWindow
@@ -106,7 +105,6 @@ data class ThreadUi(
     /** Unread count when each thread was opened — places the "N new" divider. */
     val unreadSnapshot: Map<String, Int> = emptyMap(),
     val window: ConversationWindow? = null,
-    val activity: List<ActivityEvent> = emptyList(),
     val activityOpen: Boolean = false,
     /**
      * Per conversation: "intercept" | "release" | "pause" while that control is
@@ -244,6 +242,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     private var seededFor: String? = null
     private var quietJob: Job? = null
     private var searchJob: Job? = null
+    private var phoneSearchChannel: String? = null
     private var socketRefreshJob: Job? = null
     private var catchUpJob: Job? = null
     /** Alive for a moment after each refresh() — a catch-up right then needn't repeat it. */
@@ -251,7 +250,6 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     private var txJob: Job? = null
     private var draftJob: Job? = null
     private var windowJob: Job? = null
-    private var activityJob: Job? = null
     /**
      * The page-one request in flight. A refresh for the SAME filters joins it and
      * asks for one more run after it ([refreshAgain]) — never cancels it: on a busy
@@ -539,17 +537,21 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
      * Paid open the payment desk in its place. Another queue (or Chats again)
      * starts clean — no handler, tag, channel, search or selection.
      */
-    fun chooseQueue(queue: String) {
+    fun chooseQueue(queue: String, preservingChannel: Boolean = false) {
         val f = _inbox.value.filters
         val desk = queue == "pending" || queue == "paid"
         val target = if (desk) "all" else queue
-        val fresh = desk || queue == "all" || target != Sunrise.queueOf(f) || _list.value.desk.isNotEmpty()
+        val selected = if (preservingChannel && f.owner == "yours") "yours" else Sunrise.queueOf(f)
+        val fresh = desk || queue == "all" || target != selected || _list.value.desk.isNotEmpty()
         if (fresh) {
             searchJob?.cancel()
             _list.update { it.copy(search = "", showFilters = false, selectMode = false, selected = emptySet()) }
         }
         _list.update { it.copy(desk = if (desk) queue else "") }
-        setFilters { if (fresh) Sunrise.chooseQueue(InboxQuery(), target) else Sunrise.chooseQueue(it, target) }
+        setFilters {
+            val next = if (fresh) Sunrise.chooseQueue(InboxQuery(), target) else Sunrise.chooseQueue(it, target)
+            if (preservingChannel) next.copy(channel = f.channel) else next
+        }
     }
 
     /** The handler segmented control (Neema / Me / Team / Wait); a second tap clears it. */
@@ -557,6 +559,24 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
 
     /** More filters' Human / Paused / All: a mode instead of a handler. */
     fun setExtraMode(m: String) { clearPicks(); setFilters { it.copy(owner = "all", mode = m) } }
+
+    fun beginPhoneSearch() {
+        if (phoneSearchChannel != null) return
+        phoneSearchChannel = _inbox.value.filters.channel
+        chooseQueue("all", preservingChannel = true)
+    }
+
+    fun searchAllPhoneChannels() {
+        if (phoneSearchChannel != null) setChannel("all")
+    }
+
+    fun closePhoneSearch() {
+        val original = phoneSearchChannel
+        phoneSearchChannel = null
+        searchJob?.cancel()
+        _list.update { it.copy(search = "") }
+        setFilters { it.copy(channel = original ?: it.channel, q = "") }
+    }
 
     /** Search waits for a pause in typing so every keystroke is not a query. */
     fun setSearch(q: String) {
@@ -608,6 +628,39 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     fun selectedHeldIds(): List<String> {
         val sel = _list.value.selected
         return rows.value.filter { it.key in sel }.flatMap { g -> g.siblings.filter { it.interceptMode == "human" }.map { it.id } }
+    }
+
+    fun selectedUnreadIds(): List<String> {
+        val selected = _list.value.selected
+        return rows.value.filter { it.key in selected }
+            .flatMap { group -> group.siblings.filter { it.unread > 0 }.map { it.id } }.distinct()
+    }
+
+    fun markSelectedRead() {
+        val ids = selectedUnreadIds()
+        if (_list.value.bulkBusy || ids.isEmpty()) return
+        _list.update { it.copy(bulkBusy = true) }
+        viewModelScope.launch {
+            var failed = 0
+            try {
+                for (id in ids) {
+                    try {
+                        inboxApi.markRead(id)
+                        patchRow(id) { it.copy(unread = 0) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failed++
+                    }
+                }
+                if (failed == 0) exitSelect()
+                if (failed == 0) dash.toast("Marked as read")
+                else dash.toast("Could not mark $failed chats as read. Try again.", ToastType.Error)
+                refresh()
+            } finally {
+                _list.update { it.copy(bulkBusy = false) }
+            }
+        }
     }
 
     fun releaseSelected() {
@@ -725,7 +778,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
             val note = noteStash.remove(id)
             _dialogs.update { it.copy(transfer = false, clearConfirm = false, note = note != null, noteText = note ?: "") }
         }
-        _thread.update { it.copy(activeId = id, threadOpen = openThread || it.threadOpen, window = if (changed) null else it.window, activity = if (changed) emptyList() else it.activity) }
+        _thread.update { it.copy(activeId = id, threadOpen = openThread || it.threadOpen, window = if (changed) null else it.window, activityOpen = if (changed) false else it.activityOpen) }
         watched = id
         keepRecent(id)
         loadMessages(id)
@@ -760,7 +813,6 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         draftJob?.cancel()
         if (!_composer.value.draftVisible) fetchLatestDraft(id)
         refreshWindow()
-        loadActivity()
         scheduleTranslate()
         loadReach(id)
     }
@@ -836,6 +888,28 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         dash.openConvKey.value = null
     }
 
+    /** Resolve a journal source that can be outside the paged inbox. */
+    fun openActivityChat(id: String, origin: String, onOpen: () -> Unit) {
+        if (_thread.value.activeId != origin) return
+        if (id in _inbox.value.cache) {
+            if (id != origin) select(id)
+            onOpen()
+            return
+        }
+        viewModelScope.launch {
+            val row = try { inboxApi.get(id) } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (_thread.value.activeId == origin) dash.toast("Could not open this chat.", ToastType.Error)
+                return@launch
+            }
+            if (_thread.value.activeId != origin) return@launch
+            reveal(listOf(row))
+            select(id)
+            onOpen()
+        }
+    }
+
     /** A private reply's "Open Messenger thread": that conversation, revealed in the list and opened. */
     fun openMessenger(id: String) {
         viewModelScope.launch {
@@ -864,7 +938,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     }
 
     /** The header's lead score and verified money (crm.py conversation_glance). */
-    internal suspend fun glance(id: String): CustomerGlance? = inboxApi.glance(id)
+    internal suspend fun glance(id: String, purchases: Boolean = false): CustomerGlance? = inboxApi.glance(id, purchases)
 
     /** A picture of a post that works now (the stored one is a Meta link that expires). */
     suspend fun postMedia(postId: String, channel: String?): PostMedia = inboxApi.postMedia(postId, channel)
@@ -978,25 +1052,8 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         }
     }
 
-    /** The person-scoped journey ledger; refreshed each minute while the panel is open. */
-    private fun loadActivity() {
-        val id = _thread.value.activeId.ifEmpty { return }
-        activityJob?.cancel()
-        activityJob = viewModelScope.launch {
-            while (isActive) {
-                val ev = runCatching { inboxApi.activity(id) }.getOrDefault(emptyList())
-                if (_thread.value.activeId != id) return@launch
-                _thread.update { it.copy(activity = ev) }
-                if (!_thread.value.activityOpen) return@launch
-                delay(60_000)
-                if (!fg.value) fg.first { it }
-            }
-        }
-    }
-
     fun setActivityOpen(open: Boolean) {
         _thread.update { it.copy(activityOpen = open) }
-        if (open) loadActivity()
     }
 
     /**
@@ -1088,7 +1145,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
                 messages = it.messages - convId,
                 activeId = if (open) "" else it.activeId, threadOpen = if (open) false else it.threadOpen,
                 error = if (open) false else it.error, loading = if (open) false else it.loading,
-                window = if (open) null else it.window, activity = if (open) emptyList() else it.activity,
+                window = if (open) null else it.window, activityOpen = if (open) false else it.activityOpen,
             )
         }
         if (_thread.value.activeId.isEmpty()) _composer.update { ComposerUi(txMode = it.txMode) }
@@ -2173,7 +2230,9 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         }
         return InboxMemory(
             activeId = t.activeId, threadOpen = t.threadOpen,
-            tab = f.tab, channel = f.channel, mode = f.mode, tag = f.tag, search = l.search, q = f.q, showFilters = l.showFilters,
+            tab = f.tab, channel = phoneSearchChannel ?: f.channel, mode = f.mode, tag = f.tag,
+            search = if (phoneSearchChannel == null) l.search else "", q = if (phoneSearchChannel == null) f.q else "",
+            showFilters = l.showFilters,
             owner = f.owner, queue = f.queue, desk = l.desk,
             composers = composers, txMode = live.txMode, notes = notes,
             dialog = if (d.transfer && t.activeId.isNotEmpty()) "transfer" else null,

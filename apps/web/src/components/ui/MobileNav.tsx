@@ -1,7 +1,9 @@
 import React from "react";
 import Image from "next/image";
 import sunrise from "../views/SunriseInbox.module.css";
-import { Menu, X } from "lucide-react";
+import { PhoneInboxIcon } from "../views/SunriseInbox";
+import { LogOut, Menu, X } from "lucide-react";
+import { signOut } from "next-auth/react";
 import type { AlertTray } from "@/hooks/useAlertTray";
 import { AlertSound } from "./Notifications";
 import { timeAgo } from "@/lib/utils";
@@ -17,6 +19,7 @@ interface MobileHeaderProps {
     navigate: (view: ViewId) => void;
     openThread: (id: string) => void;
     tray: AlertTray;
+    onInboxSearch?: () => void;
 }
 
 export function MobileHeader({
@@ -25,29 +28,46 @@ export function MobileHeader({
     view,
     theme,
     setTheme,
-    navigate, openThread, tray,
+    navigate, openThread, tray, onInboxSearch,
 }: MobileHeaderProps): React.ReactElement {
     const {items: notifications, unread: notificationCount} = tray;
     const menu = React.useRef<HTMLDialogElement>(null);
     const alerts = React.useRef<HTMLDialogElement>(null);
+    const [signingOut, setSigningOut] = React.useState(false);
+    const [signOutFailed, setSignOutFailed] = React.useState(false);
     const current = navItems.find((n) => n.id === view);
     const calls = view === "calls";
+    const inbox = view === "conversations";
     const workspace = view === "conversations" || calls;
     return (
-        <header className={cn("z-50 flex items-center", calls && sunrise.callsBar, workspace ? sunrise.sunBar
+        <header className={cn("z-50 flex items-center", calls && sunrise.callsBar, inbox && sunrise.phoneInboxBar, workspace ? sunrise.sunBar
             : "fixed top-0 left-0 right-0 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-4 gap-3")}>
             <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
-                aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}><Menu size={19}/></button>
-            <dialog ref={menu} aria-label="Workspace" className="m-0 h-dvh max-h-dvh w-72 max-w-[90vw] p-4 bg-[#101b30] text-white backdrop:bg-black/30">
+                aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}>{inbox ? <PhoneInboxIcon name="menu"/> : <Menu size={19}/>}</button>
+            <dialog ref={menu} aria-label="Workspace"
+                onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
+                className={inbox ? sunrise.phoneWorkspaceMenu : "m-0 h-dvh max-h-dvh w-72 max-w-[90vw] p-4 bg-[#101b30] text-white backdrop:bg-black/30"}>
+                <div>
                 <div className="flex items-center justify-between mb-4 pl-3">
-                    <strong>Neema</strong>
-                    <button aria-label="Close menu" className="p-3" onClick={()=>menu.current?.close()}><X size={18}/></button>
+                    <strong>{inbox ? "Menu" : "Neema"}</strong>
+                    <button aria-label="Close menu" className="p-3" onClick={()=>menu.current?.close()}>{inbox ? "Close" : <X size={18}/>}</button>
                 </div>
                 {navItems.map(item=><button key={item.id} aria-current={item.id===view?"page":undefined}
                     className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm aria-[current=page]:bg-amber-400 aria-[current=page]:text-gray-950"
                     onClick={()=>{menu.current?.close(); navigate(item.id as ViewId);}}>
                     {item.icon}{item.label}{!!item.badge && <span className="ml-auto">{item.badge}</span>}
                 </button>)}
+                <button type="button" disabled={signingOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm"
+                    onClick={async () => {
+                        setSigningOut(true);
+                        setSignOutFailed(false);
+                        try { await signOut({ callbackUrl: "/login" }); }
+                        catch { setSignOutFailed(true); setSigningOut(false); }
+                    }}>
+                    <LogOut size={18}/>{signingOut ? "Signing out…" : "Sign out"}
+                </button>
+                {signOutFailed && <p role="alert" className="px-3 py-2 text-sm">Couldn’t sign out. Try again.</p>}
+                </div>
             </dialog>
             <dialog ref={alerts} aria-label="Notifications" className="m-auto mt-[64px] w-[94vw] max-w-sm max-h-[75dvh] rounded-2xl p-4 bg-white text-gray-900 dark:bg-gray-900 dark:text-white backdrop:bg-black/30">
                 <div className="flex items-center justify-between">
@@ -86,12 +106,15 @@ export function MobileHeader({
                 </>
             )}
             <div className="ml-auto flex items-center gap-1">
+                {inbox && onInboxSearch && <button type="button" aria-label="Search conversations" onClick={onInboxSearch}>
+                    <PhoneInboxIcon name="search"/>
+                </button>}
                     <button
                         onClick={()=>alerts.current?.showModal()}
                         aria-label="Notifications"
                         className="relative w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all"
                     >
-                        <svg
+                        {inbox ? <PhoneInboxIcon name="bell"/> : <svg
                             className="w-4 h-4"
                             fill="none"
                             stroke="currentColor"
@@ -103,7 +126,7 @@ export function MobileHeader({
                                 strokeWidth={2}
                                 d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
                             />
-                        </svg>
+                        </svg>}
                         {notificationCount > 0 && (
                             <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center">
                                 {notificationCount > 9 ? "9+" : notificationCount}
@@ -117,7 +140,7 @@ export function MobileHeader({
                     }
                     className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all"
                 >
-                    {theme === "light" ? (
+                    {inbox && theme === "light" ? <PhoneInboxIcon name="moon"/> : theme === "light" ? (
                         <svg
                             className="w-4 h-4"
                             fill="none"

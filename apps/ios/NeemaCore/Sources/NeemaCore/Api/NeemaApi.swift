@@ -213,6 +213,10 @@ public final class NeemaApi {
             return rows
         }
 
+        public func markRead(id: String) async throws -> OkResponse {
+            try await api.http.post("/admin/conversations/\(enc(id))/read", NeemaApi.empty)
+        }
+
         public func get(id: String) async throws -> Conversation {
             let c: Conversation = try await api.http.get("/admin/conversations/\(id)")
             api.onConversationsSeen?([c])
@@ -250,13 +254,21 @@ public final class NeemaApi {
 
         /// The customer journey's ledger: `level=customer`, with whether orders may be shown (#439/#441).
         public func journey(id: String) async throws -> ActivityResponse {
-            try await api.http.get("/admin/conversations/\(id)/activity?level=customer")
+            try await api.http.get("/admin/conversations/\(id)/activity?level=customer&workspace=true")
         }
 
         /// Read-only Hub payment evidence for the review desk and the thread strip (#433–#446).
         public func paymentReview(verify: Bool, before: Int64? = nil) async throws -> PaymentReviewPage {
             try await api.http.get("/admin/conversations/payment-review" + query([("verify", verify ? "true" : "false"),
                                                                                   ("before", before.flatMap { $0 == 0 ? nil : String($0) })]))
+        }
+
+        /// Link receipt evidence to an existing suggested order. Hub remains the payment authority.
+        public func linkPayment(claim: String, order: Int64, previous: Int64?) async throws {
+            var body: [String: JSONValue] = ["order_id": .number(Double(order))]
+            if let previous { body["previous"] = .number(Double(previous)) }
+            _ = try await api.http.raw("POST", "/admin/conversations/payment-review/\(enc(claim))/link",
+                                       body: .json(JSONValue.object(body).text))
         }
 
         /// One page of the merged message + system-event timeline (newest 50 by default).

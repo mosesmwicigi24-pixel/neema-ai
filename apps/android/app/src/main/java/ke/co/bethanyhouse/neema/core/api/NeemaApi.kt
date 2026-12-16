@@ -201,11 +201,20 @@ class NeemaApi(val http: NeemaHttp) {
 
         /** The customer journey's ledger: `level=customer`, with whether orders may be shown (#439/#441). */
         suspend fun journey(id: String): ActivityResponse =
-            http.get("/admin/conversations/$id/activity?level=customer")
+            http.get("/admin/conversations/$id/activity?level=customer&workspace=true")
 
         /** Read-only Hub payment evidence for the review desk and the thread strip (#433–#446). */
         suspend fun paymentReview(verify: Boolean, before: Long? = null): PaymentReviewPage =
             http.get("/admin/conversations/payment-review${query("verify" to verify.toString(), "before" to before?.takeIf { it != 0L }?.toString())}")
+
+        /** Link receipt evidence to an existing suggested order. Hub remains the payment authority. */
+        suspend fun linkPayment(claim: String, order: Long, previous: Long?) {
+            val body = buildJsonObject {
+                put("order_id", order)
+                previous?.let { put("previous", it) }
+            }
+            http.raw("POST", "/admin/conversations/payment-review/$claim/link", http.jsonBody(body))
+        }
 
         /** One page of the merged message + system-event timeline (newest 50 by default). */
         suspend fun messages(id: String, before: String? = null, limit: Int? = null): List<Message> =

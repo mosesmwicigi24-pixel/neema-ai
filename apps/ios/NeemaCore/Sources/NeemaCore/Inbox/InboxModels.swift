@@ -544,8 +544,9 @@ public final class InboxApi {
     }
 
     /// GET /admin/conversations/{id}/glance (crm.py conversation_glance): nil when there is no profile to read.
-    public func glance(id: String) async throws -> CustomerGlance? {
-        CustomerGlance(raw: parse(try await http.raw("GET", "/admin/conversations/\(id)/glance")))
+    public func glance(id: String, purchases: Bool = false) async throws -> CustomerGlance? {
+        let query = purchases ? "?purchases=true" : ""
+        return CustomerGlance(raw: parse(try await http.raw("GET", "/admin/conversations/\(id)/glance\(query)")))
     }
 
     /// GET /admin/post-media/{post_id}?channel= — a picture of the post that works NOW
@@ -583,6 +584,11 @@ public final class InboxApi {
     }
 
     /// The conversation controls: the server answers {ok, mode, …}, not a row — only the status code counts.
+    public func askHandover(id: String) async throws -> Bool {
+        let response = try await http.raw("POST", "/admin/conversations/\(id)/handover-request", body: .json("{}"))
+        return parse(response).objectValue?["already"]?.boolValue == true
+    }
+
     public func intercept(id: String) async throws { _ = try await http.raw("POST", "/admin/conversations/\(id)/intercept", body: .json("{}")) }
     public func release(id: String) async throws { _ = try await http.raw("POST", "/admin/conversations/\(id)/release", body: .json("{}")) }
     public func pause(id: String) async throws { _ = try await http.raw("POST", "/admin/conversations/\(id)/pause", body: .json("{}")) }

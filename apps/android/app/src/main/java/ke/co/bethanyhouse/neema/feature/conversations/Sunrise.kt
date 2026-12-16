@@ -21,6 +21,8 @@ internal object Sunrise {
         SunriseQueue("paid", "Paid", "Paid", "Payments confirmed in Hub"),
     )
 
+    val MINE = SunriseQueue("yours", "Me", "Assigned to me", "Chats assigned to you")
+
     /** Who handles the chat — the segmented control. A second tap returns to "all". */
     val HANDLERS = listOf(
         Triple("ai", "Neema", "Handled by Neema"),
@@ -32,7 +34,8 @@ internal object Sunrise {
     /** Queues that need inbox AND order access (the web's `allowed`). */
     private val GATED = setOf("returning", "pending", "paid")
 
-    fun visibleQueues(canSeePayments: Boolean, deskAvailable: Boolean): List<SunriseQueue> = QUEUES.filter {
+    fun visibleQueues(canSeePayments: Boolean, deskAvailable: Boolean, includeMine: Boolean = false): List<SunriseQueue> =
+        (if (includeMine) QUEUES.take(1) + MINE + QUEUES.drop(1) else QUEUES).filter {
         when {
             it.key == "returning" -> canSeePayments
             it.key in GATED -> canSeePayments && deskAvailable
@@ -58,6 +61,7 @@ internal object Sunrise {
         val fresh = queue != queueOf(f) || queue == "all"
         val base = if (fresh) InboxQuery() else f
         return when (queue) {
+            "yours" -> base.copy(tab = "all", queue = "all", owner = "yours")
             "returning" -> base.copy(tab = "returning", queue = "all")
             "attention" -> base.copy(tab = "all", queue = "attention")
             else -> base.copy(tab = "all", queue = "all")
@@ -81,6 +85,7 @@ internal object Sunrise {
     /** The server's count for a list queue (null until it answers, or from a server that doesn't count it). */
     fun countOf(queue: String, s: InboxSummary?): Int? = when (queue) {
         "all" -> s?.total
+        "yours" -> s?.yours
         "returning" -> s?.returning
         "attention" -> s?.attention
         else -> null

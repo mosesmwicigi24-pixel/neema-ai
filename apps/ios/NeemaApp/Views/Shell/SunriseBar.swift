@@ -15,9 +15,11 @@ extension EnvironmentValues {
 
 struct MobileInboxHeader: View {
     @ObservedObject var model: InboxScreenModel
+    let openMenu: () -> Void
 
     var body: some View {
-        SunriseHeader(calls: false, showsSearch: model.list.desk.isEmpty && !model.list.selectMode)
+        SunriseHeader(calls: false, showsSearch: !model.list.selectMode, openMenu: openMenu,
+                      prepareSearch: { model.vm.beginPhoneSearch() })
     }
 }
 
@@ -28,6 +30,8 @@ struct MobileInboxHeader: View {
 struct SunriseHeader: View {
     let calls: Bool
     var showsSearch = false
+    var openMenu: (() -> Void)? = nil
+    var prepareSearch: (() -> Void)? = nil
     @EnvironmentObject private var app: AppModel
     @Environment(\.mobileInboxSearch) private var searchOpen
 
@@ -36,10 +40,12 @@ struct SunriseHeader: View {
         let narrow = UIScreen.main.bounds.width <= 360
         VStack(spacing: 0) {
             HStack(spacing: showsSearch ? 3 : 8) {
-                tile(WebIcons.menu, "Open navigation menu", s, size: 34, bordered: true) { app.drawerOpen = true }
+                tile(WebIcons.menu, "Open navigation menu", s, size: 34, bordered: true) {
+                    if let openMenu { openMenu() } else { app.drawerOpen = true }
+                }
                 Image("InboxBrand").resizable().scaledToFit().frame(width: 32, height: 32)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
-                Text("Neema").font(NeemaFont.capped(18, .bold, maxScale: 1.3)).tracking(-0.45).foregroundColor(s.ink).lineLimit(1)
+                Text("Neema").font(NeemaFont.capped(showsSearch && !narrow ? 20 : 18, .bold, maxScale: 1.3)).tracking(-0.45).foregroundColor(s.ink).lineLimit(1)
                     .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
                 if !calls { SunriseLivePill(n: app.inboxHuman, s: s, phone: true) }
@@ -55,12 +61,13 @@ struct SunriseHeader: View {
                         .accessibilityHidden(true)
                 }
                 if showsSearch {
-                    tile(WebIcons.search, "Search chats", s, size: 33, bordered: s.dark) {
+                    tile(WebIcons.search, "Search chats", s, size: 33, bordered: s.dark || showsSearch) {
+                        prepareSearch?()
                         searchOpen?.wrappedValue = true
                     }
                 }
                 ZStack(alignment: .topTrailing) {
-                    tile(WebIcons.bell, app.unreadBell > 0 ? "Notifications, \(app.unreadBell) unread" : "Notifications", s, size: 33, bordered: s.dark) { app.bellOpen = true }
+                    tile(WebIcons.bell, app.unreadBell > 0 ? "Notifications, \(app.unreadBell) unread" : "Notifications", s, size: 33, bordered: s.dark || showsSearch) { app.bellOpen = true }
                     if app.unreadBell > 0 {
                         Text(app.unreadBell > 9 ? "9+" : String(app.unreadBell)).font(NeemaFont.capped(10, .semibold, maxScale: 1.2)).foregroundColor(.white)
                             .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
@@ -69,7 +76,7 @@ struct SunriseHeader: View {
                             .accessibilityHidden(true)
                     }
                 }
-                tile(app.dark ? WebIcons.sun : WebIcons.moon, app.dark ? "Switch to light mode" : "Switch to dark mode", s, size: 33, bordered: s.dark) { app.setDark(!app.dark) }
+                tile(app.dark ? WebIcons.sun : WebIcons.moon, app.dark ? "Switch to light mode" : "Switch to dark mode", s, size: 33, bordered: s.dark || showsSearch) { app.setDark(!app.dark) }
             }
             .padding(.horizontal, calls ? 20 : (narrow || showsSearch ? 10 : 16))
             .frame(height: calls ? 54 : 64)

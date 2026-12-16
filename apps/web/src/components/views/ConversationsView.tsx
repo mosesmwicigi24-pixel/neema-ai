@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { ReelRecordLine } from "./ReelRecordPanel";
-import { Activity, ArrowUpRight, Hand, MessageCircle, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, Hand, MessageCircle, MoreHorizontal, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxSearch, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxReviewSheet, PurchaseHistorySheet, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { threadEvidence } from "@/lib/customerJourney";
 import sunrise from "./SunriseInbox.module.css";
@@ -22,7 +22,7 @@ import { Toggle } from "@/components/ui/Layout";
 import { timeAgo, formatPhone, displayName, dayLabel, dayKey, clockTime } from "@/lib/utils";
 import { formatWa } from "@/lib/waText";
 import { CHANNEL_CONFIG, ALL_CHANNELS } from "@/lib/channels";
-import { conversationsApi, mapConversation, profileApi, whatsappApi, type ApiActivityEvent, type PostIdentity } from "@/lib/api";
+import { conversationsApi, mapConversation, profileApi, whatsappApi, type ApiActivityEvent, type WorkspaceHold, type WorkspaceQuote, type PostIdentity } from "@/lib/api";
 import { useCallPresence } from "@/lib/callContext";
 import type { Inbox } from "@/hooks/useInbox";
 import { useConversationEvents, buildSystemEventFromWs } from "@/lib/websocket";
@@ -1062,6 +1062,8 @@ interface ConversationsViewProps extends SharedViewProps {
     /** Tells the page a chat is open on a phone, so it can drop its own
      *  "Neema · Inbox" bar and give the conversation that row. */
     onMobileThreadOpen?: (open: boolean) => void;
+    mobileSearchOpen?: boolean;
+    closeMobileSearch?: () => void;
 }
 
 const CHANNEL_TABS: { id: "all" | Channel; label: string; short: string }[] = [
@@ -1112,6 +1114,8 @@ export function ConversationsView({
     canSeePayments = false,
     canManageOrders = false,
     onMobileThreadOpen,
+    mobileSearchOpen = false,
+    closeMobileSearch,
 }: ConversationsViewProps): React.ReactElement {
     // Preserve a readable thread alongside the workspace rail and chat list.
     // Only the inbox switches to a single pane on small tablets.
@@ -1156,12 +1160,17 @@ export function ConversationsView({
     const [owner, setOwner] = useState<Owner>("all");
     const [queue, setQueue] = useState<Queue>("all");
     const [paymentSearch, setPaymentSearch] = useState("");
-    const paymentView = canSeePayments && (queue === "pending" || queue === "paid");
+    const phoneSearch = phone && mobileSearchOpen;
+    const [searchAllChannels, setSearchAllChannels] = useState(false);
+    const [moreInboxOpen, setMoreInboxOpen] = useState(false);
+    useEffect(() => { if (phoneSearch || !phone) setMoreInboxOpen(false); }, [phoneSearch, phone]);
+    const paymentView = !phoneSearch && canSeePayments && (queue === "pending" || queue === "paid");
     const opening = useRef(0);
     const [inspecting, setInspecting] = useState(false);
     const fullDesk = paymentView && !isMobile && !inspecting;
-    const work = queue === "attention" ? queue : "all";
-    const readFilter = canSeePayments && queue === "returning" ? "returning" : "all";
+    const work = !phoneSearch && queue === "attention" ? queue : "all";
+    const readFilter = !phoneSearch && canSeePayments && queue === "returning" ? "returning" : "all";
+    const filterOwner = phoneSearch ? "all" : owner;
     useEffect(() => {
         if (!canSeePayments && ["returning", "paid", "pending"].includes(queue)) setQueue("all");
     }, [canSeePayments, queue]);
@@ -1184,7 +1193,10 @@ export function ConversationsView({
     const [draftText, setDraftText] = useState<string>("");
     const [draftEditing, setDraftEditing] = useState<boolean>(false);
     const [generatingDraft, setGeneratingDraft] = useState<boolean>(false);
-    const [transferModal, setTransferModal] = useState<boolean>(false);
+    const [transferModal, setTransferModal] = useState<string>();
+    const [inboxReview, setInboxReview] = useState<{id: string; kind: "history" | "handoff" | "delivery"}>();
+    const [deliveryChoice, setDeliveryChoice] = useState<"split" | "single">();
+    const [deliveryDraft, setDeliveryDraft] = useState<{id: string; text: string}>();
     const [noteModal, setNoteModal] = useState<boolean>(false);
     // The header's Note button opens the thread note's editor (owner, 2026-11-15).
     const [noteEditSignal, setNoteEditSignal] = useState(0);
@@ -1206,11 +1218,13 @@ export function ConversationsView({
         human_agent_until?: string | null;
         reason?: string;
     } | null>(null);
-    const [activityLogOpen, setActivityLogOpen] = useState(false);
+    const [workspaceTab, setWorkspaceTab] = useState<"profile" | "insights" | "activity">("profile");
+    const activityLogOpen = workspaceTab === "activity";
     const profileDrawer = isMobile || drawer;
-    const threadObscured = activityLogOpen && profileDrawer;
+    const [activitySource, setActivitySource] = useState<{id: string; at: string | null; messageId?: string | null}>();
+    const closeActivity = () => setWorkspaceTab("profile");
     const [neemaTool, setNeemaTool] = useState<{id: string; mode: "ask" | "answer"}>();
-    const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; orders?:boolean; failed?:boolean}>();
+    const [activity, setActivity] = useState<{scope:string; events:ApiActivityEvent[]; orders?:boolean; failed?:boolean; hold?: WorkspaceHold | null; quote?: WorkspaceQuote | null}>();
     const [activityRetry, retryActivity] = useState(0);
     const [clearConfirm, setClearConfirm] = useState(false);
     const [clearing, setClearing] = useState(false);
@@ -1555,6 +1569,37 @@ export function ConversationsView({
     // chat (owner, 2026-11-15: "too many and too long").
     const threadNotes = useMemo(() => activeMessages.filter((m) => m.isNote), [activeMessages]);
 
+    useEffect(() => {
+        if (!activitySource || activitySource.id !== activeConvId || threadLoading || mobileCrmOpen) return;
+        const target = activitySource.at ? Date.parse(activitySource.at) : NaN;
+        const frame = requestAnimationFrame(() => {
+            const nodes = Array.from(threadScrollRef.current?.querySelectorAll<HTMLElement>("[data-activity-message-at]") || []);
+            let closest: HTMLElement | undefined;
+            let distance = Infinity;
+            for (const node of nodes) {
+                if (activitySource.messageId === node.dataset.activityMessageId) {
+                    closest = node;
+                    distance = 0;
+                    break;
+                }
+                if (activitySource.messageId) continue;
+                const gap = Math.abs(Date.parse(node.dataset.activityMessageAt || "") - target);
+                if (gap < distance) { closest = node; distance = gap; }
+            }
+            // Older or deleted sources may be outside the messages currently loaded.
+            if (closest && distance <= 10 * 60 * 1000) {
+                closest.scrollIntoView({block: "center"});
+                if (activitySource.messageId) {
+                    const bubble = closest.firstElementChild ?? closest;
+                    bubble.animate([{opacity: 0.65}, {opacity: 1}], {duration: 1000});
+                }
+            } else if (activitySource.messageId) {
+                onToast("Chat opened. Scroll up to find the quoted message.");
+            }
+            setActivitySource(undefined);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [activitySource, activeConvId, mobileCrmOpen, threadLoading, onToast]);
     const threadItems = useMemo(() => {
         if (!threadHasMore[activeConvId]) return sortedActiveMessages;
         const oldest = sortedActiveMessages.find((m) => m.type !== "system_event" && m.created_at);
@@ -1658,7 +1703,7 @@ export function ConversationsView({
         const land = (id: string) => {
             setInspecting(true);
             opening.current++;
-            setActivityLogOpen(false);
+            closeActivity();
             setNoChat(null);
             if (id === activeConvId) { if (isMobile) setMobilePanel("thread"); }
             else handleSelectConv(id);
@@ -1817,7 +1862,7 @@ export function ConversationsView({
     // Keep the latest message visible without moving a reader in older history.
     useEffect(() => {
         const el = threadScrollRef.current;
-        if (!el || fullDesk || noChat || threadObscured || !activeConvId) return;
+        if (!el || fullDesk || noChat || !activeConvId) return;
         const observer = new ResizeObserver(() => {
             if (nearBottomRef.current && !holdAutoScroll.current && el.clientHeight > 0) {
                 el.scrollTop = el.scrollHeight;
@@ -1825,7 +1870,7 @@ export function ConversationsView({
         });
         observer.observe(el);
         return () => observer.disconnect();
-    }, [activeConvId, mobilePanel, fullDesk, noChat, threadObscured, isMobile, !!activeConv]);
+    }, [activeConvId, mobilePanel, fullDesk, noChat, isMobile, !!activeConv]);
 
     // ── Poll active thread as a WebSocket fallback (WS is primary; skip
     // ticks while the tab is hidden) ──────────────────────────────────────────
@@ -1842,8 +1887,10 @@ export function ConversationsView({
     // previous chat must never flash in the next customer's Journey.
     const activityScope = JSON.stringify([activeConvId, activeConv?.person_id, currentAgentId, canSeePayments]);
     const ledger = activity?.scope === activityScope ? activity : undefined;
+    const workspaceHold = ledger?.hold && Date.parse(ledger.hold.until) > Date.now() ? ledger.hold : null;
+    const workspaceQuote = canSeePayments && ledger?.orders ? ledger.quote : null;
     useEffect(() => {
-        if (!activityLogOpen || !activeConvId) return;
+        if (!activeConvId || noChat) return;
         setActivity(undefined);
         let stale = false;
         let busy = false;
@@ -1851,8 +1898,9 @@ export function ConversationsView({
             if (busy || document.hidden) return;
             busy = true;
             try {
-                const data = await conversationsApi.activity(activeConvId, "customer");
-                if (!stale) setActivity({scope:activityScope, events:data.events, orders:canSeePayments && data.orders_visible === true});
+                const data = await conversationsApi.activity(activeConvId, "customer", true);
+                if (!Array.isArray(data?.events)) throw new Error("Missing activity events");
+                if (!stale) setActivity({scope:activityScope, events:data.events, orders:canSeePayments && data.orders_visible === true, hold:data.hold, quote:data.quote});
             } catch {
                 if (!stale) setActivity({scope:activityScope, events:[], failed:true});
             } finally { busy = false; }
@@ -1865,7 +1913,7 @@ export function ConversationsView({
             clearInterval(timer);
             document.removeEventListener("visibilitychange", load);
         };
-    }, [activeConvId, activityScope, activityLogOpen, activityRetry]);
+    }, [activeConvId, activityScope, noChat, activityRetry]);
 
     // ── Messaging window for the open thread ──────────────────────────────────
     // Refreshed on open and on every new message (an inbound reopens it).
@@ -2123,9 +2171,10 @@ export function ConversationsView({
     const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => () => { if (readTimer.current) clearTimeout(readTimer.current); }, []);
 
-    const handleSelectConv = (id: string) => {
+    const handleSelectConv = (id: string, markRead = true) => {
+        setActivitySource(undefined);
         opening.current++;
-        setActivityLogOpen(false);
+        closeActivity();
         setHeadMenu(false);
         setInspecting(true);
         // Snapshot the unread count before clearing it so we can show the divider
@@ -2136,8 +2185,8 @@ export function ConversationsView({
         // Opening a chat READS it, for the whole team: its row and its share
         // of every badge drop now, and the server keeps it read (owner,
         // 2026-11-04). Without the inbox hook, clear the row locally.
-        if (inbox) inbox.markRead(id);
-        else if (conv && conv.unread > 0)
+        if (markRead && inbox) inbox.markRead(id);
+        else if (markRead && conv && conv.unread > 0)
             setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
         setNoChat(null);
         setCallHistory(null);
@@ -2245,7 +2294,7 @@ export function ConversationsView({
         setConvBusy("release");
         try {
             await conversationsApi.transfer(activeConvId, agentId);
-            setTransferModal(false);
+            setTransferModal(undefined);
             refetchConversations?.();
             const agent = agents.find((a) => a.id === agentId);
             onToast(`Transferred to ${agent?.name ?? "agent"}`);
@@ -2730,12 +2779,12 @@ export function ConversationsView({
     const setInboxFilters = inbox?.setFilters;
     useLayoutEffect(() => {
         setInboxFilters?.({
-            tab: readFilter, owner, queue: work,
-            channel: channelTab,
-            mode: interceptFilter,
-            tag: tagFilter === "all" ? null : tagFilter,
+            tab: readFilter, owner: filterOwner, queue: work,
+            channel: phoneSearch && searchAllChannels ? "all" : channelTab,
+            mode: phoneSearch ? "all" : interceptFilter,
+            tag: phoneSearch || tagFilter === "all" ? null : tagFilter,
         });
-    }, [setInboxFilters, readFilter, owner, work, channelTab, interceptFilter, tagFilter]);
+    }, [setInboxFilters, readFilter, filterOwner, work, channelTab, interceptFilter, tagFilter, phoneSearch, searchAllChannels]);
     useEffect(() => {
         if (!setInboxFilters) return;
         const t = window.setTimeout(() => setInboxFilters({ q: searchQ }), 300);
@@ -2751,33 +2800,20 @@ export function ConversationsView({
     // Next page when the list nears its end. And if a page does not fill the
     // pane at all there is nothing to scroll, so top it up once rendered.
     const listRef = useRef<HTMLDivElement>(null);
-    const scrollBands = phone && !paymentView && mobilePanel === "list";
-    const [scrollingDown, setScrollingDown] = useState(false);
-    const scrollMark = useRef(0);
-    const foldBands = scrollingDown && !selectMode && !showFilters;
-    useEffect(() => {
-        scrollMark.current = listRef.current?.scrollTop ?? 0;
-        setScrollingDown(false);
-    }, [scrollBands, queue, channelTab, owner]);
     const loadMoreInbox = inbox?.moreError ? undefined : inbox?.loadMore;
     const onListScroll = useCallback(() => {
         const el = listRef.current;
         if (!el) return;
-        // Clamp elastic scrolling on iOS and ignore tiny changes of direction.
-        const top = Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
-        if (scrollBands && (top === 0 || Math.abs(top - scrollMark.current) >= 8)) {
-            setScrollingDown(top > scrollMark.current);
-            scrollMark.current = top;
-        }
+        const top = Math.max(0, el.scrollTop);
         if (el.scrollHeight - top - el.clientHeight < 400) loadMoreInbox?.();
-    }, [loadMoreInbox, scrollBands]);
+    }, [loadMoreInbox]);
     const inboxHasMore = inbox?.hasMore ?? false;
     const inboxLoadingMore = inbox?.loadingMore ?? false;
     useEffect(() => {
         const el = listRef.current;
-        if (!el || !loadMoreInbox || !inboxHasMore || inboxLoadingMore) return;
+        if (!el || !loadMoreInbox || !inboxHasMore || inboxLoadingMore || (phoneSearch && !searchQ.trim())) return;
         if (el.scrollHeight <= el.clientHeight + 40) loadMoreInbox();
-    }, [loadMoreInbox, inboxHasMore, inboxLoadingMore, visibleIds]);
+    }, [loadMoreInbox, inboxHasMore, inboxLoadingMore, visibleIds, phoneSearch, searchQ]);
 
     const filteredConvs = useMemo(() => conversations
         .filter((c) => {
@@ -2785,21 +2821,21 @@ export function ConversationsView({
             // below then show each person's qualifying threads, exactly as they
             // did over the full list. Returning is evaluated across all linked channels.
             if (visibleIds && !visibleIds.has(c.id)) return false;
-            if (channelTab !== "all" && c.channel !== channelTab) return false;
+            if (!(phoneSearch && searchAllChannels) && channelTab !== "all" && c.channel !== channelTab) return false;
             // Tag filter: only show conversations whose customer has the selected tag
-            if (tagFilter !== "all") {
+            if (!phoneSearch && tagFilter !== "all") {
                 const convTags: string[] = (c as any).tags ?? [];
                 if (!convTags.includes(tagFilter)) return false;
             }
             if (
-                interceptFilter !== "all" &&
+                !phoneSearch && interceptFilter !== "all" &&
                 c.intercept_mode !== interceptFilter
             )
                 return false;
             if (readFilter === "returning" && (inbox?.filters.tab !== "returning" || !visibleIds)) return false;
-            if (owner !== "all" && c.intercept_mode !== "human") return false;
-            if (owner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
-            if (owner === "waiting" && c.assigned_agent_id) return false;
+            if (filterOwner !== "all" && c.intercept_mode !== "human") return false;
+            if (filterOwner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
+            if (filterOwner === "waiting" && c.assigned_agent_id) return false;
             // A read event can clear a request for help while a follow-up remains due.
             if (work === "attention") {
                 if (inbox?.filters.queue !== work || summary?.attention == null) return false;
@@ -2808,7 +2844,7 @@ export function ConversationsView({
                 if (!needsReply && !c.follow_up_due) return false;
             }
             // "Yours" — held by a human AND that human is me.
-            if (owner === "yours" &&
+            if (filterOwner === "yours" &&
                 !(c.intercept_mode === "human" && c.assigned_agent_id === currentAgentId))
                 return false;
             // Paged: the server searched every conversation (names, phone,
@@ -2836,8 +2872,8 @@ export function ConversationsView({
                   ? new Date(b.created_at).getTime()
                   : 0;
             return bTime - aTime;
-        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, owner, work, inbox?.filters.queue, inbox?.filters.tab, summary, searchQ,
-             currentAgentId]);
+        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, filterOwner, work, inbox?.filters.queue, inbox?.filters.tab, summary, searchQ,
+             currentAgentId, phoneSearch, searchAllChannels]);
 
     // ── Collapse siblings into one row per person ─────────────────────────────
     // Conversations sharing a person_id are the SAME customer across channels
@@ -2931,6 +2967,31 @@ export function ConversationsView({
         anchorRow.current = index;
     }, [groupedConvs, rowKeyOf]);
 
+    const selectedUnread = useMemo(() => [...new Set(groupedConvs
+        .filter(row => selected.has(rowKeyOf(row)))
+        .flatMap(row => row.siblings.filter(chat => chat.unread > 0).map(chat => chat.id)))],
+        [groupedConvs, selected, rowKeyOf]);
+    const markSelectionRead = async () => {
+        if (bulkBusy || selectedUnread.length === 0) return;
+        setBulkBusy(true);
+        let failures = 0;
+        try {
+            for (let start = 0; start < selectedUnread.length; start += 12) {
+                const batch = selectedUnread.slice(start, start + 12);
+                const result = await Promise.allSettled(batch.map(id => conversationsApi.markRead(id)));
+                const readIds = new Set(batch.filter((_, index) => result[index].status === "fulfilled"));
+                setConversations(rows => rows.map(row => readIds.has(row.id) ? {...row, unread: 0} : row));
+                failures += batch.length - readIds.size;
+            }
+            if (!failures) exitSelect();
+            onToast(failures ? `Couldn’t mark ${failures} chats as read. Try again.` : "Marked as read",
+                failures ? "error" : undefined);
+            refetchConversations?.();
+        } finally {
+            setBulkBusy(false);
+        }
+    };
+
     const releaseSelected = useCallback(async () => {
         const ids = selectedHeldIds;
         if (!ids.length) {
@@ -2988,37 +3049,55 @@ export function ConversationsView({
             if (request === opening.current) onToast("Could not open this conversation.", "error");
         }
     };
+    const chosenQueue: Queue = phone && queue === "all" && owner === "yours" ? "yours" : queue;
     const choose = (next: Queue) => {
         opening.current++;
-        if (next !== queue || next === "all") {
-            setOwner("all"); setInterceptFilter("all");
+        if (next !== chosenQueue || next === "all") {
+            setOwner(next === "yours" ? "yours" : "all"); setInterceptFilter("all");
             setTagFilter("all"); setShowFilters(false); setSearchQ(""); setPaymentSearch("");
-            setChannelTab("all"); setSelectMode(false); setSelected(new Set());
+            if (!phone) setChannelTab("all");
+            setSelectMode(false); setSelected(new Set());
         }
         setInspecting(false);
-        setActivityLogOpen(false);
+        closeActivity();
         setMobileCrmOpen(false);
         setHeadMenu(false);
-        setQueue(next);
+        setQueue(next === "yours" ? "all" : next);
         setMobilePanel("list");
     };
-    const tabProps = {queue, choose, payments, allowed: canSeePayments, summary};
-    const inboxBands = (<>
-            <SunriseTabs {...tabProps}/>
-            <div className={sunrise.filters}>
-                <div className={sunrise.channels} role="group" aria-label="Channels">
+    const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone};
+    const dockChannels = phone || (!isMobile && !fullDesk);
+    const closePhoneSearch = () => {
+        setSearchQ("");
+        setSearchAllChannels(false);
+        closeMobileSearch?.();
+    };
+    const scopeName = phoneSearch && searchAllChannels || channelTab === "all" ? "All channels" : CHANNEL_CONFIG[channelTab]?.label ?? channelTab;
+    const channelBar = (
+        <div className={sunrise.channels} role="group" aria-label="Channels">
                     {CHANNEL_TABS.map(({id, label, short}) => {
                         const title = id === "all" ? "All channels" : label;
                         const name = id === "all" ? title : title + " (" + short + ")";
                         const unread = paymentView || id === "all" ? 0 : channelCounts[id] ?? 0;
                         return <button key={id} data-source={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
                             title={title} aria-label={unread > 0 ? name + ", " + unread + " unread" : name}>
-                            <ChannelIcon channel={id}/>
+                            <span className={sunrise.channelSlot}>{phone && id === "all" ? <PhoneInboxIcon name="grid"/> : <ChannelIcon channel={id}/>}</span>
                             {short}
                             {unread > 0 && <small title={unread + " unread"}>{unread > 99 ? "99+" : unread}</small>}
                         </button>;
                     })}
+                    {phone ? <button type="button" className={sunrise.phoneDockMore} onClick={() => setMoreInboxOpen(open => !open)}
+                        aria-expanded={moreInboxOpen} aria-label="More inbox options"><PhoneInboxIcon name="more"/></button>
+                    : dockChannels && <button type="button" onClick={() => setShowFilters(v => !v)}
+                        aria-expanded={showFilters} aria-label="More inbox filters" title="More inbox filters">
+                        <MoreHorizontal size={19} aria-hidden/>More
+                    </button>}
                 </div>
+    );
+    const inboxBands = (<>
+            <SunriseTabs {...tabProps}/>
+            <div className={sunrise.filters}>
+                {!dockChannels && channelBar}
                 {!paymentView && (selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">
                         <h1 className="text-[11px] font-semibold" style={{ color: "#1c2917", letterSpacing: "-0.01em" }}>
@@ -3045,7 +3124,7 @@ export function ConversationsView({
                                 </button>
                         </div>
                     </div>
-                ) : (
+                ) : !phone ? (
                     <div key={queue} className={sunrise.toolbar}>
                         <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner}
                             onChange={next => {
@@ -3076,10 +3155,13 @@ export function ConversationsView({
                             </svg>
                         </button>
                     </div>
-                ))}
+                ) : null)}
                 {/* Extra filters */}
                 {!paymentView && showFilters && (
                     <div className="mt-2 mb-2 flex gap-1.5 flex-wrap overflow-y-auto max-h-32">
+                        {phone && <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner} onChange={next => {
+                            setOwner(next === "ai" ? "all" : next); setInterceptFilter(next === "ai" ? "ai" : "all");
+                        }}/>}
                         {/* Tag filter */}
                         {allTags.length > 0 && (
                             <>
@@ -3136,25 +3218,37 @@ export function ConversationsView({
                 )}
             </div>
     </>);
-    const listWidth = isMobile || fullDesk ? "100%"
-        : activityLogOpen && !profileDrawer ? "clamp(300px, 24vw, 385px)" : LIST_WIDTH;
+    const listWidth = isMobile || fullDesk ? "100%" : profileDrawer ? LIST_WIDTH : "clamp(302px,22.25vw,360px)";
     const ConvList = (
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
-            data-reading={scrollBands && foldBands}
             style={{
                 width: listWidth,
                 minWidth: listWidth,
                 borderRight: phone ? undefined : "1px solid #edf0ea",
             }}
         >
-            {!scrollBands && inboxBands}
+            {phoneSearch ? <div className={sunrise.phoneSearch} role="search" aria-label="Search conversations">
+                <header><h1>Search conversations</h1><button type="button" onClick={closePhoneSearch}>Close</button></header>
+                <div className={sunrise.phoneSearchFields}>
+                    <div className={sunrise.searchScope}>Searching in <span>{scopeName}</span>
+                        {scopeName !== "All channels" && <button type="button" onClick={() => setSearchAllChannels(true)}>Search all channels</button>}
+                    </div>
+                    <label className={sunrise.phoneSearchInput}>
+                        <PhoneInboxIcon name="search"/>
+                        <input type="search" aria-label="Search by name" placeholder="Search by name" value={searchQ}
+                            autoFocus autoComplete="off" onChange={e => setSearchQ(e.target.value)}
+                            onKeyDown={e => { if (e.key === "Escape") {e.preventDefault(); closePhoneSearch();} }}/>
+                        {searchQ && <button type="button" aria-label="Clear search" onClick={() => setSearchQ("")}>×</button>}
+                    </label>
+                </div>
+            </div> : inboxBands}
 
             <InboxHealth inbox={inbox}/>
             {paymentView ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} paid={queue === "paid"}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}/> : <>
-            {!scrollBands && work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
+            {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
                 "Unread requests for help and due follow-ups"}</div>}
             {/* Conversation list — paged: the next page of people loads as the
                 list nears its end. */}
@@ -3164,16 +3258,14 @@ export function ConversationsView({
                 className={`flex-1 overflow-y-auto scrollbar-none ${sunrise.chatList}`}
                 style={{ backgroundColor: "#ffffff" }}
             >
-                {scrollBands && <div className={sunrise.scrollBands} data-fold={foldBands}>
-                    {inboxBands}
-                    {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null
-                        ? "Waiting for inbox data…" : "Unread requests for help and due follow-ups"}</div>}
+                {phoneSearch && !searchQ.trim() && <div className={sunrise.phoneSearchEmpty}>
+                    <h2>Find a conversation</h2><p>Search by name in {scopeName.toLowerCase()}.</p>
                 </div>}
-                {phone && <div className={sunrise.inboxTitle}>
+                {phone && !phoneSearch && <div className={sunrise.inboxTitle}>
                     <h1>Inbox</h1>
-                    <span>{channelTab === "all" ? "All channels" : CHANNEL_CONFIG[channelTab]?.label ?? channelTab}</span>
+                    <span>{scopeName}</span>
                 </div>}
-                {filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
+                {(!phoneSearch || searchQ.trim()) && filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
                     <div className="py-16 text-center">
                         <p className="text-[10px]" style={{ color: "#b5c9a8" }}>
                             {/* A filter's first page is on its way — "none found"
@@ -3197,7 +3289,7 @@ export function ConversationsView({
                         )}
                     </div>
                 )}
-                {groupedConvs.map((group, rowIndex) => {
+                {(phoneSearch && !searchQ.trim() ? [] : groupedConvs).map((group, rowIndex) => {
                     // The row shows the person; the ACTIVE conversation is whichever
                     // sibling (channel) is open — default to the representative.
                     const activeSib =
@@ -3245,9 +3337,14 @@ export function ConversationsView({
                             pressTimer.current = null;
                         }
                     };
+                    const history = queue === "returning" && canSeePayments && rowOrders > 0;
+                    const action = queue === "attention";
+                    const heldByOther = conv.intercept_mode === "human" && !!conv.assigned_agent_id && conv.assigned_agent_id !== currentAgentId;
+                    const canAssign = canHandleConversations && (!heldByOther || isSuperuser) &&
+                        (conv.intercept_mode !== "human" || conv.assigned_agent_id === currentAgentId || isAdminOrSuper);
                     return (
+                        <div key={rowKey}>
                         <button
-                            key={rowKey}
                             onClick={(e) => {
                                 if (longPressed.current) { longPressed.current = false; return; }
                                 if (selectMode) toggleRow(rowKey, rowIndex, e.shiftKey);
@@ -3430,9 +3527,24 @@ export function ConversationsView({
                                 </div>
                             </div>
                         </button>
+                        {!phoneSearch && !selectMode && (history || action) && <div className={sunrise.queueRowActions}>
+                            {history && <button type="button" onClick={() => setInboxReview({id: conv.id, kind: "history"})}>
+                                {rowOrders} completed {rowOrders === 1 ? "purchase" : "purchases"}
+                            </button>}
+                            {action && <>
+                                {canHandleConversations && (conv.intercept_mode === "ai" || (conv.intercept_mode === "human" && conv.assigned_agent_id !== currentAgentId)) &&
+                                    <button type="button" onClick={() => setInboxReview({id: conv.id, kind: "handoff"})}>Review handoff</button>}
+                                {canAssign && <button type="button" onClick={() => { handleSelectConv(conv.id, false); setTransferModal(conv.id); }}>Assign to teammate</button>}
+                                <button type="button" onClick={() => { handleSelectConv(conv.id, false); setWorkspaceTab("activity"); showProfile(); }}>Activity history</button>
+                                {canHandleConversations && <button type="button" onClick={() => {
+                                    setDeliveryChoice(undefined); setInboxReview({id: conv.id, kind: "delivery"});
+                                }}>Review delivery request</button>}
+                            </>}
+                        </div>}
+                        </div>
                     );
                 })}
-                {inbox && filteredConvs.length > 0 && (inbox.loadingMore || inbox.hasMore) && (
+                {(!phoneSearch || searchQ.trim()) && inbox && filteredConvs.length > 0 && (inbox.loadingMore || inbox.hasMore) && (
                     <div className="py-4 text-center">
                         {inbox.loadingMore ? (
                             <p className="text-xs" style={{ color: "#b5c9a8" }}>Loading more…</p>
@@ -3472,6 +3584,8 @@ export function ConversationsView({
                             </p>
                         )}
                     </div>
+                    {phone && <button type="button" className={sunrise.markSelectionRead}
+                        onClick={() => void markSelectionRead()} disabled={bulkBusy || selectedUnread.length === 0}>Mark as read</button>}
                     <button
                         onClick={releaseSelected}
                         disabled={bulkBusy || selectedHeldIds.length === 0}
@@ -3483,20 +3597,58 @@ export function ConversationsView({
                 </div>
             )}
             </>}
+            {dockChannels && !phoneSearch && (!phone || !selectMode) && (phone || !paymentView) && <div className={sunrise.channelDock} data-phone-dock={phone}>{channelBar}</div>}
+            {phone && moreInboxOpen && !phoneSearch && !selectMode &&
+                <div className={sunrise.phoneMoreLayer} onKeyDown={e => { if (e.key === "Escape") setMoreInboxOpen(false); }}>
+                    <button type="button" className={sunrise.phoneMoreScrim} aria-label="Dismiss more options" onClick={() => setMoreInboxOpen(false)}/>
+                    <div role="group" aria-label="More inbox options" className={sunrise.phoneMorePanel}>
+                        {!paymentView && <button type="button" onClick={() => {setMoreInboxOpen(false); setSelectMode(true);}}>
+                            <PhoneInboxIcon name="clip"/>Select
+                        </button>}
+                        <button type="button" onClick={() => {setMoreInboxOpen(false); if (paymentView) choose("all"); setShowFilters(v => paymentView || !v);}}>
+                            <PhoneInboxIcon name="filter"/>Filter
+                        </button>
+                    </div>
+                </div>}
         </div>
     );
 
-    const ActivityPanel = activeConv && activityLogOpen && (<CustomerJourney key={activityScope} ordersAllowed={!!ledger?.orders} conversationId={activeConv.id}
-                            events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
-                            partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
-                            retry={() => retryActivity(n => n + 1)} close={() => setActivityLogOpen(false)}
-                            closeLabel={profileDrawer ? "Back to chat" : "Close activity"}/>);
-
-    const toggleActivity = () => setActivityLogOpen(open => !open);
-    const activityButton = <button type="button" className={sunrise.contextAction}
-        aria-expanded={activityLogOpen} onClick={toggleActivity}>
-        <Activity size={15} aria-hidden/> Activity
-    </button>;
+    const openActivityChat = async (id: string, at: string | null, messageId?: string | null) => {
+        const request = ++opening.current;
+        if (id !== activeConvId && !conversations.some(c => c.id === id)) {
+            try {
+                const row = mapConversation(await conversationsApi.get(id));
+                if (request !== opening.current) return;
+                if (inbox) inbox.reveal([row]);
+                else setConversations(rows => rows.some(c => c.id === id) ? rows : [row, ...rows]);
+            } catch {
+                if (request === opening.current) onToast("Couldn’t open this chat. Try again.");
+                return;
+            }
+        }
+        setMobileCrmOpen(false);
+        closeActivity();
+        if (id !== activeConvId) handleSelectConv(id);
+        if (at || messageId) setActivitySource({id, at, messageId});
+    };
+    const latestActivity = ledger?.events.find(event => event.kind !== "flag" && event.level !== "technical");
+    const activityWorkspace = {
+        tab: workspaceTab,
+        select: setWorkspaceTab,
+        hold: workspaceHold,
+        quote: workspaceQuote,
+        openQuote: workspaceQuote && activeConv ? () => openActivityChat(activeConv.id, workspaceQuote.at, workspaceQuote.message_id) : undefined,
+        latest: latestActivity && {label: latestActivity.label, at: latestActivity.at},
+        activity: <CustomerJourney key={activityScope}
+            onOpenChat={openActivityChat} ordersAllowed={!!ledger?.orders}
+            events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
+            partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
+            retry={() => retryActivity(n => n + 1)} close={closeActivity}/>,
+    };
+    const showActivity = () => {
+        setWorkspaceTab("activity");
+        showProfile();
+    };
 
     const ThreadPanel = (
         <div className={fullDesk ? "hidden" : "flex flex-1 min-w-0 overflow-hidden relative"}>
@@ -3514,6 +3666,17 @@ export function ConversationsView({
                     </div>
                 ) : (
                     <>
+                        {!callHistoryOpen && canHandleConversations && deliveryDraft?.id === activeConv.id &&
+                            <div className={sunrise.deliveryDraft}>
+                                <strong>Delivery reply draft</strong>
+                                <p>{deliveryDraft.text}</p>
+                                <div className={sunrise.reviewButtons}>
+                                    <button type="button" onClick={() => setDeliveryDraft(undefined)}>Dismiss</button>
+                                    <button type="button" disabled={!canCompose} onClick={() => {
+                                        putInComposer(deliveryDraft.text); setDeliveryDraft(undefined);
+                                    }}>Use as reply</button>
+                                </div>
+                            </div>}
                         {callHistoryOpen && <ConversationCallHistory key={activeConv.id} conversation={activeConv}
                             initialCall={callHistory?.call ?? null} onClose={closeCallHistory} composerReady={canCompose}
                             onUseReply={text => { setCallHistory(null); putInComposer(text); }}/>}
@@ -3522,7 +3685,7 @@ export function ConversationsView({
                         <div className={sunrise.threadHead}>
                             {(isMobile || paymentView) && (
                                 <button
-                                    onClick={() => {opening.current++; setActivityLogOpen(false); setInspecting(false); setMobilePanel("list");}}
+                                    onClick={() => {opening.current++; closeActivity(); setInspecting(false); setMobilePanel("list");}}
                                     aria-label={paymentView ? "Back to payment desk" : "Back to inbox"} className={sunrise.back}
                                 >
                                     <svg
@@ -3611,7 +3774,7 @@ export function ConversationsView({
                                                 }}><Hand size={15} aria-hidden/> Take over</button>}
                                                 {canActOnThisConv && (
                                                     <button
-                                                            onClick={() => { setHeadMenu(false); setTransferModal(true); }}>
+                                                            onClick={() => { setHeadMenu(false); setTransferModal(activeConv.id); }}>
                                                         <UsersRound size={15} aria-hidden/> Hand to a colleague
                                                     </button>
                                                 )}
@@ -3625,7 +3788,7 @@ export function ConversationsView({
                                                     setHeadMenu(false); setNeemaTool({id:activeConv.id, mode:"answer"});
                                                 }}><MessageCircle size={15} aria-hidden/> Neema team answer</button>}
                                                 <button aria-expanded={activityLogOpen} onClick={() => {
-                                                    setHeadMenu(false); toggleActivity();
+                                                    setHeadMenu(false); showActivity();
                                                 }}><Activity size={15} aria-hidden/> Activity log</button>
                                                 {isAdminOrSuper && (
                                                     <button data-danger
@@ -3642,21 +3805,27 @@ export function ConversationsView({
                                 panel={panelFacts?.id === activeConv.id ? panelFacts.facts : undefined}/>
                         </div>
 
-                        {!threadObscured && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
-                        {!threadObscured && (threadCalls.length > 0 || activeConv.channel === "whatsapp" || activeConv.channel === "messenger") &&
+                        {workspaceHold && <div className={sunrise.waitingBanner} role="status">
+                            <div><strong>Waiting · {workspaceHold.reason}</strong>
+                                <small>Automatic sales follow-ups are paused</small></div>
+                            <span>{workspaceHold.check_in_at ? "Check-in" : "Pause until"} · {
+                                new Date(workspaceHold.check_in_at || workspaceHold.until).toLocaleString(undefined, {
+                                    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+                                })
+                            }</span>
+                        </div>}
+                        <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>
+                        {(threadCalls.length > 0 || activeConv.channel === "whatsapp" || activeConv.channel === "messenger") &&
                             <ConversationCallHistoryEntry calls={threadCalls} onOpen={() => openCallHistory(null)}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
-                        {profileDrawer && ActivityPanel}
-                        {/* Keep the real thread mounted so going back preserves media and scroll position. */}
-                        <div inert={threadObscured}
-                            ref={threadScrollRef}
+                        <div ref={threadScrollRef}
                             onScroll={(e) => {
                                 const el = e.currentTarget;
                                 nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                                if (!threadObscured && !fullDesk && el.scrollTop < 80) loadOlder();
+                                if (!fullDesk && el.scrollTop < 80) loadOlder();
                             }}
                             className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3 bg-[#f5f7f2] dark:bg-[#0b1424]"
-                            style={{ visibility: threadObscured ? "hidden" : undefined, paddingBottom: kbLift ? kbLift + 12 : undefined }}
+                            style={{ paddingBottom: kbLift ? kbLift + 12 : undefined }}
                         >
                             {activeConvId && threadHasMore[activeConvId] && (
                                 <div className="flex justify-center py-1">
@@ -4477,7 +4646,8 @@ export function ConversationsView({
                                                     </span>
                                                 </div>
                                             )}
-                                            {node}
+                                            {msg.created_at && msg.type !== "system_event" && !msg.call
+                                                ? <div data-activity-message-at={msg.created_at} data-activity-message-id={msg.id}>{node}</div> : node}
                                         </React.Fragment>
                                     );
                                 });
@@ -5011,16 +5181,10 @@ export function ConversationsView({
                     </>
                 )}
             </div>
-            {activeConv && !noChat && !profileDrawer && ActivityPanel && (
-                <aside className={`${sunrise.focus} ${sunrise.activityColumn}`} aria-label="Activity column">
-                    {ActivityPanel}
-                </aside>
-            )}
             {activeConv && !noChat && !profileDrawer && (
-                <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Customer profile">
+                <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Contact workspace">
                     <div className={sunrise.profileHeading}>
-                        <h2><UserRound size={16} aria-hidden/> Profile</h2>
-                        {activityButton}
+                        <h2><UserRound size={16} aria-hidden/> Contact workspace</h2>
                     </div>
                     <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
@@ -5029,7 +5193,7 @@ export function ConversationsView({
                         className="min-h-0 flex flex-1 flex-col overflow-hidden"
                         nameClassName={sunrise.profileName}
                         hideHeader
-                        hideActivityTab
+                        workspace={activityWorkspace}
                         hideNeemaTools
                         onOpenIdentity={openIdentityConversation}
                         onPrefillReply={putInComposer}
@@ -5054,12 +5218,54 @@ export function ConversationsView({
         </div>
     );
 
+    const reviewConversation = conversations.find(c => c.id === inboxReview?.id);
+    const reviewSubtitle = reviewConversation ? [displayName(reviewConversation.name, reviewConversation.wa_id),
+        CHANNEL_CONFIG[reviewConversation.channel as Channel]?.label].filter(Boolean).join(" · ") : "";
+    const reviewHeld = reviewConversation?.intercept_mode === "human" && !!reviewConversation.assigned_agent_id;
+    const reviewCanClaim = canHandleConversations && (!reviewHeld || isSuperuser);
+    const deliveryText = deliveryChoice === "split"
+        ? "Please confirm which items should go to each address, and send the delivery address and recipient contact for each shipment. We’ll check the schedule and any additional cost before confirming."
+        : "Please confirm the one address and recipient contact for the whole order. We’ll check delivery and get back to you.";
+    const InboxReviewEl = inboxReview && reviewConversation && (inboxReview.kind === "history"
+        ? canSeePayments && <PurchaseHistorySheet key={reviewConversation.id} id={reviewConversation.id}
+            subtitle={reviewSubtitle} close={() => setInboxReview(undefined)}/>
+        : inboxReview.kind === "delivery" ? canHandleConversations &&
+            <InboxReviewSheet title="Review delivery request" subtitle={reviewSubtitle} close={() => setInboxReview(undefined)}>
+                {reviewConversation.last_message && <p>{reviewConversation.last_message}</p>}
+                <p>Choose the reply to draft. Delivery details are confirmed in Hub.</p>
+                <div className={sunrise.reviewButtons}>
+                    <button type="button" aria-pressed={deliveryChoice === "split"} onClick={() => setDeliveryChoice("split")}>Ask for split-delivery details</button>
+                    <button type="button" aria-pressed={deliveryChoice === "single"} onClick={() => setDeliveryChoice("single")}>Confirm one delivery address</button>
+                </div>
+                {deliveryChoice && <p className={sunrise.reviewHighlight}>{deliveryText}</p>}
+                <div className={sunrise.reviewButtons}>
+                    <button type="button" onClick={() => setInboxReview(undefined)}>Return to Action</button>
+                    <button type="button" disabled={!deliveryChoice} onClick={() => {
+                        setDeliveryDraft({id: reviewConversation.id, text: deliveryText});
+                        handleSelectConv(reviewConversation.id, false);
+                        setInboxReview(undefined);
+                    }}>Open reply draft</button>
+                </div>
+            </InboxReviewSheet>
+        : canHandleConversations && <InboxReviewSheet title="Review handoff" subtitle={reviewSubtitle} close={() => setInboxReview(undefined)}>
+            <p>{reviewConversation.last_message || "No messages yet"}</p>
+            <p>{reviewCanClaim ? "You’ll handle this conversation. Automated replies will pause." : "Ask the assigned teammate to hand over this conversation."}</p>
+            <div className={sunrise.reviewButtons}>
+                <button type="button" onClick={() => setInboxReview(undefined)}>Cancel</button>
+                <button type="button" disabled={!!convBusy || (reviewHeld && reviewConversation.assigned_agent_id === currentAgentId)} onClick={() => {
+                    setInboxReview(undefined);
+                    if (reviewCanClaim) void intercept(reviewConversation.id);
+                    else void askHandover(reviewConversation.id);
+                }}>{reviewCanClaim ? (reviewHeld ? "Take over" : "Pick up") : "Ask for handoff"}</button>
+            </div>
+        </InboxReviewSheet>);
+
     // Transfer modal
     const TransferModalEl = (
         <Modal
-            show={transferModal}
-            onClose={() => setTransferModal(false)}
-            title="Transfer Conversation"
+            show={!!transferModal && transferModal === activeConv?.id && !!canActOnThisConv}
+            onClose={() => setTransferModal(undefined)}
+            title="Assign to teammate"
         >
             <p className="text-[10px] mb-3" style={{ color: "#8a9e80" }}>
                 Select an agent to transfer this conversation to:
@@ -5230,15 +5436,15 @@ export function ConversationsView({
                             onClick={() => setMobileCrmOpen(false)}
                         />
                         {/* Drawer */}
-                        <div className="relative bg-white w-full max-w-sm flex flex-col overflow-hidden shadow-xl">
+                        <div className={`relative bg-white dark:bg-slate-900 w-full max-w-sm flex flex-col overflow-hidden shadow-xl ${sunrise.focus}`}>
                             {/* Header */}
                             <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0" style={{ borderBottom: "1px solid #edf0ea" }}>
                                 <h2 className="text-[11px] font-semibold" style={{ color: "#1c2917" }}>
-                                    Customer Profile
+                                    Contact workspace
                                 </h2>
                                 <button
                                     onClick={() => setMobileCrmOpen(false)}
-                                    aria-label="Close customer profile"
+                                    aria-label="Close contact workspace"
                                     className="w-7 h-7 rounded-full flex items-center justify-center transition-colors"
                                     style={{ backgroundColor: "#f5f7f2", color: "#589b31" }}
                                 >
@@ -5257,7 +5463,7 @@ export function ConversationsView({
                                     </svg>
                                 </button>
                             </div>
-                            <div className="overflow-y-auto flex-1 w-full">
+                            <div className="min-h-0 flex flex-col flex-1 w-full">
                                 <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                                     conversation={activeConv}
                                     orders={orders}
@@ -5265,10 +5471,10 @@ export function ConversationsView({
                                     onClose={() => setMobileCrmOpen(false)}
                                     onOpenIdentity={openIdentityConversation}
                                     onPrefillReply={putInComposer}
-                                    className="w-full flex flex-col overflow-hidden"
+                                    className="w-full min-h-0 flex flex-1 flex-col overflow-hidden"
                                     nameClassName={sunrise.profileName}
                                     hideHeader
-                                    hideActivityTab
+                                    workspace={activityWorkspace}
                                     hideNeemaTools
                                     onFactsChange={refetchConversations}
                                     onNameChange={(wa_id, newName) => {
@@ -5307,6 +5513,7 @@ export function ConversationsView({
                         </div>
                     )}
                 </div>
+                {InboxReviewEl}
                 {TransferModalEl}
                 {NoteModalEl}
                 {ClearHistoryModalEl}
@@ -5321,7 +5528,8 @@ export function ConversationsView({
         <div className="flex flex-1 overflow-hidden">
             {ConvList}
             {ThreadPanel}
-            {TransferModalEl}
+            {InboxReviewEl}
+                {TransferModalEl}
             {NoteModalEl}
             {ClearHistoryModalEl}
             {NeemaToolModal}

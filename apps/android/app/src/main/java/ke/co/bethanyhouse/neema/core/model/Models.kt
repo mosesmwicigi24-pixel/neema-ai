@@ -179,6 +179,8 @@ data class ActivityEvent(
     val level: String? = null,
     /** A folded row: how many repeated steps it stands for. */
     val count: Int? = null,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("source_message_id") val sourceMessageId: String? = null,
 )
 
 @Serializable
@@ -884,10 +886,28 @@ data class Attribution(
 @Serializable data class VideoUrlResponse(@SerialName("video_url") val videoUrl: String = "")
 @Serializable data class DealsResponse(val deals: List<Deal> = emptyList())
 @Serializable data class ActionsResponse(val actions: List<PlannedAction> = emptyList())
+@Serializable
+data class WorkspaceHold(
+    val reason: String,
+    val until: String,
+    @SerialName("check_in_at") val checkInAt: String? = null,
+)
+
+@Serializable
+data class WorkspaceQuote(
+    @SerialName("message_id") val messageId: String,
+    val at: String,
+    val lines: List<Line>,
+) {
+    @Serializable data class Line(val name: String, val currency: String, val price: String)
+}
+
 @Serializable data class ActivityResponse(
     val events: List<ActivityEvent> = emptyList(),
     /** Whether the viewer may see orders in this ledger (#441). Absent on older API builds. */
     @SerialName("orders_visible") val ordersVisible: Boolean? = null,
+    val hold: WorkspaceHold? = null,
+    val quote: WorkspaceQuote? = null,
 )
 @Serializable data class DirectivesResponse(val directives: String = "", @SerialName("max_chars") val maxChars: Int = 0)
 @Serializable data class StagesResponse(val stages: List<String> = emptyList())

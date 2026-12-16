@@ -52,6 +52,13 @@ public struct CustomerGlance: Equatable, Sendable {
     }
     public let leadScore: Int?
     public let collected: [Collected]
+    public struct Purchase: Equatable, Sendable, Decodable {
+        public let number: String?
+        public let at: String?
+        public let amount: Double
+        public let currency: String
+    }
+    public let purchases: [Purchase]?
 
     /// nil for the server's `null` (no existing profile to read).
     public init?(raw: JSONValue?) {
@@ -61,6 +68,7 @@ public struct CustomerGlance: Equatable, Sendable {
             guard let cur = m["currency"]?.stringValue, let amount = m["amount"]?.doubleValue else { return nil }
             return Collected(currency: cur, amount: amount, orders: Int(m["orders"]?.doubleValue ?? 0))
         }
+        purchases = o["purchases"]?.arrayValue?.compactMap { try? NeemaJSON.decode(Purchase.self, from: $0.text) }
     }
 }
 

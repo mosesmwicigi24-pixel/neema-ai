@@ -29,6 +29,10 @@ import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import ke.co.bethanyhouse.neema.feature.conversations.InboxQueueSheet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -56,11 +60,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 // Port of SunriseInbox.tsx `PaymentList` / `PaymentRow` — the payment review
-// desk behind the inbox's Pending and Paid queues. READ-ONLY Hub evidence:
-// staff read what the customer reported and what the Hub says, and open the
-// chat, the profile or the Hub order. Nothing here confirms, links or changes a
-// payment. (The web's "Link order" / "Unlink report" for order managers is a
-// write and is not part of this port.)
+// desk behind the Inbox's Pending and Paid queues. Hub status is read-only.
+// Staff with order management access may link a report to a suggested order.
 
 private val deskTime: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.UK).withZone(ZoneId.of("Africa/Nairobi"))
 
@@ -83,6 +84,12 @@ fun PaymentReviewDesk(
 ) {
     val payments = rememberPayments(dash, desk = true)
     val pay by payments.state.collectAsState()
+    val access by dash.access.collectAsState()
+    val canManage = access.can("manage_orders")
+    val link: suspend (String, Long, Long?) -> Unit = { claim, order, previous ->
+        dash.container.api.conversations.linkPayment(claim, order, previous)
+        payments.refresh()
+    }
     var sort by rememberSaveable(paid) { mutableStateOf(if (paid) PaymentSort.Dispatch else PaymentSort.Newest) }
     var search by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -156,13 +163,13 @@ fun PaymentReviewDesk(
             Text("No matching ${if (paid) "staff-confirmed payments" else "payment claims"}.", fontSize = ChatType.text, fontWeight = FontWeight.Medium,
                 color = Sunrise.mutedInk, modifier = Modifier.fillMaxWidth().padding(vertical = 25.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
-        items(rows, key = { rowKey(it) }) { PaymentRow(it, onOpen, openUrl) }
+        items(rows, key = { rowKey(it) }) { PaymentRow(it, onOpen, openUrl, canManage, link) }
         if (!paid && closed.isNotEmpty()) {
             item(key = "closed") {
                 HorizontalDivider(color = Sunrise.line)
                 Disclosure("Cancelled and refunded reports (${closed.size})", closedOpen, Modifier.heightIn(min = 44.dp)) { closedOpen = !closedOpen }
             }
-            if (closedOpen) items(closed, key = { "closed:" + rowKey(it) }) { PaymentRow(it, onOpen, openUrl) }
+            if (closedOpen) items(closed, key = { "closed:" + rowKey(it) }) { PaymentRow(it, onOpen, openUrl, canManage, link) }
         }
     }
 }
@@ -200,13 +207,21 @@ private fun StateChip(icon: ImageVector, text: String, fg: Color, bg: Color) {
 
 /** One report or one confirmed order with its Hub evidence, as `PaymentRow` lays it out. */
 @Composable
-private fun PaymentRow(row: PaymentEvidence, onOpen: (String, Boolean) -> Unit, openUrl: (String) -> Unit) {
+private fun PaymentRow(row: PaymentEvidence, onOpen: (String, Boolean) -> Unit, openUrl: (String) -> Unit,
+                       canManage: Boolean, link: suspend (String, Long, Long?) -> Unit) {
     val name = row.name?.ifEmpty { null } ?: "Customer"
     val ref = row.order?.ifEmpty { null } ?: row.reference?.ifEmpty { null }
     val paid = !row.order.isNullOrEmpty() && row.reviewState.isNullOrEmpty()
     val partial = row.reviewState == "partial"
     val closed = closedReport(row)
     val reported = row.reports?.firstOrNull()?.at ?: row.at
+    var sheet by rememberSaveable { mutableStateOf<String?>(null) }
+    sheet?.let { initial ->
+        PaymentQueueReview(row, initial == "history", canManage, link, close = { sheet = null }) { id ->
+            sheet = null
+            onOpen(id, false)
+        }
+    }
     val dark = ke.co.bethanyhouse.neema.core.ui.theme.Neema.colors.isDark
     Column(
         Modifier.fillMaxWidth().semantics { contentDescription = name + (ref?.let { " · $it" } ?: "") },
@@ -266,7 +281,11 @@ private fun PaymentRow(row: PaymentEvidence, onOpen: (String, Boolean) -> Unit, 
                 if (!row.fulfillment.isNullOrEmpty() && !closed)
                     StateChip(Icons.Outlined.LocalShipping, row.fulfillment, if (dark) Color(0xFFBBD5FF) else Color(0xFF3059A1), if (dark) Color(0xFF20375A) else Color(0xFFECF2FF))
             }
-            RowButton(Icons.Outlined.Forum, "Open chat") { onOpen(row.conversationId, false) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RowButton(Icons.Outlined.Forum, "Open chat") { onOpen(row.conversationId, false) }
+                if (!paid && !closed) RowButton(Icons.Outlined.AccountBalanceWallet, "Review payment") { sheet = "review" }
+                RowButton(Icons.Outlined.History, "Payment history") { sheet = "history" }
+            }
             row.reports?.takeIf { it.isNotEmpty() }?.let { reports ->
                 var open by rememberSaveable(rowKey(row)) { mutableStateOf(false) }
                 Disclosure("Customer " + (if (reports.size == 1) "report" else "reports (${reports.size})"), open, Modifier.heightIn(min = 40.dp)) { open = !open }
@@ -323,5 +342,67 @@ fun rememberPaymentDesk(
             claims = pay.pending.map { it.conversationId }.toSet(),
             content = { paid, modifier -> PaymentReviewDesk(dash, paid, { id, profile -> open(id, profile) }, modifier, channel) },
         )
+    }
+}
+
+@Composable
+private fun PaymentQueueReview(row: PaymentEvidence, history: Boolean, canManage: Boolean,
+                               link: suspend (String, Long, Long?) -> Unit, close: () -> Unit, open: (String) -> Unit) {
+    var mismatch by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf<Long?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val title = if (history) "Payment history" else if (mismatch) "Reference mismatch" else "Review payment"
+    val subtitle = listOfNotNull(row.name ?: "Customer", row.order ?: row.reference).joinToString(" · ")
+    val suggestions = row.suggestions.orEmpty().filter { it.id in 1..9_007_199_254_740_991L && it.number.isNotBlank() }
+    InboxQueueSheet(title, subtitle, { if (!busy) close() }) {
+        Text(hubStatus(row), fontWeight = FontWeight.Bold)
+        row.confirmedAmount?.let { Text(evidenceAmount(row.currency, it) + " confirmed in Hub") }
+        row.confirmedAt?.let { Text(deskStamp(it)) }
+        if (mismatch) {
+            Text("Leave the report Pending while you check the reference with the customer or review the suggested orders.")
+        } else {
+            val reports = row.reports?.takeIf { it.isNotEmpty() } ?: row.quote?.let {
+                listOf(ke.co.bethanyhouse.neema.core.model.PaymentReport(row.claimId.orEmpty(), row.conversationId, row.at, it))
+            }.orEmpty()
+            reports.forEach { report ->
+                Column {
+                    Text("Payment reported by customer", fontWeight = FontWeight.Bold)
+                    Text(deskStamp(report.at))
+                    report.quote?.let { Text(it) }
+                    TextButton(enabled = !busy, onClick = { open(report.conversationId) }) { Text("Open report chat") }
+                }
+            }
+        }
+        val claim = row.claimId
+        if (!history && canManage && !claim.isNullOrBlank() && suggestions.isNotEmpty()) {
+            suggestions.forEach { option ->
+                TextButton(enabled = !busy, onClick = { selected = option.id; failed = false }) {
+                    Text(if (selected == option.id) "Selected: ${option.number}" else option.number)
+                }
+            }
+            TextButton(enabled = !busy && selected != null, onClick = {
+                val order = selected ?: return@TextButton
+                busy = true
+                failed = false
+                scope.launch {
+                    try {
+                        link(claim, order, row.hubId.takeIf { row.linkedByStaff })
+                        close()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        failed = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text("Link order") }
+        }
+        if (failed) Text("Couldn’t confirm the order link. Close and refresh the report before retrying.")
+        if (!history && !mismatch) TextButton(enabled = !busy, onClick = { mismatch = true }) { Text("Reference mismatch") }
+        TextButton(enabled = !busy, onClick = { open(row.conversationId) }) { Text("Open chat") }
+        TextButton(enabled = !busy, onClick = close) { Text("Done") }
     }
 }

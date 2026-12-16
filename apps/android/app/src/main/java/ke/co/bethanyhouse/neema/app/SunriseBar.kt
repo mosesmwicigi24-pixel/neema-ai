@@ -2,6 +2,10 @@ package ke.co.bethanyhouse.neema.app
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -46,7 +50,7 @@ import ke.co.bethanyhouse.neema.feature.conversations.LivePill
 @Composable
 internal fun SunriseHeader(
     calls: Boolean, live: Int?, connected: Boolean, dark: Boolean, bell: Int,
-    onMenu: () -> Unit, onBell: () -> Unit, onTheme: () -> Unit,
+    onMenu: () -> Unit, onBell: () -> Unit, onTheme: () -> Unit, onSearch: (() -> Unit)? = null,
 ) {
     val s = SunriseTheme.of(dark, phone = true)
     val narrow = LocalConfiguration.current.screenWidthDp <= 360
@@ -62,18 +66,19 @@ internal fun SunriseHeader(
     ) {
         Row(
             Modifier.fillMaxWidth().height(if (calls) 54.dp else 64.dp).padding(horizontal = if (calls) 20.dp else gap),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (onSearch != null) 5.dp else 8.dp),
         ) {
             Tile(WebIcons.Menu, "Open navigation menu", s, framed = !calls, width = 34, onClick = onMenu)
             Image(painterResource(R.drawable.inbox_brand), null, contentScale = ContentScale.Fit, modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
             Text(
-                "Neema", fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.45).sp, color = s.ink,
+                "Neema", fontSize = if (onSearch != null && !narrow) 20.sp else 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.45).sp, color = s.ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
             )
             if (!calls && live != null) LivePill(live, s, phone = true)
             Spacer(Modifier.weight(1f))
             if (!connected) Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(Palette.Amber600).semantics { contentDescription = "Reconnecting to live updates" })
             if (!calls && !narrow) Image(painterResource(R.drawable.inbox_botanical_accent), null, contentScale = ContentScale.Fit, modifier = Modifier.size(30.dp, 33.dp))
+            if (onSearch != null) Tile(WebIcons.Search, "Search conversations", s, framed = true, onClick = onSearch)
             Box {
                 Tile(WebIcons.Bell, if (bell > 0) "Notifications, $bell unread" else "Notifications", s, framed = !calls, onClick = onBell)
                 if (bell > 0) {
@@ -152,6 +157,41 @@ private fun DockTab(icon: ImageVector, label: String, badge: Int, active: Boolea
             }
             val size = 9.sp.scaledAtMost(1.3f)
             Text(label, fontSize = size, lineHeight = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+internal fun PhoneInboxMenu(items: List<NavItem>, dismiss: () -> Unit, account: () -> Unit, choose: (ViewId) -> Unit) {
+    val s = SunriseTheme.colors()
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = dismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize().clickable(onClick = dismiss)) {
+            Column(Modifier.padding(start = 16.dp, top = 62.dp, end = 16.dp).width(264.dp)
+                .shadow(8.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(s.paper)
+                .clickable(onClick = {}).padding(10.dp)
+                .verticalScroll(rememberScrollState())) {
+                Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Menu", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = s.ink, modifier = Modifier.weight(1f))
+                    TextButton(onClick = dismiss) { Text("Close", color = s.mutedInk) }
+                }
+                TextButton(onClick = account, modifier = Modifier.heightIn(min = 44.dp)) {
+                    Text("Account", color = s.ink, fontSize = 14.sp)
+                }
+                items.forEach { item ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { choose(item.id) }.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(item.icon, null, tint = if (item.id == ViewId.Conversations) s.amber else s.ink,
+                            modifier = Modifier.width(46.dp).height(27.dp)
+                                .background(if (item.id == ViewId.Conversations) s.accentSurface else Color.Transparent, RoundedCornerShape(20.dp))
+                                .padding(5.dp))
+                        Text(item.id.label, fontSize = 14.sp, color = s.ink, modifier = Modifier.weight(1f))
+                        if (item.badge > 0) Text(item.badge.toString(), fontSize = 10.sp, color = s.mutedInk)
+                    }
+                }
+            }
         }
     }
 }

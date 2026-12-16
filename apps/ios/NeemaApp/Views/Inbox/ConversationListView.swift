@@ -60,6 +60,16 @@ struct FitRowLayout: Layout {
 struct ConversationListView: View {
     @ObservedObject var model: InboxScreenModel
     let perms: InboxPerms
+    var onActivity: ((String) -> Void)? = nil
+    var onAssign: ((String) -> Void)? = nil
+
+    private struct QueueReview: Identifiable {
+        let conversation: Conversation
+        enum Kind { case purchases, handoff, delivery }
+        let kind: Kind
+        var id: String { conversation.id }
+    }
+    @State private var review: QueueReview?
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -90,11 +100,17 @@ struct ConversationListView: View {
     /// The hardware-keyboard shortcuts of the inbox (Shortcuts.swift `appShortcut`): invisible buttons fire wherever focus is.
     private var keyShortcuts: some View {
         Group {
-            KeyButton("f") { searchOpen = true; searchFocused = true }
-            KeyButton("k") { searchOpen = true; searchFocused = true }
+            KeyButton("f") { focusSearch() }
+            KeyButton("k") { focusSearch() }
             KeyButton("]") { walk(true) }
             KeyButton("[") { walk(false) }
         }
+    }
+
+    private func focusSearch() {
+        if compact && !searchOpen { vm.beginPhoneSearch() }
+        searchOpen = true
+        searchFocused = true
     }
 
     /// Inbox AND order access (page.tsx canSeePayments): Repeat, Pending and Paid.
@@ -121,7 +137,7 @@ struct ConversationListView: View {
         let health: String? = !inbox.loadError ? nil
             : (inbox.errorText?.hasPrefix("No connection") == true ? "Offline" : "Couldn’t refresh chats") + (rows.isEmpty ? "" : " · Showing saved chats")
 
-        let canFold = s.phone && openDesk == nil && !listUi.selectMode && !listUi.showFilters && !searchShown
+        let canFold = s.phone && !compact && openDesk == nil && !listUi.selectMode && !listUi.showFilters && !searchShown
         let channels = SunriseChannels(active: f.channel, unread: { id in
             (summary?.unreadChats ?? summary?.unreadMessages)?[id] ?? fallback?.channels[id] ?? 0
         }, s: s) { vm.setChannel($0) }
@@ -130,7 +146,12 @@ struct ConversationListView: View {
 
         VStack(spacing: 0) {
             keyShortcuts.frame(width: 0, height: 0)
-            if !s.phone {
+            if compact && searchOpen {
+                phoneSearch(s, channel: f.channel)
+            } else if compact {
+                controls
+                Hairline(color: s.line)
+            } else if !s.phone {
                 SunriseMast(title: openDesk != nil ? "Payment review" : "Inbox", live: summary?.human, s: s) { controls }
                 Hairline(color: s.line)
             } else if openDesk != nil {
@@ -142,7 +163,7 @@ struct ConversationListView: View {
                 desk.content(d == "paid").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 if !s.phone, let cap = caption { SunriseCaption(text: cap, s: s) }
-                list(s, rows: rows, me: me, listUi: listUi, f: f, canFold: canFold) {
+                list(s, rows: rows, me: me, listUi: listUi, f: f, canFold: canFold, queue: queue) {
                     VStack(spacing: 0) {
                         controls
                         if let cap = caption { SunriseCaption(text: cap, s: s) }
@@ -152,15 +173,37 @@ struct ConversationListView: View {
                 }
                 if listUi.selectMode { bulkBar(listUi: listUi, heldIds: heldIds) }
             }
-            if compact {
+            if compact && !searchOpen && !listUi.selectMode {
                 VStack(spacing: 0) {
                     Hairline(color: s.line)
-                    channels.padding(.horizontal, 16).padding(.top, 5)
+                    HStack(spacing: 6) {
+                        channels
+                        moreMenu(s, filtersOpen: listUi.showFilters)
+                    }
+                    .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 2)
                 }
                 .background((s.dark ? s.surfaceControls : s.paper).ignoresSafeArea(edges: .bottom))
             }
         }
         .background(s.paper)
+        .sheet(item: $review) { item in
+            if item.kind == .purchases && canSeePayments {
+                PurchaseHistoryReview(conversation: item.conversation, vm: vm) { review = nil }
+            } else if item.kind == .handoff, let current = model.inbox.cache[item.id], permitsHandoff(current) {
+                handoffReview(current)
+            } else if item.kind == .delivery, perms.canHandle {
+                DeliveryRequestReview(conversation: item.conversation, close: { review = nil }) { text in
+                    review = nil
+                    vm.select(item.id)
+                    vm.useAsReply(text)
+                }
+            } else {
+                InboxQueueSheet(title: "Conversation changed", subtitle: "Return to the Inbox to review the latest state.") {
+                    Button("Done") { review = nil }
+                }
+            }
+        }
+        .onChange(of: canSeePayments) { _, allowed in if !allowed && review?.kind == .purchases { review = nil } }
         .onAppear {
             // A filter restored from the wider inbox must have a visible way to clear it.
             let handler = Sunrise.handlerOf(f)
@@ -195,9 +238,6 @@ struct ConversationListView: View {
                         }
                         .scrollIndicators(.hidden)
                     }
-                    if openDesk == nil && !listUi.selectMode {
-                        moreMenu(s, filtersOpen: listUi.showFilters)
-                    }
                 } else {
                     queueTabs
                 }
@@ -230,7 +270,7 @@ struct ConversationListView: View {
                                 onSelect: { vm.enterSelect() }, onFilters: { vm.toggleFilters() }
                             )
                         }
-                        if searchShown {
+                        if searchShown && !compact {
                             SunriseSearchField(value: listUi.search, s: s, focused: $searchFocused, onChange: { vm.setSearch($0) }) {
                                 vm.setSearch(""); searchOpen = false; searchFocused = false
                             }
@@ -240,6 +280,14 @@ struct ConversationListView: View {
                     // ── Extra filters: tags, then human / paused ──
                     if listUi.showFilters {
                         Spacer().frame(height: 8)
+                        if compact {
+                            FlowLayout(spacing: 6, lineSpacing: 6) {
+                                ForEach(["ai", "yours", "team", "waiting"], id: \.self) { key in
+                                    let name = key == "ai" ? "Neema" : key == "yours" ? "Me" : key == "waiting" ? "Wait" : "Team"
+                                    FilterPill(label: name, active: Sunrise.handlerOf(f) == key) { vm.setHandler(key) }
+                                }
+                            }
+                        }
                         if !allTags.isEmpty {
                             FlowLayout(spacing: 6, lineSpacing: 6) {
                                 FilterPill(label: "All tags", active: f.tag == nil) { vm.setTag(nil) }
@@ -263,11 +311,84 @@ struct ConversationListView: View {
         .background(s.phone ? s.surfaceControls : Color.clear)
     }
 
+    private func permitsHandoff(_ conversation: Conversation) -> Bool {
+        perms.canHandle && (conversation.interceptMode == "ai" ||
+            (conversation.interceptMode == "human" && (conversation.assignedAgentId == nil ||
+                conversation.assignedAgentId != perms.me)))
+    }
+
+    private func handoffReview(_ conversation: Conversation) -> some View {
+        let held = conversation.interceptMode == "human" && conversation.assignedAgentId != nil
+        let claim = !held || app.currentAgent?.isSuperuser == true
+        return InboxQueueSheet(title: "Review handoff", subtitle: Inbox.inboxName(conversation)) {
+            Text(conversation.lastMessagePreview ?? "No messages yet")
+            Text(claim ? "You’ll handle this conversation. Automated replies will pause." : "Ask the assigned teammate to hand over this conversation.")
+            HStack {
+                Button("Cancel") { review = nil }
+                Spacer()
+                Button(claim ? (held ? "Take over" : "Pick up") : "Ask for handoff") {
+                    review = nil
+                    if claim { vm.intercept(conversation.id) }
+                    else { vm.askHandover(conversation.id) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.thread.busyFor(conversation.id).isEmpty)
+            }
+        }
+    }
+
+    private func phoneSearch(_ s: SunriseColors, channel: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Search conversations").font(NeemaFont.manrope(21, .extrabold)).foregroundColor(s.ink)
+                Spacer(minLength: 0)
+                Button("Close") { vm.closePhoneSearch(); searchOpen = false; searchFocused = false }
+                    .font(NeemaFont.manrope(13, .bold)).foregroundColor(s.ink)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(s.paper, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityIdentifier("inbox.close-search")
+            }
+            .padding(.horizontal, 20).padding(.vertical, 10)
+            .background(LinearGradient(colors: [s.paper, s.accentSurface], startPoint: .leading, endPoint: .trailing))
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Searching in").font(NeemaFont.manrope(13)).foregroundColor(s.mutedInk)
+                    Text(channel == "all" ? "All channels" : channel.capitalized)
+                        .font(NeemaFont.manrope(11)).foregroundColor(s.ink).padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(s.subtle, in: Capsule())
+                    if channel != "all" {
+                        Button("Search all channels") { vm.searchAllPhoneChannels() }
+                            .font(NeemaFont.manrope(12, .semibold)).foregroundColor(s.teal)
+                    }
+                }
+                SunriseSearchField(value: model.list.search, s: s, focused: $searchFocused, onChange: { vm.setSearch($0) }) {
+                    vm.setSearch("")
+                }
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
+            Hairline(color: s.line)
+            if model.list.search.isEmpty {
+                VStack(spacing: 5) {
+                    Text("Find a conversation").font(NeemaFont.manrope(16, .extrabold)).foregroundColor(s.ink)
+                    Text("Search by name in this channel.").font(NeemaFont.manrope(13)).foregroundColor(s.mutedInk)
+                }
+                .frame(maxWidth: .infinity).padding(.top, 32).padding(.bottom, 12)
+            }
+        }
+        .background(s.paper)
+        .onAppear { searchFocused = true }
+    }
+
     private func moreMenu(_ s: SunriseColors, filtersOpen: Bool) -> some View {
         Menu {
-            Button { vm.enterSelect() } label: { Label("Select chats", systemImage: "checklist") }
-            Button { vm.toggleFilters() } label: {
-                Label(filtersOpen ? "Hide filters" : "Filters", systemImage: "line.3.horizontal.decrease")
+            if model.list.desk.isEmpty {
+                Button { vm.enterSelect() } label: { Label("Select", systemImage: "checklist") }
+            }
+            Button {
+                if !model.list.desk.isEmpty { vm.chooseQueue("all", preservingChannel: true) }
+                vm.toggleFilters()
+            } label: {
+                Label(filtersOpen ? "Hide filters" : "Filter", systemImage: "line.3.horizontal.decrease")
             }
         } label: {
             WebIcon(glyph: WebIcons.more, size: 18).foregroundColor(s.ink)
@@ -282,7 +403,7 @@ struct ConversationListView: View {
     }
 
     private func list<Controls: View>(_ s: SunriseColors, rows: [RowGroup], me: String?, listUi: ListUi,
-                                      f: InboxQuery, canFold: Bool, @ViewBuilder controls: () -> Controls) -> some View {
+                                      f: InboxQuery, canFold: Bool, queue: String, @ViewBuilder controls: () -> Controls) -> some View {
         let inbox = model.inbox
         return ScrollView {
             VStack(spacing: 0) {
@@ -293,8 +414,8 @@ struct ConversationListView: View {
                 .frame(height: 0)
                 LazyVStack(spacing: 0, pinnedViews: s.phone && !(canFold && folded) ? [.sectionHeaders] : []) {
                     Section {
-                        if s.phone && !compact { SunriseInboxTitle(channel: f.channel, s: s) }
-                        if rows.isEmpty {
+                        if s.phone && !(compact && searchOpen) { SunriseInboxTitle(channel: f.channel, s: s, prominent: compact) }
+                        if rows.isEmpty && !(compact && searchOpen && listUi.search.isEmpty) {
                             VStack(spacing: 4) {
                                 if inbox.loading {
                                     // A filter's first page is on its way — "none found" would be a claim the server has not made yet.
@@ -325,7 +446,7 @@ struct ConversationListView: View {
                             }
                             .frame(maxWidth: .infinity).padding(.vertical, 64)
                         }
-                        ForEach(Array(rows.enumerated()), id: \.element.key) { i, g in
+                        ForEach(Array((compact && searchOpen && listUi.search.trimmingCharacters(in: .whitespaces).isEmpty ? [] : rows).enumerated()), id: \.element.key) { i, g in
                             // The ACTIVE conversation is whichever sibling is open.
                             let act = !model.thread.activeId.isEmpty && g.siblings.contains { $0.id == model.thread.activeId } ? model.thread.activeId : ""
                             let claimed = canSeePayments && (desk?.claims.isDisjoint(with: g.siblings.map { $0.id }) == false)
@@ -334,11 +455,39 @@ struct ConversationListView: View {
                                 s: s, first: i == 0,
                                 onOpen: { id in vm.select(id) }, onToggle: { vm.toggleRow(g.key) }, onHold: { vm.enterSelect(g.key) }
                             )
-                            .onAppear {
+                            if !listUi.selectMode && !searchOpen && (queue == "attention" || queue == "returning") {
+                                let row = g.siblings.first { $0.id == act } ?? g.rep
+                                let count = g.siblings.map(\.ordersCount).max() ?? 0
+                                let heldByOther = row.interceptMode == "human" && row.assignedAgentId != nil && row.assignedAgentId != perms.me
+                                FlowLayout(spacing: 12, lineSpacing: 4) {
+                                    if queue == "returning", canSeePayments, count > 0 {
+                                        Button("\(count) completed \(count == 1 ? "purchase" : "purchases")") {
+                                            review = QueueReview(conversation: row, kind: .purchases)
+                                        }
+                                    }
+                                    if queue == "attention" {
+                                        if permitsHandoff(row) {
+                                            Button("Review handoff") { review = QueueReview(conversation: row, kind: .handoff) }
+                                        }
+                                        if (!heldByOther || app.currentAgent?.isSuperuser == true), threadControls(row, perms).transfer, let onAssign {
+                                            Button("Assign to teammate") { onAssign(row.id) }
+                                        }
+                                        if let onActivity { Button("Activity history") { onActivity(row.id) } }
+                                        if perms.canHandle {
+                                            Button("Review delivery request") { review = QueueReview(conversation: row, kind: .delivery) }
+                                        }
+                                    }
+                                }
+                                .font(NeemaFont.manrope(12, .bold)).foregroundColor(s.teal)
+                                .buttonStyle(.borderless)
+                                .padding(.leading, 69).padding(.trailing, 16).padding(.bottom, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            Color.clear.frame(height: 0).onAppear {
                                 if i >= rows.count - 6 && inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() }
                             }
                         }
-                        if !rows.isEmpty && (inbox.loadingMore || inbox.hasMore) {
+                        if !(compact && searchOpen && listUi.search.isEmpty) && !rows.isEmpty && (inbox.loadingMore || inbox.hasMore) {
                             Group {
                                 if inbox.loadingMore {
                                     Text("Loading more…").font(NeemaFont.manrope(ChatType.text)).foregroundColor(Palette.sage300)
@@ -353,7 +502,7 @@ struct ConversationListView: View {
                             .onAppear { if inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() } }
                         }
                     } header: {
-                        if s.phone { controls() }
+                        if s.phone && !compact { controls() }
                     }
                 }
             }
@@ -385,6 +534,13 @@ struct ConversationListView: View {
                     }
                 }
                 Spacer()
+                if compact {
+                    Button("Mark as read") { vm.markSelectedRead() }
+                        .font(NeemaFont.manrope(ChatType.text, .semibold))
+                        .foregroundColor(c.isDark ? c.text : Palette.moss600)
+                        .frame(minHeight: 44)
+                        .disabled(listUi.bulkBusy || vm.selectedUnreadIds().isEmpty)
+                }
                 Button { vm.releaseSelected() } label: {
                     Text(listUi.bulkBusy ? "Releasing…" : "Release" + (heldIds.isEmpty ? "" : " \(heldIds.count)"))
                         .font(NeemaFont.manrope(ChatType.text, .semibold)).foregroundColor(.white)
@@ -428,3 +584,98 @@ private struct FilterPill: View {
     }
 }
 
+
+struct InboxQueueSheet<Content: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder let content: () -> Content
+    @Environment(\.neema) private var c
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title).font(NeemaFont.manrope(23, .extrabold)).accessibilityAddTraits(.isHeader)
+                Text(subtitle).foregroundColor(c.muted)
+                content()
+            }
+            .font(NeemaFont.manrope(14))
+            .foregroundColor(c.text)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(c.bg2)
+        .presentationDragIndicator(.visible)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct PurchaseHistoryReview: View {
+    let conversation: Conversation
+    let vm: InboxViewModel
+    let close: () -> Void
+    @State private var history: CustomerGlance?
+    @State private var loading = true
+    @State private var failed = false
+    @State private var attempt = 0
+    @Environment(\.neema) private var c
+
+    var body: some View {
+        InboxQueueSheet(title: "Purchase history", subtitle: Inbox.inboxName(conversation)) {
+            if loading { ProgressView("Loading purchases…") }
+            else if failed {
+                Text("Couldn’t load purchase history.")
+                Button("Retry") { attempt += 1 }
+            } else if let purchases = history?.purchases {
+                if purchases.isEmpty { Text("No completed purchases in Hub.") }
+                ForEach(history?.collected ?? [], id: \.currency) { group in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Total paid · " + group.currency)
+                        Text(Fmt.currency(group.amount, group.currency)).font(NeemaFont.manrope(22, .bold))
+                        Text("\(group.orders) paid \(group.orders == 1 ? "order" : "orders")")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(SunriseInk.peach(c.isDark), in: RoundedRectangle(cornerRadius: 12))
+                }
+                ForEach(Array(purchases.enumerated()), id: \.offset) { _, row in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(row.number ?? "Order").bold()
+                            Text(deskStamp(row.at)).foregroundColor(c.muted)
+                        }
+                        Spacer()
+                        Text(Fmt.currency(row.amount, row.currency)).bold()
+                    }
+                    .padding(12).background(SunriseInk.subtle(c.isDark), in: RoundedRectangle(cornerRadius: 8))
+                }
+            } else { Text("Verified purchase history is unavailable.") }
+            Button("Done", action: close).buttonStyle(.bordered)
+        }
+        .task(id: attempt) {
+            loading = true; failed = false
+            do { history = try await vm.glance(conversation.id, purchases: true) }
+            catch is CancellationError { return }
+            catch { failed = true }
+            loading = false
+        }
+    }
+}
+
+private struct DeliveryRequestReview: View {
+    let conversation: Conversation
+    let close: () -> Void
+    let openDraft: (String) -> Void
+    @State private var draft: String?
+
+    var body: some View {
+        InboxQueueSheet(title: "Review delivery request", subtitle: Inbox.inboxName(conversation)) {
+            if let message = conversation.lastMessagePreview { Text(message) }
+            Text("Choose the reply to draft. Delivery details are confirmed in Hub.")
+            Button("Ask for split-delivery details") { draft = "Please confirm which items should go to each address, and send the delivery address and recipient contact for each shipment. We’ll check the schedule and any additional cost before confirming." }
+            Button("Confirm one delivery address") { draft = "Please confirm the one address and recipient contact for the whole order. We’ll check delivery and get back to you." }
+            if let draft { Text(draft) }
+            Button("Open reply draft") { if let draft { openDraft(draft) } }
+                .buttonStyle(.borderedProminent).disabled(draft == nil)
+            Button("Return to Action", action: close).buttonStyle(.bordered)
+        }
+    }
+}

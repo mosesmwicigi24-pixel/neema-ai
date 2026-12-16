@@ -142,11 +142,11 @@ internal fun LivePill(n: Int, s: SunriseColors, phone: Boolean) {
 /** The five queues: icon and count over a short label, each in its own colour. */
 @Composable
 internal fun SunriseQueueTabs(
-    queues: List<SunriseQueue>, active: String, counts: (String) -> String, s: SunriseColors, onChoose: (String) -> Unit,
+    queues: List<SunriseQueue>, active: String, counts: (String) -> String, s: SunriseColors, compactInbox: Boolean = false, onChoose: (String) -> Unit,
 ) {
     val phone = s.phone
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (phone) 15.dp else 14.dp)).background(s.paper)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (phone) 15.dp else 14.dp)).background(if (compactInbox) s.surfaceControls else s.paper)
             .border(1.dp, if (phone) s.outline else s.line, RoundedCornerShape(if (phone) 15.dp else 14.dp))
             .padding(if (phone) 4.dp else 3.dp),
         horizontalArrangement = Arrangement.spacedBy(if (phone) 4.dp else 2.dp),
@@ -158,6 +158,7 @@ internal fun SunriseQueueTabs(
             val count = counts(q.key)
             val shape = RoundedCornerShape(if (phone) 11.dp else 9.dp)
             val fill: Modifier = when {
+                !on && compactInbox -> Modifier.background(s.mix(color, 0.11f), shape)
                 !on -> Modifier
                 chats && phone -> Modifier.background(SunriseTheme.ChatsAmber, shape)
                 chats -> Modifier.padding(vertical = 3.dp, horizontal = 2.dp)
@@ -205,7 +206,9 @@ internal fun SunriseQueueTabs(
 
 /** One channel tab: the network's mark over its short name, with the unread-chat count. */
 @Composable
-internal fun SunriseChannels(active: String, unread: (String) -> Int, s: SunriseColors, onChoose: (String) -> Unit) {
+internal fun SunriseChannels(
+    active: String, unread: (String) -> Int, s: SunriseColors, more: (@Composable () -> Unit)? = null, onChoose: (String) -> Unit,
+) {
     Row(Modifier.fillMaxWidth().padding(top = if (s.phone) 0.dp else 5.dp, bottom = if (s.phone) 4.dp else 3.dp), horizontalArrangement = Arrangement.spacedBy(if (s.phone) 6.dp else 3.dp)) {
         SUNRISE_CHANNELS.forEach { (id, label, short) ->
             val on = active == id
@@ -255,6 +258,7 @@ internal fun SunriseChannels(active: String, unread: (String) -> Int, s: Sunrise
                 )
             }
         }
+        more?.invoke()
     }
 }
 
@@ -405,9 +409,9 @@ internal fun SunriseSearchField(value: String, s: SunriseColors, focus: FocusReq
 
 /** The phone's "Inbox" heading over the chats, with the channel in view. */
 @Composable
-internal fun SunriseInboxTitle(channel: String, s: SunriseColors) {
+internal fun SunriseInboxTitle(channel: String, s: SunriseColors, prominent: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 15.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Inbox", fontSize = ChatType.name, lineHeight = ChatType.nameLine, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.55).sp, color = s.ink, modifier = Modifier.weight(1f))
+        Text("Inbox", fontSize = if (prominent) 22.sp else ChatType.name, lineHeight = if (prominent) 28.sp else ChatType.nameLine, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.55).sp, color = s.ink, modifier = Modifier.weight(1f))
         Row(
             Modifier.clip(RoundedCornerShape(20.dp)).background(s.scope).padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,

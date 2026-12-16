@@ -1,8 +1,8 @@
 import XCTest
 
 /// The flows a person drives, on the simulator against the recorded backend
-/// (`-neema-canned`: `CannedBackend` in the app). The scroll test starts with a
-/// fixture session. The other tests sign in through the canned sign-in form.
+/// (`-neema-canned`: `CannedBackend` in the app). The Inbox layout tests start
+/// with a fixture session. The other tests use the canned sign-in form.
 /// Elements are found by the accessibility labels the screens already carry
 /// for VoiceOver, and the sign-in form by its identifiers.
 final class NeemaUITests: XCTestCase {
@@ -13,7 +13,9 @@ final class NeemaUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-neema-canned"]
         if name.contains("DeepLink") { app.launchArguments += ["-neema-open", "254712345678"] }
-        if name.contains("testInboxLayoutKeepsChannelsAvailable") { app.launchArguments += ["-neema-scroll-fixture"] }
+        if name.contains("testInboxLayoutKeepsChannelsAvailable") || name.contains("testWideInboxShowsContactWorkspace") {
+            app.launchArguments += ["-neema-scroll-fixture"]
+        }
         app.launch()
     }
 
@@ -116,13 +118,24 @@ final class NeemaUITests: XCTestCase {
         XCTAssertTrue(app.textFields["Search chats"].waitForExistence(timeout: 5))
         let keyboardTip = app.buttons["Continue"]
         if keyboardTip.waitForExistence(timeout: 2) { keyboardTip.tap() }
-        XCTAssertTrue(masthead.isHittable)
-        XCTAssertTrue(bell.isHittable)
+        XCTAssertTrue(text("Search conversations").exists)
+        XCTAssertFalse(masthead.exists)
+        XCTAssertFalse(bell.exists)
         captureInbox("Inbox search")
-        app.buttons["Close search"].tap()
+        app.buttons["inbox.close-search"].tap()
+
+        whatsapp.tap()
+        search.tap()
+        let broaden = app.buttons["Search all channels"]
+        XCTAssertTrue(broaden.waitForExistence(timeout: 5))
+        broaden.tap()
+        XCTAssertTrue(text("All channels").exists)
+        app.buttons["inbox.close-search"].tap()
+        XCTAssertTrue(whatsapp.isSelected)
+        allChannels.tap()
 
         more.tap()
-        app.buttons["Select chats"].tap()
+        app.buttons["Select"].tap()
         let cancel = app.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
@@ -133,6 +146,26 @@ final class NeemaUITests: XCTestCase {
         XCTAssertTrue(search.isHittable)
         XCTAssertTrue(masthead.isHittable)
         captureInbox("Inbox while scrolling")
+    }
+
+    func testWideInboxShowsContactWorkspace() throws {
+        try XCTSkipUnless(app.frame.width > 700 || app.frame.height > 1000, "iPad layout test")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(text("Fr. Peter Kamau").waitForExistence(timeout: 15))
+        let workspace = text("Contact workspace")
+        if !workspace.exists {
+            // This window can fit the list and thread but presents the workspace on demand.
+            let profile = app.buttons["Fr. Peter Kamau"]
+            XCTAssertTrue(profile.waitForExistence(timeout: 10))
+            profile.tap()
+        }
+        XCTAssertTrue(workspace.waitForExistence(timeout: 10))
+        let activity = nav("Activity")
+        XCTAssertTrue(activity.exists)
+        activity.tap()
+        XCTAssertTrue(text("Activity history").waitForExistence(timeout: 10))
+        captureInbox("iPad Contact workspace")
     }
 
     private func captureInbox(_ name: String) {

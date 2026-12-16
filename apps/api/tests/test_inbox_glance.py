@@ -43,3 +43,21 @@ def test_glance_checks_access_before_read(monkeypatch, permissions):
     with pytest.raises(HTTPException) as e:
         asyncio.run(crm.conversation_glance(None, None, None, None))
     assert e.value.status_code == 403
+
+
+def test_purchase_history_projects_only_paid_orders_after_verified_lookup():
+    record = {"orders": [
+        {"order_number": "paid-kes", "payment_status": "paid", "currency_code": "KES", "total": 500},
+        {"order_number": "paid-usd", "payment_status": "settled", "currency_code": "USD", "total": 12},
+        {"order_number": "deposit", "payment_status": "partial", "currency_code": "KES", "total": 200},
+        {"order_number": "refunded", "payment_status": "paid", "status": "refunded", "total": 23},
+    ]}
+    evidence = {"source": "hub", "status": "ok", "complete_lookup": True, "unverified_numbers": 0}
+    profile = {**record, "purchase_history": evidence}
+    result = crm._glance(profile, purchases=True)
+    assert [(row["number"], row["amount"], row["currency"]) for row in result["purchases"]] == [
+        ("paid-kes", 500, "KES"), ("paid-usd", 12, "USD")
+    ]
+    for patch in ({"partial": True}, {"unverified_numbers": 1}, {"truncated": True}):
+        assert crm._glance({**profile, "purchase_history": {**evidence, **patch}}, purchases=True)["purchases"] is None
+    assert crm._glance({"purchase_history": {**evidence, "status": "none"}}, purchases=True)["purchases"] == []

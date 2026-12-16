@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import { ArrowUpRight, BadgeCheck, ChevronDown, ExternalLink, Clock3, History, Landmark, MessageCircle } from "lucide-react";
 import type { ApiActivityEvent, PaymentEvidence } from "@/lib/api";
@@ -56,7 +56,7 @@ export function ThreadPayments({ rows, partial }: { rows: PaymentEvidence[]; par
 }
 
 interface Props {
-    conversationId: string;
+    onOpenChat: (id: string, at: string | null, messageId?: string | null) => void;
     events: ApiActivityEvent[];
     evidence: PaymentEvidence[];
     partial: boolean;
@@ -69,17 +69,12 @@ interface Props {
     closeLabel?: string;
 }
 
-export function CustomerJourney({ conversationId, ordersAllowed, events, evidence, partial, paymentError, failed, loading,
-    retry, close, closeLabel = "Back to chat" }: Props) {
-    const log = useRef<HTMLDivElement>(null);
-    const atEnd = useRef(true);
-    const entries = useMemo(() => journeyEntries(events, evidence, ordersAllowed), [events, evidence, ordersAllowed]);
-    useLayoutEffect(() => {
-        if (log.current && atEnd.current) log.current.scrollTop = log.current.scrollHeight;
-    }, [entries]);
+export function CustomerJourney({ onOpenChat, ordersAllowed, events, evidence, partial, paymentError, failed, loading,
+    retry, close, closeLabel = "Close activity" }: Props) {
+    const entries = useMemo(() => journeyEntries(events, evidence, ordersAllowed).reverse(), [events, evidence, ordersAllowed]);
     return <section className={s.journey} aria-label="Customer journey">
         <div className={s.journeyNav}>
-            <h2>Activity</h2>
+            <h2>Activity history</h2>
             <button onClick={close}>{closeLabel}</button>
         </div>
         <div className={s.scope}>
@@ -88,11 +83,8 @@ export function CustomerJourney({ conversationId, ordersAllowed, events, evidenc
             {loading && <span>Loading activity…</span>}
             {paymentError ? <span>Payment records unavailable</span> : partial && <span>Payment list incomplete</span>}
         </div>
-        <div ref={log} className={s.ledger} onScroll={e => {
-            const el = e.currentTarget;
-            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-        }}>
-            {!entries.length && !loading && <p>No activity recorded yet.</p>}
+        <div className={s.ledger} aria-busy={loading}>
+            {!entries.length && !loading && !failed && <p>No activity yet.</p>}
             {entries.map((entry, i) => {
                 const event = entry.kind === "activity" ? entry.event : null;
                 const pay = entry.kind === "payment" ? entry.evidence : null;
@@ -105,7 +97,8 @@ export function CustomerJourney({ conversationId, ordersAllowed, events, evidenc
                 const source = event?.source_conversation_id ?? (pay?.claim_id ? pay.conversation_id : null);
                 const Icon = pay ? pay.order ? BadgeCheck : Clock3 : History;
                 const valid = entry.at && Number.isFinite(Date.parse(entry.at)) ? entry.at : null;
-                return <div key={entry.key}>
+                const sameDayAsNext = valid && entries[i + 1]?.at && dayKey(valid) === dayKey(entries[i + 1].at!);
+                return <div key={entry.key} data-connect={!!sameDayAsNext}>
                     {valid && (!i || dayKey(entries[i-1].at || "") !== dayKey(valid)) &&
                         <h3>{dayLabel(valid)}</h3>}
                     <div className={s.event} data-author={fromNeema ? "neema" : undefined}
@@ -118,6 +111,8 @@ export function CustomerJourney({ conversationId, ordersAllowed, events, evidenc
                         <article>
                             {event && <><strong>{fromNeema && <span className="sr-only">Neema · </span>}{event.kind === "order" && "Order history · "}{event.label}{(event.count ?? 1) > 1 && " ×" + event.count}</strong>
                                 {event.detail && <p>{event.detail}</p>}
+                                {event.due_at && Number.isFinite(Date.parse(event.due_at)) &&
+                                    <p>Scheduled for <time dateTime={event.due_at}>{dayLabel(event.due_at)} · {clockTime(event.due_at)}</time></p>}
                                 {customerHref && <a className={s.activityChatLink} href={customerHref}
                                     target="_blank" rel="noopener noreferrer">
                                     Hub customer #{event.hub_customer_id} <ArrowUpRight size={13} aria-hidden/>
@@ -131,14 +126,14 @@ export function CustomerJourney({ conversationId, ordersAllowed, events, evidenc
                                     {paidAmount && " · " + paidAmount}
                                 </p> : <p>{description(pay)}</p>}
                                 {pay.order && <details><summary>Review details</summary><EvidenceDetail row={pay}/></details>}</>}
-                            {source && <a className={s.activityChatLink} href={"/dashboard?conversation=" + encodeURIComponent(source)}
+                            {source && <div><a className={s.activityChatLink} href={"/dashboard?conversation=" + encodeURIComponent(source)}
                                 onClick={e => {
-                                    if (source !== conversationId || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                                     e.preventDefault();
-                                    close();
+                                    onOpenChat(source, valid, event?.source_message_id);
                                 }}>
                                 View chat <ArrowUpRight size={13} aria-hidden/>
-                            </a>}
+                            </a></div>}
                         </article>
                     </div>
                 </div>;
