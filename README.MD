@@ -194,26 +194,13 @@ neema-platform/
 
 ## Contributing & Deployment Workflow
 
-**GitHub is the single source of truth** — `https://github.com/mosesmwicigi24-pixel/neema-ai`.
-The server never receives direct edits; every change lands via this flow:
+Develop and test in a local branch or worktree. Opening a PR runs checks,
+and merging it into main runs checks and builds again.
 
-1. Branch from `main`, make your change, commit.
-2. Open a **pull request** — CI builds both Docker images as a check.
-3. Merge to `main` — GitHub Actions builds `neema-ai-api` and `neema-ai-web`
-   and pushes them to GHCR (tagged `latest` + commit SHA for rollback).
-4. The **VPS deploys itself**: a systemd timer (`deploy/neema-deploy.timer`)
-   runs `scripts/box-deploy.sh` every 2 minutes — it fast-forwards
-   `/home/neema/neema-ai` to `origin/main`, pulls the new GHCR images, and
-   recreates `api` + `web` only if the git ref or an image digest changed,
-   then health-checks `/api/health`. Deploy lands within ~2 min of merge.
-
-**Why pull-based, not SSH push?** This shared box sits behind a host firewall
-that intermittently drops GitHub-runner IPs on port 22, so an Actions→box SSH
-push was unreliable. Outbound pulls from the box are unaffected. This requires
-the two GHCR packages to be **public** (so the box pulls anonymously — no
-registry credentials stored on the shared box).
-
-Rollback: `IMAGE_TAG=<old-sha> docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --no-deps api web` on the server.
+To release, explicitly select the exact revision in GitHub Actions and approve
+the protected production job. Web and API production follows the signed
+release record. Mobile packages publish through their own manual jobs. See
+[Neema releases](docs/NEEMA_RELEASES.md) for the steps and failure recovery.
 
 ---
 

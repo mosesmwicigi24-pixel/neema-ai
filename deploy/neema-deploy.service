@@ -1,15 +1,11 @@
-# Pull-based deployer for neema-ai. Paired with neema-deploy.timer.
-# Install on the VPS:
-#   sudo cp deploy/neema-deploy.* /etc/systemd/system/
-#   sudo systemctl daemon-reload
-#   sudo systemctl enable --now neema-deploy.timer
+# Install alongside neema-deploy.timer after seeding the active release and
+# installing the root-owned verifier. See docs/NEEMA_RELEASES.md.
 [Unit]
-Description=neema-ai pull-based deploy (git + GHCR -> recreate containers)
+Description=Apply the approved Neema release
 After=docker.service
 Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/home/neema/neema-ai/scripts/box-deploy.sh
-# The script pulls public GHCR images and drives docker compose; needs root.
+ExecStart=/usr/local/libexec/neema-release/box-deploy.sh
 User=root

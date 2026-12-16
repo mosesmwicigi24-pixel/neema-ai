@@ -95,7 +95,7 @@ open. The script is untested by this programme (no Mac or device here);
 
 ## 4b. Without a Mac — the .ipa from GitHub, signed with Sideloadly
 
-Every change to the iOS app on `main` publishes a GitHub Release
+An approved manual iOS release from `main` publishes a GitHub Release
 **Neema iOS 1.0.0 (build N)** with `Neema-iOS-<version>-<sha>-unsigned.ipa`
 (the same Release build CI archives; also the `neema-ios-ipa` artifact of
 each iOS workflow run). It is unsigned: Apple lets an iPhone install only an

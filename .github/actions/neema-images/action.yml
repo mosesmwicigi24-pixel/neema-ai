@@ -1,0 +1,59 @@
+name: Build Neema API and web images
+description: Validate the Dockerfiles or publish both images with the selected commit tag.
+inputs:
+  publish:
+    description: Push the images to GHCR
+    required: true
+  registry-token:
+    description: GitHub token with packages write permission for publishing
+    required: false
+outputs:
+  api-digest:
+    description: Published API image digest
+    value: ${{ steps.api.outputs.digest }}
+  web-digest:
+    description: Published web image digest
+    value: ${{ steps.web.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@v3
+      with:
+        driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+        buildkitd-config-inline: |
+          [registry."docker.io"]
+            mirrors = ["mirror.gcr.io", "public.ecr.aws/docker"]
+
+    - name: Log in to GHCR
+      if: inputs.publish == 'true'
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.registry-token }}
+
+    - name: Build API image
+      id: api
+      uses: docker/build-push-action@v6
+      with:
+        context: apps/api
+        target: runner
+        push: ${{ inputs.publish == 'true' }}
+        build-args: GIT_SHA=${{ github.sha }}
+        tags: ghcr.io/${{ github.repository }}-api:${{ github.sha }}
+        cache-from: type=gha,scope=api
+        cache-to: type=gha,scope=api,mode=max
+
+    - name: Build Web image
+      id: web
+      uses: docker/build-push-action@v6
+      with:
+        context: apps/web
+        target: runner
+        push: ${{ inputs.publish == 'true' }}
+        build-args: |
+          NEXT_PUBLIC_API_URL=https://neema.bethanyhouse.co.ke/api
+          NEXT_PUBLIC_WS_URL=ws://neema.bethanyhouse.co.ke
+        tags: ghcr.io/${{ github.repository }}-web:${{ github.sha }}
+        cache-from: type=gha,scope=web
+        cache-to: type=gha,scope=web,mode=max
