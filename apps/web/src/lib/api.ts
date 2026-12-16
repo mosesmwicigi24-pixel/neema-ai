@@ -1209,6 +1209,13 @@ export interface ApiCall {
     follow_up_done_at?: string | null;
 }
 
+export interface ConversationCallPage {
+    items: ApiCall[];
+    next_cursor: string | null;
+    total: number;
+    with_summaries: number;
+}
+
 export interface CallTranscriptResp {
     call_id: string;
     status: string;
@@ -1456,6 +1463,13 @@ const callPath = (callId: string) => `/admin/calls/${encodeURIComponent(callId)}
 
 // WhatsApp + Messenger voice calling — the dashboard softphone's backend.
 export const callsApi = {
+    conversationHistory: (conversationId: string, cursor?: string | null, signal?: AbortSignal) => {
+        const q = new URLSearchParams();
+        if (cursor) q.set("cursor", cursor);
+        return get<ConversationCallPage>(
+            `/admin/conversations/${encodeURIComponent(conversationId)}/call-history?${q}`, signal,
+        );
+    },
     /** Recent calls, newest first. `wa_id` narrows to one customer;
      *  `view: "follow_up"` to the missed / callback calls nobody returned yet. */
     list: (params: { wa_id?: string; psid?: string; channel?: CallChannel; view?: "follow_up"; limit?: number } = {}) => {

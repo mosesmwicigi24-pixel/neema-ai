@@ -45,6 +45,9 @@ import { mergeThread, retireOptimistic } from "@/lib/thread";
 import { commitOlderPage, pagingBoundary, reopenThread } from "@/lib/thread";
 import { LatestRead, ThreadEpochs } from "@/lib/inboxLists";
 import { CallCard } from "@/components/views/CallCard";
+import { useQueryClient } from "@tanstack/react-query";
+import { ConversationCallButton, ConversationCallHistory, ConversationCallHistoryEntry, invalidateConversationCallHistory } from "./ConversationCallHistory";
+import type { ApiCall } from "@/lib/api";
 import { VoiceNoteText } from "@/components/ui/VoiceNoteText";
 import { nearestCallId, mediaKey } from "@/lib/callCard";
 import { MessageKindCard, MessageKindPill } from "@/components/ui/MessageKindCard";
@@ -1116,6 +1119,19 @@ export function ConversationsView({
     const isMobile = phone || singlePane;
     const drawer = useMaxWidth(1199);
     const [activeConvId, setActiveConvId] = useState<string>("");
+    const [callHistory, setCallHistory] = useState<{ conversationId: string; call: ApiCall | null } | null>(null);
+    const callHistoryOpener = useRef<HTMLElement | null>(null);
+    const queryClient = useQueryClient();
+    const callHistoryOpen = callHistory?.conversationId === activeConvId;
+    const openCallHistory = (call: ApiCall | null) => {
+        if (!activeConvId) return;
+        callHistoryOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setCallHistory({ conversationId: activeConvId, call });
+    };
+    const closeCallHistory = () => {
+        setCallHistory(null);
+        requestAnimationFrame(() => callHistoryOpener.current?.focus({ preventScroll: true }));
+    };
     const [mobilePanel, setMobilePanel] = useState<MobilePanel>("list");
     useEffect(() => {
         onMobileThreadOpen?.(isMobile && mobilePanel !== "list");
@@ -1520,6 +1536,7 @@ export function ConversationsView({
         return new Map(conversations.map(c => [c.id, withLeadStage(c, byPerson.get(c.person_id ?? "") ?? [])]));
     }, [conversations]);
     const activeMessages: Message[] = messages[activeConvId] ?? NO_MESSAGES;
+    const threadCalls = useMemo(() => activeMessages.flatMap(message => message.call ? [message.call] : []), [activeMessages]);
     // Memoized: this sort ran inline in the thread JSX on EVERY render of the
     // view (each keystroke, poll, ws event), allocating Dates per comparison.
     const sortedActiveMessages = useMemo(() => [...activeMessages].sort((a, b) => {
@@ -2074,8 +2091,11 @@ export function ConversationsView({
             const evMessenger = (event.type === "call_update" ? event.call?.channel : event.channel) === "messenger";
             const psid = evMessenger ? String((event.type === "call_update" ? event.call?.external_id
                 : event.external_id ?? event.from) ?? "") : "";
+            const account = !evMessenger ? (event.type === "call_update" ? event.call?.external_id
+                : event.external_id ?? event.from) : null;
             const mine = !!activeConv && (
                 (!evMessenger && !!wa && (wa === activeConv.wa_id || (activeConv.channel === "whatsapp" && wa === activeConv.external_id)))
+                || (!!account && activeConv.channel === "whatsapp" && account === activeConv.external_id)
                 || (!!psid && (activeConv.channel === "messenger" || activeConv.channel === "facebook") && psid === activeConv.external_id)
                 || (!!person && person === activeConv.person_id));
             const known = !!callId && (messages[activeConvId] ?? []).some(
@@ -2083,7 +2103,10 @@ export function ConversationsView({
             if (mine || known) {
                 const convId = activeConvId;
                 if (callRefreshTimer.current) clearTimeout(callRefreshTimer.current);
-                callRefreshTimer.current = setTimeout(() => loadMessages(convId, true), 700);
+                callRefreshTimer.current = setTimeout(() => {
+                    loadMessages(convId, true);
+                    invalidateConversationCallHistory(queryClient, convId);
+                }, 700);
             }
         }
         if (
@@ -2117,6 +2140,7 @@ export function ConversationsView({
         else if (conv && conv.unread > 0)
             setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)));
         setNoChat(null);
+        setCallHistory(null);
         setActiveConvId(id);
         loadMessages(id);
         if (isMobile) setMobilePanel("thread");
@@ -3490,6 +3514,10 @@ export function ConversationsView({
                     </div>
                 ) : (
                     <>
+                        {callHistoryOpen && <ConversationCallHistory key={activeConv.id} conversation={activeConv}
+                            initialCall={callHistory?.call ?? null} onClose={closeCallHistory} composerReady={canCompose}
+                            onUseReply={text => { setCallHistory(null); putInComposer(text); }}/>}
+                        <div className={callHistoryOpen ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
                         {/* Thread header */}
                         <div className={sunrise.threadHead}>
                             {(isMobile || paymentView) && (
@@ -3516,6 +3544,7 @@ export function ConversationsView({
                                 locked={convOwnedByOther && !canOverride}
                                 onProfile={profileDrawer ? showProfile : undefined}/>
                             <div className={sunrise.headerControls}>
+                                <ConversationCallButton key={activeConv.id} conversation={activeConv} onError={message => onToast(message, "error")}/>
                                 {canHandleConversations && (
                                     <Btn small className={sunrise.headerNote} onClick={() => setNoteEditSignal(n => n + 1)} variant="secondary">
                                         <StickyNote size={14} aria-hidden/> Note
@@ -3614,6 +3643,8 @@ export function ConversationsView({
                         </div>
 
                         {!threadObscured && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
+                        {!threadObscured && (threadCalls.length > 0 || activeConv.channel === "whatsapp" || activeConv.channel === "messenger") &&
+                            <ConversationCallHistoryEntry calls={threadCalls} onOpen={() => openCallHistory(null)}/>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
                         {profileDrawer && ActivityPanel}
                         {/* Keep the real thread mounted so going back preserves media and scroll position. */}
@@ -3929,6 +3960,7 @@ export function ConversationsView({
                                                     <CallCard msg={msg}
                                                         voicemail={msg.call ? voicemailByCall.get(msg.call.call_id) ?? null : null}
                                                         notices={msg.call ? noticesByCall.get(msg.call.call_id) : undefined}
+                                                        onOpenDetails={openCallHistory}
                                                         onUseReply={putInComposer} composerReady={canCompose} onToast={onToast} />
                                                 </React.Fragment>
                                             );
@@ -4975,7 +5007,7 @@ export function ConversationsView({
                                 (activeConv.assigned_agent_id === currentAgentId || adminHere)
                                 ? (t) => setReplyText(t) : undefined}
                         />
-
+                        </div>
                     </>
                 )}
             </div>

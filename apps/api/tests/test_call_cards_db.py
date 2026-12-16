@@ -203,3 +203,63 @@ def test_thread_payload_cost_of_calls_is_bounded(env):
     per_call = len(raw) / 51                                           # 50 calls + 1 message
     print(f"\n[measure] thread bytes={len(raw)} ≈{per_call:.0f} B per item")
     assert per_call < 2000
+
+
+def test_conversation_call_history_pages_all_outcomes_and_counts_summaries(env):
+    eng = sa.create_engine(env.db_url)
+    with eng.begin() as c:
+        # Tie every start time so a cursor that only carries a timestamp loses calls.
+        c.execute(sa.text("""
+            INSERT INTO calls (id, call_id, wa_id, channel, direction, status, started_at,
+                               transcript_status, summary, recording_url)
+            SELECT gen_random_uuid(), 'wacid.HISTORY-' || i, :wa, 'whatsapp',
+                   CASE WHEN i % 3 = 0 THEN 'outbound' ELSE 'inbound' END,
+                   CASE WHEN i % 3 = 0 THEN 'failed' WHEN i % 2 = 0 THEN 'missed' ELSE 'completed' END,
+                   NOW(), 'none', CASE WHEN i <= 39 THEN 'Summary' WHEN i = 40 THEN '  ' END,
+                   'test-audio.webm'
+            FROM generate_series(1, 104) AS i
+        """), {"wa": WA})
+    eng.dispose()
+    _call(env, "wacid.OTHER", status="completed", channel="messenger", summary="Other conversation")
+    path = f"/api/admin/conversations/{env.ids['conv']}/call-history"
+    headers = _as(env.ids["ann"])
+    assert env.client.get(path).status_code in (401, 403)
+    first = env.client.get(path, headers=headers).json()
+    assert len(first["items"]) == first["total"] == 104
+    assert first["with_summaries"] == 39
+    assert first["next_cursor"] is None
+    assert {row["status"] for row in first["items"]} == {"completed", "missed", "failed"}
+    assert all("recording_url" not in row and row["has_recording"] for row in first["items"])
+    expected = [row["call_id"] for row in first["items"]]
+    actual = []
+    cursor = None
+    for _ in range(8):
+        params = {"limit": 17, **({"cursor": cursor} if cursor else {})}
+        result = env.client.get(path, headers=headers, params=params)
+        assert result.status_code == 200, result.text
+        page = result.json()
+        actual.extend(row["call_id"] for row in page["items"])
+        cursor = page["next_cursor"]
+        if not cursor:
+            break
+    assert actual == expected
+    assert env.client.get(path, headers=headers, params={"cursor": "invalid"}).status_code == 400
+    assert env.client.get(f"/api/admin/conversations/{uuid.uuid4()}/call-history", headers=headers).status_code == 404
+
+
+def test_history_matches_a_whatsapp_account_and_legacy_phone_on_the_same_thread(env):
+    account = "KE." + "Ab9C" * 32
+    _call(env, "wacid.PHONE", status="missed")
+    eng = sa.create_engine(env.db_url)
+    with eng.begin() as c:
+        c.execute(sa.text("UPDATE conversations SET external_id = :account WHERE id = :id"),
+                  {"account": account, "id": env.ids["conv"]})
+        c.execute(sa.text("""
+            INSERT INTO calls (id, call_id, external_id, channel, direction, status, started_at, transcript_status)
+            VALUES (gen_random_uuid(), 'wacid.ID', :account, 'whatsapp', 'inbound', 'missed', NOW(), 'none'),
+                   (gen_random_uuid(), 'wacid.OTHER-ID', :other, 'whatsapp', 'inbound', 'missed', NOW(), 'none')
+        """), {"account": account, "other": account[:-1] + "D"})
+    eng.dispose()
+    response = env.client.get(f"/api/admin/conversations/{env.ids['conv']}/call-history", headers=_as(env.ids["ann"]))
+    assert response.status_code == 200, response.text
+    assert {row["call_id"] for row in response.json()["items"]} == {"wacid.ID", "wacid.PHONE"}
