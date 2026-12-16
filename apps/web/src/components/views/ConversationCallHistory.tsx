@@ -19,6 +19,8 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-d
 const count = (n: number, noun: string, plural = noun + "s") => `${n} ${n === 1 ? noun : plural}`;
 const hasSummary = (call: ApiCall) => Boolean(call.summary?.trim());
 type Entry = { call: ApiCall; number: number };
+type HistoryList = "history" | "story";
+type HistoryView = { kind: HistoryList } | { kind: "call"; id: string; from: HistoryList };
 const label = (n: number) => `Call ${String(n).padStart(2, "0")}`;
 const handler = (call: ApiCall) => !call.audio_failed && ["completed", "ended", "answered"].includes(call.status) ? call.agent_name : null;
 const dayKey = (date: Date | null) => date
@@ -59,9 +61,13 @@ function storyText(call: ApiCall) {
         ? o.description : "No summary available.");
 }
 
-function StoryLines({ rows }: { rows: Entry[] }) {
-    return <ul className={s.storyLines}>{rows.map(({ call, number }) => (
-        <li key={call.id}>{label(number)}{handler(call) && <> · <strong>{handler(call)}</strong></>}{" — "}<em>{storyText(call)}</em></li>
+function StoryLines({ rows, onOpen, preview }: { rows: Entry[]; onOpen: (id: string) => void; preview?: boolean }) {
+    return <ul className={s.storyLines} data-preview={preview || undefined}>{rows.map(({ call, number }) => (
+        <li key={call.call_id}>
+            <button type="button" data-story-call={call.call_id} onClick={() => onOpen(call.call_id)}>
+                {label(number)}{handler(call) && <> · <strong>{handler(call)}</strong></>}{" — "}<em>{storyText(call)}</em>
+            </button>
+        </li>
     ))}</ul>;
 }
 
@@ -135,24 +141,30 @@ export function ConversationCallButton({ conversation, onError, compact }: {
 }
 
 export function ConversationCallHistory({
-    conversation, initialCall, onClose, onUseReply, composerReady,
+    conversation, initialCall, onClose, onOpenChat, onUseReply, composerReady, returnLabel = "Conversation",
 }: {
     conversation: Conversation; initialCall: ApiCall | null; onClose: () => void;
-    onUseReply: (reply: string) => void; composerReady: boolean;
+    onOpenChat?: (call: ApiCall) => void;
+    onUseReply: (reply: string, call: ApiCall) => void; composerReady: boolean;
+    returnLabel?: string;
 }) {
     const client = useQueryClient();
     const presence = useCallPresence();
-    const [selected, setSelected] = useState(initialCall?.call_id ?? null);
+    const [view, setView] = useState<HistoryView>(() => initialCall
+        ? { kind: "call", id: initialCall.call_id, from: "history" } : { kind: "history" });
     const [summaryOnly, setSummaryOnly] = useState(false);
-    const [storyOpen, setStoryOpen] = useState(false);
+    const selected = view.kind === "call" ? view.id : null;
+    const storyOpen = view.kind === "story";
+    const history = view.kind === "history";
     const [callbackError, setCallbackError] = useState("");
     const [callbackRequest, setCallbackRequest] = useState<{ originalId: string; previous?: string } | null>(null);
     const sendingCallback = useRef(false);
     const scroll = useRef<HTMLDivElement>(null);
-    const historyScroll = useRef(0);
+    const panel = useRef<HTMLElement>(null);
+    const listPosition = useRef<Record<HistoryList, { top: number; opener?: string }>>({
+        history: { top: 0 }, story: { top: 0 },
+    });
     const backButton = useRef<HTMLButtonElement>(null);
-    const historyOpener = useRef<string | null>(null);
-    const recapButton = useRef<HTMLButtonElement>(null);
     const callbackDialog = useRef<HTMLDialogElement>(null);
     const groupsRef = useRef(new Map<string, HTMLElement>());
     const name = conversation.name || "Customer";
@@ -180,13 +192,16 @@ export function ConversationCallHistory({
     const call = entry?.call ?? (initialCall?.call_id === selected ? initialCall : null);
     const started = dateOf(call?.started_at ?? null);
     const number = entry?.number;
-    const callPosition = entry ? entries.indexOf(entry) : -1;
-    const nearby = callPosition >= 0 ? (entries[callPosition + 1] ?? entries[callPosition - 1]) : null;
+    const neighboringEntries = view.kind === "call" && view.from === "history" && summaryOnly
+        ? entries.filter(row => hasSummary(row.call)) : entries;
+    const positionInList = entry ? neighboringEntries.indexOf(entry) : -1;
+    const nearby = positionInList >= 0 ? neighboringEntries[positionInList + 1] ?? neighboringEntries[positionInList - 1] : null;
     const callback = callbackRequest && callBackHistory(calls).get(callbackRequest.originalId);
     const callbackResult = callback && callback.attempt.call_id !== callbackRequest?.previous ? callback : null;
-    const recapCall = calls.find(hasSummary);
-    const nextStep = recapCall?.insights?.next_action?.trim();
-    const showDateJumps = total >= 100 && !summaryOnly;
+    const recaps = entries.filter(row => hasSummary(row.call));
+    const recapCall = recaps[0]?.call;
+    const nextStep = recaps.find(row => row.call.insights?.next_action?.trim())?.call.insights?.next_action?.trim();
+    const longHistory = total >= 100;
     const groups = new Map<string, { date: Date | null; rows: Entry[] }>();
     for (const row of entries) {
         if (summaryOnly && !hasSummary(row.call)) continue;
@@ -196,7 +211,6 @@ export function ConversationCallHistory({
         if (group) group.rows.push(row);
         else groups.set(key, { date, rows: [row] });
     }
-    const history = !selected && !storyOpen;
     const title = storyOpen ? "Call story" : selected ? (number ? label(number) : "Call details") : "Call history";
     const channel = conversation.channel === "whatsapp" ? "WhatsApp"
         : conversation.channel === "messenger" ? "Messenger" : "";
@@ -208,16 +222,18 @@ export function ConversationCallHistory({
         : !!call.wa_id || isWhatsAppAccountId(call.external_id));
     const currentOutcome = call ? outcome(call) : null;
 
-    function saveHistoryPosition() {
-        historyScroll.current = scroll.current?.scrollTop ?? 0;
+    function saveListPosition(list: HistoryList, opener: string) {
+        listPosition.current[list] = { top: scroll.current?.scrollTop ?? 0, opener };
     }
-    function openCall(id: string) {
-        if (!selected) {
-            saveHistoryPosition();
-            historyOpener.current = id;
-        }
-        setSelected(id);
+    function openCall(id: string, fromRecap = false) {
+        if (view.kind !== "call") saveListPosition(view.kind, fromRecap ? `recap:${id}` : id);
+        setView({ kind: "call", id, from: view.kind === "call" ? view.from : view.kind });
         setCallbackError("");
+    }
+    function openStory() {
+        saveListPosition("history", "read-story");
+        listPosition.current.story = { top: 0 };
+        setView({ kind: "story" });
     }
     async function markReviewed(id: string) {
         const review = await callsApi.markReviewed(conversation.id, id);
@@ -229,20 +245,26 @@ export function ConversationCallHistory({
                 items: page.items.map(row => row.call_id === id ? { ...row, ...review } : row),
             })),
         }));
-        setSelected(current => current === id ? null : current);
+        if (!entries.some(row => row.call.call_id === id)) invalidateConversationCallHistory(client, conversation.id);
+        setView(current => current.kind === "call" && current.id === id ? { kind: current.from } : current);
     }
     function back() {
-        if (selected || storyOpen) { setSelected(null); setStoryOpen(false); }
+        if (view.kind === "call") setView({ kind: view.from });
+        else if (view.kind === "story") setView({ kind: "history" });
         else onClose();
     }
     useLayoutEffect(() => {
-        if (scroll.current) scroll.current.scrollTop = history ? historyScroll.current : 0;
-        const target = history && historyOpener.current
-            ? historyOpener.current === "recap" ? recapButton.current
-                : scroll.current?.querySelector<HTMLButtonElement>(`[data-call-id="${CSS.escape(historyOpener.current)}"]`)
-            : backButton.current;
+        const position = view.kind === "call" ? null : listPosition.current[view.kind];
+        if (scroll.current) scroll.current.scrollTop = position?.top ?? 0;
+        const opener = position?.opener;
+        const recap = opener?.startsWith("recap:");
+        const id = opener && CSS.escape(recap ? opener.slice(6) : opener);
+        const selector = opener === "read-story" ? "[data-open-call-story]"
+            : id && (recap || view.kind === "story") ? `[data-story-call="${id}"]`
+            : id ? `[data-call-id="${id}"]` : "";
+        const target = selector ? panel.current?.querySelector<HTMLButtonElement>(selector) : undefined;
         (target ?? backButton.current)?.focus({ preventScroll: true });
-    }, [history, selected, storyOpen]);
+    }, [view]);
 
     async function placeCallback() {
         if (!call || !presence || !canCallback || presence.busy || sendingCallback.current) return;
@@ -256,7 +278,7 @@ export function ConversationCallHistory({
             if (!result.ok) {
                 setCallbackRequest(null);
                 setCallbackError(result.error || "Couldn’t place the callback.");
-            } else setSelected(null);
+            } else setView(current => current.kind === "call" ? { kind: current.from } : current);
         } catch {
             setCallbackRequest(null);
             setCallbackError("Couldn’t place the callback. Try again.");
@@ -274,7 +296,7 @@ export function ConversationCallHistory({
         </button>
     </div>;
 
-    return <section className={s.panel} aria-label={title} onKeyDown={event => {
+    return <section ref={panel} className={s.panel} aria-label={title} onKeyDown={event => {
         if (event.key === "Escape" && !event.defaultPrevented && !callbackDialog.current?.open) {
             event.stopPropagation();
             back();
@@ -284,9 +306,10 @@ export function ConversationCallHistory({
             <div className={s.recordingTitle}>
                 <button ref={backButton} type="button" className={s.back} onClick={back}>
                     <HistoryIcon name={selected && summaryOnly ? "figma-detailBack" : "back"}/>
-                    {selected && summaryOnly ? "With summaries" : selected || storyOpen ? "Call history" : "Conversation"}
+                    {view.kind === "call" && view.from === "story" ? "Call story"
+                        : selected && summaryOnly ? "With summaries" : selected || storyOpen ? "Call history" : returnLabel}
                 </button>
-                {selected && <button type="button" className={s.action} onClick={onClose}>Open chat</button>}
+                {call && <button type="button" className={s.action} onClick={() => onOpenChat ? onOpenChat(call) : onClose()}>Open chat</button>}
             </div>
             <div className={s.historyTitle}>
                 {selected && summaryOnly && currentOutcome && <span className={s.summaryDetailIcon}>
@@ -304,14 +327,19 @@ export function ConversationCallHistory({
         </header>
         {history && total > 0 && <div className={s.historyControls}>
             <div>
-                <section className={s.recap} aria-label="Across calls">
-                    <button ref={recapButton} type="button" className={s.storyHead} aria-label={`Read all ${total} calls`}
-                        onClick={() => { saveHistoryPosition(); historyOpener.current = "recap"; setStoryOpen(true); }}>
+                <section className={s.recap} aria-label={longHistory ? "Call story preview" : "Across calls"}>
+                    <button type="button" className={s.storyHead} data-open-call-story={!longHistory || undefined}
+                        aria-label={longHistory ? "Open call story" : `Read all ${total} calls`} onClick={openStory}>
                         <span><HistoryIcon name="figma-layers"/></span>
-                        <span><strong>Across calls</strong><small>{summaryTotal} of {count(total, "call")} with summaries</small></span>
+                        <span><strong>{longHistory ? "Call story" : "Across calls"}</strong>
+                            <small>{summaryTotal} of {count(total, "call")} with summaries</small></span>
                     </button>
-                    {recapCall?.summary && <p>{recapCall.summary.trim()}</p>}
+                    {longHistory && recaps.length > 0 ? <StoryLines rows={recaps.slice(0, 2)} preview onOpen={id => openCall(id, true)}/>
+                        : recapCall?.summary && <p>{recapCall.summary.trim()}</p>}
                     {nextStep && <p className={s.nextLine}><HistoryIcon name="storyArrow"/> <span>Next: {nextStep}</span></p>}
+                    {longHistory && <button type="button" className={s.readStory} data-open-call-story onClick={openStory}>
+                        Read all {total} calls <HistoryIcon name="storyChevron"/>
+                    </button>}
                 </section>
                 <div className={s.filters} aria-label="Filter call history" role="group">
                     <button type="button" aria-pressed={!summaryOnly} onClick={() => {
@@ -327,14 +355,17 @@ export function ConversationCallHistory({
                         {summaryOnly && <HistoryIcon name="check"/>} With summaries · {summaryTotal}
                     </button>
                 </div>
-                {showDateJumps && groups.size > 1 && <nav className={s.jump} aria-label="Jump to call date">
+                {longHistory && groups.size > 1 && <nav className={s.jump} aria-label="Jump to call date">
                     <strong>Jump to</strong>
                     <div>{Array.from(groups, ([key, group]) => group.date && <button type="button" key={key}
                         onClick={() => {
                             const target = groupsRef.current.get(key);
                             target?.focus({ preventScroll: true });
                             target?.scrollIntoView({ block: "start" });
-                        }}>{shortDate.format(group.date)}</button>)}</div>
+                        }}>{shortDate.format(group.date)}</button>)}
+                        {query.hasNextPage && <button type="button" disabled={query.isFetchingNextPage}
+                            onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading dates…" : "Older dates"}</button>}
+                    </div>
                 </nav>}
             </div>
         </div>}
@@ -376,7 +407,7 @@ export function ConversationCallHistory({
                                     <HistoryIcon name={attempt ? "callback" : o.icon}/>
                                 </span>
                                 <span className={s.rowText}>
-                                    <span>{label(number)}{handler(row) && <> · {handler(row)}</>}</span>
+                                    <span>{label(number)}{handler(row) && <> · <strong>{handler(row)}</strong></>}</span>
                                     <small>{attempt ? "Outgoing callback" : rowDirection} · {o.icon === "missed" ? "Not answered" : o.icon === "failed" ? "No connection" : o.description}</small>
                                 </span>
                                 <span className={s.rowMeta}>
@@ -387,7 +418,7 @@ export function ConversationCallHistory({
                                     </span>}
                                     {!summaryOnly && !row.reviewed_at && !exceptional && row.has_recording && <small>Not reviewed</small>}
                                 </span>
-                                {exceptional && <HistoryIcon name="chevron"/>}
+                                {(longHistory || exceptional || row.reviewed_at) && <HistoryIcon name="chevron"/>}
                                 {summaryOnly && <span className={s.rowSummary}>{row.summary?.trim()}</span>}
                             </button></li>;
                         })}</ul>
@@ -399,7 +430,7 @@ export function ConversationCallHistory({
             </>}
             {storyOpen && <section className={s.card}>
                 <p className={s.muted}>{count(summaryTotal, "summary", "summaries")} available. Calls without a summary are included.</p>
-                <StoryLines rows={entries}/>
+                <StoryLines rows={entries} onOpen={openCall}/>
                 {older}
             </section>}
             {selected && call && currentOutcome && <>
@@ -449,7 +480,7 @@ export function ConversationCallHistory({
                 {call.insights?.follow_up_message?.trim() && <section className={s.card}>
                     <h3>Suggested reply</h3><p>{call.insights.follow_up_message}</p>
                     <div className={s.actions}>
-                        <button type="button" className={s.action} data-tone="ready" onClick={() => onUseReply(call.insights!.follow_up_message!.trim())}>
+                        <button type="button" className={s.action} data-tone="ready" onClick={() => onUseReply(call.insights!.follow_up_message!.trim(), call)}>
                             <HistoryIcon name="reply"/> Use as reply
                         </button>
                         <small>{composerReady ? "Adds a draft without sending" : "Pick up the chat to send the draft"}</small>

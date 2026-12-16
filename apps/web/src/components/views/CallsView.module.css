@@ -326,3 +326,12 @@
     .layout {padding-inline:14px}
     .row {gap:5px}
 }
+
+.screen[data-customer-history=true] {display:flex;overflow:hidden}
+.screen .layout[hidden] {display:none}
+.customerHistoryLink,.workspaceHistoryLink {
+    display:flex;align-items:center;gap:7px;min-height:40px;text-align:left;
+    color:var(--calls-ink);font-size:12px;font-weight:750;
+}
+.customerHistoryLink {margin-top:5px}
+.workspaceHistoryLink {margin:0 14px}

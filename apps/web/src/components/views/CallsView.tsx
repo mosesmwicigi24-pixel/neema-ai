@@ -15,6 +15,8 @@ import { CustomerSidebar, type CustomerProfileOverview } from "@/components/ui/C
 import { Avatar } from "@/components/ui/Avatar";
 import { callBackHandle, isWhatsAppAccountId, mediaSrc } from "@/lib/callCard";
 import { callBackHistory } from "@/lib/callHistory";
+import { ConversationCallHistory } from "./ConversationCallHistory";
+import { HistoryIcon } from "./CallHistoryIcon";
 import { CustomerJourney } from "./CustomerJourney";
 import s from "./CallsView.module.css";
 
@@ -129,6 +131,7 @@ interface CallsViewProps extends SharedViewProps {
     onConsumeFocus?: () => void;
     conversations?: readonly Conversation[];
     canSeeOrders?: boolean;
+    canViewHistory?: boolean;
 }
 
 // The transcript + AI summary + insights for one call. Lazily fetches the
@@ -287,8 +290,9 @@ function Timeline({ c }: { c: ApiCall }) {
     );
 }
 
-function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onUseReply, onFollowUpDone, busyDone, callBusy, isMobile }: {
+function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onOpenHistory, onUseReply, onFollowUpDone, busyDone, callBusy, isMobile }: {
     c: ApiCall; onBack: () => void; onCallBack?: () => void; onOpenChat?: () => void;
+    onOpenHistory?: (opener: HTMLButtonElement) => void;
     onUseReply?: (text: string) => void;
     onFollowUpDone: () => void; busyDone: boolean; callBusy: boolean; isMobile: boolean; returned: boolean;
 }) {
@@ -327,6 +331,8 @@ function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onUseReply, o
                 <CallGlyph name="chat"/>{c.has_voicemail ? "Open chat to listen" : "Open chat"}
             </button>}
         </div>
+        {onOpenHistory && <button type="button" className={s.customerHistoryLink}
+            onClick={event => onOpenHistory(event.currentTarget)}><HistoryIcon name="history"/> Call history</button>}
         {c.follow_up_open && <button type="button" className={s.markDone} onClick={onFollowUpDone} disabled={busyDone}>
             {busyDone ? "Saving…" : "Mark follow-up done"}
         </button>}
@@ -358,9 +364,10 @@ function MobileCustomerPanel({ name, ...props }: WorkspaceProps & { name: string
     </details>;
 }
 
-function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onPrefillReply, returned, ...props }: WorkspaceProps & {
+function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onOpenHistory, onPrefillReply, returned, ...props }: WorkspaceProps & {
     call: ApiCall; returned: boolean; canSeeOrders: boolean;
     onOpenConversation?: (req: OpenChatRequest) => void;
+    onOpenHistory?: (opener: HTMLButtonElement) => void;
     onPrefillReply?: (text: string) => void;
 }) {
     const [tab, select] = useState<WorkspaceTab>("profile");
@@ -386,6 +393,8 @@ function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onPrefi
             {typeof score === "number" && Number.isFinite(score) && <small className={s.workspaceScore}
                 aria-label="Lead score">{Math.max(0, Math.min(100, Math.round(score)))}/100</small>}
         </div>
+        {onOpenHistory && <button type="button" className={s.workspaceHistoryLink}
+            onClick={event => onOpenHistory(event.currentTarget)}><HistoryIcon name="history"/> Call history</button>}
         <CustomerSidebar {...props} hideHeader hideNeemaTools canSeeOrders={canSeeOrders}
             onOverview={setOverview} onPrefillReply={onPrefillReply} className={s.workspaceProfile}
             workspace={{ context: "calls", tab, select, latest: { label: `${latest} · ${dayLabel(call.started_at)}`, at: null },
@@ -408,7 +417,7 @@ function Skeleton() {
 }
 
 export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, onConsumeFocus,
-    conversations, canSeeOrders = false }: CallsViewProps): React.ReactElement {
+    conversations, canSeeOrders = false, canViewHistory = false }: CallsViewProps): React.ReactElement {
     const ws = useWs();
     const callCtx = useCall();
     const [calls, setCalls] = useState<ApiCall[] | null>(null);
@@ -420,6 +429,8 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     // Clicking a call opens its details + the caller's FULL CRM panel right
     // here (profile, lead score, orders) — no bouncing to the inbox.
     const [selectedId, setSelectedId] = useState<string | null>();
+    const [historyContact, setHistoryContact] = useState<Conversation | null>(null);
+    const historyReturn = useRef<{ opener: HTMLButtonElement; top: number } | null>(null);
     const [busyDone, setBusyDone] = useState<string | null>(null);
     const [online, setOnline] = useState(true);
     const [notifyHidden, setNotifyHidden] = useState(true);
@@ -659,6 +670,19 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         : undefined;
     const selConv = selected ? conversationForCall(selected, matchedConv) : null;
     const openIdentity = (_channel: string, externalId: string) => onOpenConversation?.({ key: externalId });
+    function openHistory(opener: HTMLButtonElement) {
+        if (!canViewHistory || !selConv || !selected?.conversation_id) return;
+        historyReturn.current = { opener, top: screen.current?.scrollTop ?? 0 };
+        setHistoryContact(selConv);
+    }
+    const linkedHistory = canViewHistory && selConv && selected?.conversation_id ? openHistory : undefined;
+    useLayoutEffect(() => {
+        if (historyContact || !historyReturn.current) return;
+        const { opener, top } = historyReturn.current;
+        if (screen.current) screen.current.scrollTop = top;
+        opener.focus({ preventScroll: true });
+        historyReturn.current = null;
+    }, [historyContact]);
 
     const showList = !isMobile || !selected;
     const notifyOffer = !notifyHidden && callCtx?.notifyPermission === "default";
@@ -733,13 +757,20 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         return <CallDetail key={call.call_id} c={call} isMobile={Boolean(isMobile)} returned={returned}
             onBack={() => setSelectedId(null)}
             onCallBack={canCallBack(call) ? () => askCallback(call) : undefined}
-            callBusy={callBusy} onOpenChat={chat} onUseReply={chat ? (reply) => openChat(call, reply) : undefined}
+            callBusy={callBusy} onOpenChat={chat} onOpenHistory={isMobile ? linkedHistory : undefined} onUseReply={chat ? (reply) => openChat(call, reply) : undefined}
             onFollowUpDone={() => markDone(call)} busyDone={busyDone === call.call_id}/>;
     }
 
     return (
-        <div className={s.screen} ref={screen} data-mobile={Boolean(isMobile)}>
-            <div className={s.layout} data-split={!isMobile} data-detail={!!selected} data-workspace={!!selConv}>
+        <div className={s.screen} ref={screen} data-mobile={Boolean(isMobile)} data-customer-history={!!historyContact}>
+            {historyContact && <ConversationCallHistory key={historyContact.id} conversation={historyContact}
+                initialCall={null} returnLabel="Calls" onClose={() => setHistoryContact(null)}
+                onOpenChat={call => void openChat(call.conversation_id || handleOf(call) ? call
+                    : { ...call, conversation_id: historyContact.id })}
+                onUseReply={(reply, call) => void openChat(call.conversation_id || handleOf(call) ? call
+                    : { ...call, conversation_id: historyContact.id }, reply)}
+                composerReady={false}/>}
+            <div className={s.layout} hidden={!!historyContact} data-split={!isMobile} data-detail={!!selected} data-workspace={!!selConv}>
                 {showList && <div className={s.history}>
                     <header className={s.overview}>
                         <h1>Calls</h1>
@@ -840,7 +871,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                 </div>}
                 {!isMobile && selected && selConv && <CallsContactWorkspace key={selected.call_id} call={selected} returned={returned}
                     conversation={selConv} onToast={onToast} onOpenIdentity={openIdentity}
-                    onOpenConversation={onOpenConversation} canSeeOrders={canSeeOrders}
+                    onOpenConversation={onOpenConversation} onOpenHistory={linkedHistory} canSeeOrders={canSeeOrders}
                     onPrefillReply={openChatFor(selected) ? text => void openChat(selected, text) : undefined}/>}
             </div>
             <dialog ref={callbackDialog} className={s.callbackDialog} aria-labelledby="call-confirm-title"
