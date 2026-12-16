@@ -1136,3 +1136,15 @@
 :global(.dark) .workspaceDrawerScroll [data-workspace-identity] > button { color: #a7dfc6; }
 .workspaceDrawerScroll .scope { max-height: none; overflow: visible; }
 .workspaceDrawerScroll .ledger { overflow: visible; }
+
+.paymentQueueHeading { padding: 12px 16px 2px; }
+.paymentQueueHeading > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.paymentQueueHeading h2 { font-size: 22px; line-height: 30px; font-weight: 800; letter-spacing: -.45px; }
+.paymentQueueHeading p { color: var(--muted-ink); font-size: 13px; margin: 5px 0 0; }
+.paymentQueueHeading span { background: var(--subtle); border-radius: 20px; padding: 4px 9px; font-size: 11px; }
+.reviewLines time { display: block; font-size: 11px; }
+.reviewHighlight[data-confirmed], .reviewLines li[data-confirmed] { background: #e7f4de; color: #315822; }
+:global(.dark) :is(.reviewHighlight,.reviewLines li)[data-confirmed] { background: #243d31; color: #b9e4ab; }
+.paymentMatch { display: flex; align-items: center; gap: 9px; padding: 10px 12px; min-height: 44px; border: 1px solid #bfae8f; border-radius: 9px; font-weight: 700; }
+.paymentMatch input { width: 17px; height: 17px; accent-color: #c58018; }
+.paymentVerify { padding: 8px 12px; min-height: 40px; display: inline-flex; align-items: center; border-radius: 8px; background: #f4ac3f; color: #30200b; font-weight: 700; }
