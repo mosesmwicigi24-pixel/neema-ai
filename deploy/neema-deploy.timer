@@ -1,4 +1,4 @@
-# Runs the pull-based deployer every 2 minutes (and shortly after boot).
+# Checks for an approved release every 2 minutes (and shortly after boot).
 [Unit]
 Description=Run neema-ai deploy check every 2 minutes
 

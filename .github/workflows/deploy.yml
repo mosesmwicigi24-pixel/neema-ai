@@ -1,16 +1,7 @@
 name: Build & Push
 
-# CI builds both images and pushes them to GHCR. It does NOT deploy — the VPS
-# pulls new images itself on a systemd timer (scripts/box-deploy.sh), because
-# this box's host firewall intermittently drops GitHub-runner IPs on port 22,
-# which made an Actions->box SSH push unreliable. Outbound-from-box pulls are
-# not affected, so the box-pull model is robust. Deploy lands within ~2 min of
-# a successful push here.
-#
-# GATED: since the box pulls whatever lands in GHCR:latest, the image push IS
-# the deploy. So nothing is built for main until the CI workflow is green — see
-# the `ci` job below and docs/CI.md.
-
+# Merges test and build the same images as PRs. Only the approved manual job
+# can publish a signed release record that the VPS will apply.
 on:
   push:
     branches: [main]
@@ -18,88 +9,126 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      skip_tests:
-        description: "EMERGENCY ONLY — build and push without running the CI gate"
-        type: boolean
-        default: false
-
-env:
-  REGISTRY: ghcr.io
-  API_IMAGE: ghcr.io/mosesmwicigi24-pixel/neema-ai-api
-  WEB_IMAGE: ghcr.io/mosesmwicigi24-pixel/neema-ai-web
-  NEXT_PUBLIC_API_URL: https://neema.bethanyhouse.co.ke/api
-  NEXT_PUBLIC_WS_URL: ws://neema.bethanyhouse.co.ke
+      release_sha:
+        description: Full main commit SHA approved for web and API production
+        required: true
+        type: string
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  # The quality gate, reused verbatim from ci.yml so there is exactly one copy
-  # of the job definitions. Skipped on pull_request because ci.yml already runs
-  # itself on the `pull_request` event — re-calling it here would double every
-  # PR check. Skipped on a workflow_dispatch with skip_tests: true.
+  request:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm release revision
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || "$GITHUB_SHA" != "$RELEASE_SHA" ]]; then
+            echo "::error::Choose main and supply the full SHA of the exact checked-out revision."
+            exit 1
+          fi
+          git fetch --no-tags origin refs/heads/neema-live
+          previous=$(git show FETCH_HEAD:release.json | jq -er '.commit')
+          git merge-base --is-ancestor "$previous" "$GITHUB_SHA"
+          {
+            echo "# Web and API release"
+            echo "Previously approved: $previous"
+            echo "Requested: $GITHUB_SHA"
+            echo "Commits since the previous approval:"
+            git log --first-parent --oneline "$previous..$GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - run: python3 -m unittest discover -s scripts/tests
+
   ci:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && !inputs.skip_tests)
+    needs: [request]
+    if: always() && (github.event_name == 'push' || needs.request.result == 'success')
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
   build:
     needs: [ci]
-    # `always()` lets the build proceed when the gate was deliberately skipped
-    # (PR builds, emergency dispatch) while still blocking on failure OR
-    # cancellation — anything that is not success/skipped stops the image.
-    if: always() && (needs.ci.result == 'success' || needs.ci.result == 'skipped')
+    if: always() && (github.event_name == 'pull_request' || (github.event_name == 'push' && needs.ci.result == 'success'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: docker/setup-buildx-action@v3
+      - run: python3 -m unittest discover -s scripts/tests
+      - uses: ./.github/actions/neema-images
         with:
-          # Pull the upstream BuildKit image without depending on Docker Hub for bootstrap.
-          driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-          # Resolve Dockerfile base images through mirrors before trying Docker Hub.
-          buildkitd-config-inline: |
-            [registry."docker.io"]
-              mirrors = ["mirror.gcr.io", "public.ecr.aws/docker"]
+          publish: "false"
 
-      # PRs build only (proves the Dockerfiles still work); push and
-      # workflow_dispatch actually publish, which is what the box picks up.
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+  deploy:
+    name: Deploy Neema Live
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [request, ci]
+    runs-on: ubuntu-latest
+    environment: neema-production
+    concurrency:
+      group: neema-web-production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build API image
-        uses: docker/build-push-action@v6
+          fetch-depth: 0
+      - uses: actions/checkout@v4
         with:
-          context: apps/api
-          target: runner
-          push: ${{ github.event_name != 'pull_request' }}
-          build-args: |
-            GIT_SHA=${{ github.sha }}
-          tags: |
-            ${{ env.API_IMAGE }}:latest
-            ${{ env.API_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
-
-      - name: Build Web image
-        uses: docker/build-push-action@v6
+          ref: neema-live
+          path: live-record
+      - name: Summarize exact release
+        run: |
+          echo "Web and API release for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          echo "Previously approved release:" >> "$GITHUB_STEP_SUMMARY"
+          cat live-record/release.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/neema-images
+        id: images
         with:
-          context: apps/web
-          target: runner
-          push: ${{ github.event_name != 'pull_request' }}
-          build-args: |
-            NEXT_PUBLIC_API_URL=${{ env.NEXT_PUBLIC_API_URL }}
-            NEXT_PUBLIC_WS_URL=${{ env.NEXT_PUBLIC_WS_URL }}
-          tags: |
-            ${{ env.WEB_IMAGE }}:latest
-            ${{ env.WEB_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,scope=web,mode=max
+          publish: "true"
+          registry-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Sign and advance the production record
+        env:
+          NEEMA_RELEASE_SIGNING_KEY: ${{ secrets.NEEMA_RELEASE_SIGNING_KEY }}
+          API_DIGEST: ${{ steps.images.outputs.api-digest }}
+          WEB_DIGEST: ${{ steps.images.outputs.web-digest }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keyfile=$(mktemp)
+          pubfile=$(mktemp)
+          trap 'rm -f "$keyfile" "$pubfile"' EXIT
+          test -n "$NEEMA_RELEASE_SIGNING_KEY"
+          printf '%s\n' "$NEEMA_RELEASE_SIGNING_KEY" > "$keyfile"
+          openssl pkey -in "$keyfile" -pubout -out "$pubfile"
+          previous=$(python3 scripts/neema-release.py verify \
+            --record live-record/release.json --signature live-record/release.sig --key "$pubfile")
+          prior_commit=$(jq -er '.commit' <<< "$previous")
+          git merge-base --is-ancestor "$prior_commit" "$GITHUB_SHA"
+          sequence=$(jq -er '.sequence + 1' <<< "$previous")
+          python3 scripts/neema-release.py write --record live-record/release.json \
+            --signature live-record/release.sig --key "$keyfile" --sequence "$sequence" \
+            --commit "$GITHUB_SHA" --api "$API_DIGEST" --web "$WEB_DIGEST"
+          git -C live-record add release.json release.sig
+          git -C live-record -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -m "Approve Neema release $GITHUB_SHA"
+          git -C live-record push origin HEAD:refs/heads/neema-live
+      - name: Verify live Neema
+        timeout-minutes: 8
+        run: |
+          for attempt in {1..21}; do
+            if curl -fsS --max-time 8 https://neema.bethanyhouse.co.ke/api/health |
+              jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .version == $sha' > /dev/null &&
+              curl -fsS --max-time 8 https://neema.bethanyhouse.co.ke/login > /dev/null; then
+              echo "Production is healthy at $GITHUB_SHA."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::The release was approved but did not become healthy. Inspect the VPS deploy service."
+          exit 1
