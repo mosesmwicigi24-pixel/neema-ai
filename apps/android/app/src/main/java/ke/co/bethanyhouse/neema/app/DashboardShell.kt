@@ -222,7 +222,13 @@ fun DashboardShell(
 
     BackHandler(!wide && inboxSearchOpen && !immersive) { inboxVm.closePhoneSearch(); inboxSearchOpen = false }
     if (!wide && inboxMenuOpen) {
-        PhoneInboxMenu(items, dismiss = { inboxMenuOpen = false }) {
+        PhoneInboxMenu(items, dismiss = { inboxMenuOpen = false }, account = {
+            inboxMenuOpen = false
+            scope.launch {
+                drawer.open()
+                menuOpen = true
+            }
+        }) {
             inboxMenuOpen = false
             dash.navigate(it)
         }

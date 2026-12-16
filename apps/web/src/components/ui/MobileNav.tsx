@@ -2,7 +2,8 @@ import React from "react";
 import Image from "next/image";
 import sunrise from "../views/SunriseInbox.module.css";
 import { PhoneInboxIcon } from "../views/SunriseInbox";
-import { Menu, X } from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
+import { signOut } from "next-auth/react";
 import type { AlertTray } from "@/hooks/useAlertTray";
 import { AlertSound } from "./Notifications";
 import { timeAgo } from "@/lib/utils";
@@ -32,6 +33,8 @@ export function MobileHeader({
     const {items: notifications, unread: notificationCount} = tray;
     const menu = React.useRef<HTMLDialogElement>(null);
     const alerts = React.useRef<HTMLDialogElement>(null);
+    const [signingOut, setSigningOut] = React.useState(false);
+    const [signOutFailed, setSignOutFailed] = React.useState(false);
     const current = navItems.find((n) => n.id === view);
     const calls = view === "calls";
     const inbox = view === "conversations";
@@ -54,6 +57,16 @@ export function MobileHeader({
                     onClick={()=>{menu.current?.close(); navigate(item.id as ViewId);}}>
                     {item.icon}{item.label}{!!item.badge && <span className="ml-auto">{item.badge}</span>}
                 </button>)}
+                <button type="button" disabled={signingOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm"
+                    onClick={async () => {
+                        setSigningOut(true);
+                        setSignOutFailed(false);
+                        try { await signOut({ callbackUrl: "/login" }); }
+                        catch { setSignOutFailed(true); setSigningOut(false); }
+                    }}>
+                    <LogOut size={18}/>{signingOut ? "Signing out…" : "Sign out"}
+                </button>
+                {signOutFailed && <p role="alert" className="px-3 py-2 text-sm">Couldn’t sign out. Try again.</p>}
                 </div>
             </dialog>
             <dialog ref={alerts} aria-label="Notifications" className="m-auto mt-[64px] w-[94vw] max-w-sm max-h-[75dvh] rounded-2xl p-4 bg-white text-gray-900 dark:bg-gray-900 dark:text-white backdrop:bg-black/30">

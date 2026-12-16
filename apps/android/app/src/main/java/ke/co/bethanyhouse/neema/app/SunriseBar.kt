@@ -162,7 +162,7 @@ private fun DockTab(icon: ImageVector, label: String, badge: Int, active: Boolea
 }
 
 @Composable
-internal fun PhoneInboxMenu(items: List<NavItem>, dismiss: () -> Unit, choose: (ViewId) -> Unit) {
+internal fun PhoneInboxMenu(items: List<NavItem>, dismiss: () -> Unit, account: () -> Unit, choose: (ViewId) -> Unit) {
     val s = SunriseTheme.colors()
     androidx.compose.ui.window.Dialog(
         onDismissRequest = dismiss,
@@ -176,6 +176,9 @@ internal fun PhoneInboxMenu(items: List<NavItem>, dismiss: () -> Unit, choose: (
                 Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Menu", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = s.ink, modifier = Modifier.weight(1f))
                     TextButton(onClick = dismiss) { Text("Close", color = s.mutedInk) }
+                }
+                TextButton(onClick = account, modifier = Modifier.heightIn(min = 44.dp)) {
+                    Text("Account", color = s.ink, fontSize = 14.sp)
                 }
                 items.forEach { item ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { choose(item.id) }.padding(horizontal = 8.dp),

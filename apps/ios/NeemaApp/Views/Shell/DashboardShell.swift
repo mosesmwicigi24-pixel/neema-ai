@@ -153,6 +153,7 @@ struct MobileShell: View {
 private struct PhoneInboxMenu: View {
     @Binding var open: Bool
     @EnvironmentObject private var app: AppModel
+    @State private var accountOpen = false
 
     var body: some View {
         let s = SunriseTheme.of(dark: app.dark, phone: true)
@@ -167,6 +168,14 @@ private struct PhoneInboxMenu: View {
                         Button("Close") { open = false }.font(NeemaFont.manrope(12))
                             .foregroundColor(s.mutedInk).frame(minHeight: 44)
                     }
+                    Button { accountOpen = true } label: {
+                        Label("Account", systemImage: "person.crop.circle")
+                            .font(NeemaFont.manrope(14)).foregroundColor(s.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Account: " + (app.currentAgent?.name ?? app.session?.name ?? "Neema"))
                     ForEach(app.navItems, id: \.view) { item in
                         Button {
                             open = false
@@ -198,6 +207,11 @@ private struct PhoneInboxMenu: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityAddTraits(.isModal)
+        .sheet(isPresented: $accountOpen) {
+            ScrollView { AccountCard().padding(16) }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
 }
 
