@@ -49,6 +49,7 @@
 }
 
 .head { background: var(--ch-paper); border-bottom: 1px solid var(--ch-line); padding: 0 20px 15px; }
+.head > * { max-width: 660px; margin-inline: auto; }
 .head h2 { font-size: 22px; font-weight: 800; line-height: 30px; letter-spacing: -.55px; margin-block: 3px; }
 .head p { color: var(--ch-muted); font-size: 13px; line-height: 19px; }
 .back { display: flex; gap: 4px; align-items: center; min-height: 48px; font-size: 13px; }
@@ -57,7 +58,7 @@
 .historyTitle > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .summaryDetailIcon { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--ch-mint); }
 .historyControls { flex: none; padding: 14px 20px 12px; border-bottom: 1px solid var(--ch-line); }
-.historyControls > div { max-width: 660px; margin-inline: auto; display: grid; gap: 11px; }
+.historyControls > div { max-width: 660px; margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
 .recap { display: grid; gap: 8px; padding: 12px 13px; border-radius: 15px; background: #202939; color: #fff; overflow-wrap: anywhere; }
 .recap > p:not(.nextLine) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .historyEnd { text-align: center; font-size: 11px; color: var(--ch-muted); }
