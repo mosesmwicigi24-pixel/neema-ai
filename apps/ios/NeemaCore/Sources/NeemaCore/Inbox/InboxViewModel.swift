@@ -103,6 +103,7 @@ public final class InboxViewModel {
     private var seededFor: String? = nil
     private var quietJob: Job? = nil
     private var searchJob: Job? = nil
+    private var phoneSearchChannel: String?
     private var socketRefreshJob: Job? = nil
     private var catchUpJob: Job? = nil
     /// Alive for a moment after each refresh() — a catch-up right then needn't repeat it.
@@ -520,6 +521,29 @@ public final class InboxViewModel {
     /// More filters' Human / Paused / All: a mode instead of a handler.
     public func setExtraMode(_ m: String) { clearPicks(); setFilters { var f = $0; f.owner = "all"; f.mode = m; return f } }
 
+    public func beginPhoneSearch() {
+        guard phoneSearchChannel == nil else { return }
+        phoneSearchChannel = inbox.value.filters.channel
+        chooseQueue("all", preservingChannel: true)
+    }
+
+    public func searchAllPhoneChannels() {
+        if phoneSearchChannel != nil { setChannel("all") }
+    }
+
+    public func closePhoneSearch() {
+        let original = phoneSearchChannel
+        phoneSearchChannel = nil
+        searchJob?.cancel()
+        mutList { $0.search = "" }
+        setFilters { current in
+            var next = current
+            next.channel = original ?? current.channel
+            next.q = ""
+            return next
+        }
+    }
+
     /// Search waits for a pause in typing so every keystroke is not a query.
     public func setSearch(_ q: String) {
         mutList { $0.search = q; $0.selected = [] }
@@ -881,7 +905,9 @@ public final class InboxViewModel {
     }
 
     /// The header's lead score and verified money (crm.py conversation_glance).
-    public func glance(_ id: String) async throws -> CustomerGlance? { try await inboxApi.glance(id: id) }
+    public func glance(_ id: String, purchases: Bool = false) async throws -> CustomerGlance? {
+        try await inboxApi.glance(id: id, purchases: purchases)
+    }
 
     /// A picture of a post that works now (the stored one is a Meta link that expires).
     public func postMedia(_ postId: String, channel: String?) async -> PostMedia? { try? await inboxApi.postMedia(postId: postId, channel: channel) }
@@ -1354,6 +1380,22 @@ public final class InboxViewModel {
         refresh()
         toast(ok)
         return true
+    }
+
+    public func askHandover(_ id: String) {
+        busy(id, "handover") { [weak self] in
+            guard let self else { return }
+            do {
+                let already = try await self.inboxApi.askHandover(id: id)
+                self.refresh()
+                self.toast(already ? "You’ve already asked — waiting for their answer" : "Asked — they’ll be told to hand it over or keep it")
+            } catch is CancellationError {
+                return
+            } catch {
+                self.refresh()
+                self.toast("Couldn’t confirm the handoff request. Refresh the chat before trying again.", .warning)
+            }
+        }
     }
 
     public func intercept(_ id: String) {
@@ -2111,7 +2153,10 @@ public final class InboxViewModel {
         }
         var m = InboxMemory()
         m.activeId = t.activeId; m.threadOpen = t.threadOpen
-        m.tab = f.tab; m.channel = f.channel; m.mode = f.mode; m.tag = f.tag; m.search = l.search; m.q = f.q; m.showFilters = l.showFilters
+        m.tab = f.tab; m.channel = phoneSearchChannel ?? f.channel; m.mode = f.mode; m.tag = f.tag
+        m.search = phoneSearchChannel == nil ? l.search : ""
+        m.q = phoneSearchChannel == nil ? f.q : ""
+        m.showFilters = l.showFilters
         m.owner = f.owner; m.queue = f.queue; m.desk = l.desk
         m.composers = composers; m.txMode = live.txMode; m.notes = notes
         m.dialog = (d.transfer && !t.activeId.isEmpty) ? "transfer" : nil

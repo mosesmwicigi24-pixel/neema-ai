@@ -632,7 +632,7 @@ async def get_customer(
 
 @router.get("/conversations/{conv_id}/glance")
 async def conversation_glance(conv_id: _uuid.UUID, request: Request, db: AsyncSession = Depends(get_db),
-                              agent: Agent = Depends(get_current_agent)):
+                              agent: Agent = Depends(get_current_agent), purchases: bool = False):
     """Read only the current thread's existing profile. Never provision a contact on open."""
     from app.core.permissions import permissions_of
     if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
@@ -647,16 +647,29 @@ async def conversation_glance(conv_id: _uuid.UUID, request: Request, db: AsyncSe
     if not user or user.person_id != c.person_id or (not c.person_id and user.wa_id != handle):
         return None
     profile = await _existing_profile(db, request, handle, user, c.channel)
-    return _glance(profile)
+    return _glance(profile, purchases=purchases)
 
 
-def _glance(profile: dict) -> dict:
+def _glance(profile: dict, *, purchases: bool = False) -> dict:
     history = profile.get("purchase_history") or {}
-    reliable = (history.get("source") == "hub" and history.get("status") == "ok"
+    reliable = (history.get("source") == "hub" and history.get("status") in {"ok", "none"}
                 and history.get("complete_lookup") and history.get("unverified_numbers") == 0
                 and not history.get("partial") and not history.get("truncated"))
-    return {"lead_score": profile.get("lead_score"),
-            "collected": history.get("collected", []) if reliable else []}
+    result = {"lead_score": profile.get("lead_score"),
+              "collected": history.get("collected", []) if reliable and history["status"] == "ok" else []}
+    if purchases:
+        if not reliable:
+            result["purchases"] = None
+        else:
+            from app.services.insights import order_view
+            orders = [order_view(order) for order in profile.get("orders", [])]
+            result["purchases"] = [
+                {"number": str(order["number"]) if order["number"] else None,
+                 "at": order["created_at"].isoformat() if order["created_at"] else None,
+                 "amount": order["total"], "currency": str(order["currency"] or "?").upper()}
+                for order in orders if order["paid"] and not order["cancelled"]
+            ]
+    return result
 
 
 async def _existing_profile(db, request, wa_id, user, channel):

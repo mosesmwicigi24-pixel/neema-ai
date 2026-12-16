@@ -237,7 +237,16 @@ private fun ConversationsBody(
         }
     }
 
-    // The Pending / Paid queues: the read-only payment review desk (#433–#446).
+    val openQueueActivity: (String) -> Unit = { id ->
+        vm.select(id)
+        showWorkspace(CustomerTab.Activity)
+    }
+    val openQueueAssignment: (String) -> Unit = { id ->
+        vm.select(id)
+        vm.showTransfer(true)
+    }
+
+    // Pending and Paid show verified Hub status and customer reports.
     val paymentDesk = rememberPaymentDesk(dash, inbox.filters.channel) { id, profile ->
         vm.select(id)
         if (profile) { if (!wide || !roomy) customerSheet = true else customerOpen = true }
@@ -246,10 +255,12 @@ private fun ConversationsBody(
     CompositionLocalProvider(LocalContentColor provides Neema.colors.text, LocalPaymentDesk provides paymentDesk) { if (!wide) {
         if (phoneThread) threadPane(Modifier.fillMaxSize())
         else ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.fillMaxSize(), listState, searchFocus, canSeePayments,
-            compactInbox = onClosePhoneSearch != null && !shellWide, phoneSearchOpen = phoneSearchOpen, onClosePhoneSearch = onClosePhoneSearch)
+            compactInbox = onClosePhoneSearch != null && !shellWide, phoneSearchOpen = phoneSearchOpen, onClosePhoneSearch = onClosePhoneSearch,
+            onQueueActivity = openQueueActivity, onQueueAssignment = openQueueAssignment)
     } else Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
-            ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.width(panes.listWidth.dp).fillMaxHeight(), listState, searchFocus, canSeePayments)
+            ConversationList(vm, inbox, listUi, rows, thread.activeId, perms, Modifier.width(panes.listWidth.dp).fillMaxHeight(), listState, searchFocus, canSeePayments,
+                onQueueActivity = openQueueActivity, onQueueAssignment = openQueueAssignment)
             VerticalDivider(color = hairline())
             threadPane(Modifier.weight(1f).fillMaxHeight())
             if (roomy && active != null) {

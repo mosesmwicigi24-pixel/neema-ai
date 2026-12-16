@@ -263,6 +263,14 @@ public final class NeemaApi {
                                                                                   ("before", before.flatMap { $0 == 0 ? nil : String($0) })]))
         }
 
+        /// Link receipt evidence to an existing suggested order. Hub remains the payment authority.
+        public func linkPayment(claim: String, order: Int64, previous: Int64?) async throws {
+            var body: [String: JSONValue] = ["order_id": .number(Double(order))]
+            if let previous { body["previous"] = .number(Double(previous)) }
+            _ = try await api.http.raw("POST", "/admin/conversations/payment-review/\(enc(claim))/link",
+                                       body: .json(JSONValue.object(body).text))
+        }
+
         /// One page of the merged message + system-event timeline (newest 50 by default).
         public func messages(id: String, before: String? = nil, limit: Int? = nil) async throws -> [Message] {
             try await api.http.get("/admin/conversations/\(id)/messages" + query([("before", before), ("limit", limit.map(String.init))]))

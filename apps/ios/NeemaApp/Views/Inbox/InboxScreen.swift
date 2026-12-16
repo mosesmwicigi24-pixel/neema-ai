@@ -53,6 +53,7 @@ struct InboxBody: View {
     @SceneStorage("inbox.customerOpen") private var customerOpen = true      // wide side pane (open by default)
     @SceneStorage("inbox.customerSheet") private var customerSheet = false    // phone / narrow wide
     @State private var workspaceTab: CustomerTab = .profile
+    @State private var activityFromQueue: String?
     @State private var activitySource: ActivityChatSource?
     // The reach-out dialogs remember WHICH conversation they were opened for: a
     // deep link or a notification tap that switches threads closes them, so a
@@ -92,11 +93,11 @@ struct InboxBody: View {
                 if phoneThread, let a = active {
                     threadPane(a, perms)
                 } else {
-                    ConversationListView(model: model, perms: perms)
+                    ConversationListView(model: model, perms: perms, onActivity: openQueueActivity, onAssign: openQueueAssignment)
                 }
             } else {
                 HStack(spacing: 0) {
-                    ConversationListView(model: model, perms: perms)
+                    ConversationListView(model: model, perms: perms, onActivity: openQueueActivity, onAssign: openQueueAssignment)
                         .frame(width: CGFloat(panes.listWidth))
                     Rectangle().fill(hairline(c)).frame(width: 1)
                     Group {
@@ -147,6 +148,10 @@ struct InboxBody: View {
         .onChange(of: model.rows.isEmpty) { autoSelect() }
         .onChange(of: model.thread.activeId) { _, id in
             workspaceTab = .profile
+            if activityFromQueue == id {
+                activityFromQueue = nil
+                showWorkspace(.activity)
+            }
             if activitySource?.id != id { activitySource = nil }
             if id.isEmpty { autoSelect(); return }
             if askFor != nil && askFor != id { askFor = nil }
@@ -168,6 +173,21 @@ struct InboxBody: View {
     /// Wide: the first conversation opens on its own (the web's auto-select).
     private func autoSelect() {
         if wide && model.thread.activeId.isEmpty, let first = model.rows.first { vm.select(first.rep.id, openThread: false) }
+    }
+
+    private func openQueueActivity(_ id: String) {
+        if active?.id == id {
+            if !wide { vm.select(id) }
+            showWorkspace(.activity)
+        } else {
+            activityFromQueue = id
+            vm.select(id)
+        }
+    }
+
+    private func openQueueAssignment(_ id: String) {
+        vm.select(id)
+        vm.showTransfer(true)
     }
 
     private func showWorkspace(_ tab: CustomerTab) {

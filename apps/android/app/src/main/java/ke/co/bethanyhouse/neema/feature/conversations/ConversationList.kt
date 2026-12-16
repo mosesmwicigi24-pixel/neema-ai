@@ -1,6 +1,9 @@
 package ke.co.bethanyhouse.neema.feature.conversations
 
+import ke.co.bethanyhouse.neema.core.model.Conversation
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -60,6 +63,8 @@ internal fun ConversationList(
     compactInbox: Boolean = false,
     phoneSearchOpen: Boolean = false,
     onClosePhoneSearch: (() -> Unit)? = null,
+    onQueueActivity: ((String) -> Unit)? = null,
+    onQueueAssignment: ((String) -> Unit)? = null,
 ) {
     val c = Neema.colors
     val s = SunriseTheme.colors()
@@ -83,6 +88,40 @@ internal fun ConversationList(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val searchShown = if (compactInbox) phoneSearchOpen else searchOpen || listUi.search.isNotEmpty()
     var moreOpen by rememberSaveable { mutableStateOf(false) }
+    var reviewId by rememberSaveable { mutableStateOf<String?>(null) }
+    var reviewKind by rememberSaveable { mutableStateOf("") }
+    val review = reviewId?.let { inbox.cache[it] }
+    if (review != null && (reviewKind != "purchases" || canSeePayments)) {
+        val close = { reviewId = null }
+        when (reviewKind) {
+            "purchases" -> PurchaseHistoryReview(review, vm, close)
+            "handoff" -> {
+                val can = threadControls(review, perms)
+                InboxQueueSheet("Review handoff", inboxName(review), close) {
+                    Text(review.lastMessagePreview ?: "No messages yet")
+                    val take = can.intercept || can.pickUp || can.takeOver
+                    if (take || can.askHandover) {
+                        Text(if (take) "You’ll handle this conversation. Automated replies will pause."
+                            else "Ask the assigned teammate to hand over this conversation.")
+                        TextButton(onClick = {
+                            close()
+                            when {
+                                can.takeOver -> vm.takeOver(review.id, review.assignedAgentName)
+                                take -> vm.intercept(review.id)
+                                else -> vm.askHandover(review.id)
+                            }
+                        }) { Text(if (!take) "Ask for handoff" else if (can.takeOver) "Take over" else "Pick up") }
+                    } else Text("The conversation has changed. Open the latest chat to continue.")
+                    TextButton(onClick = close) { Text("Cancel") }
+                }
+            }
+            "delivery" -> DeliveryRequestReview(review, close) { draft ->
+                close()
+                vm.select(review.id)
+                vm.useAsReply(draft)
+            }
+        }
+    }
     val selectedUnread = if (compactInbox && listUi.selectMode) vm.selectedUnreadIds() else emptyList()
     LaunchedEffect(phoneSearchOpen) { if (phoneSearchOpen) runCatching { focus.requestFocus() } }
     LaunchedEffect(searchOpen) { if (searchOpen) runCatching { focus.requestFocus() } }
@@ -156,8 +195,8 @@ internal fun ConversationList(
 
     Column(modifier.background(s.paper)) {
         if (compactInbox && phoneSearchOpen) {
-            PhoneConversationSearch(f.channel, listUi.search, s, focus, vm::setSearch, onAll = { vm.setChannel("all") }) {
-                vm.setSearch("")
+            PhoneConversationSearch(f.channel, listUi.search, s, focus, vm::setSearch, onAll = vm::searchAllPhoneChannels) {
+                vm.closePhoneSearch()
                 onClosePhoneSearch?.invoke()
             }
         } else if (!s.phone) {
@@ -238,6 +277,33 @@ internal fun ConversationList(
                         g, act, me, listUi.selectMode, g.key in listUi.selected, claimed, s, first = i == 0,
                         onOpen = { id -> vm.select(id) }, onToggle = { vm.toggleRow(g.key) }, onHold = { vm.enterSelect(g.key) },
                     )
+                    if (!listUi.selectMode && !searchShown && (queue == "returning" || queue == "attention")) {
+                        val conv = g.siblings.firstOrNull { it.id == act } ?: g.rep
+                        val count = g.siblings.maxOf { it.ordersCount }
+                        val can = threadControls(conv, perms)
+                        fun openReview(kind: String) { reviewKind = kind; reviewId = conv.id }
+                        FlowRowCompat(modifier = Modifier.padding(start = 64.dp, end = 12.dp)) {
+                            if (queue == "returning" && canSeePayments && count > 0) {
+                                TextButton(onClick = { openReview("purchases") }) {
+                                    Text("$count completed " + if (count == 1) "purchase" else "purchases")
+                                }
+                            }
+                            if (queue == "attention") {
+                                if (can.intercept || can.pickUp || can.takeOver || can.askHandover) {
+                                    TextButton(onClick = { openReview("handoff") }) { Text("Review handoff") }
+                                }
+                                if (can.transfer && onQueueAssignment != null) {
+                                    TextButton(onClick = { onQueueAssignment(conv.id) }) { Text("Assign to teammate") }
+                                }
+                                if (onQueueActivity != null) {
+                                    TextButton(onClick = { onQueueActivity(conv.id) }) { Text("Activity history") }
+                                }
+                                if (perms.canHandle) {
+                                    TextButton(onClick = { openReview("delivery") }) { Text("Review delivery request") }
+                                }
+                            }
+                        }
+                    }
                 }
                 if ((!phoneSearchOpen || listUi.search.isNotBlank()) && rows.isNotEmpty() && (inbox.loadingMore || inbox.hasMore)) item(key = "more") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
@@ -407,5 +473,88 @@ private fun PhoneConversationSearch(channel: String, query: String, s: ke.co.bet
                 Text("Search by name in this channel.", fontSize = 13.sp, color = s.mutedInk)
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InboxQueueSheet(title: String, subtitle: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val s = SunriseTheme.colors()
+    ModalBottomSheet(onDismissRequest = close, containerColor = s.paper, contentColor = s.ink) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+            Text(subtitle, color = s.mutedInk)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PurchaseHistoryReview(conv: Conversation, vm: ConversationsViewModel, close: () -> Unit) {
+    var history by remember(conv.id) { mutableStateOf<CustomerGlance?>(null) }
+    var loading by remember(conv.id) { mutableStateOf(true) }
+    var failed by remember(conv.id) { mutableStateOf(false) }
+    var attempt by remember(conv.id) { mutableIntStateOf(0) }
+    val s = SunriseTheme.colors()
+    LaunchedEffect(conv.id, attempt) {
+        loading = true
+        failed = false
+        try {
+            history = vm.glance(conv.id, purchases = true)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        }
+        loading = false
+    }
+    InboxQueueSheet("Purchase history", inboxName(conv), close) {
+        when {
+            loading -> Text("Loading purchases…")
+            failed -> {
+                Text("Couldn’t load purchase history.")
+                TextButton(onClick = { attempt++ }) { Text("Retry") }
+            }
+            history?.purchases == null -> Text("Verified purchase history is unavailable.")
+            history?.purchases?.isEmpty() == true -> Text("No completed purchases in Hub.")
+            else -> {
+                history?.collected.orEmpty().forEach { group ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(s.accentSurface).padding(12.dp)) {
+                        Text("Total paid · ${group.currency}")
+                        Text(ke.co.bethanyhouse.neema.core.util.Fmt.currency(group.amount, group.currency),
+                            fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("${group.orders} paid " + if (group.orders == 1) "order" else "orders")
+                    }
+                }
+                history?.purchases.orEmpty().forEach { order ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(s.subtle).padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column {
+                            Text(order.number ?: "Order", fontWeight = FontWeight.Bold)
+                            Text(ke.co.bethanyhouse.neema.feature.conversations.customer.deskStamp(order.at), color = s.mutedInk)
+                        }
+                        Text(ke.co.bethanyhouse.neema.core.util.Fmt.currency(order.amount, order.currency), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        TextButton(onClick = close) { Text("Done") }
+    }
+}
+
+@Composable
+private fun DeliveryRequestReview(conv: Conversation, close: () -> Unit, openDraft: (String) -> Unit) {
+    val split = "Please confirm which items should go to each address, and send the delivery address and recipient contact for each shipment. We’ll check the schedule and any additional cost before confirming."
+    val single = "Please confirm the one address and recipient contact for the whole order. We’ll check delivery and get back to you."
+    var draft by rememberSaveable(conv.id) { mutableStateOf<String?>(null) }
+    InboxQueueSheet("Review delivery request", inboxName(conv), close) {
+        conv.lastMessagePreview?.let { Text(it) }
+        Text("Choose the reply to draft. Delivery details are confirmed in Hub.")
+        TextButton(onClick = { draft = split }) { Text("Ask for split-delivery details") }
+        TextButton(onClick = { draft = single }) { Text("Confirm one delivery address") }
+        draft?.let { Text(it) }
+        TextButton(enabled = draft != null, onClick = { draft?.let(openDraft) }) { Text("Open reply draft") }
+        TextButton(onClick = close) { Text("Return to Action") }
     }
 }

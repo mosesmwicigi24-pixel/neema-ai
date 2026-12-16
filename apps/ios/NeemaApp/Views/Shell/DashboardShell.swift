@@ -129,8 +129,13 @@ struct MobileShell: View {
             }
         }
         .environment(\.mobileInboxSearch, $inboxSearchOpen)
+        .onDisappear { if inboxSearchOpen { app.inboxScreen?.vm.closePhoneSearch() } }
         .onChange(of: app.view) { _, view in
-            if view != .conversations { inboxMenuOpen = false; inboxSearchOpen = false }
+            if view != .conversations {
+                if inboxSearchOpen { app.inboxScreen?.vm.closePhoneSearch() }
+                inboxMenuOpen = false
+                inboxSearchOpen = false
+            }
         }
         .overlay(alignment: .topLeading) {
             if inboxMenuOpen { PhoneInboxMenu(open: $inboxMenuOpen) }

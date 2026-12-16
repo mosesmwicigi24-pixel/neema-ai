@@ -2,11 +2,8 @@ import SwiftUI
 import NeemaCore
 
 // Port of SunriseInbox.tsx `PaymentList` / `PaymentRow` (Android PaymentReview.kt):
-// the payment review desk behind the inbox's Pending and Paid queues. READ-ONLY
-// Hub evidence — staff read what the customer reported and what the Hub says,
-// and open the chat, the profile or the Hub order. Nothing here confirms, links
-// or changes a payment (the web's "Link order" / "Unlink report" for order
-// managers is a write and is not part of this port).
+// the Inbox's Pending and Paid queues. Hub status is read-only. Staff with
+// order management access may link a report to an existing suggested order.
 
 private let deskFormatter: DateFormatter = {
     let f = DateFormatter()
@@ -47,6 +44,8 @@ private struct PaymentReviewDeskBody: View {
     @State private var closedOpen = false
     @Environment(\.neema) private var c
     @Environment(\.openURL) private var openURL
+
+    @EnvironmentObject private var app: AppModel
 
     init(payments: PaymentsModel, paid: Bool, onOpen: @escaping (String, Bool) -> Void, channel: String) {
         self.payments = payments; self.paid = paid; self.onOpen = onOpen; self.channel = channel
@@ -110,11 +109,11 @@ private struct PaymentReviewDeskBody: View {
                         .font(NeemaFont.manrope(ChatType.text, .medium)).foregroundColor(SunriseInk.mutedInk(dark))
                         .frame(maxWidth: .infinity).padding(.vertical, 25)
                 }
-                ForEach(rows, id: \.self) { PaymentRowView(row: $0, onOpen: onOpen, onOpenURL: openHref) }
+                ForEach(rows, id: \.self) { PaymentRowView(row: $0, onOpen: onOpen, onOpenURL: openHref, linkReport: linkReport) }
                 if !paid && !closed.isEmpty {
                     Rectangle().fill(SunriseInk.line(dark)).frame(height: 1)
                     DisclosureLine(text: "Cancelled and refunded reports (\(closed.count))", open: closedOpen) { closedOpen.toggle() }
-                    if closedOpen { ForEach(closed, id: \.self) { PaymentRowView(row: $0, onOpen: onOpen, onOpenURL: openHref) } }
+                    if closedOpen { ForEach(closed, id: \.self) { PaymentRowView(row: $0, onOpen: onOpen, onOpenURL: openHref, linkReport: linkReport) } }
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 18)
@@ -133,6 +132,11 @@ private struct PaymentReviewDeskBody: View {
         if pay.error { return "Couldn’t load payment records." }
         if let u = pay.unchecked, u > 0 { return "\(u) " + (u == 1 ? "Hub order still to check" : "Hub orders still to check") }
         return "Some orders couldn’t be verified."
+    }
+
+    private func linkReport(_ claim: String, _ order: Int64, _ previous: Int64?) async throws {
+        try await app.container.api.conversations.linkPayment(claim: claim, order: order, previous: previous)
+        payments.refresh()
     }
 
     private func openHref(_ href: String) { if let u = URL(string: href) { openURL(u) } }
@@ -196,6 +200,8 @@ private struct PaymentRowView: View {
     let onOpen: (String, Bool) -> Void
     let onOpenURL: (String) -> Void
     @State private var reportsOpen = false
+    @State private var sheet: PaymentQueueSheet?
+    let linkReport: (String, Int64, Int64?) async throws -> Void
     @Environment(\.neema) private var c
 
     var body: some View {
@@ -272,7 +278,13 @@ private struct PaymentRowView: View {
                         StateChip(icon: "shippingbox", text: f, fg: dark ? Color(hex: 0xBBD5FF) : Color(hex: 0x3059A1), bg: dark ? Color(hex: 0x20375A) : Color(hex: 0xECF2FF))
                     }
                 }
-                RowAction(icon: "bubble.left.and.bubble.right", text: "Open chat") { onOpen(row.conversationId, false) }
+                FlowLayout(spacing: 10, lineSpacing: 4) {
+                    RowAction(icon: "bubble.left.and.bubble.right", text: "Open chat") { onOpen(row.conversationId, false) }
+                    if !paid && !closed {
+                        RowAction(icon: "wallet.pass", text: "Review payment") { sheet = .review }
+                    }
+                    RowAction(icon: "clock.arrow.circlepath", text: "Payment history") { sheet = .history }
+                }
                 if let reports = row.reports, !reports.isEmpty {
                     DisclosureLine(text: "Customer " + (reports.count == 1 ? "report" : "reports (\(reports.count))"), open: reportsOpen) { reportsOpen.toggle() }
                     if reportsOpen {
@@ -292,6 +304,12 @@ private struct PaymentRowView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name + (ref.map { " · " + $0 } ?? ""))
+        .sheet(item: $sheet) { initial in
+            PaymentQueueReview(row: row, initial: initial, close: { sheet = nil }, link: linkReport) { id in
+                sheet = nil
+                onOpen(id, false)
+            }
+        }
     }
 
     private func line<Content: View>(_ icon: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -326,5 +344,80 @@ struct PaymentDeskProvider<Content: View>: View {
         content()
             .environment(\.paymentDesk, desk)
             .watchingPayments(payments)
+    }
+}
+
+private enum PaymentQueueSheet: String, Identifiable {
+    case review, history
+    var id: String { rawValue }
+}
+
+private struct PaymentQueueReview: View {
+    let row: PaymentEvidence
+    let initial: PaymentQueueSheet
+    let close: () -> Void
+    let link: (String, Int64, Int64?) async throws -> Void
+    let open: (String) -> Void
+    @EnvironmentObject private var app: AppModel
+    @State private var mismatch = false
+    @State private var selected: OrderSuggestion?
+    @State private var busy = false
+    @State private var failed = false
+
+    var body: some View {
+        let title = initial == .history ? "Payment history" : mismatch ? "Reference mismatch" : "Review payment"
+        let subtitle = [row.name ?? "Customer", row.order ?? row.reference].compactMap { $0 }.joined(separator: " · ")
+        let options = (row.suggestions ?? []).filter { (1...HubId.maxSafeInteger).contains($0.id) && !$0.number.isEmpty }
+        let mayLink = initial == .review && app.can(Perms.MANAGE_ORDERS) && !options.isEmpty
+        InboxQueueSheet(title: title, subtitle: subtitle) {
+            Text(InboxEvidence.hubStatus(row)).bold()
+            if let amount = row.confirmedAmount { Text(InboxEvidence.amount(row.currency, amount) + " confirmed in Hub") }
+            if let confirmed = row.confirmedAt { Text(deskStamp(confirmed)) }
+            if mismatch {
+                Text("Leave the report Pending while you check the reference with the customer or review the suggested orders.")
+            } else {
+                let reports = row.reports.flatMap { $0.isEmpty ? nil : $0 } ?? (row.quote.map {
+                    [PaymentReport(claimId: row.claimId ?? "", conversationId: row.conversationId, at: row.at, quote: $0)]
+                } ?? [])
+                ForEach(reports, id: \.self) { report in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Payment reported by customer").bold()
+                        Text(deskStamp(report.at))
+                        if let quote = report.quote { Text(quote) }
+                        Button("Open report chat") { open(report.conversationId) }.disabled(busy)
+                    }
+                }
+            }
+            if mayLink, let claim = row.claimId, !claim.isEmpty {
+                ForEach(options, id: \.id) { option in
+                    Button {
+                        selected = option
+                        failed = false
+                    } label: {
+                        Label(option.number, systemImage: selected == option ? "largecircle.fill.circle" : "circle")
+                    }
+                    .disabled(busy)
+                }
+                Button("Link order") {
+                    guard let selected, !busy, app.can(Perms.MANAGE_ORDERS) else { return }
+                    failed = false
+                    busy = true
+                    Task {
+                        defer { busy = false }
+                        do {
+                            try await link(claim, selected.id, row.linkedByStaff ? row.hubId : nil)
+                            close()
+                        } catch { failed = true }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy || selected == nil)
+            }
+            if failed { Text("Couldn’t confirm the order link. Close and refresh the report before retrying.") }
+            if initial == .review && !mismatch { Button("Reference mismatch") { mismatch = true }.disabled(busy) }
+            Button("Open chat") { open(row.conversationId) }.disabled(busy)
+            Button("Done", action: close).disabled(busy)
+        }
+        .interactiveDismissDisabled(busy)
     }
 }

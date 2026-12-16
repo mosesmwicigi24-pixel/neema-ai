@@ -124,6 +124,16 @@ final class NeemaUITests: XCTestCase {
         captureInbox("Inbox search")
         app.buttons["inbox.close-search"].tap()
 
+        whatsapp.tap()
+        search.tap()
+        let broaden = app.buttons["Search all channels"]
+        XCTAssertTrue(broaden.waitForExistence(timeout: 5))
+        broaden.tap()
+        XCTAssertTrue(text("All channels").exists)
+        app.buttons["inbox.close-search"].tap()
+        XCTAssertTrue(whatsapp.isSelected)
+        allChannels.tap()
+
         more.tap()
         app.buttons["Select"].tap()
         let cancel = app.buttons["Cancel"]

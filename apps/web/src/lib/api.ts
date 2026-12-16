@@ -522,10 +522,12 @@ export function newClientMsgId(): string {
 export interface CustomerGlance {
     lead_score: number | null;
     collected: {currency: string; amount: number; orders: number}[];
+    purchases?: {number: string | null; at: string | null; amount: number; currency: string}[] | null;
 }
 
 export const conversationsApi = {
-    glance: (id: string) => get<CustomerGlance | null>(`/admin/conversations/${encodeURIComponent(id)}/glance`),
+    glance: (id: string, purchases = false) =>
+        get<CustomerGlance | null>(`/admin/conversations/${encodeURIComponent(id)}/glance${purchases ? "?purchases=true" : ""}`),
     /** Resolve a hub deep link (phone and/or order number) to a conversation id. */
     resolve: (key: string, ref?: string) =>
         get<{ conversation_id: string | null }>(

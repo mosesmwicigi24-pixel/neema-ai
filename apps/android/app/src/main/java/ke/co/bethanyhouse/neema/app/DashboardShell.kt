@@ -79,9 +79,6 @@ fun DashboardShell(
     val view by dash.view.collectAsStateWithLifecycle()
     var inboxSearchOpen by rememberSaveable { mutableStateOf(false) }
     var inboxMenuOpen by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(view) {
-        if (view != ViewId.Conversations) { inboxSearchOpen = false; inboxMenuOpen = false }
-    }
     // The inbox runs from sign-in, whatever view is open (the web's useInbox lives
     // in page.tsx): its badge and summary stay live even if the app opened on
     // Orders. ConversationsScreen asks for the same default-keyed instance.
@@ -119,6 +116,15 @@ fun DashboardShell(
     }
     val unreadBell = notifications.count { !it.read }
     val wide = widthClass != WindowWidthSizeClass.Compact
+    LaunchedEffect(view, wide, inboxSearchOpen) {
+        if (view != ViewId.Conversations || wide) {
+            if (inboxSearchOpen) inboxVm.closePhoneSearch()
+            inboxSearchOpen = false
+            inboxMenuOpen = false
+        } else if (inboxSearchOpen) {
+            inboxVm.beginPhoneSearch()
+        }
+    }
     // Keyboard: Ctrl+1…9 opens the nth view in the navigation, Ctrl+B shows or
     // hides the sidebar's labels (tablet / DeX windows).
     val latestItems by androidx.compose.runtime.rememberUpdatedState(items)
@@ -214,7 +220,7 @@ fun DashboardShell(
         )
     }
 
-    BackHandler(!wide && inboxSearchOpen && !immersive) { inboxVm.setSearch(""); inboxSearchOpen = false }
+    BackHandler(!wide && inboxSearchOpen && !immersive) { inboxVm.closePhoneSearch(); inboxSearchOpen = false }
     if (!wide && inboxMenuOpen) {
         PhoneInboxMenu(items, dismiss = { inboxMenuOpen = false }) {
             inboxMenuOpen = false
@@ -231,7 +237,7 @@ fun DashboardShell(
                 } else if (!wide && !immersive && (view == ViewId.Conversations || view == ViewId.Calls)) SunriseHeader(
                     calls = view == ViewId.Calls, live = summary?.human, connected = connected || !online, dark = dark, bell = unreadBell,
                     onMenu = { if (view == ViewId.Conversations) inboxMenuOpen = true else scope.launch { drawer.open() } },
-                    onSearch = if (view == ViewId.Conversations) ({ inboxVm.chooseQueue("all", preservingChannel = true); inboxSearchOpen = true }) else null,
+                    onSearch = if (view == ViewId.Conversations) ({ inboxVm.beginPhoneSearch(); inboxSearchOpen = true }) else null,
                     onBell = { showBell = true }, onTheme = { dash.setDark(!dark) },
                 )
                 else if (!wide && !immersive) MobileHeader(

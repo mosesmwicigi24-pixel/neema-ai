@@ -52,8 +52,9 @@ internal data class PrivateReply(
 }
 
 /** GET /admin/conversations/{id}/glance: the lead score and verified money collected. */
-internal data class CustomerGlance(val leadScore: Int?, val collected: List<Collected>) {
+internal data class CustomerGlance(val leadScore: Int?, val collected: List<Collected>, val purchases: List<Purchase>? = null) {
     data class Collected(val currency: String, val amount: Double, val orders: Int)
+    data class Purchase(val number: String?, val at: String?, val amount: Double, val currency: String)
 
     companion object {
         /** null for the server's `null` (no existing profile to read). */
@@ -67,7 +68,14 @@ internal data class CustomerGlance(val leadScore: Int?, val collected: List<Coll
                 val orders = (mo["orders"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.toInt() ?: 0
                 Collected(cur, amount, orders)
             }
-            return CustomerGlance(score, money)
+            val purchases = (o["purchases"] as? JsonArray)?.mapNotNull { value ->
+                val row = value as? JsonObject ?: return@mapNotNull null
+                val amount = (row["amount"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+                val currency = (row["currency"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
+                Purchase((row["number"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+                    (row["at"] as? JsonPrimitive)?.takeIf { it.isString }?.content, amount, currency)
+            }
+            return CustomerGlance(score, money, purchases)
         }
     }
 }

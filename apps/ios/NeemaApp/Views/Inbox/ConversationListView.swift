@@ -60,6 +60,16 @@ struct FitRowLayout: Layout {
 struct ConversationListView: View {
     @ObservedObject var model: InboxScreenModel
     let perms: InboxPerms
+    var onActivity: ((String) -> Void)? = nil
+    var onAssign: ((String) -> Void)? = nil
+
+    private struct QueueReview: Identifiable {
+        let conversation: Conversation
+        enum Kind { case purchases, handoff, delivery }
+        let kind: Kind
+        var id: String { conversation.id }
+    }
+    @State private var review: QueueReview?
     @EnvironmentObject private var app: AppModel
     @Environment(\.neema) private var c
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -90,11 +100,17 @@ struct ConversationListView: View {
     /// The hardware-keyboard shortcuts of the inbox (Shortcuts.swift `appShortcut`): invisible buttons fire wherever focus is.
     private var keyShortcuts: some View {
         Group {
-            KeyButton("f") { searchOpen = true; searchFocused = true }
-            KeyButton("k") { searchOpen = true; searchFocused = true }
+            KeyButton("f") { focusSearch() }
+            KeyButton("k") { focusSearch() }
             KeyButton("]") { walk(true) }
             KeyButton("[") { walk(false) }
         }
+    }
+
+    private func focusSearch() {
+        if compact && !searchOpen { vm.beginPhoneSearch() }
+        searchOpen = true
+        searchFocused = true
     }
 
     /// Inbox AND order access (page.tsx canSeePayments): Repeat, Pending and Paid.
@@ -147,7 +163,7 @@ struct ConversationListView: View {
                 desk.content(d == "paid").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 if !s.phone, let cap = caption { SunriseCaption(text: cap, s: s) }
-                list(s, rows: rows, me: me, listUi: listUi, f: f, canFold: canFold) {
+                list(s, rows: rows, me: me, listUi: listUi, f: f, canFold: canFold, queue: queue) {
                     VStack(spacing: 0) {
                         controls
                         if let cap = caption { SunriseCaption(text: cap, s: s) }
@@ -170,6 +186,24 @@ struct ConversationListView: View {
             }
         }
         .background(s.paper)
+        .sheet(item: $review) { item in
+            if item.kind == .purchases && canSeePayments {
+                PurchaseHistoryReview(conversation: item.conversation, vm: vm) { review = nil }
+            } else if item.kind == .handoff, let current = model.inbox.cache[item.id], permitsHandoff(current) {
+                handoffReview(current)
+            } else if item.kind == .delivery, perms.canHandle {
+                DeliveryRequestReview(conversation: item.conversation, close: { review = nil }) { text in
+                    review = nil
+                    vm.select(item.id)
+                    vm.useAsReply(text)
+                }
+            } else {
+                InboxQueueSheet(title: "Conversation changed", subtitle: "Return to the Inbox to review the latest state.") {
+                    Button("Done") { review = nil }
+                }
+            }
+        }
+        .onChange(of: canSeePayments) { _, allowed in if !allowed && review?.kind == .purchases { review = nil } }
         .onAppear {
             // A filter restored from the wider inbox must have a visible way to clear it.
             let handler = Sunrise.handlerOf(f)
@@ -277,12 +311,38 @@ struct ConversationListView: View {
         .background(s.phone ? s.surfaceControls : Color.clear)
     }
 
+    private func permitsHandoff(_ conversation: Conversation) -> Bool {
+        perms.canHandle && (conversation.interceptMode == "ai" ||
+            (conversation.interceptMode == "human" && (conversation.assignedAgentId == nil ||
+                conversation.assignedAgentId != perms.me)))
+    }
+
+    private func handoffReview(_ conversation: Conversation) -> some View {
+        let held = conversation.interceptMode == "human" && conversation.assignedAgentId != nil
+        let claim = !held || app.currentAgent?.isSuperuser == true
+        return InboxQueueSheet(title: "Review handoff", subtitle: Inbox.inboxName(conversation)) {
+            Text(conversation.lastMessagePreview ?? "No messages yet")
+            Text(claim ? "You’ll handle this conversation. Automated replies will pause." : "Ask the assigned teammate to hand over this conversation.")
+            HStack {
+                Button("Cancel") { review = nil }
+                Spacer()
+                Button(claim ? (held ? "Take over" : "Pick up") : "Ask for handoff") {
+                    review = nil
+                    if claim { vm.intercept(conversation.id) }
+                    else { vm.askHandover(conversation.id) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.thread.busyFor(conversation.id).isEmpty)
+            }
+        }
+    }
+
     private func phoneSearch(_ s: SunriseColors, channel: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("Search conversations").font(NeemaFont.manrope(21, .extrabold)).foregroundColor(s.ink)
                 Spacer(minLength: 0)
-                Button("Close") { vm.setSearch(""); searchOpen = false; searchFocused = false }
+                Button("Close") { vm.closePhoneSearch(); searchOpen = false; searchFocused = false }
                     .font(NeemaFont.manrope(13, .bold)).foregroundColor(s.ink)
                     .padding(.horizontal, 14).frame(minHeight: 44)
                     .background(s.paper, in: RoundedRectangle(cornerRadius: 10))
@@ -297,7 +357,7 @@ struct ConversationListView: View {
                         .font(NeemaFont.manrope(11)).foregroundColor(s.ink).padding(.horizontal, 8).padding(.vertical, 5)
                         .background(s.subtle, in: Capsule())
                     if channel != "all" {
-                        Button("Search all channels") { vm.setChannel("all") }
+                        Button("Search all channels") { vm.searchAllPhoneChannels() }
                             .font(NeemaFont.manrope(12, .semibold)).foregroundColor(s.teal)
                     }
                 }
@@ -343,7 +403,7 @@ struct ConversationListView: View {
     }
 
     private func list<Controls: View>(_ s: SunriseColors, rows: [RowGroup], me: String?, listUi: ListUi,
-                                      f: InboxQuery, canFold: Bool, @ViewBuilder controls: () -> Controls) -> some View {
+                                      f: InboxQuery, canFold: Bool, queue: String, @ViewBuilder controls: () -> Controls) -> some View {
         let inbox = model.inbox
         return ScrollView {
             VStack(spacing: 0) {
@@ -395,7 +455,35 @@ struct ConversationListView: View {
                                 s: s, first: i == 0,
                                 onOpen: { id in vm.select(id) }, onToggle: { vm.toggleRow(g.key) }, onHold: { vm.enterSelect(g.key) }
                             )
-                            .onAppear {
+                            if !listUi.selectMode && !searchOpen && (queue == "attention" || queue == "returning") {
+                                let row = g.siblings.first { $0.id == act } ?? g.rep
+                                let count = g.siblings.map(\.ordersCount).max() ?? 0
+                                let heldByOther = row.interceptMode == "human" && row.assignedAgentId != nil && row.assignedAgentId != perms.me
+                                FlowLayout(spacing: 12, lineSpacing: 4) {
+                                    if queue == "returning", canSeePayments, count > 0 {
+                                        Button("\(count) completed \(count == 1 ? "purchase" : "purchases")") {
+                                            review = QueueReview(conversation: row, kind: .purchases)
+                                        }
+                                    }
+                                    if queue == "attention" {
+                                        if permitsHandoff(row) {
+                                            Button("Review handoff") { review = QueueReview(conversation: row, kind: .handoff) }
+                                        }
+                                        if (!heldByOther || app.currentAgent?.isSuperuser == true), threadControls(row, perms).transfer, let onAssign {
+                                            Button("Assign to teammate") { onAssign(row.id) }
+                                        }
+                                        if let onActivity { Button("Activity history") { onActivity(row.id) } }
+                                        if perms.canHandle {
+                                            Button("Review delivery request") { review = QueueReview(conversation: row, kind: .delivery) }
+                                        }
+                                    }
+                                }
+                                .font(NeemaFont.manrope(12, .bold)).foregroundColor(s.teal)
+                                .buttonStyle(.borderless)
+                                .padding(.leading, 69).padding(.trailing, 16).padding(.bottom, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            Color.clear.frame(height: 0).onAppear {
                                 if i >= rows.count - 6 && inbox.hasMore && !inbox.loadingMore && !inbox.moreError { vm.loadMore() }
                             }
                         }
@@ -496,3 +584,98 @@ private struct FilterPill: View {
     }
 }
 
+
+struct InboxQueueSheet<Content: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder let content: () -> Content
+    @Environment(\.neema) private var c
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title).font(NeemaFont.manrope(23, .extrabold)).accessibilityAddTraits(.isHeader)
+                Text(subtitle).foregroundColor(c.muted)
+                content()
+            }
+            .font(NeemaFont.manrope(14))
+            .foregroundColor(c.text)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(c.bg2)
+        .presentationDragIndicator(.visible)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct PurchaseHistoryReview: View {
+    let conversation: Conversation
+    let vm: InboxViewModel
+    let close: () -> Void
+    @State private var history: CustomerGlance?
+    @State private var loading = true
+    @State private var failed = false
+    @State private var attempt = 0
+    @Environment(\.neema) private var c
+
+    var body: some View {
+        InboxQueueSheet(title: "Purchase history", subtitle: Inbox.inboxName(conversation)) {
+            if loading { ProgressView("Loading purchases…") }
+            else if failed {
+                Text("Couldn’t load purchase history.")
+                Button("Retry") { attempt += 1 }
+            } else if let purchases = history?.purchases {
+                if purchases.isEmpty { Text("No completed purchases in Hub.") }
+                ForEach(history?.collected ?? [], id: \.currency) { group in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Total paid · " + group.currency)
+                        Text(Fmt.currency(group.amount, group.currency)).font(NeemaFont.manrope(22, .bold))
+                        Text("\(group.orders) paid \(group.orders == 1 ? "order" : "orders")")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(SunriseInk.peach(c.isDark), in: RoundedRectangle(cornerRadius: 12))
+                }
+                ForEach(Array(purchases.enumerated()), id: \.offset) { _, row in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(row.number ?? "Order").bold()
+                            Text(deskStamp(row.at)).foregroundColor(c.muted)
+                        }
+                        Spacer()
+                        Text(Fmt.currency(row.amount, row.currency)).bold()
+                    }
+                    .padding(12).background(SunriseInk.subtle(c.isDark), in: RoundedRectangle(cornerRadius: 8))
+                }
+            } else { Text("Verified purchase history is unavailable.") }
+            Button("Done", action: close).buttonStyle(.bordered)
+        }
+        .task(id: attempt) {
+            loading = true; failed = false
+            do { history = try await vm.glance(conversation.id, purchases: true) }
+            catch is CancellationError { return }
+            catch { failed = true }
+            loading = false
+        }
+    }
+}
+
+private struct DeliveryRequestReview: View {
+    let conversation: Conversation
+    let close: () -> Void
+    let openDraft: (String) -> Void
+    @State private var draft: String?
+
+    var body: some View {
+        InboxQueueSheet(title: "Review delivery request", subtitle: Inbox.inboxName(conversation)) {
+            if let message = conversation.lastMessagePreview { Text(message) }
+            Text("Choose the reply to draft. Delivery details are confirmed in Hub.")
+            Button("Ask for split-delivery details") { draft = "Please confirm which items should go to each address, and send the delivery address and recipient contact for each shipment. We’ll check the schedule and any additional cost before confirming." }
+            Button("Confirm one delivery address") { draft = "Please confirm the one address and recipient contact for the whole order. We’ll check delivery and get back to you." }
+            if let draft { Text(draft) }
+            Button("Open reply draft") { if let draft { openDraft(draft) } }
+                .buttonStyle(.borderedProminent).disabled(draft == nil)
+            Button("Return to Action", action: close).buttonStyle(.bordered)
+        }
+    }
+}

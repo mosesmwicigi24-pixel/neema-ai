@@ -242,6 +242,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     private var seededFor: String? = null
     private var quietJob: Job? = null
     private var searchJob: Job? = null
+    private var phoneSearchChannel: String? = null
     private var socketRefreshJob: Job? = null
     private var catchUpJob: Job? = null
     /** Alive for a moment after each refresh() — a catch-up right then needn't repeat it. */
@@ -558,6 +559,24 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
 
     /** More filters' Human / Paused / All: a mode instead of a handler. */
     fun setExtraMode(m: String) { clearPicks(); setFilters { it.copy(owner = "all", mode = m) } }
+
+    fun beginPhoneSearch() {
+        if (phoneSearchChannel != null) return
+        phoneSearchChannel = _inbox.value.filters.channel
+        chooseQueue("all", preservingChannel = true)
+    }
+
+    fun searchAllPhoneChannels() {
+        if (phoneSearchChannel != null) setChannel("all")
+    }
+
+    fun closePhoneSearch() {
+        val original = phoneSearchChannel
+        phoneSearchChannel = null
+        searchJob?.cancel()
+        _list.update { it.copy(search = "") }
+        setFilters { it.copy(channel = original ?: it.channel, q = "") }
+    }
 
     /** Search waits for a pause in typing so every keystroke is not a query. */
     fun setSearch(q: String) {
@@ -919,7 +938,7 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
     }
 
     /** The header's lead score and verified money (crm.py conversation_glance). */
-    internal suspend fun glance(id: String): CustomerGlance? = inboxApi.glance(id)
+    internal suspend fun glance(id: String, purchases: Boolean = false): CustomerGlance? = inboxApi.glance(id, purchases)
 
     /** A picture of a post that works now (the stored one is a Meta link that expires). */
     suspend fun postMedia(postId: String, channel: String?): PostMedia = inboxApi.postMedia(postId, channel)
@@ -2211,7 +2230,9 @@ class ConversationsViewModel(val dash: DashboardViewModel) : ViewModel() {
         }
         return InboxMemory(
             activeId = t.activeId, threadOpen = t.threadOpen,
-            tab = f.tab, channel = f.channel, mode = f.mode, tag = f.tag, search = l.search, q = f.q, showFilters = l.showFilters,
+            tab = f.tab, channel = phoneSearchChannel ?: f.channel, mode = f.mode, tag = f.tag,
+            search = if (phoneSearchChannel == null) l.search else "", q = if (phoneSearchChannel == null) f.q else "",
+            showFilters = l.showFilters,
             owner = f.owner, queue = f.queue, desk = l.desk,
             composers = composers, txMode = live.txMode, notes = notes,
             dialog = if (d.transfer && t.activeId.isNotEmpty()) "transfer" else null,

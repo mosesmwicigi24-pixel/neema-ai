@@ -19,7 +19,7 @@ struct MobileInboxHeader: View {
 
     var body: some View {
         SunriseHeader(calls: false, showsSearch: !model.list.selectMode, openMenu: openMenu,
-                      prepareSearch: { model.vm.chooseQueue("all", preservingChannel: true) })
+                      prepareSearch: { model.vm.beginPhoneSearch() })
     }
 }
 
