@@ -1887,6 +1887,7 @@ export function ConversationsView({
             busy = true;
             try {
                 const data = await conversationsApi.activity(activeConvId, "customer", true);
+                if (!Array.isArray(data?.events)) throw new Error("Missing activity events");
                 if (!stale) setActivity({scope:activityScope, events:data.events, orders:canSeePayments && data.orders_visible === true, hold:data.hold, quote:data.quote});
             } catch {
                 if (!stale) setActivity({scope:activityScope, events:[], failed:true});
