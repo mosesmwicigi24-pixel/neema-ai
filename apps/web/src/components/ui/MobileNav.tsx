@@ -20,6 +20,7 @@ interface MobileHeaderProps {
     openThread: (id: string) => void;
     tray: AlertTray;
     onInboxSearch?: () => void;
+    desktopSearch?: React.ReactNode;
 }
 
 export function MobileHeader({
@@ -28,7 +29,7 @@ export function MobileHeader({
     view,
     theme,
     setTheme,
-    navigate, openThread, tray, onInboxSearch,
+    navigate, openThread, tray, onInboxSearch, desktopSearch,
 }: MobileHeaderProps): React.ReactElement {
     const {items: notifications, unread: notificationCount} = tray;
     const menu = React.useRef<HTMLDialogElement>(null);
@@ -38,12 +39,13 @@ export function MobileHeader({
     const current = navItems.find((n) => n.id === view);
     const calls = view === "calls";
     const inbox = view === "conversations";
+    const desktop = desktopSearch !== undefined;
     const workspace = view === "conversations" || calls;
     return (
-        <header className={cn("z-50 flex items-center", calls && sunrise.callsBar, inbox && sunrise.phoneInboxBar, workspace ? sunrise.sunBar
+        <header className={cn("z-50 flex items-center", calls && sunrise.callsBar, inbox && !desktop && sunrise.phoneInboxBar, desktop && sunrise.desktopInboxHeader, workspace ? sunrise.sunBar
             : "fixed top-0 left-0 right-0 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-4 gap-3")}>
-            <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
-                aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}>{inbox ? <PhoneInboxIcon name="menu"/> : <Menu size={19}/>}</button>
+            {!desktop && <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
+                aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}>{inbox ? <PhoneInboxIcon name="menu"/> : <Menu size={19}/>}</button>}
             <dialog ref={menu} aria-label="Workspace"
                 onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
                 className={inbox ? sunrise.phoneWorkspaceMenu : "m-0 h-dvh max-h-dvh w-72 max-w-[90vw] p-4 bg-[#101b30] text-white backdrop:bg-black/30"}>
@@ -97,6 +99,7 @@ export function MobileHeader({
             {workspace ? (
                 <div className={sunrise.heading}>
                     <strong className={sunrise.brandName}>Neema</strong>
+                    {desktop && <b className={sunrise.desktopInboxLabel}>Inbox</b>}
                     {!calls && liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
                 </div>
             ) : (
@@ -106,6 +109,7 @@ export function MobileHeader({
                 </>
             )}
             <div className="ml-auto flex items-center gap-1">
+                {desktopSearch}
                 {inbox && onInboxSearch && <button type="button" aria-label="Search conversations" onClick={onInboxSearch}>
                     <PhoneInboxIcon name="search"/>
                 </button>}

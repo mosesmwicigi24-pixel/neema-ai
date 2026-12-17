@@ -628,6 +628,17 @@ export default function NeemaDashboard(): React.ReactElement {
                 onMobileThreadOpen={setMobileThreadOpen}
                 mobileSearchOpen={mobileInboxSearch}
                 closeMobileSearch={() => setMobileInboxSearch(false)}
+                desktopHeader={search => <MobileHeader
+                    desktopSearch={search}
+                    liveCount={inbox.summary?.human}
+                    navItems={desktopNavItems}
+                    navigate={setView}
+                    tray={tray}
+                    openThread={id => openConversationFor({key: id, conversationId: id})}
+                    view="conversations"
+                    theme={theme}
+                    setTheme={setTheme}
+                />}
                 {...viewProps}
             />
         ),

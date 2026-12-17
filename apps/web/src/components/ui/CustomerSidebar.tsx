@@ -267,6 +267,10 @@ interface Props {
         select: (tab: WorkspaceTab) => void;
         activity: React.ReactNode;
         latest?: { label: string; at: string | null };
+        shortcut?: {label: string; detail?: string | null; tab: WorkspaceTab};
+        contextIdentity?: React.ReactNode;
+        profileLead?: React.ReactNode;
+        insightsLead?: React.ReactNode;
         hold?: import("@/lib/api").WorkspaceHold | null;
         quote?: import("@/lib/api").WorkspaceQuote | null;
         openQuote?: () => void;
@@ -1627,6 +1631,7 @@ export function CustomerSidebar({
             </div>
             )}
 
+            {workspace?.contextIdentity && activeTab !== "profile" ? workspace.contextIdentity :
             <ProfileTools {...(callsWorkspace ? { "data-customer-workspace-actions": true, hidden: activeTab !== "profile" } : {})}>
             {callsWorkspace && <summary>Contact actions and call permissions</summary>}
             {/* Profile hero */}
@@ -2001,9 +2006,15 @@ export function CustomerSidebar({
                 ))}
             </div>
 
-            </ProfileTools>
+            </ProfileTools>}
 
-            {workspace?.latest && <button type="button"
+            {workspace?.shortcut && <button type="button" data-customer-workspace-shortcut
+                className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-lg bg-[#e8eff1] px-3 py-2 text-start text-xs text-[#385967] dark:bg-slate-800 dark:text-sky-200"
+                onClick={() => setActiveTab(workspace.shortcut!.tab)}>
+                <span><strong>{workspace.shortcut.label}</strong>{workspace.shortcut.detail && " · " + workspace.shortcut.detail}</span>
+                <span aria-hidden>›</span>
+            </button>}
+            {!workspace?.shortcut && workspace?.latest && <button type="button"
                 className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-stone-200 dark:border-slate-700 text-start text-xs text-[#276754] dark:text-[#9bdfc8]"
                 data-customer-workspace-latest
                 onClick={() => setActiveTab("activity")}>
@@ -2041,6 +2052,7 @@ export function CustomerSidebar({
             >
                 {activeTab === "profile" && (
                     <>
+                        {workspace?.profileLead}
                         {!hideNeemaTools && <>
                             <AskNeemaBox conversationId={conversation.id} />
                             <AnswerViaNeemaBox conversationId={conversation.id} />
@@ -2818,6 +2830,7 @@ export function CustomerSidebar({
 
                 {activeTab === "insights" && (
                     <>
+                        {workspace?.insightsLead}
                         {workspace?.hold && <Section title="Right now">
                             <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
                                 <p className="font-semibold">Waiting · {workspace.hold.reason}</p>
@@ -2896,7 +2909,7 @@ export function CustomerSidebar({
                         )}
 
                         {showOrders && <>
-                        <Section title="Purchase Summary" cardIcon={<ReceiptText size={15} aria-hidden/>}>
+                        {!workspace?.insightsLead && <Section title="Purchase Summary" cardIcon={<ReceiptText size={15} aria-hidden/>}>
                             {profile.purchase_history?.status === "unavailable" && (
                                 <div
                                     className="mb-2 rounded-md px-2 py-1.5 text-[10px]"
@@ -3018,7 +3031,7 @@ export function CustomerSidebar({
                                             : "—",
                                     },
                                 ]}/>
-                        </Section>
+                        </Section>}
 
                         {profile.buying_rhythm && (
                             <Section title="Buying Rhythm" cardIcon={<CalendarClock size={15} aria-hidden/>}>

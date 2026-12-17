@@ -26,6 +26,17 @@ export function InboxReviewSheet({title, subtitle, close, children}: {
 }
 
 export function PurchaseHistorySheet({id, subtitle, close}: {id: string; subtitle: string; close: () => void}) {
+    return <InboxReviewSheet title="Purchase history" subtitle={subtitle} close={close}>
+        <PurchaseHistory id={id}/>
+        <div className={s.paymentSheetActions} data-footer><button type="button" onClick={close}>Done</button></div>
+    </InboxReviewSheet>;
+}
+
+const orderDate = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Nairobi", day: "numeric", month: "short", year: "numeric",
+});
+
+export function PurchaseHistory({id}: {id: string}) {
     const [history, setHistory] = useState<CustomerGlance | null>();
     const [failed, setFailed] = useState(false);
     const [attempt, retry] = useState(0);
@@ -36,7 +47,7 @@ export function PurchaseHistorySheet({id, subtitle, close}: {id: string; subtitl
         });
         return () => { stale = true; };
     }, [id, attempt]);
-    return <InboxReviewSheet title="Purchase history" subtitle={subtitle} close={close}>
+    return <>
         {failed ? <p role="alert">Couldn’t load purchase history. <button type="button" onClick={() => {
             setFailed(false); retry(n => n + 1);
         }}>Retry</button></p> : history === undefined ? <p role="status">Loading purchases…</p>
@@ -48,13 +59,18 @@ export function PurchaseHistorySheet({id, subtitle, close}: {id: string; subtitl
                     <strong>{amount(group.currency, String(group.amount))}</strong>
                     <span>{group.orders} paid {group.orders === 1 ? "order" : "orders"}</span>
                 </div>)}
-                <ul className={s.reviewLines}>{history.purchases.map((order, index) => <li key={index}>
-                    <span><strong>{order.number || "Order"}</strong><br/>{order.at ? stamp(order.at) : "Date unavailable"}</span>
+                <div className={s.purchaseColumns}><span>Order / Order date</span><span>Paid amount</span></div>
+                <ul className={s.reviewLines}>{[...history.purchases].sort((a, b) =>
+                    (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0)
+                ).map((order, index) => <li key={order.number ?? index}>
+                    <span><strong>{order.number || "Order"}</strong><br/>
+                        {order.at && Number.isFinite(Date.parse(order.at))
+                            ? <time dateTime={order.at}>{orderDate.format(new Date(order.at))}</time> : "Date unavailable"}
+                    </span>
                     <strong>{amount(order.currency, String(order.amount))}</strong>
                 </li>)}</ul>
             </>}
-        <div className={s.reviewButtons}><button type="button" onClick={close}>Done</button></div>
-    </InboxReviewSheet>;
+    </>;
 }
 
 const tabs = [
@@ -257,20 +273,20 @@ export function PhoneInboxIcon({ name }: {name: string}) {
 const phoneQueueIcons = {all: "chats", yours: "me", returning: "repeat", attention: "hand", pending: "wallet", paid: "paid"};
 
 type Payments = ReturnType<typeof usePayments>;
-export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false}: {
-    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean; phone?: boolean;
+export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false, scope}: {
+    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean; phone?: boolean; scope?: string;
 }) {
     const count = (rows: PaymentEvidence[]) => new Set(rows.map(r => r.person)).size;
     const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: summary?.returning, attention: summary?.attention,
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
     return <div className={thread ? s.compact : s.mast} data-phone-queues={phone}>
-        {!thread && <div className={s.heading}><h1>{queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
-            {summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
+        {!thread && <div className={s.heading}>
+            <h1>{scope ? tabs.find(([key]) => key === queue)?.[1] ?? "Inbox" : queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
+            {scope ? <span>{scope}</span> : summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
             {tabs.map(([key,short,label,hint,Icon]) => {
-                if (key === "yours" && !phone) return null;
                 if (!allowed && (key === "returning" || key === "paid" || key === "pending")) return null;
                 const n = counts[key];
                 const display = n == null ? "–" : n > 999 ? "999+" : key === "paid" && payments.more ? n + "+" : n;
@@ -304,25 +320,25 @@ export function OwnerFilters({value, onChange}: {
     </div>;
 }
 
-export function InboxSearch({payments = false, value, change}: {
-    payments?:boolean; value:string; change:(value:string)=>void;
+export function InboxSearch({payments = false, pinned = false, value, change}: {
+    payments?: boolean; pinned?: boolean; value: string; change: (value: string) => void;
 }) {
     const [expanded, expand] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
     const input = useRef<HTMLInputElement>(null);
-    const label = payments ? "Search name or order" : "Search chats";
-    const open = expanded || !!value;
+    const label = payments ? "Search name or order" : pinned ? "Search conversations" : "Search chats";
+    const open = pinned || expanded || !!value;
     function close() {
         change("");
         expand(false);
         requestAnimationFrame(() => trigger.current?.focus());
     }
     return <>
-        <button ref={trigger} type="button" data-tool="search" title={label} aria-label={label} aria-expanded={open}
+        {!pinned && <button ref={trigger} type="button" data-tool="search" title={label} aria-label={label} aria-expanded={open}
             onClick={() => {
                 if (open) input.current?.focus();
                 else expand(true);
-            }}><Search size={17}/></button>
+            }}><Search size={17}/></button>}
         {open && <div className={s.search}>
             <Search size={16}/>
             {/* Keep password managers from mistaking this for the sign-in email. */}
@@ -332,7 +348,7 @@ export function InboxSearch({payments = false, value, change}: {
                 data-form-type="other" autoFocus={expanded} value={value} onChange={e=>change(e.target.value)}
                 onKeyDown={e=>{if (e.key==="Escape") {e.preventDefault();close();}}}
                 placeholder={label} aria-label={label}/>
-            <button type="button" aria-label={value ? "Clear search" : "Close search"} onClick={close}><X size={17}/></button>
+            {(!pinned || value) && <button type="button" aria-label={value ? "Clear search" : "Close search"} onClick={close}><X size={17}/></button>}
         </div>}
     </>;
 }
@@ -400,9 +416,12 @@ function amount(currency?: string, value?: string) {
 type PaymentProps = {
     payments: Payments; paid: boolean; search: string; changeSearch: (value:string)=>void;
     channel: string; open: (id:string, profile?:boolean)=>void; canManage: boolean;
+    inspect?: (row: PaymentEvidence) => void;
+    selected?: string;
+    compact?: boolean;
 };
 
-function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"canManage"> & {
+function PaymentRow({row, open, canManage, refresh, inspect, selected}: Pick<PaymentProps,"open"|"canManage"|"inspect"|"selected"> & {
     row: PaymentEvidence; refresh: () => void;
 }) {
     const name = row.name || "Customer";
@@ -413,25 +432,9 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
     const ItemIcon = paid ? ReceiptText : ref ? Package : ScanSearch;
     const StatusIcon = paid ? BadgeCheck : ref ? Clock3 : Link2;
     const reported = row.reports?.[0]?.at ?? row.at;
-    const [sheet, setSheet] = useState<"history" | "review" | "mismatch">();
-    const [matchedOrder, setMatchedOrder] = useState<string>();
-    const reviewHref = canManage && !paid && !closed ? hubOrderHref(row) : null;
-    const reports = row.reports?.length ? row.reports
-        : row.quote ? [{claim_id: row.claim_id, at: reported, quote: row.quote, conversation_id: row.conversation_id}] : [];
-    const paymentEvents = [
-        ...reports.map((report, index) => ({
-            key: report.claim_id ?? `report:${index}`, at: report.at, title: "Payment reported by customer",
-            detail: report.quote, chat: report.conversation_id, confirmed: false,
-        })),
-        ...(paid || partial && row.confirmed_amount ? [{
-            key: "confirmed", at: row.confirmed_at ?? (paid ? row.at : ""),
-            title: partial ? "Partial payment confirmed in Hub" : "Payment confirmed in Hub",
-            detail: amount(row.currency, row.confirmed_amount ?? row.amount),
-            chat: null, confirmed: true,
-        }] : []),
-    ].sort((a,b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+    const [sheet, setSheet] = useState<"history" | "review">();
     const canLink = canManage && !!row.claim_id && (row.linked_by_staff || !ref);
-    return <article className={s.hubRow} aria-label={name + (ref ? " · " + ref : "")}>
+    return <article className={s.hubRow} data-selected={selected === paymentKey(row) || undefined} aria-label={name + (ref ? " · " + ref : "")}>
         <div className={s.hubCustomer}>
             <span className={s.photo}><Avatar name={name} customerKey={row.person || row.conversation_id}
                 src={row.avatar_url} size={40}/><ChannelIcon channel={row.channel}/></span>
@@ -469,9 +472,9 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
             </div>
         </div>
         <div className={s.hubActions}>
-            {!paid && !closed && <button type="button" data-payment-review onClick={() => { setMatchedOrder(undefined); setSheet("review"); }}><WalletCards size={15}/>Review payment</button>}
-            <button type="button" data-payment-history onClick={() => setSheet("history")}><History size={15}/>Payment history</button>
-            <button onClick={()=>open(row.conversation_id)}><MessagesSquare size={15}/>Open chat</button>
+            {!paid && !closed && <button type="button" data-payment-review onClick={() => inspect ? inspect(row) : setSheet("review")}><WalletCards size={15}/>Review payment</button>}
+            <button type="button" data-payment-history onClick={() => inspect ? inspect(row) : setSheet("history")}><History size={15}/>Payment history</button>
+            <button onClick={()=>inspect ? inspect(row) : open(row.conversation_id)}><MessagesSquare size={15}/>Open chat</button>
             {canLink && row.claim_id &&
                 <OrderLink key={row.hub_id ?? "new"} claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined}
                     options={row.suggestions} refresh={refresh}/>}
@@ -488,60 +491,119 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
                 </div>
             </div>)}
         </details>}
-        {sheet && <InboxReviewSheet title={sheet === "history" ? "Payment history" : sheet === "review" ? "Review payment" : "Reference mismatch"}
-            subtitle={[name, CHANNEL_CONFIG[row.channel as Channel]?.label, ref].filter(Boolean).join(" · ")} close={() => setSheet(undefined)}>
-            {sheet !== "history" && <dl className={s.reviewFacts}>
-                <div><dt>Order</dt><dd>{row.hub_id && ref ? <HubOrderLink row={row}/> : "Order not linked"}</dd></div>
-                {row.amount != null && <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>}
-            </dl>}
-            <div className={s.reviewHighlight} data-confirmed={paid || undefined}>
-                <strong>{hubStatus(row)}</strong>
-                {(row.confirmed_amount || (paid && row.amount)) && <span>{amount(row.currency, row.confirmed_amount ?? row.amount)} confirmed in Hub</span>}
-                {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
-            </div>
-            {sheet === "mismatch" && <>
-                {reports[0]?.quote && <blockquote className={s.reviewFacts}>{reports[0].quote}</blockquote>}
-                <p>Leave the report Pending while you check the reference with the customer or review the suggested orders.</p>
-                {canManage && row.claim_id && !row.suggestions?.length && <p>No other orders are available for this customer.</p>}
-            </>}
-            {sheet === "history" && (paymentEvents.length > 0 ? <ul className={s.reviewLines} aria-label="Payment events, newest first">
-                {paymentEvents.map(event => <li key={event.key} data-confirmed={event.confirmed || undefined}>
-                    <div><strong>{event.title}</strong>{event.at && <time dateTime={event.at}>{stamp(event.at)}</time>}
-                        {event.detail && <p>{event.detail}</p>}</div>
-                    {event.chat && <button type="button" onClick={() => { setSheet(undefined); open(event.chat!); }}>Open report chat</button>}
-                </li>)}
-            </ul> : <p>No payment events available for this order.</p>)}
-            {sheet === "review" && <>
-                {reports[0]?.quote && <p className={s.reviewFacts}>{reports[0].quote}</p>}
-                {reviewHref && <label className={s.paymentMatch}>
-                    <input type="checkbox" checked={matchedOrder === reviewHref}
-                        onChange={event => setMatchedOrder(event.currentTarget.checked ? reviewHref : undefined)}/>
-                    I matched the payment to this order
-                </label>}
-                <p>Confirm payment in Hub. Neema updates the queue after Hub verifies the payment.</p>
-            </>}
-            {sheet === "review" && <div className={s.paymentSheetActions}>
-                <button type="button" data-payment-mismatch onClick={() => { setMatchedOrder(undefined); setSheet("mismatch"); }}>Reference mismatch</button>
-                <button type="button" onClick={() => setSheet("history")}>Payment history</button>
-                <button type="button" onClick={() => { setSheet(undefined); open(row.conversation_id); }}>Open chat</button>
-            </div>}
-            {sheet !== "history" && canManage && row.claim_id &&
-                (sheet === "mismatch" || !reviewHref && canLink) &&
-                <OrderLink claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined} options={row.suggestions} allowRelink
-                    refresh={() => { setSheet(undefined); refresh(); }}/>}
-            <div className={s.paymentSheetActions} data-footer>
-                <button type="button" onClick={() => setSheet(undefined)}>{sheet === "history" ? "Done" : "Cancel"}</button>
-                {sheet === "review" && reviewHref && (matchedOrder === reviewHref
-                    ? <a className={s.paymentVerify} href={reviewHref} target="_blank" rel="noopener noreferrer">Confirm in Hub</a>
-                    : <button type="button" disabled>Confirm in Hub</button>)}
-                {sheet !== "review" && <button type="button" onClick={() => { setSheet(undefined); open(row.conversation_id); }}>Open chat</button>}
-                {sheet === "mismatch" && <button type="button" onClick={() => setSheet("review")}>Back to payment review</button>}
-            </div>
-        </InboxReviewSheet>}
+        {sheet && <PaymentReview key={paymentKey(row)} row={row} initial={sheet}
+            open={open} close={() => setSheet(undefined)} canManage={canManage} refresh={refresh}/>}
     </article>;
 }
 
-export function PaymentList({payments, paid, search, changeSearch, channel, open, canManage}: PaymentProps) {
+export function paymentKey(row: PaymentEvidence) {
+    return row.claim_id ? "claim:" + row.claim_id : row.hub_id
+        ? "order:" + row.hub_id : row.conversation_id + ":" + row.at;
+}
+
+function paymentReports(row: PaymentEvidence) {
+    return row.reports?.length ? row.reports
+        : row.quote ? [{claim_id: row.claim_id, at: row.at, quote: row.quote, conversation_id: row.conversation_id}] : [];
+}
+
+export function PaymentHistory({row, open}: {row: PaymentEvidence; open: (id: string) => void}) {
+    const paid = !!row.order && !row.review_state;
+    const partial = row.review_state === "partial" && !!row.confirmed_amount;
+    const paymentEvents = [
+        ...paymentReports(row).map((report, index) => ({
+            key: report.claim_id ?? "report:" + index, at: report.at, title: "Payment reported by customer",
+            detail: report.quote, chat: report.conversation_id, confirmed: false,
+        })),
+        ...(paid || partial ? [{
+            key: "confirmed", at: row.confirmed_at ?? (paid ? row.at : ""),
+            title: partial ? "Partial payment confirmed in Hub" : "Payment confirmed in Hub",
+            detail: amount(row.currency, row.confirmed_amount ?? row.amount),
+            chat: null, confirmed: true,
+        }] : []),
+    ].sort((a,b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+
+    return <>
+        {(row.order || row.reference) && <HubOrderLink row={row}/>}
+        <div className={s.reviewHighlight} data-confirmed={paid || undefined}>
+            <strong>{hubStatus(row)}</strong>
+            {(row.confirmed_amount || (paid && row.amount)) && <span>{amount(row.currency, row.confirmed_amount ?? row.amount)} confirmed in Hub</span>}
+            {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
+        </div>
+        {paymentEvents.length > 0 ? <ul className={s.reviewLines} aria-label="Payment events, newest first">
+            {paymentEvents.map(event => <li key={event.key} data-confirmed={event.confirmed || undefined}>
+                <div><strong>{event.title}</strong>{event.at && <time dateTime={event.at}>{stamp(event.at)}</time>}
+                    {event.detail && <p>{event.detail}</p>}</div>
+                {event.chat && <button type="button" onClick={() => open(event.chat!)}>Open report chat</button>}
+            </li>)}
+        </ul> : <p>No payment events available for this order.</p>}
+    </>;
+}
+
+export function PaymentReview({row, initial = "review", inline, open, close, canManage, refresh, showHistory}: {
+    row: PaymentEvidence; initial?: "review" | "history"; inline?: boolean; open: (id: string) => void;
+    close: () => void; canManage: boolean; refresh: () => void; showHistory?: () => void;
+}) {
+    const [view, setView] = useState<"history" | "review" | "mismatch">(initial);
+    const [matchedOrder, setMatchedOrder] = useState<string>();
+    const paid = !!row.order && !row.review_state;
+    const closed = closedReport(row);
+    const sheet = paid || closed ? "history" : view;
+    const ref = row.order || row.reference;
+    const reviewHref = canManage && !paid && !closed ? hubOrderHref(row) : null;
+    const canLink = canManage && !!row.claim_id && (row.linked_by_staff || !ref);
+    const report = paymentReports(row)[0];
+    const subtitle = [row.name || "Customer", CHANNEL_CONFIG[row.channel as Channel]?.label, ref].filter(Boolean).join(" · ");
+    const title = sheet === "history" ? "Payment history" : sheet === "review" ? "Review payment" : "Reference mismatch";
+    const openReport = (id: string) => { close(); open(id); };
+    const content = <>
+        {sheet === "history" ? <PaymentHistory row={row} open={openReport}/> : <>
+            <dl className={s.reviewFacts}>
+                <div><dt>Order</dt><dd>{row.hub_id && ref ? <HubOrderLink row={row}/> : "Order not linked"}</dd></div>
+                {row.amount != null && <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>}
+            </dl>
+            <div className={s.reviewHighlight}>
+                <strong>{hubStatus(row)}</strong>
+                {row.confirmed_amount && <span>{amount(row.currency, row.confirmed_amount)} confirmed in Hub</span>}
+                {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
+            </div>
+            {report?.quote && <blockquote className={s.reviewFacts}>{report.quote}</blockquote>}
+        </>}
+        {sheet === "mismatch" && <>
+            <p>Leave the report Pending while you check the reference with the customer or review the suggested orders.</p>
+            {canManage && row.claim_id && !row.suggestions?.length && <p>No other orders are available for this customer.</p>}
+        </>}
+        {sheet === "review" && <>
+            {reviewHref && <label className={s.paymentMatch}>
+                <input type="checkbox" checked={matchedOrder === reviewHref}
+                    onChange={event => setMatchedOrder(event.currentTarget.checked ? reviewHref : undefined)}/>
+                I matched the payment to this order
+            </label>}
+            <p>Confirm payment in Hub. Neema updates the queue after Hub verifies the payment.</p>
+            <div className={s.paymentSheetActions}>
+                <button type="button" data-payment-mismatch onClick={() => { setMatchedOrder(undefined); setView("mismatch"); }}>Reference mismatch</button>
+                <button type="button" onClick={showHistory ?? (() => setView("history"))}>Payment history</button>
+                <button type="button" onClick={() => openReport(row.conversation_id)}>Open chat</button>
+            </div>
+        </>}
+        {sheet !== "history" && canManage && row.claim_id &&
+            (sheet === "mismatch" || !reviewHref && canLink) &&
+            <OrderLink claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined} options={row.suggestions} allowRelink
+                refresh={() => { setMatchedOrder(undefined); if (inline) setView("review"); else close(); refresh(); }}/>}
+        <div className={s.paymentSheetActions} data-footer>
+            <button type="button" onClick={close}>{sheet === "history" ? "Done" : "Cancel"}</button>
+            {sheet === "review" && reviewHref && (matchedOrder === reviewHref
+                ? <a className={s.paymentVerify} href={reviewHref} target="_blank" rel="noopener noreferrer">Confirm in Hub</a>
+                : <button type="button" disabled>Confirm in Hub</button>)}
+            {sheet !== "review" && <button type="button" onClick={() => openReport(row.conversation_id)}>Open chat</button>}
+            {sheet === "mismatch" && <button type="button" onClick={() => setView("review")}>Back to payment review</button>}
+        </div>
+    </>;
+    return inline ? <section className={s.workspaceCard} aria-label="Selected payment review">
+        <h2>{title}</h2>{content}
+    </section> : <InboxReviewSheet title={title} subtitle={subtitle} close={close}>{content}</InboxReviewSheet>;
+}
+
+export function PaymentList({payments, paid, search, changeSearch, channel, open, canManage, inspect, selected, compact}: PaymentProps) {
     const [sort, setSort] = useState(paid ? "Dispatch first" : "Newest first");
     const term = search.trim().toLowerCase();
     const matches = (r:PaymentEvidence) => (channel === "all" || r.channel === channel) &&
@@ -551,21 +613,21 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
         .sort((a,b) => (sort === "Dispatch first" ? dispatchPriority(a)-dispatchPriority(b) : 0)
             || (sort === "Oldest first" ? -1 : 1) * (Date.parse(b.at)-Date.parse(a.at)));
     const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
-    const renderRow = (r:PaymentEvidence) => <PaymentRow key={r.claim_id ?? r.hub_id ?? (r.conversation_id + r.at + r.order)}
-        row={r} open={open} canManage={canManage} refresh={payments.refresh}/>;
-    return <div className={s.payments} data-paid={paid}>
-        <header className={s.paymentQueueHeading}>
+    const renderRow = (r:PaymentEvidence) => <PaymentRow key={paymentKey(r)}
+        row={r} open={open} canManage={canManage} inspect={inspect} selected={selected} refresh={payments.refresh}/>;
+    return <div className={s.payments} data-paid={paid} data-compact={compact || undefined}>
+        {!compact && <header className={s.paymentQueueHeading}>
             <div><h2>{paid ? "Paid queue" : "Pending queue"}</h2>
                 <span>{CHANNEL_CONFIG[channel as Channel]?.label ?? "All channels"}</span></div>
             <p>{paid ? "Payments confirmed in Hub." : "Payment reports awaiting verification in Hub."}</p>
-        </header>
+        </header>}
         <div className={s.sort}>
             <span aria-live="polite">{payments.error ? "Unavailable" : payments.loading ? "Checking Hub…" :
                 (paid ? "Confirmed in Hub" : "Payment reports") + " · " + rows.length + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
             <button onClick={()=>setSort(sort === "Dispatch first" ? "Newest first" : sort === "Newest first" ? "Oldest first" : paid ? "Dispatch first" : "Newest first")}>
                 <ArrowDownWideNarrow size={15}/>{sort}
             </button>
-            <InboxSearch payments value={search} change={changeSearch}/>
+            {!compact && <InboxSearch payments value={search} change={changeSearch}/>}
         </div>
         {(payments.more || (!payments.loading && (payments.incomplete || payments.error))) &&
             <div role="status" className={s.warning}>
