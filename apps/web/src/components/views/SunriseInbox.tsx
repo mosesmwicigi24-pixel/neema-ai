@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Avatar } from "@/components/ui/Avatar";
-import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
+import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence,
+    type PaymentTransaction, type PaymentTransactionFilters, type PaymentTransactionResults } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
 import { countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
@@ -383,48 +384,169 @@ const deskTime = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Africa/Nairobi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
 });
 
-function OrderLink({ claim, previous, options, refresh, allowRelink = false }: {
-    claim: string; previous?: number; options?: PaymentEvidence["suggestions"]; refresh: () => void; allowRelink?: boolean;
+const paymentSources = [
+    ["all", "All"], ["web", "Web"], ["whatsapp", "WhatsApp"], ["chat_till", "Chat Till"], ["invoice", "Invoices"],
+] as const;
+type PaymentSource = typeof paymentSources[number][0];
+const sourceNames: Record<PaymentTransaction["source"], string> = {
+    web: "Web", whatsapp: "WhatsApp", chat_till: "Chat Till", invoice: "Invoice", other: "Hub",
+};
+const transactionFeedback: Record<PaymentTransactionResults["state"], string> = {
+    ok: "Matched using the customer’s verified phone number.",
+    no_phone: "This customer needs a verified phone number before Neema can find their transactions.",
+    shared_phone: "This number belongs to multiple Hub records. Check the customer in Hub before linking.",
+    invalid_reference: "Check the format of the order, invoice or receipt number and try again.",
+    receipt_matched: "One transaction matches the phone and receipt. Hub still checks payment approval.",
+    reference_conflict: "The order or invoice number points to a different transaction. Check both numbers.",
+    receipt_conflict: "This receipt appears on multiple transactions. Resolve the duplicate in Hub before linking.",
+    receipt_unmatched: "No usable receipt matches this customer. Check the code or open the transaction in Hub.",
+    receipt_unavailable: "Neema couldn’t verify this receipt. Check the printed receipt or transaction in Hub.",
+};
+const blankTransactionSearch = {reference: "", receipt: ""};
+const transactionBatch = 6;
+
+function TransactionPicker({claim, previous, linkVersion, cancel, refresh}: {
+    claim: string; previous?: number; linkVersion?: string | null; cancel: () => void; refresh: () => void;
 }) {
-    const [editing, edit] = useState(false);
-    const [selected, select] = useState("");
+    const [form, editForm] = useState<PaymentTransactionFilters>(blankTransactionSearch);
+    const [filters, search] = useState<PaymentTransactionFilters>(blankTransactionSearch);
+    const [filtersSource, filter] = useState<PaymentSource>("all");
+    const [visible, show] = useState(transactionBatch);
+    const [selected, select] = useState<number>();
     const [saving, save] = useState(false);
     const [failed, fail] = useState(false);
-    const chosen = options?.find(o => String(o.id) === selected);
-    const unlink = !!previous && !allowRelink;
-    if (!unlink && !options?.length) return null;
-    const Icon = unlink ? Unlink : Link2;
+    const heading = useRef<HTMLElement>(null);
+    useEffect(() => { heading.current?.focus(); }, []);
+    const query = useQuery({
+        queryKey: ["claim-transactions", linkVersion, claim, filters],
+        queryFn: () => conversationsApi.paymentTransactions(claim, filters),
+        staleTime: 0,
+        gcTime: 0,
+        retry: false,
+    });
+    const data = query.data;
+    const changed = form.reference.trim() !== filters.reference || form.receipt.trim() !== filters.receipt;
+    const displayed = (data?.orders ?? []).filter(row =>
+        filtersSource === "all" || filtersSource === "invoice" && !!row.invoice || row.source === filtersSource);
+    const chosen = displayed.find(row => row.id === selected && row.selectable);
+    const loading = query.isPending || query.isFetching;
     const submit = async () => {
-        if (saving || (!unlink && !chosen)) return;
+        if (!chosen || saving || changed || query.isError || loading) return;
         save(true);
         fail(false);
         try {
-            await conversationsApi.linkPayment(claim, unlink ? null : chosen!.id, previous);
-            edit(false);
-            select("");
+            await conversationsApi.linkPayment(claim, chosen.id, previous, filters, linkVersion);
+            cancel();
             refresh();
         } catch {
             fail(true);
+            void query.refetch();
         } finally {
             save(false);
         }
     };
-    if (!editing) return <button className={s.linkButton} onClick={()=>edit(true)}>
-        <Icon size={14}/>{unlink ? "Unlink report" : "Link order"}
+    return <section className={s.transactionPicker} aria-label="Find Hub transaction">
+        <header ref={heading} tabIndex={-1}>
+            <strong><ScanSearch size={16} aria-hidden/> Find Hub transaction</strong>
+            <p>A phone match keeps the report Pending until you match a receipt.</p>
+        </header>
+        <form className={s.transactionSearch} onSubmit={event => {
+            event.preventDefault();
+            select(undefined); show(transactionBatch); filter("all"); fail(false);
+            if (changed) search({reference: form.reference.trim(), receipt: form.receipt.trim()});
+            else void query.refetch();
+        }}>
+            <label>Order or invoice number
+                <input type="search" value={form.reference} maxLength={64} autoComplete="off"
+                    onChange={e => editForm({...form, reference: e.target.value})} disabled={saving}/>
+            </label>
+            <label>Receipt or transaction code
+                <input type="search" value={form.receipt} maxLength={64} autoComplete="off"
+                    onChange={e => editForm({...form, receipt: e.target.value})} disabled={saving}/>
+            </label>
+            <button type="submit" disabled={saving || loading}><Search size={16} aria-hidden/> Search Hub</button>
+        </form>
+        {loading ? <p role="status">Checking Hub…</p> : query.isError ?
+            <p role="alert">Hub transactions are temporarily unavailable. Try Search Hub again.</p> : data && <>
+            <p role="status">{changed ? "Search Hub to apply the new details." : transactionFeedback[data.state]}</p>
+            {data.orders.length > 0 && <>
+                <div className={s.transactionFilters} role="group" aria-label="Transaction source">
+                    {paymentSources.map(([key, label]) => <button key={key} type="button" disabled={saving}
+                        aria-pressed={filtersSource === key} onClick={() => { filter(key); show(transactionBatch); select(undefined); }}>
+                        {label}</button>)}
+                </div>
+                <fieldset className={s.transactionList} disabled={saving || changed}>
+                    <legend>Choose an order <span>{displayed.length} found</span></legend>
+                    <div className={s.transactionRows}>
+                    {displayed.slice(0, visible).map(row => <label key={row.id} data-selected={row.id === selected}>
+                        <input name={`payment-order-${claim}`} type="radio" disabled={!row.selectable}
+                            checked={row.id === selected} onChange={() => select(row.id)}/>
+                        <span className={s.transactionIdentity}>
+                            <strong>{row.number}</strong>
+                            <span>{sourceNames[row.source]}{row.invoice && ` · ${row.invoice}`}</span>
+                            {row.at && Number.isFinite(Date.parse(row.at)) && <time dateTime={row.at}>{orderDate.format(new Date(row.at))}</time>}
+                        </span>
+                        <span className={s.transactionDetails}>
+                            <strong>{amount(row.currency ?? undefined, row.amount ?? undefined)}</strong>
+                            {row.match === "receipt" ? <span data-match="receipt">Receipt match</span>
+                                : !row.selectable && filters.receipt ? <span>Receipt unverified</span>
+                                : row.status && <span>{row.status.replaceAll("_", " ")}</span>}
+                        </span>
+                    </label>)}
+                    </div>
+                </fieldset>
+                {!displayed.length && <p>No transactions from this source.</p>}
+                {displayed.length > visible && <button type="button" className={s.transactionMore}
+                    onClick={() => show(count => count + transactionBatch)}>Show {Math.min(transactionBatch, displayed.length - visible)} more</button>}
+            </>}
+            {!data.orders.length && data.state === "ok" && <p>No Hub orders match these details.</p>}
+            {data.truncated && <p>Hub returned only recent results. Search an older order or invoice by number.</p>}
+        </>}
+        {failed && <p role="alert">The link could not be saved. Check the refreshed results and try again.</p>}
+        <div className={s.transactionActions}>
+            <button type="button" disabled={saving} onClick={cancel}>Cancel</button>
+            <button type="button" data-primary disabled={saving || loading || query.isError || changed || !chosen} onClick={submit}>
+                {saving ? "Saving…" : chosen?.match === "receipt" ? "Link matched receipt" : "Link for review"}
+            </button>
+        </div>
+    </section>;
+}
+
+function OrderLink({claim, previous, linkVersion, refresh, allowRelink = false, receiptNeeded = false}: {
+    claim: string; previous?: number; linkVersion?: string | null; refresh: () => void; allowRelink?: boolean; receiptNeeded?: boolean;
+}) {
+    const [editing, edit] = useState(false);
+    const [saving, save] = useState(false);
+    const [failed, fail] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const unlink = !!previous && !allowRelink;
+    const Icon = unlink ? Unlink : Link2;
+    const close = () => {
+        fail(false);
+        edit(false);
+        requestAnimationFrame(() => trigger.current?.focus());
+    };
+    if (!editing) return <button type="button" ref={trigger} className={s.linkButton} onClick={()=>edit(true)}>
+        <Icon size={14}/>{unlink ? "Unlink report" : receiptNeeded ? "Match receipt" : "Find transaction"}
     </button>;
+    if (!unlink) return <TransactionPicker claim={claim} previous={previous} linkVersion={linkVersion} cancel={close} refresh={refresh}/>;
     return <div className={s.linkPanel}>
-        {!unlink && <select aria-label="Customer’s Hub order" value={chosen ? selected : ""} disabled={saving}
-            onChange={event=>select(event.target.value)}>
-            <option value="">Choose the exact order</option>
-            {options?.map(o=><option key={o.id} value={o.id}>{o.number}</option>)}
-        </select>}
-        <p>{unlink ? "Remove this report’s link? The Hub order stays unchanged." :
-            "Check the receipt first. Linking a report does not confirm payment."}</p>
-        {failed && <p role="alert">Couldn’t verify the link. Refresh and check the order before retrying.</p>}
-        <button disabled={saving || (!unlink && !chosen)} className={s.linkButton} onClick={submit}>
-            {saving ? "Saving…" : unlink ? "Confirm unlink" : "Confirm link"}
-        </button>
-        <button disabled={saving} onClick={()=>{edit(false);fail(false);select("");}}>Cancel</button>
+        <p>Remove this report’s link? The Hub order stays unchanged.</p>
+        {failed && <p role="alert">Couldn’t remove the link. Refresh and check the order before retrying.</p>}
+        <button type="button" disabled={saving} className={s.linkButton} onClick={async () => {
+            save(true);
+            fail(false);
+            try {
+                await conversationsApi.linkPayment(claim, null, previous, undefined, linkVersion);
+                close();
+                refresh();
+            } catch {
+                fail(true);
+            } finally {
+                save(false);
+            }
+        }}>{saving ? "Saving…" : "Confirm unlink"}</button>
+        <button type="button" disabled={saving} onClick={close}>Cancel</button>
     </div>;
 }
 
@@ -488,7 +610,7 @@ function PaymentRow({row, open, canManage, refresh, inspect, selected}: Pick<Pay
                 <div>
                     {ref ? <HubOrderLink row={row}/> : <strong>Which order was paid?</strong>}
                     {row.amount && (!paid || row.confirmed_amount) && <p>Total {amount(row.currency,row.amount)}</p>}
-                    {!ref && <p>{row.suggestions?.length ? "Check the receipt before linking." : "No matching order found."}</p>}
+                    {!ref && <p>Find the transaction by phone or receipt.</p>}
                 </div>
             </div>
             {row.quote && <div className={s.hubLine}><MessageCircle size={15} aria-hidden/><span>{row.quote}</span></div>}
@@ -511,7 +633,7 @@ function PaymentRow({row, open, canManage, refresh, inspect, selected}: Pick<Pay
             <button onClick={()=>inspect ? inspect(row) : open(row.conversation_id)}><MessagesSquare size={15}/>Open chat</button>
             {canLink && row.claim_id &&
                 <OrderLink key={row.hub_id ?? "new"} claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined}
-                    options={row.suggestions} refresh={refresh}/>}
+                    linkVersion={row.link_version} refresh={refresh}/>}
         </div>
         {!!row.reports?.length && <details className={s.reports}>
             <summary>Customer {row.reports.length === 1 ? "report" : "reports (" + row.reports.length + ")"}</summary>
@@ -521,7 +643,7 @@ function PaymentRow({row, open, canManage, refresh, inspect, selected}: Pick<Pay
                 <div className={s.hubActions}>
                     <button onClick={()=>open(report.conversation_id)}><MessageCircle size={14}/>Open report chat</button>
                     {canManage && report.linked_by_staff && row.hub_id &&
-                        <OrderLink claim={report.claim_id} previous={row.hub_id} refresh={refresh}/>}
+                        <OrderLink claim={report.claim_id} previous={row.hub_id} linkVersion={report.link_version} refresh={refresh}/>}
                 </div>
             </div>)}
         </details>}
@@ -634,7 +756,8 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
     const closed = closedReport(row);
     const sheet = paid || closed ? "history" : view;
     const ref = row.order || row.reference;
-    const reviewHref = canManage && !paid && !closed ? hubOrderHref(row) : null;
+    const receiptNeeded = row.review_state === "receipt_needed";
+    const reviewHref = canManage && !paid && !closed && !receiptNeeded ? hubOrderHref(row) : null;
     const canLink = canManage && !!row.claim_id && (row.linked_by_staff || !ref);
     const report = paymentReports(row)[0];
     const subtitle = [row.name || "Customer", CHANNEL_CONFIG[row.channel as Channel]?.label, ref].filter(Boolean).join(" · ");
@@ -648,22 +771,22 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
     if (inline && sheet === "review") {
         return <section className={s.workspaceCard} aria-label="Selected payment review" data-payment-card>
             <h2>{title}</h2>
-            <p>{hubStatus(row)}. Confirm payment against the order in Hub.</p>
+            <p>{receiptNeeded ? "Match a receipt to move this report forward." : `${hubStatus(row)}. Confirm payment against the order in Hub.`}</p>
             <dl className={s.pendingFacts}>
                 <div><dt>Order</dt><dd>{hubOrderHref(row) ? <HubOrderLink row={row}/> : row.hub_id ? "Hub order unavailable" : "Order not linked"}</dd></div>
                 <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>
                 <div><dt>Reference</dt><dd>{ref || "Unavailable"}</dd></div>
             </dl>
-            {canManage && <label className={s.paymentMatch}>
+            {reviewHref && <label className={s.paymentMatch}>
                 <input type="checkbox" disabled={!reviewHref} checked={!!reviewHref && matchedOrder === reviewHref}
                     onChange={event => setMatchedOrder(event.currentTarget.checked ? reviewHref ?? undefined : undefined)}/>
                 I matched the payment to this order
             </label>}
             <div className={s.paymentSheetActions}>
-                {referenceMismatch}{canManage && confirm}
+                {referenceMismatch}{reviewHref && confirm}
                 {!reviewHref && canLink && row.claim_id && <OrderLink claim={row.claim_id}
-                    previous={row.linked_by_staff ? row.hub_id : undefined}
-                    options={row.suggestions} refresh={refresh}/>}
+                    previous={row.linked_by_staff ? row.hub_id : undefined} linkVersion={row.link_version}
+                    allowRelink receiptNeeded={receiptNeeded} refresh={refresh}/>}
             </div>
         </section>;
     }
@@ -682,7 +805,6 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
         </>}
         {sheet === "mismatch" && <>
             <p>Leave the report Pending while you check the reference with the customer or review the suggested orders.</p>
-            {canManage && row.claim_id && !row.suggestions?.length && <p>No other orders are available for this customer.</p>}
         </>}
         {sheet === "review" && <>
             {reviewHref && <label className={s.paymentMatch}>
@@ -690,7 +812,7 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
                     onChange={event => setMatchedOrder(event.currentTarget.checked ? reviewHref : undefined)}/>
                 I matched the payment to this order
             </label>}
-            <p>Confirm payment in Hub. Neema updates the queue after Hub verifies the payment.</p>
+            <p>{receiptNeeded ? "Match the receipt to this order. The report stays Pending until Hub verifies the payment." : "Confirm payment in Hub. Neema updates the queue after Hub verifies the payment."}</p>
             <div className={s.paymentSheetActions}>
                 {referenceMismatch}
                 <button type="button" onClick={showHistory ?? (() => setView("history"))}>Payment history</button>
@@ -699,10 +821,10 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
         </>}
         {sheet !== "history" && canManage && row.claim_id &&
             (sheet === "mismatch" || !reviewHref && canLink) &&
-            <OrderLink claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined} options={row.suggestions} allowRelink
+            <OrderLink claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined} linkVersion={row.link_version} allowRelink receiptNeeded={receiptNeeded}
                 refresh={() => { setMatchedOrder(undefined); if (inline) setView("review"); else close(); refresh(); }}/>}
         {inline && sheet === "mismatch" && canManage && row.claim_id && row.linked_by_staff && row.hub_id &&
-            <OrderLink claim={row.claim_id} previous={row.hub_id} refresh={refresh}/>}
+            <OrderLink claim={row.claim_id} previous={row.hub_id} linkVersion={row.link_version} refresh={refresh}/>}
         <div className={s.paymentSheetActions} data-footer>
             <button type="button" onClick={close}>{sheet === "history" ? "Done" : "Cancel"}</button>
             {sheet === "review" && reviewHref && confirm}

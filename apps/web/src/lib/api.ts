@@ -564,9 +564,12 @@ export const conversationsApi = {
     },
 
     /** Every inbox badge, counted by the server over ALL conversations. */
-    linkPayment: (claim: string, orderId: number | null, previous?: number) =>
+    paymentTransactions: (claim: string, filters: PaymentTransactionFilters) =>
+        post<PaymentTransactionResults>(`/admin/conversations/payment-review/${encodeURIComponent(claim)}/transactions`, filters),
+    linkPayment: (claim: string, orderId: number | null, previous?: number, filters?: PaymentTransactionFilters, linkVersion?: string | null) =>
         post<{ok: boolean}>(`/admin/conversations/payment-review/${encodeURIComponent(claim)}/link`,
-            {order_id: orderId, previous: previous ?? null}),
+            {order_id: orderId, previous: previous ?? null, ...(filters && { ...filters, from_picker: true }),
+                ...(linkVersion && {link_version: linkVersion})}),
     paymentReview: (verify: boolean, before?: number) =>
         get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null}>(
             `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`),
@@ -1658,6 +1661,32 @@ export interface PaymentReport {
     at: string;
     quote?: string | null;
     linked_by_staff?: boolean;
+    link_version?: string | null;
+}
+
+export interface PaymentTransactionFilters {
+    reference: string;
+    receipt: string;
+}
+
+export interface PaymentTransaction {
+    id: number;
+    number: string;
+    source: "web" | "whatsapp" | "chat_till" | "invoice" | "other";
+    invoice?: string | null;
+    at?: string | null;
+    amount?: string | null;
+    currency?: string | null;
+    status?: string | null;
+    selectable: boolean;
+    match: "phone" | "receipt";
+}
+
+export interface PaymentTransactionResults {
+    state: "ok" | "no_phone" | "shared_phone" | "invalid_reference" | "receipt_matched" |
+        "receipt_conflict" | "receipt_unmatched" | "receipt_unavailable" | "reference_conflict";
+    orders: PaymentTransaction[];
+    truncated: boolean;
 }
 
 export interface PaymentEvidence {
@@ -1665,8 +1694,10 @@ export interface PaymentEvidence {
     claim_id?: string;
     reports?: PaymentReport[];
     linked_by_staff?: boolean;
+    link_version?: string | null;
     suggestions?: {id: number; number: string}[];
-    review_state?: "awaiting" | "partial" | "cancelled" | "refunded" | "unavailable";
+    picker_linked?: boolean;
+    review_state?: "awaiting" | "partial" | "cancelled" | "refunded" | "unavailable" | "receipt_needed";
     balance?: string;
     confirmed_at?: string;
     person: string;

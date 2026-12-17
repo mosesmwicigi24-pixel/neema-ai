@@ -300,3 +300,116 @@ def test_two_staff_cannot_overwrite_same_report(env, world):
             assert report["linked_by_staff"]
 
     asyncio.run(run())
+
+
+def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkeypatch):
+    from uuid import UUID
+    from app.models.agent import Agent
+    from app.models.message import Message
+    from app.routers import admin
+    from app.services.inbound_kinds import public_meta
+
+
+    phone = "+254722333444"
+    older = {**order(), "id": 42, "order_number": "BH-42", "customer_id": 7, "sales_bucket": "quoted",
+             "invoice_document": {"number": "INV-42"},
+             "receipt_documents": [{"number": "RCP-123", "payment_id": 81, "status": "issued"}]}
+    older["payments"][0].update(id=81, payment_number="PAY-81",
+                                 provider_transaction_id="TX-EXACT", status="pending")
+    rows = [
+        {"id": 47, "order_number": "WEB-47", "channel": "web"},
+        {"id": 46, "order_number": "WA-46", "channel": "chat"},
+        {"id": 45, "order_number": "POS-45", "channel": "till"},
+        {"id": 44, "order_number": "BH-44", "channel": "quoted", "invoice_number": "INV-44"},
+    ]
+    unrelated = {**order(), "id": 90, "order_number": "BH-90", "customer_id": 8,
+                 "customer_phone": "+256722333444"}
+    unrelated["payments"][0].update(id=91, order_id=90, provider_transaction_id="TX-EXACT")
+    flags = {"duplicate": False, "offline": False}
+
+    def hub(request):
+        route = request.url.path.split("/")[-1]
+        assert request.method == "GET"
+        if route == "by-phone":
+            assert request.url.params["phone"] == phone
+            return httpx.Response(200, json={"phone": phone, "customers": [{"id": 7}],
+                                            "orders": rows, "orders_truncated": True})
+        if route == "orders":
+            assert request.url.params["search"] in {"INV-42", "TX-EXACT", "TX-EX", "RCP-123"}
+            data = [older, unrelated] if flags["duplicate"] else [older]
+            return httpx.Response(200, json={"data": data, "last_page": 1})
+        assert request.url.params["include_receipt_documents"] == "1"
+        if flags["offline"]:
+            raise httpx.ReadTimeout("unavailable")
+        return httpx.Response(200, json={"order": {"42": older, "90": unrelated}[route]})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(review.settings, "hub_api_url", "https://hub.invalid")
+    monkeypatch.setattr(review.settings, "hub_api_token", "synthetic")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(hub), **kw))
+
+    async def run():
+        async with env.maker() as db:
+            chat = Conversation(channel="whatsapp", wa_id=phone[1:], external_id=phone[1:])
+            db.add(chat)
+            await db.flush()
+            claim = Message(conversation_id=chat.id, channel="whatsapp", external_id=phone[1:],
+                            direction="inbound", sender="user", text="I paid yesterday")
+            db.add(claim)
+            await db.commit()
+            agent = await db.get(Agent, UUID(world["ann"]))
+
+            async def lookup(**filters):
+                return await admin.payment_transactions(claim.id, admin.PaymentLookupRequest(**filters), db, agent)
+
+            history = await lookup()
+            assert history["truncated"]
+            assert [r["source"] for r in history["orders"]] == ["web", "whatsapp", "chat_till", "invoice"]
+            assert (await lookup(reference="inv-42"))["orders"][0]["id"] == 42
+            assert (await lookup(receipt="TX-EX"))["state"] == "receipt_unavailable"
+            flags["duplicate"] = True
+            result = await lookup(receipt="TX-EXACT")
+            assert result["state"] == "receipt_conflict"
+            assert 90 not in {r["id"] for r in result["orders"]}
+            assert not any(r["selectable"] for r in result["orders"])
+            flags["duplicate"] = False
+            flags["offline"] = True
+            assert (await lookup(receipt="TX-EXACT"))["state"] == "receipt_unavailable"
+            flags["offline"] = False
+            match = await lookup(receipt="tx-exact")
+            assert match["state"] == "receipt_matched" and match["orders"][0]["id"] == 42
+            assert set(match) == {"state", "orders", "truncated"}
+            mismatch = await lookup(receipt="tx-exact", reference="INV-44")
+            assert mismatch["state"] == "reference_conflict"
+            assert not any(o["selectable"] for o in mismatch["orders"])
+            printed = await lookup(receipt="rcp-123")
+            assert printed["state"] == "receipt_matched" and printed["orders"][0]["id"] == 42
+            older["receipt_documents"][0]["status"] = "void"
+            assert (await lookup(receipt="RCP-123"))["state"] == "receipt_unavailable"
+            older["receipt_documents"][0]["status"] = "issued"
+
+            assert await review.link_claim(db, claim.id, 42, agent.id, from_picker=True, reference="INV-42")
+            row, = (await review.payment_page(db, None, None, True))["items"]
+            assert row["linked_by_staff"] and row["review_state"] == "receipt_needed" and row["hub_id"] == 42
+            assert "TX-EXACT" not in str(row)
+            assert await review.link_claim(db, claim.id, 42, agent.id, previous=42, from_picker=True,
+                                           receipt="TX-EXACT", link_version=row["link_version"])
+            assert not await review.link_claim(db, claim.id, 42, agent.id, previous=42, from_picker=True,
+                                               receipt="TX-EXACT", link_version=row["link_version"])
+            assert not public_meta((await db.get(Message, claim.id)).raw_meta)
+            # The order has a separately approved full payment. The customer's
+            # particular transaction is pending, so this report stays Pending.
+            different = {**older["payments"][0], "id": 82, "payment_number": "PAY-82",
+                         "provider_transaction_id": "TX-OTHER", "status": "paid"}
+            older["payments"].append(different)
+            row, = (await review.payment_page(db, None, None, True))["items"]
+            assert row["review_state"] == "awaiting" and "order" not in row
+            older["payments"][0]["status"] = "paid"
+            del older["payments"][1]
+            paid, = (await review.payment_page(db, None, None, True))["items"]
+            assert paid["order"] == "BH-42" and paid["reports"][0]["claim_id"] == str(claim.id)
+            older["payments"][0]["refunded_at"] = older["payments"][0]["approved_at"]
+            row, = (await review.payment_page(db, None, None, True))["items"]
+            assert row.get("order") is None
+
+    asyncio.run(run())

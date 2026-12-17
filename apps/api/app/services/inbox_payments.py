@@ -15,6 +15,7 @@ from app.models.conversation import Conversation
 from app.models.deal import Deal
 from app.models.message import Message
 from app.models.order_event import OrderEvent
+from app.services import payment_picker as picker
 
 log = logging.getLogger(__name__)
 BATCH = 8
@@ -147,6 +148,7 @@ async def invalidate_order(redis, order):
         await redis.delete("inbox:approval:v1:" + suffix)
         await redis.delete("inbox:review:v2:" + suffix)
         await redis.delete(_SCAN + ":order:" + suffix)
+        await redis.delete("inbox:receipt-review:v1:" + suffix)
     except Exception:
         log.warning("Inbox payment cache invalidation failed; refresh on expiry")
 
@@ -183,6 +185,53 @@ async def _verify(client, redis, oid, number, verify):
     return result, False
 
 
+async def _verify_picker(client, redis, oid, number, saved, verify):
+    key = f"inbox:receipt-review:v1:{oid}:{number}"
+    cached = None
+    if redis is not None:
+        try:
+            raw = await redis.get(key)
+            cached = json.loads(raw) if raw else None
+        except Exception:
+            log.warning("Inbox receipt evidence cache unavailable")
+    if cached is None:
+        if not verify:
+            return None, False
+        try:
+            order = await picker.order_detail(client, oid, number)
+            evidence = _review_detail(order, oid, number)
+            codes = {}
+            approved = set()
+            documents = picker.receipt_documents(order)
+            for payment in order.get("payments") or []:
+                pid = picker.order_id(payment.get("id"))
+                if not pid or picker.order_id(payment.get("order_id")) != oid:
+                    continue
+                for receipt in picker.payment_codes(payment, documents):
+                    codes.setdefault(picker.fingerprint(receipt), []).append(pid)
+                if (payment.get("status") == "paid" and payment.get("approval_status") == "approved"
+                        and payment.get("approved_at") and payment.get("approved_by")
+                        and picker.usable_payment(payment)):
+                    approved.add(pid)
+            cached = {"evidence": evidence, "codes": codes, "approved": list(approved)}
+        except (picker.LookupUnavailable, ValueError, TypeError, AttributeError, InvalidOperation):
+            return None, True
+        if redis is not None:
+            try:
+                await redis.set(key, json.dumps(cached), ex=60)
+            except Exception:
+                log.warning("Could not cache inbox receipt evidence")
+    evidence = cached["evidence"]
+    state = evidence.get("review_state") if evidence else None
+    if state in {"cancelled", "refunded"}:
+        return evidence, False
+    if cached["codes"].get(picker.fingerprint(saved["receipt"])) != [saved["payment_id"]]:
+        return {"review_state": "receipt_needed"}, False
+    if saved["payment_id"] in cached["approved"] or state == "awaiting":
+        return evidence, False
+    return {"review_state": "awaiting"}, False
+
+
 # This staff queue requires a completed-payment statement. The agent's
 # broader "paid_claim" signal also covers receipts and questions.
 _CLAIM = re.compile(
@@ -213,7 +262,7 @@ def explicit_payment_claim(text):
 _LINK = "staff_payment_link"
 
 
-async def _claims(db, message_id=None):
+async def _claims(db, message_id=None, *, include_picker=False):
     # Source each row directly from the customer's message, even if the
     # optional timeline write failed. Never infer payment from a deal hold.
     m, c = Message, Conversation
@@ -273,8 +322,17 @@ async def _claims(db, message_id=None):
         if len(text) < 500 and len(candidates) == 1:
             match = options.get(next(iter(candidates)))
         if isinstance(link, dict):
+            if (link.get("picker") is True and link.get("person") == row["person"]
+                    and picker.order_id(link.get("id")) and isinstance(link.get("number"), str)
+                    and link["number"] and isinstance(link.get("phone_key"), str)):
+                match = (link["id"], link["number"])
+                row["linked_by_staff"] = True
+                row["picker_linked"] = True
+                row["link_version"] = link.get("at")
+                if include_picker:
+                    row["_picker_link"] = link
             saved = options.get(str(link.get("number")).upper())
-            if saved and link.get("id") == saved[0] and link.get("person") == row["person"]:
+            if not row.get("picker_linked") and saved and link.get("id") == saved[0] and link.get("person") == row["person"]:
                 match = saved
                 row["linked_by_staff"] = True
         if match:
@@ -290,8 +348,28 @@ async def _claims(db, message_id=None):
     return list(claims.values())
 
 
-async def link_claim(db, message_id, order_id, agent_id, previous=None):
+async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
+                     from_picker=False, reference="", receipt="", link_version=None):
     """Link one claim only. Serialize competing edits and recheck ownership."""
+    receipt = picker.reference_key(receipt)
+    chosen = phone = person = payment_id = None
+    if from_picker:
+        claims = await _claims(db, message_id)
+        if len(claims) != 1 or order_id is None:
+            return False
+        person = claims[0]["person"]
+        phone = await picker.claim_phone(db, claims[0])
+        result = await picker.lookup(phone, reference, receipt)
+        chosen = next((o for o in result["orders"] if o["id"] == order_id and o["selectable"]), None)
+        if not chosen:
+            return False
+        payment_id = result.get("_payment_id")
+        if not receipt:
+            # History and order detail have separate Hub scopes.
+            async with httpx.AsyncClient(timeout=5) as client:
+                detail = await picker.order_detail(client, order_id, chosen["number"])
+            if not picker.viable_order(detail):
+                return False
     msg = await db.scalar(select(Message).where(Message.id == message_id)
                           .with_for_update().execution_options(populate_existing=True))
     if msg is None or not isinstance(msg.raw_meta, (dict, type(None))):
@@ -301,12 +379,21 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None):
         return False
     claim = claims[0]
     current = claim.get("hub_id") if claim.get("linked_by_staff") else None
-    if current == order_id and current is not None:
+    if not from_picker and current == order_id and current is not None:
         return True
     if current != previous:
         return False
+    if (from_picker or link_version is not None) and claim.get("link_version") != link_version:
+        return False
     meta = dict(msg.raw_meta or {})
-    if order_id is None and current is not None:
+    if from_picker:
+        if person != claim["person"] or phone != await picker.claim_phone(db, claim):
+            return False
+        meta[_LINK] = {"id": order_id, "number": chosen["number"], "person": person,
+                       "by": str(agent_id), "at": datetime.now(timezone.utc).isoformat(),
+                       "picker": True, "phone_key": picker.fingerprint(phone),
+                       "receipt": receipt or None, "payment_id": payment_id}
+    elif order_id is None and current is not None:
         meta.pop(_LINK, None)
     else:
         chosen = next((o for o in claim.get("suggestions", []) if o["id"] == order_id), None)
@@ -412,10 +499,10 @@ async def payment_page(db, redis, before, verify):
     if before is not None:
         candidates = candidates.where(o.hub_order_id < before)
     ids = list((await db.scalars(candidates)).all())
-    items = await _claims(db) if before is None else []
+    items = await _claims(db, include_picker=True) if before is None else []
     # Check the exact claim orders independently of the history cursor. A late
     # message can refer to an already paid order, even one outside this page.
-    targets = {r["hub_id"] for r in items if r.get("hub_id")}
+    targets = {r["hub_id"] for r in items if r.get("hub_id") and not r.get("picker_linked")}
     wanted = set(ids[:BATCH]) | targets
     linked = await _linked(db, wanted)
     incomplete |= len(linked) != len(wanted)
@@ -428,6 +515,25 @@ async def payment_page(db, redis, before, verify):
             evidence, missing = await _verify(client, redis, oid, number, verify)
             return oid, (number, cid, str(pid or cid), evidence, missing)
 
+        async def match_receipt(claim, saved):
+            return await _verify_picker(client, redis, claim["hub_id"], claim["reference"], saved, verify)
+
+        receipt_checks = {}
+        receipt_targets = []
+        current_phones = await picker.claim_phones(db, [claim for claim in items if claim.get("_picker_link")])
+        for claim in items:
+            saved = claim.pop("_picker_link", None)
+            if not saved:
+                continue
+            phone = current_phones.get(claim["conversation_id"])
+            claim["review_state"] = "receipt_needed"
+            if not phone or picker.fingerprint(phone) != saved["phone_key"]:
+                claim["review_state"] = "unavailable"
+                continue
+            if saved.get("receipt") and picker.order_id(saved.get("payment_id")):
+                claim["review_state"] = "awaiting"
+                receipt_targets.append((claim, saved))
+
         checks = {}
         ordered = sorted(linked, key=lambda k: (k not in targets, -k))
         try:
@@ -435,6 +541,11 @@ async def payment_page(db, redis, before, verify):
                 for start in range(0, len(ordered), BATCH):
                     batch = ordered[start:start + BATCH]
                     checks.update(await asyncio.gather(*(check(oid) for oid in batch)))
+                for start in range(0, len(receipt_targets), BATCH):
+                    batch = receipt_targets[start:start + BATCH]
+                    answers = await asyncio.gather(*(match_receipt(claim, saved) for claim, saved in batch))
+                    receipt_checks.update((claim["claim_id"], result)
+                                          for (claim, _), result in zip(batch, answers, strict=True))
         except TimeoutError:
             log.warning("Hub review time budget reached; remaining evidence unavailable")
             incomplete = True
@@ -445,6 +556,32 @@ async def payment_page(db, redis, before, verify):
     unresolved = []
     for claim in items:
         oid = claim.get("hub_id")
+        if claim.get("picker_linked"):
+            receipt_result = receipt_checks.get(claim["claim_id"])
+            if receipt_result is None:
+                if claim["review_state"] == "awaiting" and verify:
+                    claim["review_state"] = "unavailable"
+            else:
+                evidence, missing = receipt_result
+                if missing:
+                    claim["review_state"] = "unavailable"
+                    incomplete = True
+                elif evidence and not evidence.get("review_state"):
+                    claim.pop("review_state")
+                    existing = paid.get(oid)
+                    if existing and (existing["person"] != claim["person"] or existing["order"] != claim["reference"]):
+                        claim["review_state"] = "unavailable"
+                    else:
+                        target = paid.setdefault(oid, dict(
+                            conversation_id=claim["conversation_id"], person=claim["person"],
+                            order=claim["reference"], hub_id=oid, **evidence,
+                        ))
+                        target.setdefault("reports", []).append(claim)
+                        continue
+                elif evidence:
+                    claim.update(evidence)
+            unresolved.append(claim)
+            continue
         if oid not in checks:
             if oid:
                 claim["review_state"] = "unavailable"

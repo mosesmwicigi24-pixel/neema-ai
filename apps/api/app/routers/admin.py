@@ -1,5 +1,5 @@
 from uuid import UUID
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, Field, PositiveInt
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -600,18 +600,51 @@ async def inbox_payment_review(
     return {**page, "items": visible}
 
 
-class PaymentLinkRequest(BaseModel):
+class PaymentLookupRequest(BaseModel):
+    reference: str = Field(default="", max_length=64)
+    receipt: str = Field(default="", max_length=64)
+
+
+@router.post("/conversations/payment-review/{message_id}/transactions")
+async def payment_transactions(message_id: UUID, body: PaymentLookupRequest,
+                               db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent)):
+    from app.services import payment_picker
+    from app.services.inbox_payments import _claims
+
+    if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order management access required")
+    claims = await _claims(db, message_id)
+    if len(claims) != 1:
+        raise HTTPException(status_code=404, detail="Payment report unavailable")
+    try:
+        phone = await payment_picker.claim_phone(db, claims[0])
+        result = await payment_picker.lookup(phone, body.reference, body.receipt)
+    except payment_picker.LookupUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Hub transaction lookup unavailable") from exc
+    return {key: value for key, value in result.items() if not key.startswith("_")}
+
+
+class PaymentLinkRequest(PaymentLookupRequest):
     order_id: PositiveInt | None
     previous: PositiveInt | None = None
+    from_picker: bool = False
+    link_version: str | None = Field(default=None, max_length=48)
 
 
 @router.post("/conversations/payment-review/{message_id}/link")
 async def link_payment_report(message_id: UUID, body: PaymentLinkRequest,
                               db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent)):
     from app.services.inbox_payments import link_claim
+    from app.services.payment_picker import LookupUnavailable
     if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
         raise HTTPException(status_code=403, detail="Order management access required")
-    if not await link_claim(db, message_id, body.order_id, agent.id, body.previous):
+    try:
+        linked = await link_claim(db, message_id, body.order_id, agent.id, body.previous,
+                                  from_picker=body.from_picker, reference=body.reference, receipt=body.receipt,
+                                  link_version=body.link_version)
+    except LookupUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Hub transaction lookup unavailable") from exc
+    if not linked:
         raise HTTPException(status_code=409, detail="Report or order changed. Refresh and check the link.")
     return {"ok": True}
 
