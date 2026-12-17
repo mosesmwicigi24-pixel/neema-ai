@@ -141,6 +141,13 @@ def _review_detail(order, oid, number):
     return result
 
 
+def _checked_review_detail(order, oid, number):
+    evidence = _review_detail(order, oid, number)
+    if evidence:
+        evidence["hub_checked_at"] = datetime.now(timezone.utc).isoformat()
+    return evidence
+
+
 async def invalidate_order(redis, order):
     """An event asks for fresh evidence. It cannot grant approval."""
     if redis is None or not order:
@@ -174,12 +181,10 @@ async def _verify(client, redis, oid, number, verify):
         resp = await client.get(url, headers=_api_headers())
         resp.raise_for_status()
         order = resp.json()["order"]
-        result = _review_detail(order, oid, number)
+        result = _checked_review_detail(order, oid, number)
     except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError, InvalidOperation):
         log.warning("Hub approval evidence unavailable")
         return None, True
-    if result:
-        result["hub_checked_at"] = datetime.now(timezone.utc).isoformat()
     # A previous API build treats any non-empty v1 entry as full approval.
     # Keep non-final information out of that cache, including during rollback.
     if redis is not None:
@@ -205,7 +210,7 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
             return None, False
         try:
             order = await picker.order_detail(client, oid, number)
-            evidence = _review_detail(order, oid, number)
+            evidence = _checked_review_detail(order, oid, number)
             codes = {}
             approved = set()
             documents = picker.receipt_documents(order)
@@ -252,7 +257,7 @@ async def check_exact_order(client, redis, phone, reference):
             oid, number = order["id"], order["order_number"]
             result = {
                 "state": "matched", "hub_id": oid, "reference": number,
-                "evidence": _review_detail(order, oid, number),
+                "evidence": _checked_review_detail(order, oid, number),
                 "status": order.get("status"), "payment_status": order.get("payment_status"),
                 "fulfillment_status": order.get("fulfillment_status") or order.get("fulfilment_status"),
                 "total_amount": order.get("total_amount"), "currency_code": order.get("currency_code"),
@@ -690,6 +695,10 @@ async def payment_page(db, redis, before, verify):
         unresolved.append(claim)
     rows = unresolved + list(paid.values())
     if verify:
+        # Numbered reports and receipt matches can resolve outside the initial batch.
+        additional_ids = {row["hub_id"] for row in rows if row.get("hub_id")} - wanted
+        if additional_ids:
+            linked.update(await _linked(db, additional_ids))
         await _attach_order_progress(db, rows, linked)
     return {"items": rows, "incomplete": incomplete, "unchecked": remaining,
             "before": ids[BATCH - 1] if len(ids) > BATCH else None}

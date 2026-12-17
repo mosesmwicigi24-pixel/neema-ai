@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base
+from app.models.checkout_attempt import CheckoutAttempt
 
 
 class VideoProductLink(Base):
@@ -211,7 +212,7 @@ class CheckoutQuoteLink(Base):
     __table_args__ = (Index("ix_checkout_quote_links_quote_id", "quote_id"),)
 
     checkout_attempt_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("checkout_attempts.id", ondelete="CASCADE"), primary_key=True)
+        ForeignKey(CheckoutAttempt.__table__.c.id, ondelete="CASCADE"), primary_key=True)
     quote_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("customer_quotes.id", ondelete="RESTRICT"), primary_key=True)
     acceptance_message_id: Mapped[uuid.UUID | None] = mapped_column(
