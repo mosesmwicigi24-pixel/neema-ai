@@ -1278,3 +1278,171 @@
     border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); }
 .workspaceContact h3 { font-size: 15px; font-weight: 750; }
 .workspaceContact small { display: block; color: var(--muted-ink); }
+
+/* Desktop Inbox keeps the queue and customer context visible during review. */
+.desktopRail {
+    width: 72px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    overflow-y: auto;
+    padding: 16px 10px;
+    background: #fffefa;
+    border-right: 1px solid #e8e7dc;
+    color: #586459;
+    font: 700 10px/1.3 "Neema Manrope", system-ui, sans-serif;
+}
+.desktopRail button {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 52px;
+    border-radius: 11px;
+}
+.desktopRail .railSignOut { margin-top: auto; }
+.desktopRail button svg { width: 20px; height: 20px; }
+.desktopRail button:hover, .desktopRail [aria-current=page] { background: #fff2d6; color: #7b4400; }
+:global(.dark) .desktopRail { background: #101b30; color: #b2c7c2; border-color: #314359; }
+:global(.dark) .desktopRail button:hover, :global(.dark) .desktopRail [aria-current=page] {
+    color: #ffbf60; background: #432f1d;
+}
+
+.inbox[data-pending-workspace], .profileColumn[data-pending-workspace] {
+    background: #f7f6f0;
+}
+.inbox[data-pending-workspace] .mast { padding: 15px 18px 0; background: transparent; }
+.inbox[data-pending-workspace] .mast::before { display: none; }
+.inbox[data-pending-workspace] .heading { min-height: 28px; margin-bottom: 12px; }
+.inbox[data-pending-workspace] .heading h1 { margin: 0; font-size: 24px; font-weight: 800; }
+.inbox[data-pending-workspace] .heading > span { background: #eaf0ea; border: 0; color: #304d3e; }
+.inbox[data-pending-workspace] .tabs { padding: 0; gap: 5px; background: transparent; border: 0; }
+.inbox[data-pending-workspace] .tabs button {
+    border-radius: 10px;
+    min-width: 0;
+    min-height: 52px;
+    background: #f8ead3;
+    color: var(--muted-ink);
+}
+.inbox[data-pending-workspace] .tabs [data-view=attention] { background: #f7e4dd; }
+.inbox[data-pending-workspace] .tabs [data-view=paid] { background: #ebeee1; }
+.inbox[data-pending-workspace] .tabs [aria-pressed=true] {
+    background: #fff2d6;
+    color: #7b4400;
+    box-shadow: inset 0 0 0 1px #ecc992;
+}
+.inbox[data-pending-workspace] .tabs [aria-pressed=true]::before,
+.inbox[data-pending-workspace] .tabs [aria-pressed=true]::after { display: none; }
+.inbox[data-pending-workspace] .queueIcon { background: transparent; box-shadow: none; }
+.inbox[data-pending-workspace] .filters { background: transparent; padding: 8px 18px 14px; border-bottom: 1px solid var(--line); }
+.inbox[data-pending-workspace] .channels { gap: 5px; margin: 0; }
+.inbox[data-pending-workspace] .channels button[data-source] {
+    flex-direction: row; gap: 4px; min-height: 34px; padding: 3px; min-width: 0;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
+}
+.inbox[data-pending-workspace] .channels button[aria-pressed=true] {
+    background: var(--peach); border-color: #ecc992; box-shadow: none;
+}
+.inbox[data-pending-workspace] .channels button[aria-pressed=true]::after { display: none; }
+.inbox[data-pending-workspace] .channelSlot .icon { width: 16px; height: 16px; }
+.inbox[data-pending-workspace] .payments { padding-inline: 0; }
+.inbox[data-pending-workspace] .sort { padding-inline: 18px; }
+.pendingRow {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 10px;
+    text-align: start;
+    padding: 15px 18px;
+    width: 100%;
+    border-block: 1px solid var(--line);
+    color: var(--ink);
+}
+.pendingRow + .pendingRow { border-top: 0; }
+.pendingRow .icon { width: 20px; height: 20px; }
+.pendingRow > span:last-child { display: grid; gap: 4px; }
+.pendingRow strong { font-size: 14px; line-height: 1.4; }
+.pendingRow b { color: var(--amber); font-size: 11px; }
+.pendingQuote { color: var(--muted-ink); overflow-wrap: anywhere; }
+.pendingRow:hover, .pendingRow[aria-current=true] { background: var(--peach); }
+
+[data-pending-thread] .threadHead { min-height: 74px; padding: 10px 20px; box-shadow: none; }
+.focus[data-pending-thread] [data-thread-messages] { background: #f0efe7; padding: 18px 24px 22px; }
+.pendingReview { margin-top: 13px; }
+.pendingReview .workspaceCard { padding: 18px 20px; border-radius: 14px; gap: 12px; }
+.pendingReview .workspaceCard h2 { font-size: 19px; }
+.pendingReview .workspaceCard p { color: var(--muted-ink); font-size: 12px; }
+.pendingFacts {
+    display: flex;
+    gap: 12px 26px;
+    flex-wrap: wrap;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+}
+.pendingFacts dt { font-size: 11px; color: var(--muted-ink); }
+.pendingFacts dd { font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
+.pendingReview .paymentMatch { border: 0; padding: 0; min-height: 28px; }
+.pendingReview .paymentSheetActions > :is(button, a) { font-size: 12px; min-height: 34px; }
+.profileColumn[data-pending-workspace] { width: clamp(316px, 30vw, 480px); }
+
+:global(.dark) :is(.inbox,.profileColumn)[data-pending-workspace] { background: #0e192b; }
+:global(.dark) .inbox[data-pending-workspace] .heading > span { background: var(--subtle); color: var(--ink); }
+:global(.dark) .inbox[data-pending-workspace] .tabs button { background: var(--subtle); }
+:global(.dark) .inbox[data-pending-workspace] .tabs [aria-pressed=true] { background: var(--peach); color: var(--amber); }
+:global(.dark) .focus[data-pending-thread] [data-thread-messages] { background: #0b1424; }
+
+.focus[data-pending-thread] .stats { display: none; }
+.focus[data-pending-thread] .threadHead { background: var(--paper); }
+.pendingThreadIdentity { display: flex; align-items: center; gap: 12px; min-width: 0; margin-right: auto; }
+.pendingThreadIdentity strong { font-size: 16px; overflow-wrap: anywhere; }
+.pendingThreadIdentity p { margin-top: 3px; color: var(--muted-ink); font-size: 12px; }
+.pendingChannel {
+    width: 42px; height: 42px; flex: none; display: grid; place-items: center;
+    border-radius: 14px; background: var(--subtle);
+}
+.pendingChannel .icon { width: 20px; height: 20px; }
+.pendingMessage {
+    max-width: 78%; margin-block: 0 13px; padding: 11px 15px;
+    border: 1px solid var(--line); border-radius: 15px; background: var(--paper);
+    overflow-wrap: anywhere;
+}
+.pendingMessage strong { font-size: 11px; color: var(--muted-ink); }
+.pendingReview .pendingMessage p { margin-top: 4px; font-size: 13px; color: var(--ink); }
+.pendingReply {
+    display: flex; gap: 10px; align-items: center; padding: 12px 20px; flex: none;
+    background: var(--paper); border-top: 1px solid var(--line);
+}
+.pendingReply span {
+    flex: 1 1 auto; min-width: 0; padding: 10px 12px; font-size: 12px;
+    border: 1px solid var(--line); color: var(--muted-ink); background: var(--subtle); border-radius: 8px;
+}
+.pendingReply button {
+    min-height: 34px; flex: none; padding-inline: 12px; color: #30200b;
+    background: #eda539; font-size: 11px; font-weight: 750; border-radius: 8px;
+}
+.profileColumn[data-pending-workspace] .workspaceActivity { background: inherit; }
+.profileColumn[data-pending-workspace] .profileHeading { background: var(--paper); }
+.profileColumn[data-pending-workspace] [aria-label="Customer workspace views"] {
+    gap: 6px; padding: 8px 12px; background: var(--paper);
+}
+.profileColumn[data-pending-workspace] [aria-label="Customer workspace views"] button {
+    border: 0; border-radius: 8px; min-height: 33px; color: var(--muted-ink);
+}
+.profileColumn[data-pending-workspace] [aria-label="Customer workspace views"] [aria-pressed=true] {
+    background: var(--peach); color: var(--amber);
+}
+.profileColumn[data-pending-workspace] [data-payment-tag] {
+    width: fit-content; display: inline-block; padding: 3px 8px; border-radius: 6px;
+    color: var(--ink); background: var(--subtle); font-size: 11px; font-weight: 700;
+}
+.profileColumn[data-pending-workspace] .workspaceContact small { margin-block: 3px; }
+.pendingHistoryEntry {
+    display: grid; gap: 7px; padding-top: 10px; border-top: 1px solid var(--line);
+    font-size: 12px; overflow-wrap: anywhere;
+}
+.pendingHistoryEntry p, .pendingHistoryEntry time { color: var(--muted-ink); }
+.paymentEventHead { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 12px; }
+.paymentQuote { padding: 10px; border-radius: 8px; background: var(--subtle); font-size: 12px; overflow-wrap: anywhere; }
