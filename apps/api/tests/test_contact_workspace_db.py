@@ -103,3 +103,48 @@ def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
             assert separated["contact_details"]["address_line2"] is None
 
     asyncio.run(run())
+
+
+def test_hub_contact_projection_rechecks_current_phone(monkeypatch):
+    import httpx
+    from app.core.config import settings
+
+    phone = "12025550153"
+    monkeypatch.setattr(settings, "hub_api_url", "https://hub.example.invalid")
+    monkeypatch.setattr(settings, "hub_api_token", "fixture")
+    customer = {
+        "id": 91, "customer_number": "TEST-91", "first_name": "Fixture",
+        "phone": "+12025550153", "email": "noemail+fixture@placeholder.local",
+        "tax_id": "internal", "notes": "internal", "preferred_language": "en",
+        "addresses": [{
+            "address_type": "shipping", "address_line1": "42 Fixture Street",
+            "city": "Fixture City", "is_default": True,
+            "delivery_instructions": "internal", "latitude": "1.0",
+        }],
+    }
+
+    class Hub:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            assert url.endswith("/customers/91")
+            return httpx.Response(200, json={"customer": customer}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(crm.hub_client.httpx, "AsyncClient", Hub)
+    contact = asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone}))
+    assert contact == {
+        "customer_number": "TEST-91", "first_name": "Fixture", "phone": "+12025550153",
+        "addresses": [{
+            "address_type": "shipping", "address_line1": "42 Fixture Street",
+            "city": "Fixture City", "is_default": True,
+        }],
+    }
+    customer["phone"] = "+12025550177"
+    assert asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone})) is None

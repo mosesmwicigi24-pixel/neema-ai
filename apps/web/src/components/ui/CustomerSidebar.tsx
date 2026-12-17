@@ -243,7 +243,6 @@ interface HubContact {
     email?: string;
     phone?: string;
     company?: string;
-    preferred_language?: string;
     addresses: HubAddress[];
 }
 
@@ -2296,7 +2295,6 @@ export function CustomerSidebar({
                                 {label: "Phone", value: profile.hub_contact.phone && formatPhone(profile.hub_contact.phone)},
                                 {label: "Email", value: profile.hub_contact.email},
                                 {label: "Company", value: profile.hub_contact.company},
-                                {label: "Preferred language", value: profile.hub_contact.preferred_language},
                             ].filter(row => !!row.value).map(row => ({label: row.label, value: row.value ?? ""}))}/>
                             {profile.hub_contact.addresses.map((address, index) => {
                                 const kind = address.address_type === "both" ? "Shipping and billing"

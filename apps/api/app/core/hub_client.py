@@ -994,7 +994,7 @@ async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) ->
         return None
 
     details = {field: customer[field] for field in
-               ("customer_number", "first_name", "last_name", "email", "phone", "company", "preferred_language")
+               ("customer_number", "first_name", "last_name", "email", "phone", "company")
                if isinstance(customer.get(field), str) and customer[field].strip()}
     if details.get("email", "").strip().lower().endswith("@placeholder.local"):
         details.pop("email")
