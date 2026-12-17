@@ -535,7 +535,19 @@ export interface CommitmentHistoryItem {
     detail: string;
 }
 
+export type ContactConfirmation = {
+    id: string; conversation_id: string; name: string; phone?: string | null;
+    hub_name?: string | null; status: string; revision: string;
+};
+
 export const conversationsApi = {
+    contactConfirmations: (offset: number) => get<{enabled: boolean; items: ContactConfirmation[]; more: boolean}>(
+        '/admin/contact-confirmations?offset=' + offset
+    ),
+    retryContactConfirmation: (id: string, revision: string, useHub: boolean) => post<{ok: boolean}>(
+        '/admin/contact-confirmations/' + encodeURIComponent(id) + '/retry',
+        {revision, use_hub_contact: useHub},
+    ),
     glance: (id: string, purchases = false) =>
         get<CustomerGlance | null>(`/admin/conversations/${encodeURIComponent(id)}/glance${purchases ? "?purchases=true" : ""}`),
     commitmentHistory: (id: string, signal: AbortSignal) =>

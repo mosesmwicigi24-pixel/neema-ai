@@ -2003,6 +2003,14 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # 2026-10-21: cache WRITES were over half of a $24 day). The reply gate
     # still counts these as known facts (`extra_known`).
     turn_notes: list[str] = []
+    if not public_comment and not read_only and not scribe_only and key:
+        from app.services import hub_contacts
+        try:
+            async with hub_contacts.contact_context(channel, key, user_text) as contact_note:
+                if contact_note:
+                    turn_notes.append(contact_note)
+        except Exception as exc:
+            _log.warning("Contact confirmation context unavailable (%s)", type(exc).__name__)
     _overlap_noted = False
 
     # 40 messages of context (was 20): re-asking an answered question is the

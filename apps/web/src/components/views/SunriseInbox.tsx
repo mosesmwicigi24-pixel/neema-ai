@@ -107,6 +107,7 @@ const tabs = [
     ["attention", "Action", "Action needed", "Unread chats that need you and follow-ups due", Hand],
     ["pending", "Pending", "Pending payment confirmation", "Customer reported payment · awaiting Hub confirmation", Wallet],
     ["paid", "Paid", "Paid", "Payments confirmed in Hub", BadgeCheck],
+    ["confirm", "Confirm", "Confirm contacts", "Contacts awaiting verification in Hub", UserRoundCheck],
 ] as const;
 export type Queue = typeof tabs[number][0];
 export type Owner = "all" | "yours" | "team" | "waiting";
@@ -306,26 +307,27 @@ export function PhoneInboxIcon({ name }: {name: string}) {
         style={{maskImage: `url(/inbox/phone/${name}.svg)`}}/>;
 }
 
-const phoneQueueIcons = {all: "chats", yours: "me", returning: "repeat", attention: "hand", pending: "wallet", paid: "paid"};
+const phoneQueueIcons = {all: "chats", yours: "me", returning: "repeat", attention: "hand", pending: "wallet", paid: "paid", confirm: "repeat"};
 
 type Payments = ReturnType<typeof usePayments>;
-export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false, scope}: {
-    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean; phone?: boolean; scope?: string;
+export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false, scope, contacts}: {
+    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean; phone?: boolean; scope?: string; contacts?: {count: number; more: boolean};
 }) {
     const count = (rows: PaymentEvidence[]) => new Set(rows.map(r => r.person)).size;
     const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: summary?.returning, attention: summary?.attention,
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
-        paid: payments.incomplete || payments.loading ? undefined : count(payments.paid)};
+        paid: payments.incomplete || payments.loading ? undefined : count(payments.paid), confirm: contacts?.count};
     return <div className={thread ? s.compact : s.mast} data-phone-queues={phone}>
         {!thread && <div className={s.heading}>
-            <h1>{scope ? tabs.find(([key]) => key === queue)?.[1] ?? "Inbox" : queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
-            {scope ? <span>{scope}</span> : summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
+            <h1>{queue === "confirm" ? "Inbox" : scope ? tabs.find(([key]) => key === queue)?.[1] ?? "Inbox" : queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
+            {scope && queue !== "confirm" ? <span>{scope}</span> : summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
             {tabs.map(([key,short,label,hint,Icon]) => {
                 if (!allowed && (key === "returning" || key === "paid" || key === "pending")) return null;
+                if (key === "confirm" && !contacts) return null;
                 const n = counts[key];
-                const display = n == null ? "–" : n > 999 ? "999+" : key === "paid" && payments.more ? n + "+" : n;
+                const display = n == null ? "–" : n > 999 ? "999+" : (key === "paid" && payments.more || key === "confirm" && contacts?.more) ? n + "+" : n;
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
                     title={hint}
                     aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
