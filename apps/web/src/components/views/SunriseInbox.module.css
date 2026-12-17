@@ -960,12 +960,22 @@
     font-weight: 700;
 }
 .reviewSheet {
+    --subtle: #efeee5;
+    --muted-ink: #536256;
+    --teal: #276754;
+    border-radius: 16px;
     max-height: 85dvh;
     overflow-y: auto;
     background: #fffdf7;
     color: #233126;
 }
-:global(.dark) .reviewSheet { background: #19242c; color: #f3faf6; }
+:global(.dark) .reviewSheet {
+    --subtle: #24343c;
+    --muted-ink: #bac9c2;
+    --teal: #9bdfc8;
+    background: #19242c;
+    color: #f3faf6;
+}
 .reviewFacts {
     display: grid;
     gap: 5px;
@@ -1148,3 +1158,35 @@
 .paymentMatch { display: flex; align-items: center; gap: 9px; padding: 10px 12px; min-height: 44px; border: 1px solid #bfae8f; border-radius: 9px; font-weight: 700; }
 .paymentMatch input { width: 17px; height: 17px; accent-color: #c58018; }
 .paymentVerify { padding: 8px 12px; min-height: 40px; display: inline-flex; align-items: center; border-radius: 8px; background: #f4ac3f; color: #30200b; font-weight: 700; }
+
+.paymentSheetActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.paymentSheetActions > :is(button,a) {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+    padding: 7px 12px; border: 1px solid #c5bba4; border-radius: 9px; font-size: 13px; font-weight: 700;
+}
+.paymentSheetActions > button:disabled { background: #eeece3; color: #60675e; border-color: transparent; }
+.paymentSheetActions > a.paymentVerify { border-color: transparent; }
+.paymentSheetActions[data-footer] > :last-child { flex: 1; }
+@media (max-width: 639px) {
+    .paymentSheetActions > [data-payment-mismatch] { flex: 1 0 100%; }
+    .paymentSheetActions:not([data-footer]) > button:not([data-payment-mismatch]) { flex: 1; }
+}
+@container (max-width: 699px) {
+    .hubRow {
+        grid-template-areas: "customer profile" "order order" "progress progress" "actions actions" "reports reports";
+        border: 1px solid var(--line); border-radius: 14px; margin-block: 6px 13px;
+        padding: 14px; background: var(--paper);
+    }
+    .hubCustomer strong { font-size: 14px; }
+    .hubRow :is(p,.hubOrder,.hubProgress) { font-size: 11px; }
+    .hubProgress { padding: 10px; border-radius: 9px; background: var(--subtle); }
+    .hubRow:has(.reports) > .hubActions { justify-self: stretch; max-width: none; z-index: auto; }
+    .hubRow > .hubActions > [data-payment-review], .hubRow > .hubActions > [data-payment-history] {
+        flex: 1 0 100%; min-height: 44px; border-radius: 9px; border: 1px solid var(--line); font-size: 12px;
+    }
+    .hubRow > .hubActions > [data-payment-review] {
+        border-color: transparent; background: #f4ac3f; color: #30200b;
+    }
+    .reports { grid-area: reports; text-align: start; }
+    .reports summary { max-width: none; margin: 0; }
+}

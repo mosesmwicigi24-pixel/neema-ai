@@ -197,7 +197,7 @@ def test_reconcile_without_history_page_or_matching_timestamp(env, world, monkey
             parent = message("order update", outbound=True)
             parent.raw_meta = {"source": "hub_events", "reference": "BH-42"}
             await db.flush()
-            message("I paid for BH-42")
+            matched = message("I paid for BH-42")
             message("I paid", parent.id)
             unlinked = message("I paid last night")
             unlinked.raw_meta = {"kind": "plain"}
@@ -218,6 +218,16 @@ def test_reconcile_without_history_page_or_matching_timestamp(env, world, monkey
                 assert all(r.get("reference") is None for r in rows if r.get("quote"))
             assert not await review.link_claim(db, unlinked.id, 52, staff.id)
             assert not await review.link_claim(db, parent.id, 42, staff.id)
+
+            auto_match, = await review._claims(db, matched.id)
+            assert auto_match["reference"] == "BH-42" and not auto_match.get("linked_by_staff")
+            assert auto_match["suggestions"] == [{"id": oid, "number": f"BH-{oid}"} for oid in range(51, 42, -1)]
+            assert not await review.link_claim(db, matched.id, 52, staff.id)
+            assert not await review.link_claim(db, matched.id, 43, staff.id, previous=42)
+            assert await review.link_claim(db, matched.id, 43, staff.id)
+            assert await review.link_claim(db, matched.id, None, staff.id, previous=43)
+            assert (await review._claims(db, matched.id))[0]["reference"] == "BH-42"
+
             body = admin.PaymentLinkRequest(order_id=42)
             assert await admin.link_payment_report(unlinked.id, body, db, staff) == {"ok": True}
             assert await review.link_claim(db, unlinked.id, 42, staff.id)

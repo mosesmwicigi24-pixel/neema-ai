@@ -394,7 +394,7 @@ function amount(currency?: string, value?: string) {
     if (!currency || !value) return "Amount unavailable";
     // Group digits without converting the exact Hub decimal to a JS float.
     const [whole, cents] = value.split(".");
-    return currency + " " + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (cents && !/^0+$/.test(cents) ? "." + cents : "");
+    return currency + " " + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (cents ? "." + cents : "");
 }
 
 type PaymentProps = {
@@ -469,9 +469,9 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
             </div>
         </div>
         <div className={s.hubActions}>
-            <button onClick={()=>open(row.conversation_id)}><MessagesSquare size={15}/>Open chat</button>
             {!paid && !closed && <button type="button" data-payment-review onClick={() => { setMatchedOrder(undefined); setSheet("review"); }}><WalletCards size={15}/>Review payment</button>}
-            <button type="button" onClick={() => setSheet("history")}><History size={15}/>Payment history</button>
+            <button type="button" data-payment-history onClick={() => setSheet("history")}><History size={15}/>Payment history</button>
+            <button onClick={()=>open(row.conversation_id)}><MessagesSquare size={15}/>Open chat</button>
             {canLink && row.claim_id &&
                 <OrderLink key={row.hub_id ?? "new"} claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined}
                     options={row.suggestions} refresh={refresh}/>}
@@ -493,14 +493,17 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
             {sheet !== "history" && <dl className={s.reviewFacts}>
                 <div><dt>Order</dt><dd>{row.hub_id && ref ? <HubOrderLink row={row}/> : "Order not linked"}</dd></div>
                 {row.amount != null && <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>}
-                {row.reference && row.reference !== row.order && <div><dt>Reported reference</dt><dd>{row.reference}</dd></div>}
             </dl>}
             <div className={s.reviewHighlight} data-confirmed={paid || undefined}>
                 <strong>{hubStatus(row)}</strong>
                 {(row.confirmed_amount || (paid && row.amount)) && <span>{amount(row.currency, row.confirmed_amount ?? row.amount)} confirmed in Hub</span>}
                 {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
             </div>
-            {sheet === "mismatch" && <p>Leave the report Pending while you check the reference with the customer or review the suggested orders.</p>}
+            {sheet === "mismatch" && <>
+                {reports[0]?.quote && <blockquote className={s.reviewFacts}>{reports[0].quote}</blockquote>}
+                <p>Leave the report Pending while you check the reference with the customer or review the suggested orders.</p>
+                {canManage && row.claim_id && !row.suggestions?.length && <p>No other orders are available for this customer.</p>}
+            </>}
             {sheet === "history" && (paymentEvents.length > 0 ? <ul className={s.reviewLines} aria-label="Payment events, newest first">
                 {paymentEvents.map(event => <li key={event.key} data-confirmed={event.confirmed || undefined}>
                     <div><strong>{event.title}</strong>{event.at && <time dateTime={event.at}>{stamp(event.at)}</time>}
@@ -517,20 +520,22 @@ function PaymentRow({row, open, canManage, refresh}: Pick<PaymentProps,"open"|"c
                 </label>}
                 <p>Confirm payment in Hub. Neema updates the queue after Hub verifies the payment.</p>
             </>}
-            <div className={s.reviewButtons}>
-                <button type="button" onClick={() => setSheet(undefined)}>{sheet === "history" ? "Done" : "Cancel"}</button>
+            {sheet === "review" && <div className={s.paymentSheetActions}>
+                <button type="button" data-payment-mismatch onClick={() => { setMatchedOrder(undefined); setSheet("mismatch"); }}>Reference mismatch</button>
+                <button type="button" onClick={() => setSheet("history")}>Payment history</button>
                 <button type="button" onClick={() => { setSheet(undefined); open(row.conversation_id); }}>Open chat</button>
-                {sheet === "review" && <>
-                    <button type="button" onClick={() => { setMatchedOrder(undefined); setSheet("mismatch"); }}>Reference mismatch</button>
-                    <button type="button" onClick={() => setSheet("history")}>Payment history</button>
-                    {reviewHref && (matchedOrder === reviewHref
-                        ? <a className={s.paymentVerify} href={reviewHref} target="_blank" rel="noopener noreferrer">Confirm in Hub</a>
-                        : <button type="button" disabled>Confirm in Hub</button>)}
-                </>}
+            </div>}
+            {sheet !== "history" && canManage && row.claim_id &&
+                (sheet === "mismatch" || !reviewHref && canLink) &&
+                <OrderLink claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined} options={row.suggestions} allowRelink
+                    refresh={() => { setSheet(undefined); refresh(); }}/>}
+            <div className={s.paymentSheetActions} data-footer>
+                <button type="button" onClick={() => setSheet(undefined)}>{sheet === "history" ? "Done" : "Cancel"}</button>
+                {sheet === "review" && reviewHref && (matchedOrder === reviewHref
+                    ? <a className={s.paymentVerify} href={reviewHref} target="_blank" rel="noopener noreferrer">Confirm in Hub</a>
+                    : <button type="button" disabled>Confirm in Hub</button>)}
+                {sheet !== "review" && <button type="button" onClick={() => { setSheet(undefined); open(row.conversation_id); }}>Open chat</button>}
                 {sheet === "mismatch" && <button type="button" onClick={() => setSheet("review")}>Back to payment review</button>}
-                {sheet !== "history" && canManage && row.claim_id && (canLink || !!row.suggestions?.length) &&
-                    <OrderLink claim={row.claim_id} previous={row.linked_by_staff ? row.hub_id : undefined} options={row.suggestions} allowRelink
-                        refresh={() => { setSheet(undefined); refresh(); }}/>}
             </div>
         </InboxReviewSheet>}
     </article>;

@@ -279,13 +279,14 @@ async def _claims(db, message_id=None):
                 row["linked_by_staff"] = True
         if match:
             row["hub_id"], row["reference"] = match
-        if not match or row.get("linked_by_staff"):
-            current_id = match[0] if match else None
-            row["suggestions"] = [
-                {"id": oid, "number": number}
-                for oid, number in sorted(options.values(), reverse=True)
-                if oid != current_id
-            ]
+        # An exact reference mentioned by the customer can still be wrong.
+        # The mismatch picker can offer only other orders for this same person.
+        current_id = match[0] if match else None
+        row["suggestions"] = [
+            {"id": oid, "number": number}
+            for oid, number in sorted(options.values(), reverse=True)
+            if oid != current_id
+        ]
     return list(claims.values())
 
 
