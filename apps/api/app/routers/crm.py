@@ -404,6 +404,10 @@ def _build_profile(
                               if i["channel"] == "whatsapp" and is_plausible_phone(i["external_id"])), None)
     if not phone_display and is_plausible_phone(user.wa_id):
         phone_display = user.wa_id
+    phone_display = to_e164(phone_display) or phone_display
+    for field in ("phone", "alternate_phone"):
+        if (formatted := to_e164(contact_details.get(field))):
+            contact_details[field] = formatted
     geo = _geo_view(person_state, phone_display)
     contact_details.setdefault("city", (geo.get("city") or {}).get("value"))
     linked_numbers = {i["external_id"].lstrip("+") for i in linked_identities
@@ -803,7 +807,7 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
         _ok, _weak = await _ph.verified_phones(
             db, channel=("whatsapp" if is_plausible_phone(user.wa_id) else (channel or "")),
             handle=user.wa_id, person_id=user.person_id)
-        _asked = {"".join(ch for ch in c if ch.isdigit()) for c in hub_candidates}
+        _asked = {number for candidate in hub_candidates if (number := _ph.phone_key(candidate, proven=True))}
         purchase = {**purchase, "unverified_numbers": len(_asked - set(_ok))}
     except Exception:
         # Unknown ownership cannot qualify as verified purchase history.
@@ -879,13 +883,15 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
                              previous_contact=previous_contact)
     if include_hub_contact:
         phone_matches = purchase.get("customer_matches") or {}
-        verified = {p.value.lstrip("+") for p in captured_phones
-                    if p.source == "mpesa_payment" and p.confidence == "deterministic"}
+        verified = {number for p in captured_phones
+                    if p.source == "mpesa_payment" and p.confidence == "deterministic"
+                    and (number := _ph.phone_key(p.value, proven=True))}
         for identity in identities:
             number = identity.external_id.lstrip("+")
             if (identity.channel == "whatsapp" and is_plausible_phone(number)
                     and await whatsapp_handle_proven(db, number)):
-                verified.add(number)
+                if (canonical := _ph.phone_key(number, proven=True)):
+                    verified.add(canonical)
         status, customer_id = _ph.contact_customer_match(phone_matches, verified)
         if customer_id is not None:
             matched_phones = {number for number in verified if customer_id in phone_matches[number]}
@@ -1051,6 +1057,16 @@ async def update_customer(
     user = await lock_for_write(db, user)
     if not user:
         raise HTTPException(status_code=404, detail="Customer not found")
+
+    from app.core.countries import iso_from_text
+
+    phone_region = body.get("country_iso") or iso_from_text(body.get("country") or "") or user.country_iso or "KE"
+    for field in ("phone", "alternate_phone"):
+        if body.get(field):
+            number = to_e164(body[field], str(phone_region).upper()) if is_plausible_phone(body[field]) else None
+            if not number:
+                raise HTTPException(status_code=422, detail="Enter a full phone number with its country code")
+            body[field] = number
 
     # Direct model fields the operator can edit.
     for field in (*DIRECT_CONTACT_FIELDS, "age", "country_iso", "flag_url"):

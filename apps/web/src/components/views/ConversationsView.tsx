@@ -3835,10 +3835,6 @@ export function ConversationsView({
             : activeConv.assigned_agent_name || agents.find(agent => agent.id === activeConv.assigned_agent_id)?.name || "Assigned to a teammate"
         : "Unassigned";
     const actionPreview = desktopAction && fullChatId !== activeConv.id;
-    const reviewMessage = actionPreview || repeatPreview
-        ? sortedActiveMessages.findLast(message => message.direction === "inbound" && !message.isNote &&
-            message.type !== "system_event" && !!message.text?.trim())
-        : undefined;
     const desktopDelivery = canHandleConversations && actionPreview &&
         inboxReview?.kind === "delivery" && inboxReview.id === activeConv.id;
     const reviewPreview = !!paymentPreview || !!actionPreview || !!repeatPreview;
@@ -4108,18 +4104,21 @@ export function ConversationsView({
                                 close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}
                                 showHistory={showActivity}/>
                         </div>}
-                        <div className="flex flex-col flex-1 min-h-0 relative">
+                        <div className={reviewPreview ? sunrise.threadReviewSplit : "flex flex-col flex-1 min-h-0 relative"}
+                            data-review-split={reviewPreview || undefined}>
                         <div ref={threadScrollRef}
                             onScroll={(e) => {
                                 const el = e.currentTarget;
                                 nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                                if (!fullDesk && !reviewPreview && el.scrollTop < 80) loadOlder();
+                                if (!fullDesk && el.scrollTop < 80) loadOlder();
                             }}
                             className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3 bg-[#f5f7f2] dark:bg-[#0b1424]"
                             data-thread-messages
+                            aria-label={reviewPreview ? "Conversation history" : undefined}
+                            role={reviewPreview ? "region" : undefined}
+                            tabIndex={reviewPreview ? 0 : undefined}
                             style={{ paddingBottom: kbLift ? kbLift + 12 : undefined }}
                         >
-                            {!reviewPreview && <>
                             {activeConvId && threadHasMore[activeConvId] && (
                                 <div className="flex justify-center py-1">
                                     {loadingOlder ? (
@@ -4557,7 +4556,7 @@ export function ConversationsView({
                                                 className={`flex ${isInbound ? "justify-start" : "justify-end"}`}
                                                 {...makeSwipeHandlers(msg)}
                                             >
-                                                <div
+                                                <div data-chat-bubble
                                                     className={`rounded-2xl text-xs ${
                                                         (msg as any)
                                                             .media_type &&
@@ -4945,7 +4944,12 @@ export function ConversationsView({
                                     );
                                 });
                             })()}
-                            </>}
+                            <div ref={messagesEndRef} />
+                        </div>
+
+                        {reviewPreview && <section className={sunrise.threadReviewPane}
+                            aria-label={paymentPreview ? (verifiedPaid ? "Paid transaction" : "Payment review") :
+                                actionPreview ? "Staff actions" : "Completed purchases"} tabIndex={0}>
                             {paymentPreview && <div className={sunrise.pendingReview}>
                                 {shownReport && <blockquote className={sunrise.pendingMessage}>
                                     <strong>{displayName(activeConv.name, activeConv.wa_id)}</strong>
@@ -4960,10 +4964,6 @@ export function ConversationsView({
                                         showHistory={showActivity}/>}
                             </div>}
                             {actionPreview && <div className={sunrise.pendingReview}>
-                                {reviewMessage && <blockquote className={sunrise.pendingMessage}>
-                                    <strong>{displayName(activeConv.name, activeConv.wa_id)}</strong>
-                                    <p>{reviewMessage.text}</p>
-                                </blockquote>}
                                 {desktopDelivery ? <section className={sunrise.workspaceCard} aria-label="Resolve delivery exception">
                                     <h2>Resolve delivery exception</h2>
                                     <DeliveryDecision key={activeConv.id} inline
@@ -4986,10 +4986,6 @@ export function ConversationsView({
                                 </section>}
                             </div>}
                             {repeatPreview && <div className={sunrise.pendingReview}>
-                                {reviewMessage && <blockquote className={sunrise.pendingMessage}>
-                                    <strong>{displayName(activeConv.name, activeConv.wa_id)}</strong>
-                                    <p>{reviewMessage.text}</p>
-                                </blockquote>}
                                 <section className={sunrise.workspaceCard} aria-label="Returning customer">
                                     <h2>{repeatCount == null ? "Purchase history" : `${repeatCount} completed ${repeatCount === 1 ? "purchase" : "purchases"}`}</h2>
                                     {repeatHistory.isPending ? <p role="status">Loading purchases…</p>
@@ -4999,9 +4995,7 @@ export function ConversationsView({
                                         onClick={() => setWorkspaceTab("insights")}>View purchase history</button>
                                 </section>
                             </div>}
-                            <div ref={messagesEndRef} />
-                        </div>
-
+                        </section>}
                         </div>
                         {reviewPreview && !canCompose && <div className={sunrise.pendingReply}>
                             <span>{activeConv.intercept_mode === "ai" ? "Neema is handling replies." : "Open chat to view reply options."}</span>
@@ -5547,6 +5541,7 @@ export function ConversationsView({
                         className="min-h-0 flex flex-1 flex-col overflow-hidden"
                         nameClassName={sunrise.profileName}
                         hideHeader
+                        pinSummary
                         workspace={activityWorkspace}
                         hideNeemaTools
                         onOpenIdentity={openIdentityConversation}

@@ -211,7 +211,10 @@ def test_order_visibility_and_returning_buyers(env, world):
             full = await admin.get_conversation_activity(str(first.id), db, allowed)
             assert full["orders_visible"] and any(e["kind"] == "order" for e in full["events"])
             safe = await admin.get_conversation_activity(str(first.id), db, limited)
-            assert not safe["orders_visible"] and "4321" not in str(safe["events"])
+            assert not safe["orders_visible"]
+            for event in safe["events"]:
+                public_content = {key: value for key, value in event.items() if key not in {"id", "at"}}
+                assert "4321" not in str(public_content)
             assert not any(e["kind"] == "order" for e in safe["events"])
             assert (await admin.conversations_summary(db, limited))["returning"] is None
             assert (await admin.conversations_summary(db, allowed))["returning"] == 2

@@ -981,7 +981,7 @@ async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) ->
         if not isinstance(customer, dict) or customer.get("id") != customer_id:
             return "details_unverified", None
         # The number might have changed since the short-lived by-phone lookup.
-        from app.core.phone import same_number
+        from app.core.phone import same_number, to_e164
         linked_user = customer.get("user")
         phones = [customer.get("phone")]
         if isinstance(linked_user, dict):
@@ -1003,6 +1003,8 @@ async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) ->
     details = {field: customer[field] for field in
                ("customer_number", "first_name", "last_name", "email", "phone", "company")
                if isinstance(customer.get(field), str) and customer[field].strip()}
+    if (phone := to_e164(details.get("phone"))):
+        details["phone"] = phone
     if details.get("email", "").strip().lower().endswith("@placeholder.local"):
         details.pop("email")
 

@@ -157,6 +157,21 @@ def usable_payment(payment):
         return False
 
 
+def payment_status_fields(payment):
+    fields = {}
+    state = payment.get("status")
+    if state in {"pending", "paid", "failed", "void", "voided", "refunded", "cancelled", "canceled"}:
+        fields["status"] = state
+    if payment.get("refunded_at"):
+        fields["status"] = "refunded"
+    elif payment.get("voided_at"):
+        fields["status"] = "voided"
+    approval = payment.get("approval_status")
+    if approval in {"approved", "pending_review", "rejected", "not_required"}:
+        fields["approval"] = approval
+    return fields
+
+
 def viable_order(row):
     return not ({row.get("status"), row.get("payment_status")} & DEAD)
 
@@ -293,7 +308,10 @@ async def _lookup(phone, reference, receipt):
                     matches.append((row["id"], payment, owned and viable_order(detail)))
                     if owned:
                         rows[row["id"]] = {**detail, **recent.get(row["id"], {})}
-        elif reference:
+        elif reference and not any(
+            reference in {reference_key(row["order_number"]), reference_key(invoice_number(row))}
+            for row in rows.values()
+        ):
             hits, limited = await _search(client, reference)
             truncated |= limited
             older = [hit for hit in hits if hit["id"] not in rows and _owns(hit, phone, recent, customer_id)]
@@ -308,6 +326,7 @@ async def _lookup(phone, reference, receipt):
     state = "ok"
     match_id = None
     payment_id = None
+    transaction = None
     if receipt:
         if incomplete:
             state = "receipt_unavailable"
@@ -316,6 +335,7 @@ async def _lookup(phone, reference, receipt):
         elif matches and matches[0][2] and usable_payment(matches[0][1]):
             match_id, payment, _ = matches[0]
             payment_id = payment["id"]
+            transaction = payment_status_fields(payment)
             state = "receipt_matched"
         else:
             state = "receipt_unavailable" if hub_hint else "receipt_unmatched"
@@ -329,6 +349,7 @@ async def _lookup(phone, reference, receipt):
             candidate["selectable"] = candidate["id"] == match_id
             if candidate["selectable"]:
                 candidate["match"] = "receipt"
+                candidate["hub_transaction"] = transaction
         picks.append(candidate)
     if match_id and not any(row["selectable"] for row in picks):
         state = "reference_conflict"

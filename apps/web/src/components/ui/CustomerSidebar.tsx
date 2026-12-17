@@ -301,6 +301,17 @@ export type CustomerProfileOverview = Pick<CustomerProfile,
 
 type WorkspaceTab = "profile" | "insights" | "activity";
 
+function SidebarDetails({pinned, scrollRef, children}: {
+    pinned: boolean;
+    scrollRef: React.Ref<HTMLDivElement>;
+    children: React.ReactNode;
+}) {
+    if (!pinned) return children;
+    return <div ref={scrollRef} data-inbox-profile-scroll tabIndex={0}
+        role="region" aria-label="Contact details and activity">{children}</div>;
+}
+
+
 interface Props {
     workspace?: {
         context?: "calls";
@@ -332,6 +343,7 @@ interface Props {
     className?: string;
     nameClassName?: string;
     compactWorkspace?: boolean;
+    pinSummary?: boolean;
     /** Hide the built-in "Customer" header bar — useful when a parent drawer provides its own header */
     hideHeader?: boolean;
     /** Put text in the reply composer (never sends) — e.g. asking a Messenger
@@ -1336,6 +1348,7 @@ export function CustomerSidebar({
     className,
     nameClassName,
     compactWorkspace,
+    pinSummary = false,
     hideHeader,
     onPrefillReply,
     hideActivityTab,
@@ -1355,6 +1368,8 @@ export function CustomerSidebar({
     const [localTab, setLocalTab] = useState<WorkspaceTab>(initialTab);
     const activeTab = workspace?.tab ?? localTab;
     const setActiveTab = workspace?.select ?? setLocalTab;
+    const pinnedScroll = useRef<HTMLDivElement>(null);
+    useEffect(() => { pinnedScroll.current?.scrollTo({top: 0}); }, [activeTab]);
     const [profile, setProfile] = useState<CustomerProfile | null>(
         () => rowProfile(conversation, conversation.wa_id ?? conversation.external_id ?? ""));
     /** The full profile read: on its way, landed, or failed (the row's own
@@ -1703,6 +1718,99 @@ export function CustomerSidebar({
         {profile.name_confirmed && <span className="ml-1 text-[10px] text-emerald-600 font-bold">✓</span>}
     </>;
 
+    const callsWorkspace = workspace?.context === "calls";
+    const identityHeader = (
+        <div className="flex items-start gap-3 mb-3">
+            {!callsWorkspace && <Avatar
+                name={displayName(profile.name, profile.wa_id)}
+                customerKey={conversation.person_id || conversation.id}
+                src={conversation.avatar_url}
+                size={44}
+            />}
+            <div className="flex-1 min-w-0">
+                {!compactWorkspace && !callsWorkspace && <div
+                    className={`${pinSummary ? "text-lg leading-tight" : nameClassName ?? "text-[11px]"} ${CONTACT_NAME_COLOR} font-bold ${pinSummary ? "break-words" : "truncate"}`}
+                >{profileName}</div>}
+                {profile.name_info?.label && (
+                    <div
+                        className="text-[10px] text-stone-400 truncate"
+                        title={(profile.name_info.profiles || [])
+                            .map((p) => `${p.label}: ${p.name}`)
+                            .join("\n")}
+                    >
+                        {profile.name_info.label}
+                        {!profile.name_info.addressable && (
+                            <span className="text-amber-600">
+                                {" "}· not a personal name — Neema won't greet them by it
+                            </span>
+                        )}
+                    </div>
+                )}
+                {!compactWorkspace && !callsWorkspace && contactPhone && <div className="mt-1 break-words text-[11px] tabular-nums text-stone-600 dark:text-stone-300">
+                    {formatPhone(contactPhone)}
+                </div>}
+                <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                    <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${stageMeta.bg} ${stageMeta.color}`}
+                    >
+                        <span
+                            className={`w-1.5 h-1.5 rounded-full ${stageMeta.dot}`}
+                        />
+                        {stageMeta.label}
+                    </span>
+                    {/* Country flag + ISO — the decided country; its source and
+                        confidence on hover (services/geography) */}
+                    {profile.country_iso && (
+                        <span
+                            className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 cursor-default select-none"
+                            title={geoTitle(
+                                profile.geo?.decision,
+                                profile.country ?? profile.country_iso,
+                            )}
+                        >
+                            <img
+                                src={
+                                    profile.flag_url ??
+                                    `https://flagcdn.com/w20/${profile.country_iso.toLowerCase()}.png`
+                                }
+                                alt=""
+                                onError={event => { event.currentTarget.hidden = true; }}
+                                className="w-4 h-3 rounded-sm object-cover"
+                            />
+                            <span>
+                                {countryFullName(
+                                    profile.country_iso,
+                                    profile.country,
+                                )}
+                            </span>
+                        </span>
+                    )}
+                    {/* The telephone country, only when it differs from where the
+                        customer is placed (a +973 number in Kenya): both facts stay
+                        visible, and nothing is marked wrong. */}
+                    {profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
+                        <span
+                            className="inline-flex items-center gap-1 text-[10px] text-stone-400 cursor-default select-none"
+                            title={geoTitle(profile.geo.telephone_country)}
+                        >
+                            <span>☎</span>
+                            <span>
+                                {countryFullName(
+                                    profile.geo.telephone_country.value,
+                                    profile.geo.telephone_country.label,
+                                )}
+                            </span>
+                        </span>
+                    )}
+                    {saving && (
+                        <span className="text-[10px] text-stone-400 animate-pulse">
+                            saving…
+                        </span>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
     const leadScore = <div className="mb-2">
         <div className="mb-1 flex justify-between">
             <span className="text-[10px] font-medium text-stone-600 dark:text-stone-300">Lead score</span>
@@ -1712,7 +1820,7 @@ export function CustomerSidebar({
         </div>
         {detail === "ready" && <ScoreBar score={computedScore} />}
     </div>;
-    const callsWorkspace = workspace?.context === "calls";
+    const paidCount = showOrders ? profile.paid_orders : undefined;
     const compactProfile = !!workspace?.compactProfile;
     const collapsibleProfile = callsWorkspace || compactProfile;
     const ProfileTools = collapsibleProfile ? "details" : React.Fragment;
@@ -1773,6 +1881,18 @@ export function CustomerSidebar({
                     <X size={18} aria-hidden/>
                 </button>
             </header>}
+            {pinSummary && <section data-inbox-pinned-profile aria-label="Customer summary">
+                {identityHeader}
+                {leadScore}
+                {(paidCount ?? 0) > 0 && <span className="mb-2 inline-block rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Repeat customer</span>}
+                {showOrders && <button type="button" data-pinned-purchases onClick={() => setActiveTab("insights")}>
+                    <strong>Purchase history</strong>
+                    {profile.purchase_history?.status === "unavailable" ? <span>Hub status unavailable</span> :
+                        paidCount != null && <span>{paidCount} paid {paidCount === 1 ? "order" : "orders"}
+                            {!!collectedAmounts.length && " · " + collectedAmounts.join(" · ")}</span>}
+                </button>}
+            </section>}
+            <SidebarDetails pinned={pinSummary} scrollRef={pinnedScroll}>
             {detail !== "ready" && (
                 <div role="status" className="px-4 py-1.5 flex items-center gap-2 text-[10px]"
                     style={{ backgroundColor: detail === "failed" ? "#fffbeb" : "#f8fafc",
@@ -1818,10 +1938,10 @@ export function CustomerSidebar({
             </div>
             )}
 
-            {compactProfile && activeTab === "profile" && workspace?.contextIdentity}
+            {!pinSummary && compactProfile && activeTab === "profile" && workspace?.contextIdentity}
             {notesTarget && createPortal(notes, notesTarget)}
-            {workspace?.contextIdentity && activeTab !== "profile" ? workspace.contextIdentity :
-            <ProfileTools {...(collapsibleProfile ? {
+            {!pinSummary && workspace?.contextIdentity && activeTab !== "profile" ? workspace.contextIdentity :
+            (pinSummary && activeTab !== "profile" ? null : <ProfileTools {...(collapsibleProfile ? {
                 "data-customer-workspace-actions": true, hidden: !callsWorkspace && activeTab !== "profile",
             } : {})}>
             {collapsibleProfile && <summary>Contact actions and call permissions</summary>}
@@ -1830,97 +1950,9 @@ export function CustomerSidebar({
                 className="px-4 pt-4 pb-3"
                 style={{ borderBottom: "1px solid #e2e8f0" }}
             >
-                <div className="flex items-start gap-3 mb-3">
-                    {!callsWorkspace && <Avatar
-                        name={displayName(profile.name, profile.wa_id)}
-                        customerKey={conversation.person_id || conversation.id}
-                        src={conversation.avatar_url}
-                        size={44}
-                    />}
-                    <div className="flex-1 min-w-0">
-                        {!compactWorkspace && !callsWorkspace && <div
-                            className={`${nameClassName ?? "text-[11px]"} ${CONTACT_NAME_COLOR} font-bold truncate`}
-                        >{profileName}</div>}
-                        {profile.name_info?.label && (
-                            <div
-                                className="text-[10px] text-stone-400 truncate"
-                                title={(profile.name_info.profiles || [])
-                                    .map((p) => `${p.label}: ${p.name}`)
-                                    .join("\n")}
-                            >
-                                {profile.name_info.label}
-                                {!profile.name_info.addressable && (
-                                    <span className="text-amber-600">
-                                        {" "}· not a personal name — Neema won't greet them by it
-                                    </span>
-                                )}
-                            </div>
-                        )}
-                        {!compactWorkspace && !callsWorkspace && contactPhone && <div className="mt-1 break-words text-[11px] tabular-nums text-stone-600 dark:text-stone-300">
-                            {formatPhone(contactPhone)}
-                        </div>}
-                        <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                            <span
-                                className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${stageMeta.bg} ${stageMeta.color}`}
-                            >
-                                <span
-                                    className={`w-1.5 h-1.5 rounded-full ${stageMeta.dot}`}
-                                />
-                                {stageMeta.label}
-                            </span>
-                            {/* Country flag + ISO — the decided country; its source and
-                                confidence on hover (services/geography) */}
-                            {profile.country_iso && (
-                                <span
-                                    className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 cursor-default select-none"
-                                    title={geoTitle(
-                                        profile.geo?.decision,
-                                        profile.country ?? profile.country_iso,
-                                    )}
-                                >
-                                    <img
-                                        src={
-                                            profile.flag_url ??
-                                            `https://flagcdn.com/w20/${profile.country_iso.toLowerCase()}.png`
-                                        }
-                                        alt={profile.country_iso}
-                                        className="w-4 h-3 rounded-sm object-cover"
-                                    />
-                                    <span>
-                                        {countryFullName(
-                                            profile.country_iso,
-                                            profile.country,
-                                        )}
-                                    </span>
-                                </span>
-                            )}
-                            {/* The telephone country, only when it differs from where the
-                                customer is placed (a +973 number in Kenya): both facts stay
-                                visible, and nothing is marked wrong. */}
-                            {profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
-                                <span
-                                    className="inline-flex items-center gap-1 text-[10px] text-stone-400 cursor-default select-none"
-                                    title={geoTitle(profile.geo.telephone_country)}
-                                >
-                                    <span>☎</span>
-                                    <span>
-                                        {countryFullName(
-                                            profile.geo.telephone_country.value,
-                                            profile.geo.telephone_country.label,
-                                        )}
-                                    </span>
-                                </span>
-                            )}
-                            {saving && (
-                                <span className="text-[10px] text-stone-400 animate-pulse">
-                                    saving…
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                </div>
+                {!pinSummary && identityHeader}
 
-                {!compactWorkspace && !callsWorkspace && leadScore}
+                {!pinSummary && !compactWorkspace && !callsWorkspace && leadScore}
 
                 {/* Segment badge + buying rhythm — quick read while chatting */}
                 {profile.tier && (
@@ -2181,12 +2213,13 @@ export function CustomerSidebar({
                 ))}
             </div>
 
-            </ProfileTools>}
+            </ProfileTools>)}
             {workspace?.afterActions}
-            {workspace?.contextIdentity && (activeTab === "insights" || (compactProfile && activeTab === "profile")) &&
+            {!pinSummary && workspace?.contextIdentity && (activeTab === "insights" || (compactProfile && activeTab === "profile")) &&
                 <div className="px-4">{leadScore}</div>}
 
-            {workspace?.shortcut && <button type="button" data-customer-workspace-shortcut
+            {workspace?.shortcut && !(pinSummary && workspace.shortcut.label === "Purchase history") &&
+                <button type="button" data-customer-workspace-shortcut
                 className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-lg bg-[#e8eff1] px-3 py-2 text-start text-xs text-[#385967] dark:bg-slate-800 dark:text-sky-200"
                 onClick={() => setActiveTab(workspace.shortcut!.tab)}>
                 <span><strong>{workspace.shortcut.label}</strong>{workspace.shortcut.detail && " · " + workspace.shortcut.detail}</span>
@@ -3468,6 +3501,7 @@ export function CustomerSidebar({
                 </div>
             )}
 
+            </SidebarDetails>
         </div>
     );
 }

@@ -142,6 +142,16 @@ def test_ok_none_and_unavailable_are_three_different_answers(hub):
     assert _read([])["status"] == "unavailable" and _read(["web_abc"])["status"] == "unavailable"
 
 
+def test_local_and_international_phone_formats_share_one_hub_lookup(hub):
+    kenyan, ugandan = "254723456789", "256723456789"
+    hub.by_phone[kenyan] = [_o(1, "KE-1", total=100)]
+    hub.by_phone[ugandan] = [_o(2, "UG-2", total=200)]
+    result = _read(["0723 456 789", "+" + kenyan, kenyan, "+" + ugandan])
+    assert result["numbers_asked"] == 2
+    assert {row["order_number"] for row in result["orders"]} == {"KE-1", "UG-2"}
+    assert hub.calls == [kenyan, ugandan]
+
+
 def test_one_unreadable_number_never_makes_a_confirmed_zero(hub):
     hub.fail[PHONE2] = 403
     got = _read([WA, PHONE2])                                   # one says none, one could not be asked

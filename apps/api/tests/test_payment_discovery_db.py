@@ -408,6 +408,7 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             match = await lookup(receipt="tx-exact")
             assert match["state"] == "receipt_matched" and match["orders"][0]["id"] == 142
             assert set(match) == {"state", "orders", "truncated"}
+            assert match["orders"][0]["hub_transaction"]["status"] == "pending"
             mismatch = await lookup(receipt="tx-exact", reference="INV-44")
             assert mismatch["state"] == "reference_conflict"
             assert not any(o["selectable"] for o in mismatch["orders"])
@@ -421,7 +422,9 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             row, = (await review.payment_page(db, None, None, True))["items"]
             assert row["linked_by_staff"] and row["review_state"] == "receipt_needed" and row["hub_id"] == 142
             assert "TX-EXACT" not in str(row)
-            assert await review.link_claim(db, claim.id, 142, agent.id, previous=142, from_picker=True,
+            assert not await review.link_claim(db, claim.id, None, agent.id, previous=142, from_picker=True,
+                                               receipt="TX-EX", link_version=row["link_version"])
+            assert await review.link_claim(db, claim.id, None, agent.id, previous=142, from_picker=True,
                                            receipt="TX-EXACT", link_version=row["link_version"])
             assert not await review.link_claim(db, claim.id, 142, agent.id, previous=142, from_picker=True,
                                                receipt="TX-EXACT", link_version=row["link_version"])
@@ -433,15 +436,18 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             older["payments"].append(different)
             row, = (await review.payment_page(db, None, None, True))["items"]
             assert row["review_state"] == "awaiting" and "order" not in row
+            assert row["hub_transaction"]["status"] == "pending"
             older["payments"][0]["status"] = "paid"
             del older["payments"][1]
             paid, = (await review.payment_page(db, None, None, True))["items"]
             assert paid["order"] == "BH-142" and paid["reports"][0]["claim_id"] == str(claim.id)
             assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
             assert paid["order_progress"] == {"checkout_recorded_at": completed.isoformat()}
+            assert paid["hub_transaction"] == {"status": "paid", "approval": "approved"}
             older["payments"][0]["refunded_at"] = older["payments"][0]["approved_at"]
             row, = (await review.payment_page(db, None, None, True))["items"]
             assert row.get("order") is None
+            assert row["hub_transaction"]["status"] == "refunded"
 
     asyncio.run(run())
 
