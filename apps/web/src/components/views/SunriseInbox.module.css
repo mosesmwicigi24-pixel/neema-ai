@@ -1447,13 +1447,13 @@
 .paymentEventHead { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 12px; }
 .paymentQuote { padding: 10px; border-radius: 8px; background: var(--subtle); font-size: 12px; overflow-wrap: anywhere; }
 
-.inbox[data-action-workspace] .chatList { background: #f7f6f0 !important; }
-.inbox[data-action-workspace] .row[aria-current=true] {
+.inbox[data-conversation-queue] .chatList { background: #f7f6f0 !important; }
+.inbox[data-conversation-queue] .row[aria-current=true] {
     background: var(--peach) !important;
     border-left-color: transparent !important;
     box-shadow: inset 0 1px var(--line), inset 0 -1px var(--line);
 }
-:global(.dark) .inbox[data-action-workspace] .chatList { background: #0e192b !important; }
+:global(.dark) .inbox[data-conversation-queue] .chatList { background: #0e192b !important; }
 .pendingReview .paymentSheetActions [data-primary] { background: #eda539; color: #30200b; border-color: transparent; }
 .pendingReview .paymentSheetActions [data-primary]:disabled { background: var(--subtle); color: var(--muted-ink); }
 .decisionLabel { font-size: 12px; }
@@ -1466,3 +1466,14 @@
 .profileColumn[data-review-workspace] [data-customer-workspace-actions] > summary {
     color: var(--muted-ink); font-size: 11px; padding: 0 14px 8px; cursor: pointer;
 }
+
+.repeatRowCount { color: var(--amber); font-size: 11px; font-weight: 700; margin-block: 4px; }
+.purchaseTotal {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; color: var(--ink); font-size: 11px;
+}
+.purchaseTotal > div { min-width: 0; display: grid; gap: 3px; }
+.purchaseTotal > div > span { color: var(--muted-ink); }
+.purchaseTotal strong { font-size: 23px; line-height: 1.25; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.purchaseTotal > span { flex: none; }
+.purchaseLink { font-weight: 750; color: var(--teal); text-decoration: underline; overflow-wrap: anywhere; }

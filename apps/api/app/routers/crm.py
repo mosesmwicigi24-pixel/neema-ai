@@ -350,7 +350,7 @@ def _build_profile(
         "status": _status,
         "why": (purchase or {}).get("why") or "",
         "partial": bool((purchase or {}).get("partial")),
-        "complete_lookup": bool((purchase or {}).get("status") == "ok" and hub is not None),
+        "complete_lookup": bool((purchase or {}).get("status") in {"ok", "none"} and hub is not None),
         "truncated": bool((purchase or {}).get("truncated")),
         # numbers this history was read under that are NOT proven to be theirs
         "unverified_numbers": int((purchase or {}).get("unverified_numbers") or 0),
@@ -666,7 +666,8 @@ def _glance(profile: dict, *, purchases: bool = False) -> dict:
             result["purchases"] = [
                 {"number": str(order["number"]) if order["number"] else None,
                  "at": order["created_at"].isoformat() if order["created_at"] else None,
-                 "amount": order["total"], "currency": str(order["currency"] or "?").upper()}
+                 "amount": order["total"], "currency": str(order["currency"] or "?").upper(),
+                 "hub_id": int(order["id"]) if re.fullmatch(r"[1-9][0-9]{0,15}", order["id"]) else None}
                 for order in orders if order["paid"] and not order["cancelled"]
             ]
     return result

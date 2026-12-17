@@ -522,7 +522,7 @@ export function newClientMsgId(): string {
 export interface CustomerGlance {
     lead_score: number | null;
     collected: {currency: string; amount: number; orders: number}[];
-    purchases?: {number: string | null; at: string | null; amount: number; currency: string}[] | null;
+    purchases?: {number: string | null; at: string | null; amount: number; currency: string; hub_id?: number | null}[] | null;
 }
 
 export const conversationsApi = {

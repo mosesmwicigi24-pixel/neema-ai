@@ -1,13 +1,13 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { ReelRecordLine } from "./ReelRecordPanel";
-import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance, PaymentEvidence } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistory, paymentKey, paymentMatches, paymentReports, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistory, paymentKey, paymentMatches, paymentReports, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, purchaseCount, purchaseAmount, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { AssignTeammateSheet, DeliveryDecision, QueueActivitySheet } from "./InboxWorkspaceCards";
 import { threadEvidence } from "@/lib/customerJourney";
@@ -1269,7 +1269,7 @@ export function ConversationsView({
     const [inboxReview, setInboxReview] = useState<{id: string; kind: "history" | "handoff" | "delivery" | "activity"}>();
     const [handoffFailed, setHandoffFailed] = useState(false);
     const [deliveryDraft, setDeliveryDraft] = useState<{id: string; text: string}>();
-    const [actionFullChat, setActionFullChat] = useState<string>();
+    const [fullChatId, setFullChatId] = useState<string>();
     const [noteModal, setNoteModal] = useState<boolean>(false);
     // The header's Note button opens the thread note's editor (owner, 2026-11-15).
     const [noteEditSignal, setNoteEditSignal] = useState(0);
@@ -3166,17 +3166,21 @@ export function ConversationsView({
     }, [desktopPending, payments.error, payments.loading, payments.pending, channelTab, paymentSearch]);
 
     const desktopActionQueue = !profileDrawer && work === "attention";
-    const firstActionId = desktopActionQueue ? groupedConvs[0]?.rep.id : undefined;
-    const activeAction = desktopActionQueue && groupedConvs.some(group => group.siblings.some(row => row.id === activeConvId));
-    const selectAction = useRef(handleSelectConv);
-    selectAction.current = handleSelectConv;
+    const desktopRepeatQueue = !profileDrawer && queue === "returning" && canSeePayments;
+    const desktopPreviewQueue = desktopActionQueue || desktopRepeatQueue;
+    const firstPreviewId = desktopPreviewQueue ? groupedConvs[0]?.rep.id : undefined;
+    const activeInPreviewQueue = desktopPreviewQueue &&
+        groupedConvs.some(group => group.siblings.some(row => row.id === activeConvId));
+    const selectPreview = useRef(handleSelectConv);
+    selectPreview.current = handleSelectConv;
     useEffect(() => {
-        if (firstActionId && !activeAction && !selectMode && actionFullChat !== activeConvId) {
+        if (firstPreviewId && !activeInPreviewQueue && !selectMode && fullChatId !== activeConvId) {
             setInboxReview(undefined);
-            setActionFullChat(undefined);
-            selectAction.current(firstActionId, false);
+            setFullChatId(undefined);
+            selectPreview.current(firstPreviewId, false);
+            if (desktopRepeatQueue) setWorkspaceTab("insights");
         }
-    }, [firstActionId, activeAction, selectMode, actionFullChat, activeConvId]);
+    }, [firstPreviewId, activeInPreviewQueue, selectMode, fullChatId, activeConvId, desktopRepeatQueue]);
 
     const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
     const choose = (next: Queue) => {
@@ -3189,9 +3193,9 @@ export function ConversationsView({
         }
         setInspecting(false);
         setInboxReview(undefined);
-        setActionFullChat(undefined);
+        setFullChatId(undefined);
         setPaymentSelection(undefined);
-        closeActivity();
+        setWorkspaceTab(next === "returning" && !profileDrawer ? "insights" : "profile");
         setMobileCrmOpen(false);
         setHeadMenu(false);
         setQueue(next === "yours" ? "all" : next);
@@ -3261,7 +3265,7 @@ export function ConversationsView({
                                 </button>
                         </div>
                     </div>
-                ) : !phone && (!desktopActionQueue || showFilters) ? (
+                ) : !phone && (!desktopPreviewQueue || showFilters) ? (
                     <div key={queue} className={sunrise.toolbar}>
                         <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner}
                             onChange={next => {
@@ -3355,14 +3359,14 @@ export function ConversationsView({
                 )}
             </div>
     </>);
-    const listWidth = isMobile || fullDesk ? "100%" : desktopPending || desktopActionQueue ? "clamp(300px, 24vw, 384px)"
+    const listWidth = isMobile || fullDesk ? "100%" : desktopPending || desktopPreviewQueue ? "clamp(300px, 24vw, 384px)"
         : profileDrawer ? LIST_WIDTH : "clamp(310px,24vw,410px)";
     const ConvList = (
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
-            data-review-workspace={desktopPending || desktopActionQueue || undefined}
-            data-action-workspace={desktopActionQueue || undefined}
+            data-review-workspace={desktopPending || desktopPreviewQueue || undefined}
+            data-conversation-queue={desktopPreviewQueue || undefined}
             data-desktop-inbox={!profileDrawer || undefined}
             style={{
                 width: listWidth,
@@ -3491,8 +3495,8 @@ export function ConversationsView({
                                 if (selectMode) toggleRow(rowKey, rowIndex, e.shiftKey);
                                 else {
                                     setInboxReview(undefined);
-                                    setActionFullChat(undefined);
-                                    handleSelectConv(conv.id, !desktopActionQueue);
+                                    setFullChatId(undefined);
+                                    handleSelectConv(conv.id, !desktopPreviewQueue);
                                     if (history && !profileDrawer) setWorkspaceTab("insights");
                                 }
                             }}
@@ -3660,6 +3664,9 @@ export function ConversationsView({
                                             )}
 
                                         </div>
+                                        {desktopRepeatQueue && rowOrders > 0 && <p className={sunrise.repeatRowCount}>
+                                            {rowOrders} completed {rowOrders === 1 ? "purchase" : "purchases"}
+                                        </p>}
                                         <p
                                             className={`line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
                                             style={{
@@ -3674,7 +3681,7 @@ export function ConversationsView({
                                 </div>
                             </div>
                         </button>
-                        {!phoneSearch && !selectMode && (history || action && !desktopActionQueue) && <div className={sunrise.queueRowActions}>
+                        {!phoneSearch && !selectMode && (history && !desktopRepeatQueue || action && !desktopActionQueue) && <div className={sunrise.queueRowActions}>
                             {history && <button type="button" onClick={() => {
                                 if (profileDrawer) setInboxReview({id: conv.id, kind: "history"});
                                 else {
@@ -3788,7 +3795,7 @@ export function ConversationsView({
         closeActivity();
         if (id !== activeConvId) handleSelectConv(id);
         else setPaymentSelection(undefined);
-        if (desktopActionQueue) setActionFullChat(id);
+        if (desktopPreviewQueue) setFullChatId(id);
         if (at || messageId) setActivitySource({id, at, messageId});
     };
     const latestActivity = ledger?.events.find(event => event.kind !== "flag" && event.level !== "technical");
@@ -3802,20 +3809,25 @@ export function ConversationsView({
         ?? paymentReports(pendingPreview)[0]);
     const visibleInQueue = activeConv && groupedConvs.some(group =>
         group.siblings.some(conversation => conversation.id === activeConv.id));
-    const desktopRepeat = !profileDrawer && queue === "returning" && canSeePayments && visibleInQueue && activeConv;
+    const desktopRepeat = desktopRepeatQueue && visibleInQueue && activeConv;
+    const repeatPreview = desktopRepeat && fullChatId !== activeConv.id;
+    const repeatHistory = usePurchaseHistory(desktopRepeat ? activeConv.id : undefined, currentAgentId);
+    const repeatCount = purchaseCount(repeatHistory.data);
+    const recentOrders = (repeatHistory.data?.purchases ?? []).map(order => order.number).filter(Boolean).slice(0, 3);
+    const paidOrdersLabel = repeatCount == null ? undefined : `${repeatCount} paid ${repeatCount === 1 ? "order" : "orders"}`;
     const desktopAction = !profileDrawer && work === "attention" && visibleInQueue && activeConv;
     const currentHandoffOwner = desktopAction && activeConv.assigned_agent_id
         ? activeConv.assigned_agent_id === currentAgentId ? "Assigned to you"
             : activeConv.assigned_agent_name || agents.find(agent => agent.id === activeConv.assigned_agent_id)?.name || "Assigned to a teammate"
         : "Unassigned";
-    const actionPreview = desktopAction && actionFullChat !== activeConv.id;
-    const actionMessage = actionPreview
+    const actionPreview = desktopAction && fullChatId !== activeConv.id;
+    const reviewMessage = actionPreview || repeatPreview
         ? sortedActiveMessages.findLast(message => message.direction === "inbound" && !message.isNote &&
             message.type !== "system_event" && !!message.text?.trim())
         : undefined;
     const desktopDelivery = canHandleConversations && actionPreview &&
         inboxReview?.kind === "delivery" && inboxReview.id === activeConv.id;
-    const reviewPreview = !!pendingPreview || !!actionPreview;
+    const reviewPreview = !!pendingPreview || !!actionPreview || !!repeatPreview;
     const openDeliveryDraft = (id: string, text: string) => {
         setDeliveryDraft({id, text});
         if (activeConvId !== id || isMobile) handleSelectConv(id, false);
@@ -3829,7 +3841,9 @@ export function ConversationsView({
         openQuote: workspaceQuote && activeConv ? () => openActivityChat(activeConv.id, workspaceQuote.at, workspaceQuote.message_id) : undefined,
         latest: latestActivity && {label: latestActivity.label, at: latestActivity.at},
         shortcut: activePayment ? {label: "Payment history", detail: activePayment.order || activePayment.reference, tab: "activity" as const}
-            : desktopRepeat ? {label: "Purchase history", tab: "insights" as const}
+            : desktopRepeat ? {label: "Purchase history", tab: "insights" as const,
+                detail: paidOrdersLabel && [paidOrdersLabel, ...(repeatHistory.data?.collected ?? [])
+                    .map(group => purchaseAmount(group.currency, group.amount))].join(" · ")}
             : desktopAction ? {label: "Activity history", tab: "activity" as const} : undefined,
         contextIdentity: !profileDrawer && (activePayment || desktopRepeat || actionPreview) && activeConv && <div className={sunrise.workspaceContact}>
             {reviewPreview ? <span className={sunrise.pendingChannel}><ChannelIcon channel={activeConv.channel}/></span>
@@ -3840,9 +3854,10 @@ export function ConversationsView({
                 <small>{CHANNEL_CONFIG[activeConv.channel as Channel]?.label}</small>
                 {pendingPreview && <span data-payment-tag>{pendingPreview.order ? "Paid" : "Pending"}</span>}
                 {actionPreview && <span data-payment-tag>{activeConv.follow_up_due ? "Follow-up due" : "Needs attention"}</span>}
+                {repeatPreview && <span data-payment-tag>Repeat</span>}
             </div>
         </div>,
-        compactProfile: !!actionPreview,
+        compactProfile: !!actionPreview || !!repeatPreview,
         profileLead: desktopAction && <section className={sunrise.workspaceCard} aria-label="Staff handoff">
             <h2><UserRound size={16} aria-hidden/> Staff handoff</h2>
             <dl className={sunrise.staffFacts}>
@@ -3854,7 +3869,7 @@ export function ConversationsView({
             </div>}
         </section>,
         insightsLead: desktopRepeat && <section className={sunrise.workspaceCard} aria-label="Purchase history">
-            <h2>Purchase history</h2><PurchaseHistory key={desktopRepeat.id} id={desktopRepeat.id}/>
+            <h2><Package size={17} aria-hidden/> Purchase history</h2><PurchaseHistory history={repeatHistory}/>
         </section>,
         activity: <div className={sunrise.workspaceActivity}>
             {activePayment && <section className={sunrise.workspaceCard} aria-label="Selected payment history">
@@ -4068,19 +4083,14 @@ export function ConversationsView({
                                 })
                             }</span>
                         </div>}
-                        {!activePayment && !actionPreview && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
+                        {!activePayment && !reviewPreview && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
                         {!phone && showCallHistoryEntry && !reviewPreview &&
                             <ConversationCallHistoryEntry calls={threadCalls} onOpen={() => openCallHistory(null)}/>}
-                        {(activePayment && !desktopPending || desktopRepeat) && <div className={sunrise.threadWorkspace}>
+                        {activePayment && !desktopPending && <div className={sunrise.threadWorkspace}>
                             {activePayment && !desktopPending && <PaymentReview key={paymentKey(activePayment) + ":" + activePayment.hub_id}
                                 row={activePayment} inline canManage={canManageOrders} refresh={payments.refresh}
                                 close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}
                                 showHistory={showActivity}/>}
-                            {desktopRepeat && <section className={sunrise.workspaceCard} aria-label="Returning customer">
-                                <h2>Returning customer</h2>
-                                <button type="button" className={sunrise.workspaceContextLink}
-                                    onClick={() => setWorkspaceTab("insights")}>View purchase history</button>
-                            </section>}
                         </div>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
                         <div ref={threadScrollRef}
@@ -4931,9 +4941,9 @@ export function ConversationsView({
                                     showHistory={showActivity}/>
                             </div>}
                             {actionPreview && <div className={sunrise.pendingReview}>
-                                {actionMessage && <blockquote className={sunrise.pendingMessage}>
+                                {reviewMessage && <blockquote className={sunrise.pendingMessage}>
                                     <strong>{displayName(activeConv.name, activeConv.wa_id)}</strong>
-                                    <p>{actionMessage.text}</p>
+                                    <p>{reviewMessage.text}</p>
                                 </blockquote>}
                                 {desktopDelivery ? <section className={sunrise.workspaceCard} aria-label="Resolve delivery exception">
                                     <h2>Resolve delivery exception</h2>
@@ -4955,6 +4965,20 @@ export function ConversationsView({
                                             onClick={() => setInboxReview({id: activeConv.id, kind: "delivery"})}>Review delivery request</button>}
                                     </div>
                                 </section>}
+                            </div>}
+                            {repeatPreview && <div className={sunrise.pendingReview}>
+                                {reviewMessage && <blockquote className={sunrise.pendingMessage}>
+                                    <strong>{displayName(activeConv.name, activeConv.wa_id)}</strong>
+                                    <p>{reviewMessage.text}</p>
+                                </blockquote>}
+                                <section className={sunrise.workspaceCard} aria-label="Returning customer">
+                                    <h2>{repeatCount == null ? "Purchase history" : `${repeatCount} completed ${repeatCount === 1 ? "purchase" : "purchases"}`}</h2>
+                                    {repeatHistory.isPending ? <p role="status">Loading purchases…</p>
+                                        : repeatCount == null ? <p>Verified purchase history is unavailable.</p>
+                                            : !!recentOrders.length && <p>Recent paid orders · {recentOrders.join(", ")}</p>}
+                                    <button type="button" className={sunrise.workspaceContextLink}
+                                        onClick={() => setWorkspaceTab("insights")}>View purchase history</button>
+                                </section>
                             </div>}
                             <div ref={messagesEndRef} />
                         </div>
@@ -5492,7 +5516,7 @@ export function ConversationsView({
             </div>
             {activeConv && !noChat && !profileDrawer && (
                 <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Contact workspace"
-                    data-review-workspace={desktopPending || desktopActionQueue || undefined}>
+                    data-review-workspace={desktopPending || desktopPreviewQueue || undefined}>
                     <div className={sunrise.profileHeading}>
                         <h2><UserRound size={16} aria-hidden/> Contact workspace</h2>
                         <span>Inbox context</span>
@@ -5537,7 +5561,7 @@ export function ConversationsView({
     const closeInboxReview = () => setInboxReview(undefined);
     const InboxReviewEl = inboxReview && reviewConversation && (
         inboxReview.kind === "history" ? canSeePayments && <PurchaseHistorySheet key={reviewConversation.id}
-            id={reviewConversation.id} subtitle={reviewSubtitle} close={closeInboxReview}/>
+            id={reviewConversation.id} agentId={currentAgentId} subtitle={reviewSubtitle} close={closeInboxReview}/>
         : inboxReview.kind === "activity" ? <QueueActivitySheet key={reviewConversation.id} id={reviewConversation.id}
             subtitle={reviewSubtitle} agentId={currentAgentId} canSeeOrders={canSeePayments} close={closeInboxReview}
             openFull={() => { closeInboxReview(); handleSelectConv(reviewConversation.id, false); showActivity(); }}/>
