@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
-import { useSession } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -38,6 +38,7 @@ import { CallStage, CallBar, CallCovered } from "@/components/CallStage";
 // switching tabs stays instant. Nothing is removed; it simply arrives in the
 // order it is needed.
 import { ConversationsView } from "@/components/views/ConversationsView";
+import inboxStyles from "@/components/views/SunriseInbox.module.css";
 
 const ViewFallback = () => (
     // Matches the app's surface so a switch never flashes white. aria-busy keeps
@@ -628,6 +629,17 @@ export default function NeemaDashboard(): React.ReactElement {
                 onMobileThreadOpen={setMobileThreadOpen}
                 mobileSearchOpen={mobileInboxSearch}
                 closeMobileSearch={() => setMobileInboxSearch(false)}
+                desktopRail={<nav className={inboxStyles.desktopRail} aria-label="Main navigation">
+                    {desktopNavItems.map(item => <button key={item.id} type="button"
+                        aria-current={item.id === "conversations" ? "page" : undefined}
+                        onClick={() => setView(item.id as ViewId)}>
+                        {item.icon}<span>{item.label}</span>
+                    </button>)}
+                    <button type="button" className={inboxStyles.railSignOut}
+                        onClick={() => void signOut({callbackUrl: "/login"}).catch(() => showToast("Couldn’t sign out. Try again.", "error"))}>
+                        <span>Sign out</span>
+                    </button>
+                </nav>}
                 desktopHeader={search => <MobileHeader
                     desktopSearch={search}
                     liveCount={inbox.summary?.human}
@@ -741,7 +753,7 @@ export default function NeemaDashboard(): React.ReactElement {
 
             <Toast toast={toast} isMobile={isMobile} />
 
-            {!isMobile && (
+            {!isMobile && view !== "conversations" && (
                 <Sidebar
                     navItems={desktopNavItems}
                     view={view}
