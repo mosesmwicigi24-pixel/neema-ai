@@ -2748,6 +2748,9 @@ async def _capture_customer(args: dict, ctx: ToolContext) -> dict:
             change = await _geo.place(ctx.db, _p, _geo.stated_readings(user.location), user=user)
     prof = await _save_profile_fields(ctx.db, user.person_id,
                                       args.get("role"), args.get("organization"))
+    from app.services import hub_contacts
+    await hub_contacts.capture_from_agent(ctx.db, user.person_id, channel=ctx.channel, stated_name=args.get("name") or "",
+                               words=ctx.customer_words, public=ctx.public_comment)
     await ctx.db.commit()
     out = {"ok": True, "name": user.name, "location": user.location}
     if name_note:
@@ -2985,6 +2988,9 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
                     flag_modified(person, "state")
                 out.update({"phone": e164, "phone_verified": False,
                             "phone_note": "Saved for verification. Continue on this channel until verified."})
+                from app.services import hub_contacts
+                await hub_contacts.capture_from_agent(ctx.db, ident.person_id, channel=ctx.channel, stated_name=name,
+                                           words=ctx.customer_words, public=ctx.public_comment)
                 await ctx.db.commit()
                 if _change:
                     from app.services import geography as _geo
@@ -3031,6 +3037,9 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
             out["phone_verified"] = (wa_ident is not None and wa_ident.person_id == ident.person_id
                                      or getattr(phone_record, "confidence", None) == "deterministic")
 
+    from app.services import hub_contacts
+    await hub_contacts.capture_from_agent(ctx.db, ident.person_id, channel=ctx.channel, stated_name=name,
+                               words=ctx.customer_words, public=ctx.public_comment)
     await ctx.db.commit()
     if _change:
         from app.services import geography as _geo

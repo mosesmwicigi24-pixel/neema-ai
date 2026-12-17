@@ -1590,3 +1590,26 @@
     width: 100%; padding: 7px 9px; border-radius: 8px; color: var(--ink); background: var(--subtle);
     font-size: 11px; display: flex; flex-wrap: wrap; gap: 4px 10px; text-align: start;
 }
+
+.contactQueuePane {flex:1;min-width:0;min-height:0;overflow-y:auto}
+.contactConfirmations {padding:16px;overflow-y:auto;min-height:0;color:var(--ink)}
+.contactConfirmations h2 {font-size:20px;line-height:1.25;margin:0 0 8px;font-weight:750}
+.contactQueuePane .contactConfirmations {max-width:760px;margin-inline:auto;padding:32px 24px}
+.contactConfirmations p {margin:0 0 12px;font-size:12px;line-height:1.55}
+.contactConfirmations article {margin-bottom:12px;padding:14px}
+.contactConfirmations article header {display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:8px}
+.contactConfirmations article header span {font-size:12px;color:var(--muted-ink)}
+.contactConfirmationActions {display:flex;gap:6px;flex-wrap:wrap}
+.contactConfirmations button {
+    padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--paper);
+    font-size:11px;font-weight:650;color:var(--ink);text-align:left;
+}
+.contactConfirmations button:hover {border-color:var(--accent-outline)}
+.contactConfirmations button:disabled {opacity:.5;cursor:wait}
+.tabs button[data-view=confirm] {--queue-color:#6b44a2}
+.tabs [data-view=confirm] {min-width:42px}
+@media (max-width:380px) {
+    .mast[data-phone-queues=true] .tabs:has([data-view=confirm]) {overflow-x:auto}
+    .mast[data-phone-queues=true] .tabs:has([data-view=confirm]) button {min-width:43px}
+}
+:global(.dark) .tabs button[data-view=confirm] {--queue-color:#d1b5ff}

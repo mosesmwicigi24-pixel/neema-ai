@@ -485,6 +485,7 @@ class Settings(BaseSettings):
     media_url_meta_ttl_seconds: int = 86400
     # Bethany House hub — single source of truth for catalogue & orders
     hub_api_url: str = "https://hub.bethanyhouse.co.ke"
+    hub_contact_sync_key: str = ""     # dedicated to the contact bridge
     hub_api_token: str = ""          # Sanctum token for pushing orders (Part B)
     hub_outlet_id: int = 0           # the online/WhatsApp outlet (Part B)
     catalog_source: str = "hub"      # "hub" | "local" (falls back to local on hub failure)

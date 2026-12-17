@@ -8,6 +8,7 @@ import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
+import { ContactConfirmations, useContactConfirmations } from "./ContactConfirmations";
 import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistory, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, purchaseCount, purchaseAmount, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { AssignTeammateSheet, DeliveryDecision, QueueActivitySheet } from "./InboxWorkspaceCards";
@@ -1112,6 +1113,7 @@ interface ConversationsViewProps extends SharedViewProps {
     // server pages returned — that, not the cache, is what the list shows.
     inbox?: Inbox;
     canSeePayments?: boolean;
+    canConfirmContacts?: boolean;
     canManageOrders?: boolean;
     /** Tells the page a chat is open on a phone, so it can drop its own
      *  "Neema · Inbox" bar and give the conversation that row. */
@@ -1166,6 +1168,7 @@ export function ConversationsView({
     freshLoaded,
     inbox,
     canSeePayments = false,
+    canConfirmContacts = false,
     canManageOrders = false,
     onMobileThreadOpen,
     mobileSearchOpen = false,
@@ -3215,7 +3218,14 @@ export function ConversationsView({
         setQueue(next === "yours" ? "all" : next);
         setMobilePanel("list");
     };
-    const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone};
+    const contacts = useContactConfirmations(currentAgentId, canConfirmContacts);
+    const confirmations = canConfirmContacts && contacts.data?.enabled ? contacts.data : undefined;
+    const contactReview = queue === "confirm" && !!confirmations && !phoneSearch;
+    useEffect(() => {
+        if (queue === "confirm" && (!canConfirmContacts || contacts.data?.enabled === false)) setQueue("all");
+    }, [queue, canConfirmContacts, contacts.data?.enabled]);
+    const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone,
+        contacts: confirmations ? {count: confirmations.items.length, more: confirmations.more} : undefined};
     const dockChannels = phone;
     const canAssignConversation = (conversation: Conversation) => {
         const holder = conversation.intercept_mode === "human" ? conversation.assigned_agent_id : null;
@@ -3251,7 +3261,7 @@ export function ConversationsView({
     );
     const inboxBands = (<>
             <SunriseTabs {...tabProps} scope={phone ? undefined : scopeName}/>
-            <div className={sunrise.filters}>
+            {!contactReview && <div className={sunrise.filters}>
                 {!dockChannels && channelBar}
                 {!paymentView && (selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">
@@ -3371,10 +3381,14 @@ export function ConversationsView({
                         )}
                     </div>
                 )}
-            </div>
+            </div>}
     </>);
     const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments || desktopPreviewQueue ? "clamp(300px, 25vw, 384px)"
         : profileDrawer ? LIST_WIDTH : "clamp(310px,24vw,410px)";
+    const contactQueuePanel = contactReview && <ContactConfirmations agentId={currentAgentId} open={id => {
+        choose("all");
+        void handleSelectConv(id, false);
+    }}/>;
     const ConvList = (
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
@@ -3406,7 +3420,7 @@ export function ConversationsView({
             </div> : inboxBands}
 
             <InboxHealth inbox={inbox}/>
-            {paymentView ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} paid={queue === "paid"}
+            {contactReview ? (isMobile ? contactQueuePanel : null) : paymentView ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} paid={queue === "paid"}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}
                 inspect={profileDrawer ? undefined : row => void openPayment(row.conversation_id, false, row)}
                 compact={!profileDrawer && !fullDesk} selected={paymentSelection} desktopPayments={desktopPayments}/> : <>
@@ -3777,7 +3791,7 @@ export function ConversationsView({
                 </div>
             )}
             </>}
-            {dockChannels && !phoneSearch && (!phone || !selectMode) && (phone || !paymentView) && <div className={sunrise.channelDock} data-phone-dock={phone}>{channelBar}</div>}
+            {dockChannels && !contactReview && !phoneSearch && (!phone || !selectMode) && (phone || !paymentView) && <div className={sunrise.channelDock} data-phone-dock={phone}>{channelBar}</div>}
             {phone && moreInboxOpen && !phoneSearch && !selectMode &&
                 <div className={sunrise.phoneMoreLayer} onKeyDown={e => { if (e.key === "Escape") setMoreInboxOpen(false); }}>
                     <button type="button" className={sunrise.phoneMoreScrim} aria-label="Dismiss more options" onClick={() => setMoreInboxOpen(false)}/>
@@ -5808,14 +5822,16 @@ export function ConversationsView({
 
     return (
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            {desktopSearchTarget && createPortal(
+            {!contactReview && desktopSearchTarget && createPortal(
                 <InboxSearch pinned payments={paymentView} value={paymentView ? paymentSearch : searchQ}
                     change={paymentView ? setPaymentSearch : setSearchQ}/>,
                 desktopSearchTarget,
             )}
             <div className="flex min-h-0 flex-1 overflow-hidden">
                 {ConvList}
-                {ThreadPanel}
+                {contactReview ? <div className={sunrise.contactQueuePane + " " + sunrise.inbox}>
+                    {contactQueuePanel}
+                </div> : ThreadPanel}
             </div>
             {InboxReviewEl}
             {TransferModalEl}
