@@ -38,7 +38,6 @@ import { CallStage, CallBar, CallCovered } from "@/components/CallStage";
 // switching tabs stays instant. Nothing is removed; it simply arrives in the
 // order it is needed.
 import { ConversationsView } from "@/components/views/ConversationsView";
-import inboxStyles from "@/components/views/SunriseInbox.module.css";
 
 const ViewFallback = () => (
     // Matches the app's surface so a switch never flashes white. aria-busy keeps
@@ -108,6 +107,7 @@ import type {
 
 const Icon = ({ d }: { d: string }) => (
     <svg
+        aria-hidden="true"
         className="w-5 h-5"
         fill="none"
         stroke="currentColor"
@@ -170,9 +170,7 @@ export default function NeemaDashboard(): React.ReactElement {
     const [callsFocusKey, setCallsFocusKey] = useState<string | null>(null);
     const [messages, setMessages] = useState<MessagesMap>({});
     const [toast, setToast] = useState<ToastState | null>(null);
-    // Start with the icon rail and let staff expand it for navigation labels.
-    const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(true);
-    const [callsSidebarCollapsed, setCallsSidebarCollapsed] = useState(false);
+    const [desktopSearchTarget, setDesktopSearchTarget] = useState<HTMLDivElement | null>(null);
     const [sessionExpired, setSessionExpired] = useState(false);
     const isMobile = useIsMobile();
     // A chat open on a phone takes the row the "Neema · Inbox" bar used.
@@ -629,28 +627,7 @@ export default function NeemaDashboard(): React.ReactElement {
                 onMobileThreadOpen={setMobileThreadOpen}
                 mobileSearchOpen={mobileInboxSearch}
                 closeMobileSearch={() => setMobileInboxSearch(false)}
-                desktopRail={<nav className={inboxStyles.desktopRail} aria-label="Main navigation">
-                    {desktopNavItems.map(item => <button key={item.id} type="button"
-                        aria-current={item.id === "conversations" ? "page" : undefined}
-                        onClick={() => setView(item.id as ViewId)}>
-                        {item.icon}<span>{item.label}</span>
-                    </button>)}
-                    <button type="button" className={inboxStyles.railSignOut}
-                        onClick={() => void signOut({callbackUrl: "/login"}).catch(() => showToast("Couldn’t sign out. Try again.", "error"))}>
-                        <span>Sign out</span>
-                    </button>
-                </nav>}
-                desktopHeader={search => <MobileHeader
-                    desktopSearch={search}
-                    liveCount={inbox.summary?.human}
-                    navItems={desktopNavItems}
-                    navigate={setView}
-                    tray={tray}
-                    openThread={id => openConversationFor({key: id, conversationId: id})}
-                    view="conversations"
-                    theme={theme}
-                    setTheme={setTheme}
-                />}
+                desktopSearchTarget={desktopSearchTarget}
                 {...viewProps}
             />
         ),
@@ -722,7 +699,7 @@ export default function NeemaDashboard(): React.ReactElement {
 
     return (
         <div
-            className="flex h-dvh overflow-hidden text-stone-900"
+            className="flex h-dvh flex-col overflow-hidden text-stone-900"
             style={{ backgroundColor: "#f7f8f5", fontFamily: "'Manrope', system-ui, sans-serif" }}
         >
             <style>{`
@@ -753,59 +730,65 @@ export default function NeemaDashboard(): React.ReactElement {
 
             <Toast toast={toast} isMobile={isMobile} />
 
-            {!isMobile && view !== "conversations" && (
-                <Sidebar
+            {!isMobile && (
+                <MobileHeader
+                    desktopSearch={view === "conversations" ? <div ref={setDesktopSearchTarget} /> : null}
+                    liveCount={inbox.summary?.human}
                     navItems={desktopNavItems}
-                    view={view}
-                    setView={setView}
-                    collapsed={view === "calls" ? callsSidebarCollapsed : sidebarCollapsed}
-                    setCollapsed={view === "calls" ? setCallsSidebarCollapsed : setSidebarCollapsed}
-                    session={session}
-                    theme={theme}
-                    setTheme={setTheme}
+                    navigate={setView}
                     tray={tray}
                     openThread={id => openConversationFor({ key: id, conversationId: id })}
+                    view={view}
+                    theme={theme}
+                    setTheme={setTheme}
                 />
             )}
 
-            <div className="flex flex-col flex-1 overflow-hidden">
-                {isMobile && !hideMobileHeader && !(view === "conversations" && mobileInboxSearch) && (
-                    <MobileHeader
-                        liveCount={inbox.summary?.human}
-                        onInboxSearch={() => setMobileInboxSearch(true)}
-                        navItems={desktopNavItems}
-                        navigate={setView}
-                        tray={tray}
-                        openThread={id => openConversationFor({ key: id, conversationId: id })}
-                        view={view}
-                        theme={theme}
-                        setTheme={setTheme}
-                    />
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+                {!isMobile && (
+                    <Sidebar navItems={desktopNavItems} view={view} setView={setView}
+                        onSignOut={() => void signOut({ callbackUrl: "/login" })
+                            .catch(() => showToast("Couldn’t sign out. Try again.", "error"))} />
                 )}
-                <main
-                    className="relative flex flex-col flex-1 overflow-hidden"
-                    style={{ marginTop: isMobile && view !== "conversations" && view !== "calls" ? 56 : 0 }}
-                >
-                    {/* A minimised call (and "{First} allowed calls") sits in the
-                        flow above the view, so it never covers the view's header. */}
-                    <CallBar />
-                    <CallCovered className="relative flex flex-1 min-h-0 overflow-hidden">
-                        {viewComponents[view]}
-                    </CallCovered>
-                    {/* Incoming/active call takes over the content area — sidebar
-                        stays visible, matching the Figma. "Chat" / "Open chat"
-                        on the card opens the customer's thread here. */}
-                    <CallStage onOpenConversation={openConversationFor} desktopCalls={!isMobile && view === "calls"}
-                        onOpenCallingSettings={can(PERMS.MANAGE_SETTINGS) ? openCallingSettings : undefined} />
-                </main>
-                {isMobile && (view !== "conversations" || hideMobileHeader) && (
-                    <MobileBottomNav
-                        navItems={baseNavItems}
-                        view={view}
-                        setView={setView}
-                        workspaceLayout={(view === "conversations" && !hideMobileHeader) || view === "calls"}
-                    />
-                )}
+                <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                    {isMobile && !hideMobileHeader && !(view === "conversations" && mobileInboxSearch) && (
+                        <MobileHeader
+                            liveCount={inbox.summary?.human}
+                            onInboxSearch={() => setMobileInboxSearch(true)}
+                            navItems={desktopNavItems}
+                            navigate={setView}
+                            tray={tray}
+                            openThread={id => openConversationFor({ key: id, conversationId: id })}
+                            view={view}
+                            theme={theme}
+                            setTheme={setTheme}
+                        />
+                    )}
+                    <main
+                        className="relative flex flex-col flex-1 overflow-hidden"
+                        style={{ marginTop: isMobile && view !== "conversations" && view !== "calls" ? 56 : 0 }}
+                    >
+                        {/* A minimised call (and "{First} allowed calls") sits in the
+                            flow above the view, so it never covers the view's header. */}
+                        <CallBar />
+                        <CallCovered className="relative flex flex-1 min-h-0 overflow-hidden">
+                            {viewComponents[view]}
+                        </CallCovered>
+                        {/* Incoming/active call takes over the content area — sidebar
+                            stays visible, matching the Figma. "Chat" / "Open chat"
+                            on the card opens the customer's thread here. */}
+                        <CallStage onOpenConversation={openConversationFor} desktopCalls={!isMobile && view === "calls"}
+                            onOpenCallingSettings={can(PERMS.MANAGE_SETTINGS) ? openCallingSettings : undefined} />
+                    </main>
+                    {isMobile && (view !== "conversations" || hideMobileHeader) && (
+                        <MobileBottomNav
+                            navItems={baseNavItems}
+                            view={view}
+                            setView={setView}
+                            workspaceLayout={(view === "conversations" && !hideMobileHeader) || view === "calls"}
+                        />
+                    )}
+                </div>
             </div>
 
             {/* Session-expired modal — overlay on live dashboard, no redirect */}

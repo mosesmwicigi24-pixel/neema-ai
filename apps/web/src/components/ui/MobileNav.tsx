@@ -40,9 +40,9 @@ export function MobileHeader({
     const calls = view === "calls";
     const inbox = view === "conversations";
     const desktop = desktopSearch !== undefined;
-    const workspace = view === "conversations" || calls;
+    const workspace = desktop || inbox || calls;
     return (
-        <header className={cn("z-50 flex items-center", calls && sunrise.callsBar, inbox && !desktop && sunrise.phoneInboxBar, desktop && sunrise.desktopInboxHeader, workspace ? sunrise.sunBar
+        <header className={cn("z-50 flex items-center", calls && !desktop && sunrise.callsBar, inbox && !desktop && sunrise.phoneInboxBar, desktop && sunrise.desktopInboxHeader, workspace ? sunrise.sunBar
             : "fixed top-0 left-0 right-0 h-14 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-4 gap-3")}>
             {!desktop && <button type="button" className="h-10 w-9 grid place-items-center -ml-2 dark:text-white"
                 aria-label="Workspace menu" onClick={()=>menu.current?.showModal()}>{inbox ? <PhoneInboxIcon name="menu"/> : <Menu size={19}/>}</button>}
@@ -99,8 +99,8 @@ export function MobileHeader({
             {workspace ? (
                 <div className={sunrise.heading}>
                     <strong className={sunrise.brandName}>Neema</strong>
-                    {desktop && <b className={sunrise.desktopInboxLabel}>Inbox</b>}
-                    {!calls && liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
+                    {desktop && <b className={sunrise.desktopInboxLabel}>{current?.label}</b>}
+                    {inbox && liveCount != null && <span title="Human-held conversations across all channels">{liveCount} live</span>}
                 </div>
             ) : (
                 <>
