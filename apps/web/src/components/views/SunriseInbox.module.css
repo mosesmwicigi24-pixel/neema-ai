@@ -1276,7 +1276,8 @@
 .payments[data-compact] .hubRow > .hubActions > :not([data-payment-review],[data-payment-history]) { font-size: 10px; }
 .workspaceContact { margin: 12px; padding: 11px 12px; min-width: 0; display: flex; align-items: center; gap: 10px;
     border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); }
-.workspaceContact h3 { font-size: 15px; font-weight: 750; }
+.workspaceContact h3 { color: #115e59; font-size: 15px; font-weight: 750; }
+:global(.dark) .workspaceContact h3 { color: #99f6e4; }
 .workspaceContact small { display: block; color: var(--muted-ink); }
 
 /* Desktop Inbox keeps the queue and customer context visible during review. */

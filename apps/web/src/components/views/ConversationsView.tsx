@@ -5554,10 +5554,10 @@ export function ConversationsView({
                         onPrefillReply={putInComposer}
                         onSummary={canSeePayments ? onPanelFacts : undefined}
                         onFactsChange={refetchConversations}
-                        onNameChange={(wa_id, newName) => {
+                        onNameChange={(contact, newName) => {
                             setConversations((prev) =>
                                 prev.map((c) =>
-                                    c.wa_id === wa_id
+                                    (c.wa_id || c.external_id) === contact
                                         ? {
                                               ...c,
                                               name: newName,
@@ -5765,10 +5765,10 @@ export function ConversationsView({
                 workspace={activityWorkspace}
                 hideNeemaTools
                 onFactsChange={refetchConversations}
-                onNameChange={(wa_id, newName) => {
+                onNameChange={(contact, newName) => {
                     setConversations((prev) =>
                         prev.map((c) =>
-                            c.wa_id === wa_id
+                            (c.wa_id || c.external_id) === contact
                                 ? {
                                       ...c,
                                       name: newName,

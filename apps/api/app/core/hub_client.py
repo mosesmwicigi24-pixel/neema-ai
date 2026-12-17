@@ -967,6 +967,51 @@ async def fetch_customer_summary(wa_id: str, redis=None, *, proven: bool = False
     return summary
 
 
+async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) -> dict | None:
+    """Project only Contact Workspace fields from an exact Hub customer record."""
+    base = settings.hub_api_url.rstrip("/")
+    if not base or not settings.hub_api_token:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            response = await client.get(f"{base}/api/v1/admin/customers/{customer_id}",
+                                        headers=_api_headers())
+            response.raise_for_status()
+            customer = response.json()["customer"]
+        if not isinstance(customer, dict) or customer.get("id") != customer_id:
+            return None
+        # The number might have changed since the short-lived by-phone lookup.
+        from app.core.phone import same_number
+        linked_user = customer.get("user")
+        phones = [customer.get("phone")]
+        if isinstance(linked_user, dict):
+            phones.append(linked_user.get("phone"))
+        if not any(same_number(number, found) for number in verified_phones
+                   for found in phones if isinstance(found, str)):
+            return None
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        _log.warning("hub contact details unavailable")
+        return None
+
+    details = {field: customer[field] for field in
+               ("customer_number", "first_name", "last_name", "email", "phone", "company", "preferred_language")
+               if isinstance(customer.get(field), str) and customer[field].strip()}
+    if details.get("email", "").strip().lower().endswith("@placeholder.local"):
+        details.pop("email")
+
+    addresses = []
+    stored_addresses = customer.get("addresses")
+    for address in stored_addresses if isinstance(stored_addresses, list) else []:
+        if not isinstance(address, dict) or address.get("address_type") not in {"shipping", "billing", "both"}:
+            continue
+        fields = ("address_type", "label", "address_line1", "address_line2", "city", "state_province",
+                  "postal_code", "country_code")
+        addresses.append({field: address[field] for field in fields
+                          if isinstance(address.get(field), str) and address[field].strip()}
+                         | {"is_default": address.get("is_default") is True})
+    return {**details, "addresses": addresses}
+
+
 async def fetch_customer_orders(customer_id: int) -> list[dict] | None:
     """The orders the hub holds for ONE customer, by the hub's own customer id.
 

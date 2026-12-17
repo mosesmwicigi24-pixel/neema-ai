@@ -13,7 +13,6 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Btn } from "@/components/ui/Btn";
 import {
     timeAgo,
-    fmtCurrency,
     fmtDate,
     formatPhone,
     displayName,
@@ -132,6 +131,9 @@ export interface CustomerProfile {
     hub_linked?: boolean;
     hub_customer_id?: number | null;
     hub_customer_name?: string | null;
+    hub_contact?: HubContact | null;
+    contact_details?: Partial<Record<ExtraContactField, string | null>>;
+    captured_phones?: { number: string; verified: boolean }[];
     lead_score: number;
     /** A phone we can actually reach them on, proven (WhatsApp or a
      *  deterministically-captured number) — scores 10, replacing "email known". */
@@ -210,6 +212,39 @@ export interface CustomerProfile {
      *  source and confidence, the decision, and whether the telephone country
      *  and the decision disagree. Absent on older API builds. */
     geo?: GeoView | null;
+}
+
+const EXTRA_CONTACT_FIELDS = [
+    ["alternate_phone", "Alternate phone", 30, "tel", "+254…"],
+    ["city", "City", 120, "text", "Town or city"],
+    ["region", "Region", 120, "text", "State, county, or province"],
+    ["address_line1", "Address line 1", 200, "text", "Street or building"],
+    ["address_line2", "Address line 2", 200, "text", "Unit or landmark"],
+    ["postal_code", "Postal code", 32, "text", "ZIP or postal code"],
+] as const;
+type ExtraContactField = typeof EXTRA_CONTACT_FIELDS[number][0];
+
+interface HubAddress {
+    address_type: "shipping" | "billing" | "both";
+    label?: string;
+    address_line1?: string;
+    address_line2?: string;
+    city?: string;
+    state_province?: string;
+    postal_code?: string;
+    country_code?: string;
+    is_default: boolean;
+}
+
+interface HubContact {
+    customer_number?: string;
+    first_name?: string;
+    last_name?: string;
+    email?: string;
+    phone?: string;
+    company?: string;
+    preferred_language?: string;
+    addresses: HubAddress[];
 }
 
 interface GeoReading {
@@ -580,13 +615,22 @@ async function crmReq<T>(
 // Small sub-components
 // ─────────────────────────────────────────────────────────────────────────────
 
+function moneyLabel(value: number | null | undefined, currency: string | null | undefined) {
+    if (value == null) return "—";
+    const amount = value.toLocaleString(undefined, {maximumFractionDigits: 2});
+    return currency && currency !== "?" ? `${currency.toUpperCase()} ${amount}` : `${amount} · Currency unavailable`;
+}
+
+const CONTACT_NAME_COLOR = "text-teal-800 dark:text-teal-200";
+
+function scoreStyle(score: number) {
+    if (score >= 70) return {bar: "bg-emerald-500", text: "text-emerald-800 dark:text-emerald-200"};
+    if (score >= 40) return {bar: "bg-amber-500", text: "text-amber-800 dark:text-amber-200"};
+    return {bar: "bg-stone-300", text: "text-stone-600 dark:text-stone-300"};
+}
+
 function ScoreBar({ score }: { score: number }) {
-    const color =
-        score >= 70
-            ? "bg-emerald-500"
-            : score >= 40
-              ? "bg-amber-500"
-              : "bg-stone-300";
+    const color = scoreStyle(score).bar;
     return (
         <div className="flex items-center gap-2">
             <div
@@ -837,50 +881,66 @@ function EditableField({
     onChange,
     placeholder,
     type = "text",
+    maxLength,
+    required,
+    disabled,
 }: {
     label: string;
     value: string;
-    onChange: (v: string) => void;
+    onChange: (v: string) => Promise<boolean>;
     placeholder?: string;
     type?: string;
+    maxLength?: number;
+    required?: boolean;
+    disabled?: boolean;
 }) {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(value);
+    const [saving, setSaving] = useState(false);
     useEffect(() => {
+        if (!editing) setDraft(value);
+    }, [editing, value]);
+    const cancel = () => {
         setDraft(value);
-    }, [value]);
+        setEditing(false);
+    };
+    const save = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (disabled || saving || (required && !draft.trim())) return;
+        setSaving(true);
+        try {
+            if (await onChange(draft.trim())) setEditing(false);
+        } finally {
+            setSaving(false);
+        }
+    };
 
     return (
         <div
             data-contact-field
-            className="group flex items-start gap-2 py-1.5 border-b last:border-0"
-            style={{ borderColor: "#f1f5f9" }}
+            className="grid grid-cols-[minmax(80px,1fr)_minmax(0,2fr)] items-start gap-3 border-b border-slate-100 py-2 last:border-0 dark:border-slate-700"
         >
             <span
                 data-contact-field-label
-                className="text-[10px] w-16 flex-shrink-0 pt-0.5"
-                style={{ color: "#334155" }}
+                className="pt-0.5 text-[10px] font-medium leading-4 text-slate-600 dark:text-slate-300"
             >
                 {label}
             </span>
             {editing ? (
-                <div className="flex-1 flex items-center gap-1">
+                <form className="flex min-w-0 items-center gap-1" onSubmit={save}>
                     <input
+                        aria-label={label}
                         type={type}
+                        maxLength={maxLength}
+                        required={required}
+                        readOnly={saving}
                         value={draft}
                         autoFocus
                         onChange={(e) => setDraft(e.target.value)}
                         onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                                onChange(draft);
-                                setEditing(false);
-                            }
-                            if (e.key === "Escape") {
-                                setDraft(value);
-                                setEditing(false);
-                            }
+                            if (e.key === "Escape" && !saving) cancel();
                         }}
-                        className="flex-1 text-xs rounded px-2 py-1 focus:outline-none focus:ring-1"
+                        className="min-w-0 flex-1 rounded px-2 py-1 text-[11px] focus:outline-none focus:ring-1"
                         style={{
                             backgroundColor: "white",
                             border: "1px solid #b5da8b",
@@ -888,34 +948,23 @@ function EditableField({
                         }}
                         placeholder={placeholder}
                     />
-                    <button
-                        onClick={() => {
-                            onChange(draft);
-                            setEditing(false);
-                        }}
-                        className="text-[10px] text-emerald-600 font-semibold hover:text-emerald-700"
-                    >
+                    <button type="submit" aria-label={`Save ${label}`} disabled={disabled || saving}
+                        className="min-h-7 min-w-7 rounded text-[11px] font-semibold text-emerald-700 disabled:opacity-50 dark:text-emerald-300">
                         ✓
                     </button>
-                    <button
-                        onClick={() => {
-                            setDraft(value);
-                            setEditing(false);
-                        }}
-                        className="text-[10px] text-stone-400 hover:text-stone-600"
-                    >
+                    <button type="button" aria-label={`Cancel ${label}`} disabled={saving} onClick={cancel}
+                        className="min-h-7 min-w-7 rounded text-[11px] text-slate-600 dark:text-slate-300">
                         ✕
                     </button>
-                </div>
+                </form>
             ) : (
-                <button
+                <button type="button" aria-label={`Edit ${label}`} disabled={disabled}
                     onClick={() => setEditing(true)}
                     data-contact-field-value
-                    className="flex-1 text-xs text-left transition-colors truncate"
-                    style={{ color: "#16270c" }}
+                    className="min-w-0 break-words text-left text-[11px] leading-4 text-[#16270c] hover:underline dark:text-slate-100"
                 >
                     {value || (
-                        <span className="text-stone-300 italic">
+                        <span className="text-slate-500 dark:text-slate-400">
                             {placeholder || "—"}
                         </span>
                     )}
@@ -1422,42 +1471,54 @@ export function CustomerSidebar({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [profile?.wa_id, custId, chParam, loadProfile, onToast, detail, who]);
 
+    const currentContact = useRef(who);
+    currentContact.current = who;
+    const savingContact = useRef(false);
     const patch = useCallback(
-        async (updates: Partial<CustomerProfile & { notes: string }>) => {
-            if (!profile) return;
+        async (updates: Partial<CustomerProfile & Record<ExtraContactField, string>>) => {
+            if (!profile || savingContact.current) return false;
             // What is on screen is the inbox row, not this customer's profile:
             // its tags and notes are blanks, and its key may not be the
             // profile's. Nothing is written from it.
             if (!canEditProfile(detail) || detailFor.current !== who) {
                 onToast(editBlockedReason(detail), "error");
-                return;
+                return false;
             }
+            savingContact.current = true;
             setSaving(true);
-            const prev = profile;
-            setProfile({ ...profile, ...updates });
             // Persist against the channel-native key (profile.wa_id is the shim
             // wa_id for non-WhatsApp contacts), with the channel so the backend
             // resolves the right person even before a shim User exists.
-            const key = profile.wa_id || custId;
             try {
                 await crmReq(
                     "PATCH",
-                    `/admin/customers/${encodeURIComponent(key)}${chParam}`,
+                    `/admin/customers/${encodeURIComponent(custId)}${chParam}`,
                     updates,
                 );
+                if (currentContact.current !== who) return true;
+                const extras = Object.fromEntries(EXTRA_CONTACT_FIELDS
+                    .filter(([field]) => field in updates)
+                    .map(([field]) => [field, updates[field]]));
+                setProfile(latest => latest && ({
+                    ...latest, ...updates,
+                    contact_details: {...latest.contact_details, ...extras},
+                }));
+                void loadProfile();
                 onToast("Saved");
                 if ("lead_stage" in updates || "country_iso" in updates || "country" in updates) onFactsChange?.();
                 if ("name" in updates && updates.name) {
-                    onNameChange?.(profile.wa_id, updates.name);
+                    onNameChange?.(custId, updates.name);
                 }
+                return true;
             } catch {
-                onToast("Failed to save", "error");
-                setProfile(prev);
+                if (currentContact.current === who) onToast("Failed to save. Try again.", "error");
+                return false;
             } finally {
+                savingContact.current = false;
                 setSaving(false);
             }
         },
-        [profile, onToast, onNameChange, onFactsChange, custId, chParam, detail, who],
+        [profile, onToast, onNameChange, onFactsChange, custId, chParam, detail, who, loadProfile],
     );
 
     // Pending made-to-order enquiry for this conversation (measurement form).
@@ -1533,11 +1594,8 @@ export function CustomerSidebar({
                 o.wa_id === conversation.wa_id ||
                 o.contact_phone === conversation.wa_id,
         ) as unknown as PanelOrder[]));
-    // Lifetime spend comes from the hub (profile.total_spent); the client sum is
-    // only a fallback over whatever recent orders we have on hand.
-    const totalSpent =
-        profile?.total_spent ||
-        customerOrders.reduce((s, o) => s + (o.total || o.subtotal || 0), 0);
+    const collected = profile?.purchase_history?.collected ?? [];
+    const collectedAmounts = collected.map(group => moneyLabel(group.amount, group.currency));
     const lastOrder = [...customerOrders].sort(
         (a, b) =>
             new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
@@ -1546,13 +1604,14 @@ export function CustomerSidebar({
     // The SERVER owns the score (it ranks the leads list on it). This hero used to
     // re-derive it with the old email-based formula and contradicted the breakdown
     // rendered further down the same panel.
-    const computedScore = Math.min(100, Math.round(profile?.lead_score ?? 0));
+    const computedScore = Math.min(100, Math.max(0, Math.round(profile?.lead_score ?? 0)));
+    const scoreColor = detail === "ready" ? scoreStyle(computedScore).text : "";
 
     if (!profile) return null;
 
     const stageMeta = STAGE_META[profile.lead_stage] ?? STAGE_META.new;
     const senderId = conversation.external_id || conversation.wa_id;
-    const contactPhone = compactWorkspace && [profile.phone, conversation.channel === "whatsapp" ? conversation.wa_id : null]
+    const contactPhone = [profile.phone, conversation.channel === "whatsapp" ? conversation.wa_id : null]
         .find((value) => {
             if (!value || !/^\+?[\d\s().-]+$/.test(value)) return false;
             const length = value.replace(/\D/g, "").length;
@@ -1563,6 +1622,15 @@ export function CustomerSidebar({
         {profile.name_confirmed && <span className="ml-1 text-[10px] text-emerald-600 font-bold">✓</span>}
     </>;
 
+    const leadScore = <div className="mb-2">
+        <div className="mb-1 flex justify-between">
+            <span className="text-[10px] font-medium text-stone-600 dark:text-stone-300">Lead score</span>
+            <span className={`text-[11px] font-semibold tabular-nums ${scoreColor}`}>
+                {detail === "ready" ? `${computedScore}/100` : "—"}
+            </span>
+        </div>
+        {detail === "ready" && <ScoreBar score={computedScore} />}
+    </div>;
     const callsWorkspace = workspace?.context === "calls";
     const compactProfile = !!workspace?.compactProfile;
     const collapsibleProfile = callsWorkspace || compactProfile;
@@ -1577,13 +1645,13 @@ export function CustomerSidebar({
         >
             {compactWorkspace && <header data-workspace-identity>
                 <div data-workspace-contact>
-                    <h2 title={profile.name || undefined}>{profileName}</h2>
+                    <h2 className={CONTACT_NAME_COLOR} title={profile.name || undefined}>{profileName}</h2>
                     {contactPhone && <div className="tabular-nums">{formatPhone(contactPhone)}</div>}
                     {senderId && <div data-workspace-sender title={senderId}>Sender ID <span>{senderId}</span></div>}
                 </div>
                 <div data-workspace-score>
                     <span>Lead score</span>
-                    <strong>{detail === "ready" ? `${computedScore}/100` : "—"}</strong>
+                    <strong className={scoreColor}>{detail === "ready" ? `${computedScore}/100` : "—"}</strong>
                 </div>
                 <button type="button" aria-label="Close contact workspace" onClick={onClose} autoFocus>
                     <X size={18} aria-hidden/>
@@ -1652,8 +1720,7 @@ export function CustomerSidebar({
                     />
                     <div className="flex-1 min-w-0">
                         {!compactWorkspace && <div
-                            className={`${nameClassName ?? "text-[11px]"} font-bold truncate`}
-                            style={{ color: "#16270c" }}
+                            className={`${nameClassName ?? "text-[11px]"} ${CONTACT_NAME_COLOR} font-bold truncate`}
                         >{profileName}</div>}
                         {profile.name_info?.label && (
                             <div
@@ -1670,13 +1737,8 @@ export function CustomerSidebar({
                                 )}
                             </div>
                         )}
-                        {!compactWorkspace && <div className={`mt-1 text-xs text-stone-600 dark:text-stone-300 tabular-nums ${workspace ? "truncate" : "break-words"}`}
-                            title={workspace ? profile.phone || profile.wa_id : undefined}>
-                            <span>{formatPhone(
-                                (profile.phone || "").replace(/\D/g, "").length >= 7
-                                    ? profile.phone!
-                                    : profile.wa_id,
-                            )}</span>
+                        {!compactWorkspace && contactPhone && <div className="mt-1 break-words text-[11px] tabular-nums text-stone-600 dark:text-stone-300">
+                            {formatPhone(contactPhone)}
                         </div>}
                         <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                             <span
@@ -1739,17 +1801,7 @@ export function CustomerSidebar({
                     </div>
                 </div>
 
-                {!compactWorkspace && <div className="mb-2">
-                    <div className="flex justify-between mb-1">
-                        <span className="text-[10px] text-stone-600 dark:text-stone-300 font-medium">
-                            Lead score
-                        </span>
-                        <span className="text-xs font-semibold tabular-nums text-stone-700 dark:text-stone-200">
-                            {detail === "ready" ? `${computedScore}/100` : "—"}
-                        </span>
-                    </div>
-                    {detail === "ready" && <ScoreBar score={computedScore} />}
-                </div>}
+                {!compactWorkspace && leadScore}
 
                 {/* Segment badge + buying rhythm — quick read while chatting */}
                 {profile.tier && (
@@ -1800,9 +1852,8 @@ export function CustomerSidebar({
                         // we can take payment). Shown only when no WhatsApp thread
                         // exists yet — otherwise the channel chip above opens it.
                         const digits = (profile.phone || "").replace(/\D/g, "");
-                        const hasWaChannel = (profile.channels || []).some(
-                            (c) => c.channel === "whatsapp",
-                        );
+                        const hasWaChannel = profile.channels.some(c => c.channel === "whatsapp") ||
+                            profile.linked_identities?.some(identity => identity.channel === "whatsapp");
                         if (!hasWaChannel && digits.length >= 7 && digits.length <= 15) {
                             return (
                                 <button
@@ -1977,8 +2028,8 @@ export function CustomerSidebar({
                         value: profile.total_orders || customerOrders.length,
                     },
                     {
-                        label: "Spent",
-                        value: fmtCurrency(totalSpent),
+                        label: "Collected",
+                        value: collectedAmounts.length ? collectedAmounts.map(label => <div key={label}>{label}</div>) : "—",
                     }] : []),
                     {
                         label: "Convs",
@@ -2011,6 +2062,8 @@ export function CustomerSidebar({
             </div>
 
             </ProfileTools>}
+            {workspace?.contextIdentity && (activeTab === "insights" || (compactProfile && activeTab === "profile")) &&
+                <div className="px-4">{leadScore}</div>}
 
             {workspace?.shortcut && <button type="button" data-customer-workspace-shortcut
                 className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-lg bg-[#e8eff1] px-3 py-2 text-start text-xs text-[#385967] dark:bg-slate-800 dark:text-sky-200"
@@ -2061,7 +2114,7 @@ export function CustomerSidebar({
                             <AskNeemaBox conversationId={conversation.id} />
                             <AnswerViaNeemaBox conversationId={conversation.id} />
                         </>}
-                        <Section title="Contact Details">
+                        <Section title="Contact Details" key={who}>
                             {profile.lead_source && (
                                 <div
                                     style={{
@@ -2105,24 +2158,33 @@ export function CustomerSidebar({
                             )}
                             <EditableField
                                 label="Name"
+                                maxLength={100}
+                                required
+                                disabled={saving || !ready}
                                 value={profile.name || ""}
                                 onChange={(v) => patch({ name: v })}
                                 placeholder="Full name"
                             />
                             <EditableField
                                 label="Role"
+                                maxLength={100}
+                                disabled={saving || !ready}
                                 value={profile.role || ""}
                                 onChange={(v) => patch({ role: v })}
                                 placeholder="Bishop / Pastor / Founder…"
                             />
                             <EditableField
                                 label="Ministry"
+                                maxLength={200}
+                                disabled={saving || !ready}
                                 value={profile.organization || ""}
                                 onChange={(v) => patch({ organization: v })}
                                 placeholder="Church / ministry / organization"
                             />
                             <EditableField
                                 label="Email"
+                                maxLength={200}
+                                disabled={saving || !ready}
                                 value={profile.email || ""}
                                 onChange={(v) => patch({ email: v })}
                                 placeholder="email@example.com"
@@ -2130,12 +2192,24 @@ export function CustomerSidebar({
                             />
                             <EditableField
                                 label="Phone"
+                                type="tel"
+                                maxLength={30}
+                                disabled={saving || !ready}
                                 value={profile.phone || ""}
                                 onChange={(v) => patch({ phone: v })}
                                 placeholder="+254..."
                             />
+                            {EXTRA_CONTACT_FIELDS.filter(([field]) => field === "alternate_phone")
+                                .map(([field, label, maxLength, type, placeholder]) => <EditableField key={field}
+                                    label={label} maxLength={maxLength} type={type} placeholder={placeholder}
+                                    value={profile.contact_details?.[field] ?? ""} disabled={saving || !ready}
+                                    onChange={value => patch({[field]: value})}
+                                />)}
                             <EditableField
                                 label="Country"
+                                maxLength={100}
+                                required
+                                disabled={saving || !ready}
                                 value={profile.country || ""}
                                 onChange={(v) => patch({ country: v })}
                                 placeholder="Where they are (from the number until they say)"
@@ -2180,7 +2254,7 @@ export function CustomerSidebar({
                                             onClick={() => {
                                                 const iso = profile.geo?.decision?.country_iso;
                                                 if (!iso) return;
-                                                patch({ country_iso: iso }).then(() => loadProfile());
+                                                void patch({ country_iso: iso });
                                             }}
                                             className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50"
                                             title={`Confirm ${countryFullName(profile.geo.decision.country_iso, profile.geo.decision.country)} as where this customer is (recorded as your confirmation)`}
@@ -2192,10 +2266,18 @@ export function CustomerSidebar({
                             )}
                             <EditableField
                                 label="Location"
+                                maxLength={200}
+                                disabled={saving || !ready}
                                 value={profile.location || ""}
                                 onChange={(v) => patch({ location: v })}
-                                placeholder="City / Estate"
+                                placeholder="Area or neighbourhood"
                             />
+                            {EXTRA_CONTACT_FIELDS.filter(([field]) => field !== "alternate_phone")
+                                .map(([field, label, maxLength, type, placeholder]) => <EditableField key={field}
+                                    label={label} maxLength={maxLength} type={type} placeholder={placeholder}
+                                    value={profile.contact_details?.[field] ?? ""} disabled={saving || !ready}
+                                    onChange={value => patch({[field]: value})}
+                                />)}
                             {profile.parish?.name && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Parish</span>
@@ -2206,6 +2288,29 @@ export function CustomerSidebar({
                                 </div>
                             )}
                         </Section>
+
+                        {profile.hub_contact && <Section title="Hub contact record" cardIcon={<ReceiptText size={15} aria-hidden/>}>
+                            <InsightRows rows={[
+                                {label: "Customer", value: [profile.hub_contact.first_name, profile.hub_contact.last_name].filter(Boolean).join(" ")},
+                                {label: "Customer number", value: profile.hub_contact.customer_number},
+                                {label: "Phone", value: profile.hub_contact.phone && formatPhone(profile.hub_contact.phone)},
+                                {label: "Email", value: profile.hub_contact.email},
+                                {label: "Company", value: profile.hub_contact.company},
+                                {label: "Preferred language", value: profile.hub_contact.preferred_language},
+                            ].filter(row => !!row.value).map(row => ({label: row.label, value: row.value ?? ""}))}/>
+                            {profile.hub_contact.addresses.map((address, index) => {
+                                const kind = address.address_type === "both" ? "Shipping and billing"
+                                    : address.address_type === "shipping" ? "Shipping" : "Billing";
+                                const locality = [address.city, address.state_province, address.postal_code].filter(Boolean).join(", ");
+                                return <address key={index}
+                                    className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] not-italic leading-4 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                    <div className="font-semibold">{kind}{address.is_default ? " · Default" : ""}</div>
+                                    {[address.label, address.address_line1, address.address_line2, locality,
+                                        address.country_code && countryFullName(address.country_code)]
+                                        .filter(Boolean).map((line, i) => <div key={i} className="break-words">{line}</div>)}
+                                </address>;
+                            })}
+                        </Section>}
 
                         <Section title="Lead Pipeline" cardIcon={<GitBranch size={15} aria-hidden/>}>
                             {profile.lead_stage_source === "auto" && (
@@ -2594,7 +2699,9 @@ export function CustomerSidebar({
                                 </button>
                             }
                         >
-                            {(profile.channels || []).map((ch) => (
+                            {(profile.channels || []).filter(channel => !profile.linked_identities?.some(
+                                identity => identity.channel === channel.channel && identity.external_id === channel.identifier
+                            )).map((ch) => (
                                 <div
                                     key={ch.channel + ch.identifier}
                                     className="flex items-center gap-2 py-1.5 border-b border-stone-50 last:border-0"
@@ -2627,11 +2734,8 @@ export function CustomerSidebar({
                                         const isRealPhone = id.channel === "whatsapp" && digits.length >= 7 && digits.length <= 15;
                                         const clickable = isRealPhone || !!onOpenIdentity;
                                         const onClick = () => {
-                                            if (isRealPhone) {
-                                                window.open(`https://wa.me/${digits}`, "_blank", "noopener");
-                                            } else {
-                                                onOpenIdentity?.(id.channel, id.external_id);
-                                            }
+                                            if (onOpenIdentity) onOpenIdentity(id.channel, id.external_id);
+                                            else if (isRealPhone) window.open(`https://wa.me/${digits}`, "_blank", "noopener");
                                         };
                                         return (
                                             <button
@@ -2661,6 +2765,18 @@ export function CustomerSidebar({
                                             </button>
                                         );
                                     })}
+                                </div>
+                            )}
+                            {!!profile.captured_phones?.length && (
+                                <div className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-700">
+                                    <h4 className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">Captured numbers</h4>
+                                    {profile.captured_phones.map(phone => <div key={phone.number}
+                                        className="mt-1 flex flex-wrap justify-between gap-x-2 text-[11px]">
+                                        <span className="tabular-nums">{formatPhone(phone.number)}</span>
+                                        <span className="text-slate-500 dark:text-slate-400">
+                                            {phone.verified ? "Verified number" : "Unverified"}
+                                        </span>
+                                    </div>)}
                                 </div>
                             )}
                             {profile.merged_ids.length > 0 && (
@@ -2895,7 +3011,7 @@ export function CustomerSidebar({
                                         },
                                         profile.snapshot.open_order && {
                                             label: "Unpaid order",
-                                            value: `${profile.snapshot.open_order.number ? `#${profile.snapshot.open_order.number} · ` : ""}${fmtCurrency(profile.snapshot.open_order.total ?? 0)}`,
+                                            value: `${profile.snapshot.open_order.number ? `#${profile.snapshot.open_order.number} · ` : ""}${moneyLabel(profile.snapshot.open_order.total, profile.snapshot.open_order.currency)}`,
                                             title: `Placed ${profile.snapshot.open_order.age_days ?? 0} day(s) ago · ${profile.snapshot.open_order.payment_status ?? "unpaid"}`,
                                         },
                                         profile.snapshot.interest && {
@@ -2950,10 +3066,6 @@ export function CustomerSidebar({
                                             profile.total_orders ||
                                             customerOrders.length,
                                     },
-                                    {
-                                        label: "Total spent",
-                                        value: fmtCurrency(totalSpent),
-                                    },
                                     ...(profile.purchase_history
                                         ? [
                                               // collected and still-open money, each in its own
@@ -2993,33 +3105,14 @@ export function CustomerSidebar({
                                           ? [
                                                 {
                                                     label: `Paid (of ${profile.orders_listed ?? 0} listed)`,
-                                                    value: `${profile.paid_orders} · ${fmtCurrency(profile.paid_spent ?? 0)}`,
+                                                    value: profile.paid_orders,
                                                 },
                                                 {
                                                     label: "Unpaid / open",
-                                                    value: `${profile.unpaid_orders ?? 0} · ${fmtCurrency(profile.unpaid_spent ?? 0)}`,
+                                                    value: profile.unpaid_orders ?? 0,
                                                 },
                                             ]
                                           : []),
-                                    {
-                                        label: "Avg order value",
-                                        value: profile.avg_order_value
-                                            ? fmtCurrency(
-                                                  Math.round(
-                                                      profile.avg_order_value,
-                                                  ),
-                                              )
-                                            : profile.total_orders ||
-                                                customerOrders.length
-                                              ? fmtCurrency(
-                                                    Math.round(
-                                                        totalSpent /
-                                                            (profile.total_orders ||
-                                                                customerOrders.length),
-                                                    ),
-                                                )
-                                              : "—",
-                                    },
                                     {
                                         label: "Last order",
                                         value: lastOrder
@@ -3069,30 +3162,23 @@ export function CustomerSidebar({
                         {customerOrders.length > 0 && (
                             <Section title="Top Products" cardIcon={<Package size={15} aria-hidden/>}>
                                 {(() => {
-                                    const itemMap: Record<
-                                        string,
-                                        {
-                                            name: string;
-                                            qty: number;
-                                            total: number;
+                                    const products = new Map<string, {
+                                        name: string; qty: number; totals: Map<string, number>;
+                                    }>();
+                                    for (const order of customerOrders) {
+                                        const currency = order.currency_code?.trim().toUpperCase();
+                                        for (const item of order.items ?? []) {
+                                            const product = products.get(item.name)
+                                                ?? {name: item.name, qty: 0, totals: new Map<string, number>()};
+                                            product.qty += item.qty ?? item.quantity ?? 1;
+                                            if (currency && item.total != null && Number.isFinite(item.total)) {
+                                                product.totals.set(currency, (product.totals.get(currency) ?? 0) + item.total);
+                                            }
+                                            products.set(item.name, product);
                                         }
-                                    > = {};
-                                    customerOrders.forEach((o) =>
-                                        (o.items || []).forEach((i) => {
-                                            if (!itemMap[i.name])
-                                                itemMap[i.name] = {
-                                                    name: i.name,
-                                                    qty: 0,
-                                                    total: 0,
-                                                };
-                                            itemMap[i.name].qty +=
-                                                i.qty || i.quantity || 1;
-                                            itemMap[i.name].total +=
-                                                i.total || 0;
-                                        }),
-                                    );
-                                    return Object.values(itemMap)
-                                        .sort((a, b) => b.total - a.total)
+                                    }
+                                    return [...products.values()]
+                                        .sort((a, b) => b.qty - a.qty)
                                         .slice(0, 4)
                                         .map((item) => (
                                             <div
@@ -3104,8 +3190,8 @@ export function CustomerSidebar({
                                                 </span>
                                                 <div className="text-right flex-shrink-0">
                                                     <div className="text-xs font-semibold tabular-nums text-[#18332b] dark:text-[#f3faf6]">
-                                                        {fmtCurrency(
-                                                            item.total,
+                                                        {[...item.totals].map(([currency, amount]) =>
+                                                            <div key={currency}>{currency} {amount.toLocaleString()}</div>
                                                         )}
                                                     </div>
                                                     <div className="text-[10px] text-[#536b63] dark:text-[#b2c7c2]">
@@ -3162,11 +3248,8 @@ export function CustomerSidebar({
                                 >
                                     <span>📇</span>
                                     <span>
-                                        Same customer in the shop
-                                        {profile.hub_customer_name
-                                            ? ` · ${profile.hub_customer_name}`
-                                            : ""}{" "}
-                                        — showing full in-shop + WhatsApp history
+                                        Hub purchase history
+                                        {profile.hub_contact?.customer_number ? ` · ${profile.hub_contact.customer_number}` : ""}
                                     </span>
                                 </div>
                             )}
@@ -3209,9 +3292,7 @@ export function CustomerSidebar({
                                                 className="text-xs font-semibold"
                                                 style={{ color: "#16270c" }}
                                             >
-                                                {fmtCurrency(
-                                                    o.total ?? o.subtotal ?? 0,
-                                                )}
+                                                {moneyLabel(o.total ?? o.subtotal, o.currency_code)}
                                             </div>
                                             <div
                                                 className="text-[10px] mt-0.5 truncate"

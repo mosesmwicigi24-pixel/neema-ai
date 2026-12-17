@@ -32,6 +32,12 @@ import uuid as _uuid
 
 router = APIRouter()
 
+CONTACT_FIELDS = {
+    "city": 120, "region": 120, "address_line1": 200, "address_line2": 200,
+    "postal_code": 32, "alternate_phone": 30,
+}
+DIRECT_CONTACT_FIELDS = {"name": 100, "email": 200, "phone": 30, "location": 200, "country": 100}
+
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -269,6 +275,8 @@ def _build_profile(
     commitment: dict | None = None,
     opted_out: bool = False,
     purchase: dict | None = None,
+    captured_phones: list | None = None,
+    previous_contact: dict | None = None,
 ) -> dict:
     from app.services import insights as _ins
     # Orders + spend: the hub is the source of truth (every channel — POS, web
@@ -388,7 +396,18 @@ def _build_profile(
         for i in (identities or [])
     ]
 
-    phone_display = user.phone or (user.wa_id if is_plausible_phone(user.wa_id) else None)
+    contact_details = {**(previous_contact or {}), **(state.get("contact_details") or {}),
+                       **(_pst.get("contact_details") or {})}
+    phone_display = contact_details.get("phone", user.phone)
+    if not phone_display:
+        phone_display = next((i["external_id"] for i in linked_identities
+                              if i["channel"] == "whatsapp" and is_plausible_phone(i["external_id"])), None)
+    if not phone_display and is_plausible_phone(user.wa_id):
+        phone_display = user.wa_id
+    geo = _geo_view(person_state, phone_display)
+    contact_details.setdefault("city", (geo.get("city") or {}).get("value"))
+    linked_numbers = {i["external_id"].lstrip("+") for i in linked_identities
+                      if i["channel"] == "whatsapp"}
 
     # The name and its evidence (services/names): where it came from, whether
     # it is a person's name at all, and every channel's own name beside it.
@@ -404,9 +423,14 @@ def _build_profile(
         "name":           name_info.get("name") or user.name or person_name,
         "name_confirmed": user.name_confirmed,
         "name_info":      name_info,
-        "email":          user.email,
+        "email":          contact_details.get("email", user.email),
         "phone":          phone_display,
-        "location":       inputs.get("location"),
+        "location":       contact_details.get("location", user.location or _pst.get("location")),
+        "contact_details": {field: contact_details.get(field) for field in CONTACT_FIELDS},
+        "captured_phones": [
+            {"number": p.value, "verified": p.confidence == "deterministic"}
+            for p in (captured_phones or []) if p.value.lstrip("+") not in linked_numbers
+        ],
         "staff_confirmed": sorted(set(((person_state or {}).get("staff_confirmed") or {}))
                                   | set((state.get("staff_confirmed") or {}))),
         "age":            user.age,
@@ -477,7 +501,7 @@ def _build_profile(
         # telephone country, probable country, confirmed residence, shipping,
         # city, language — plus the decision and whether the number and the
         # decision disagree (services/geography; the directive of 2026-11-09).
-        "geo":            _geo_view(person_state, phone_display),
+        "geo":            geo,
     }
 
 
@@ -535,7 +559,7 @@ async def _resolve_customer_user(
     to persist and silently vanished on reload. This bridges them:
 
       0. internal User id (UUID) — the Leads page keys rows on this,
-      1. direct wa_id (WhatsApp, or an already-provisioned shim),
+      1. direct wa_id for WhatsApp and unscoped legacy callers,
       2. else the identity's person → its existing User (shared across channels),
       3. else, when `create`, provision a shim User keyed by the channel handle
          and linked to the same person, so edits stick.
@@ -550,14 +574,14 @@ async def _resolve_customer_user(
     except (ValueError, AttributeError, TypeError):
         pass
 
-    # 1. Direct wa_id.
-    user = (await db.execute(select(User).where(User.wa_id == ident))).scalar_one_or_none()
-    if user:
-        return user
-
-    # 2. Channel-native id → person → User.
+    # A social shim and the WhatsApp row can both survive an audited merge.
+    # For a known social channel, resolve the identity before picking a User.
+    if not channel or channel == "whatsapp":
+        user = (await db.execute(select(User).where(User.wa_id == ident))).scalar_one_or_none()
+        if user:
+            return user
     iq = select(Identity).where(Identity.external_id == ident)
-    if channel and channel != "whatsapp":
+    if channel:
         iq = iq.where(Identity.channel == channel)
     identity = (await db.execute(iq.order_by(Identity.created_at))).scalars().first()
     if identity is None or identity.person_id is None:
@@ -616,8 +640,12 @@ async def get_customer(
     await db.refresh(user)
 
     from app.core.permissions import permissions_of
-    visible = "view_orders" in await permissions_of(db, agent)
-    profile = await _existing_profile(db, request, wa_id, user, channel)
+    permissions = await permissions_of(db, agent)
+    visible = "view_orders" in permissions
+    profile = await _existing_profile(
+        db, request, wa_id, user, channel,
+        include_hub_contact={"view_conversations", "view_orders"} <= permissions,
+    )
     if not visible:
         # The inbox profile is also accessible directly and through Insights.
         for field in ("paid_orders", "paid_spent", "unpaid_orders", "unpaid_spent",
@@ -673,7 +701,7 @@ def _glance(profile: dict, *, purchases: bool = False) -> dict:
     return result
 
 
-async def _existing_profile(db, request, wa_id, user, channel):
+async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_contact=False):
     # Identity spine: gather every WhatsApp handle for this person so a *merged*
     # customer shows unified local history (two wa_ids collapse into one profile),
     # not just the requested handle's slice.
@@ -731,19 +759,21 @@ async def _existing_profile(db, request, wa_id, user, channel):
     # on Messenger and later shared their phone, still has hub purchase history —
     # it just isn't filed under this handle. First hit with real orders wins.
     hub_candidates: list[str] = []
-    for cand in [wa_id, user.phone, user.wa_id]:
+    captured_phones = []
+    for cand in [wa_id, user.phone, user.wa_id, *(i.external_id for i in identities
+                                                  if i.channel == "whatsapp")]:
         if cand and is_plausible_phone(cand) and cand not in hub_candidates:
             hub_candidates.append(cand)
     if user.person_id is not None:
-        try:
-            for ph in (await db.execute(
-                select(Identifier).where(Identifier.person_id == user.person_id,
-                                         Identifier.type == "phone"))).scalars().all():
-                v = (ph.value or "").lstrip("+")
-                if v and is_plausible_phone(v) and v not in hub_candidates:
-                    hub_candidates.append(v)
-        except Exception:
-            pass
+        captured_phones = (await db.execute(
+            select(Identifier).where(Identifier.person_id == user.person_id,
+                                     Identifier.type == "phone")
+            .order_by(Identifier.created_at)
+        )).scalars().all()
+        for ph in captured_phones:
+            v = (ph.value or "").lstrip("+")
+            if v and is_plausible_phone(v) and v not in hub_candidates:
+                hub_candidates.append(v)
     # ONE READ of the shop's record for the panel and for Neema's own sales
     # context (services/purchase_history): every order under any of their
     # numbers — till, website, chat — and whether the hub could be read at all.
@@ -781,7 +811,17 @@ async def _existing_profile(db, request, wa_id, user, channel):
     person_state = None
     person_name = None
     parish_info = None
+    previous_contact = {}
     if user.person_id is not None:
+        # Read from the original owner while the merge is active. Copying
+        # address details into the survivor would leave them visible on undo.
+        archived = (await db.execute(
+            select(Person.state).where(Person.merged_into_id == user.person_id)
+            .order_by(Person.merged_at.desc(), Person.id)
+        )).scalars()
+        for saved in archived:
+            for key, value in ((saved or {}).get("contact_details") or {}).items():
+                previous_contact.setdefault(key, value)
         _p = await db.get(Person, user.person_id)
         person_state = (_p.state or None) if _p is not None else None
         person_name = _p.display_name if _p is not None else None
@@ -794,20 +834,7 @@ async def _existing_profile(db, request, wa_id, user, channel):
                                    "location": _par.location}
             except Exception:
                 pass
-        # A captured phone (Messenger customer shared their number) shows as a
-        # clickable WhatsApp entry in Cross-Channel Identity — unless a real
-        # whatsapp identity already covers it.
-        has_wa = any(i.channel == "whatsapp" for i in (identities or []))
-        if not has_wa:
-            from types import SimpleNamespace
-            phones = (await db.execute(
-                select(Identifier).where(Identifier.person_id == user.person_id,
-                                         Identifier.type == "phone"))).scalars().all()
-            for ph in phones:
-                identities = list(identities or []) + [SimpleNamespace(
-                    channel="whatsapp", external_id=ph.value,
-                    display_name=user.name, source=ph.source,
-                    confidence=ph.confidence)]
+        # A number captured in chat is a contact detail, not a channel identity.
     # The open deal (the scribe's record of what is being bought, the hold, the
     # team check) and slice 12's commitment reading — for the snapshot.
     deal, commitment = None, None
@@ -827,11 +854,26 @@ async def _existing_profile(db, request, wa_id, user, channel):
     except Exception:
         deal, commitment = None, None
     opted_out = bool(((person_state or {}).get("contact_preferences") or {}).get("opt_out"))
-    return _build_profile(user, orders, conversations, history, hub=hub,
-                          identities=identities, person_state=person_state,
-                          person_name=person_name, parish=parish_info,
-                          deal=deal, commitment=commitment, opted_out=opted_out,
-                          purchase=purchase)
+    profile = _build_profile(user, orders, conversations, history, hub=hub,
+                             identities=identities, person_state=person_state,
+                             person_name=person_name, parish=parish_info,
+                             deal=deal, commitment=commitment, opted_out=opted_out,
+                             purchase=purchase, captured_phones=captured_phones,
+                             previous_contact=previous_contact)
+    if include_hub_contact:
+        phone_matches = purchase.get("customer_matches") or {}
+        verified = {p.value.lstrip("+") for p in captured_phones
+                    if p.source == "mpesa_payment" and p.confidence == "deterministic"}
+        for identity in identities:
+            number = identity.external_id.lstrip("+")
+            if (identity.channel == "whatsapp" and is_plausible_phone(number)
+                    and await whatsapp_handle_proven(db, number)):
+                verified.add(number)
+        customer_id = _ph.unique_contact_customer(phone_matches, verified)
+        if customer_id:
+            matched_phones = {number for number in verified if customer_id in phone_matches[number]}
+            profile["hub_contact"] = await hub_client.fetch_customer_contact(customer_id, matched_phones)
+    return profile
 
 
 # ── Identity spine health (ops trust the backfill in prod) ────────────────────
@@ -976,8 +1018,23 @@ async def update_customer(
         from app.services.messaging import provision_user
         user = await provision_user(db, wa_id)
 
+    # Validate profile text, including fields that live in JSONB on the person.
+    for field, limit in {**DIRECT_CONTACT_FIELDS, **CONTACT_FIELDS}.items():
+        value = body.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str) or len(value.strip()) > limit:
+            raise HTTPException(status_code=422, detail=f"{field.replace('_', ' ')} must be at most {limit} characters")
+        body[field] = value.strip()
+
+    from app.services.state_lock import lock_for_write
+    person = await lock_for_write(db, await db.get(Person, user.person_id)) if user.person_id else None
+    user = await lock_for_write(db, user)
+    if not user:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
     # Direct model fields the operator can edit.
-    for field in ("name", "email", "phone", "location", "age", "country", "country_iso", "flag_url"):
+    for field in (*DIRECT_CONTACT_FIELDS, "age", "country_iso", "flag_url"):
         if field in body and body[field] is not None:
             setattr(user, field, body[field])
 
@@ -989,10 +1046,9 @@ async def update_customer(
         # On the name record, as staff's word: it outranks everything and is
         # replaced only by another staff edit (services/names). The channel
         # profile names stay on their identities.
-        if user.person_id is not None:
+        if person is not None:
             from app.services import names as _names
-            _np = await db.get(Person, user.person_id)
-            await _names.record(db, _np, str(body["name"]).strip(), by="operator")
+            await _names.record(db, person, body["name"], by="operator")
     if "country_iso" in body and body["country_iso"] and "flag_url" not in body:
         from app.core.countries import flag_url_for
         user.flag_url = flag_url_for(body["country_iso"])
@@ -1073,6 +1129,15 @@ async def update_customer(
                     else:
                         prof.pop(key, None)
             state["profile"] = prof
+
+    details = {key: body[key] for key in (*CONTACT_FIELDS, "email", "phone", "location")
+               if body.get(key) is not None}
+    if details and person is not None:
+        pst = dict(person.state or {})
+        pst["contact_details"] = {**(pst.get("contact_details") or {}), **details}
+        person.state = pst
+    elif details:
+        state["contact_details"] = {**(state.get("contact_details") or {}), **details}
 
     user.state = state
     await db.commit()

@@ -192,15 +192,15 @@ def location_of(user, person_state: dict | None) -> str | None:
     (kept on the person), else the city / country on the geography record
     when it rests on their own words or a colleague's confirmation — never a
     dialling prefix alone."""
-    loc = " ".join(str(_get(user, "location") or "").split())
-    if loc:
-        return loc
     ps = person_state or {}
-    loc = " ".join(str(ps.get("location") or "").split())
+    details = {**((_get(user, "state") or {}).get("contact_details") or {}),
+               **(ps.get("contact_details") or {})}
+    recorded = details.get("location", _get(user, "location") or ps.get("location"))
+    loc = " ".join(str(recorded or details.get("city") or "").split())
     if loc:
         return loc
     geo = ps.get("geo") or {}
-    city = (geo.get("city") or {}).get("value")
+    city = details.get("city", (geo.get("city") or {}).get("value"))
     for k in ("confirmed_residence", "probable_country"):
         v = (geo.get(k) or {}).get("value")
         if v:

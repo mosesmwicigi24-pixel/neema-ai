@@ -153,6 +153,14 @@ async def _ask(phone: str) -> tuple[str, dict | None, str]:
     return OK, body, ""
 
 
+def unique_contact_customer(matches: dict, verified: set[str]) -> int | None:
+    """Require a complete, unambiguous exact-phone match for the verified numbers."""
+    if not verified or not verified <= matches.keys():
+        return None
+    customer_ids = {customer_id for number in verified for customer_id in matches[number]}
+    return next(iter(customer_ids)) if len(customer_ids) == 1 else None
+
+
 async def read(redis, phones: list[str]) -> dict:
     """The purchase history for a person, over every number we hold for them.
 
@@ -174,7 +182,7 @@ async def read(redis, phones: list[str]) -> dict:
         return _empty(UNAVAILABLE, "no phone number on record")
     if not (settings.hub_api_token and settings.hub_api_url):
         return _empty(UNAVAILABLE, "hub not configured")
-    key = "hub:purchase_history:" + ",".join(sorted(nums))
+    key = "hub:purchase_history:v2:" + ",".join(sorted(nums))
     if redis is not None:
         try:
             hit = await redis.get(key)
@@ -187,7 +195,8 @@ async def read(redis, phones: list[str]) -> dict:
     answers = await asyncio.gather(*[_ask(n) for n in nums])
     orders: dict[str, dict] = {}
     failed, stats, truncated, customer = [], None, False, None
-    for (status, body, why) in answers:
+    customer_matches = {}
+    for number, (status, body, why) in zip(nums, answers):
         if status != OK:
             failed.append(why)
             continue
@@ -198,7 +207,13 @@ async def read(redis, phones: list[str]) -> dict:
         s = body.get("stats")
         if isinstance(s, dict) and (stats is None or _f(s.get("total_orders")) > _f(stats.get("total_orders"))):
             stats = s
-        for c in (body.get("customers") or []):
+        customers = body.get("customers")
+        if isinstance(customers, list) and all(
+            isinstance(c, dict) and type(c.get("id")) is int and c["id"] > 0
+            for c in customers
+        ):
+            customer_matches[number] = [c["id"] for c in customers]
+        for c in customers if isinstance(customers, list) else []:
             if isinstance(c, dict) and customer is None:
                 customer = {"id": c.get("id"), "name": c.get("name")}
     rows = sorted(orders.values(), key=lambda o: str(o.get("created_at") or ""), reverse=True)
@@ -209,7 +224,7 @@ async def read(redis, phones: list[str]) -> dict:
     else:
         out = {"status": NONE, "why": "", "partial": False}
     out.update({"orders": rows, **money(rows), "stats": stats, "truncated": truncated,
-                "customer": customer, "numbers_asked": len(nums),
+                "customer": customer, "customer_matches": customer_matches, "numbers_asked": len(nums),
                 "read_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     if redis is not None:
         try:
