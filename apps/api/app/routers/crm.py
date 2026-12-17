@@ -400,7 +400,11 @@ def _build_profile(
 
     contact_details = {**(previous_contact or {}), **(state.get("contact_details") or {}),
                        **(_pst.get("contact_details") or {})}
-    phone_display = contact_details.get("phone", user.phone)
+    saved_phone = to_e164(user.phone) or user.phone
+    if saved_phone and any(p.value == saved_phone and (p.raw or {}).get("region_assumed")
+                           for p in (captured_phones or [])):
+        saved_phone = None
+    phone_display = contact_details.get("phone", saved_phone)
     if not phone_display:
         phone_display = whatsapp_profile_phone(identities)
     if not phone_display and "whatsapp" in channel_map:
@@ -605,11 +609,9 @@ async def _resolve_customer_user(
     #    location from person.state. wa_id holds the channel handle (a PSID/IGSID
     #    never collides with a phone wa_id) — never shown as a phone.
     person = await db.get(Person, identity.person_id)
-    phone_idfs = (await db.execute(
+    phone_idf = (await db.execute(
         select(Identifier).where(Identifier.person_id == identity.person_id,
-                                 Identifier.type == "phone")
-        .order_by(Identifier.created_at.desc(), Identifier.id))).scalars()
-    phone = next((i.value for i in phone_idfs if not (i.raw or {}).get("region_assumed")), None)
+                                 Identifier.type == "phone"))).scalars().first()
     # Long WhatsApp account IDs stay on the identity. User.wa_id is also
     # used as a legacy CRM key and has a 30-character limit.
     user_key = ident if len(ident) <= 30 else f"crm_{identity.id.hex[:26]}"
@@ -617,7 +619,7 @@ async def _resolve_customer_user(
         wa_id=user_key, person_id=identity.person_id,
         name=(identity.display_name
               or (person.display_name if person else None) or None),
-        phone=phone,
+        phone=(phone_idf.value if phone_idf else None),
         location=((person.state or {}).get("location") if person else None),
     )
     try:

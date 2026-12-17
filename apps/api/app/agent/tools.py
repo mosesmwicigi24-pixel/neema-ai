@@ -427,8 +427,8 @@ TOOLS: list[dict] = [
         "description": "Save details the customer explicitly shares about themselves on any channel. "
                        "Call this in the same turn when they give a name, phone, email, city, location, "
                        "or delivery address, even if only one detail is known. Keep their current "
-                       "location separate from the parcel destination. Use their profile name when it "
-                       "is in context. Save only volunteered details from public comments. A forwarded "
+                       "location separate from the parcel destination. NEVER re-ask a name you can see "
+                       "in the profile or conversation. Save only volunteered details from public comments. A forwarded "
                        "contact card can describe someone else. A shared WhatsApp number stays "
                        "unverified until the customer uses the WhatsApp handoff or staff verify the link.",
         "input_schema": {
@@ -2994,7 +2994,7 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
             # The identifier's confidence remains self-reported.
             _users2 = await users_for_person(ctx.db, ident.person_id)
             user = _users2[0] if _users2 else None
-            if user is not None and not assumed and (not user.phone or user.phone in superseded):
+            if user is not None and (not user.phone or user.phone in superseded):
                 user.phone = e164
             # The dialing prefix is the strongest country signal — set the
             # profile's country from it (overwrites a location-derived guess).

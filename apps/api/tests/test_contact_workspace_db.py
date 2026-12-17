@@ -46,6 +46,12 @@ def test_account_only_contact_details_and_linked_call_history(env, world, monkey
             assert profile["linked_identities"][0]["profile"]["name"] == "Alex"
 
             ctx = ToolContext(db=db, redis=env.redis, wa_id=account)
+            await _capture_contact({"phone": "0712345678"}, ctx)
+            profile = await crm.get_customer(account, request, db, agent, "whatsapp")
+            assert profile["phone"] is None and profile["country_iso"] is None
+            assert profile["captured_phones"] == [
+                {"number": "+254712345678", "verified": False, "source": "whatsapp_capture", "assumed": True},
+            ]
             await _capture_contact({"city": "Kampala", "email": "alex@example.invalid",
                                     "delivery_location": "42 Fixture Street, Entebbe",
                                     "postal_code": "001"}, ctx)
