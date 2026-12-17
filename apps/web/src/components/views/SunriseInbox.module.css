@@ -1351,7 +1351,7 @@
 .inbox[data-review-workspace] .channelSlot .icon { width: 16px; height: 16px; }
 .inbox[data-review-workspace] .payments { padding-inline: 0; }
 .inbox[data-review-workspace] .sort { padding-inline: 18px; }
-.pendingRow {
+.paymentDeskRow {
     display: grid;
     grid-template-columns: 20px minmax(0, 1fr);
     gap: 10px;
@@ -1361,13 +1361,13 @@
     border-block: 1px solid var(--line);
     color: var(--ink);
 }
-.pendingRow + .pendingRow { border-top: 0; }
-.pendingRow .icon { width: 20px; height: 20px; }
-.pendingRow > span:last-child { display: grid; gap: 4px; }
-.pendingRow strong { font-size: 14px; line-height: 1.4; }
-.pendingRow b { color: var(--amber); font-size: 11px; }
+.paymentDeskRow + .paymentDeskRow { border-top: 0; }
+.paymentDeskRow .icon { width: 20px; height: 20px; }
+.paymentDeskRow > span:last-child { display: grid; gap: 4px; }
+.paymentDeskRow strong { font-size: 14px; line-height: 1.4; }
+.paymentDeskRow b { color: var(--amber); font-size: 11px; }
 .pendingQuote { color: var(--muted-ink); overflow-wrap: anywhere; }
-.pendingRow:hover, .pendingRow[aria-current=true] { background: var(--peach); }
+.paymentDeskRow:hover, .paymentDeskRow[aria-current=true] { background: var(--peach); }
 
 [data-review-thread] .threadHead { min-height: 74px; padding: 10px 20px; box-shadow: none; }
 .focus[data-review-thread] [data-thread-messages] { background: #f0efe7; padding: 18px 24px 22px; }
@@ -1477,3 +1477,15 @@
 .purchaseTotal strong { font-size: 23px; line-height: 1.25; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .purchaseTotal > span { flex: none; }
 .purchaseLink { font-weight: 750; color: var(--teal); text-decoration: underline; overflow-wrap: anywhere; }
+
+.paidStatus, .profileColumn[data-review-workspace] [data-payment-tag][data-paid],
+.profileColumn[data-review-workspace] .pendingHistoryEntry[data-confirmed] [data-payment-tag] {
+    display: inline-flex; align-items: center; gap: 5px; width: fit-content;
+    border-radius: 7px; padding: 4px 8px; font-size: 11px; font-weight: 750;
+    background: #e6f4db; color: #315822;
+}
+:global(.dark) .paidStatus,
+:global(.dark) .profileColumn[data-review-workspace] [data-payment-tag][data-paid],
+:global(.dark) .profileColumn[data-review-workspace] .pendingHistoryEntry[data-confirmed] [data-payment-tag] {
+    background: #1b3a2e; color: #a8ebc1;
+}
