@@ -73,8 +73,8 @@ export function AssignTeammateSheet({subtitle, agents, canAssign, busy, assign, 
     </InboxReviewSheet>;
 }
 
-export function DeliveryDecision({message, onDraft, cancel, assign}: {
-    message?: string; onDraft: (text: string) => void; cancel: () => void; assign?: () => void;
+export function DeliveryDecision({message, onDraft, cancel, assign, inline}: {
+    message?: string; inline?: boolean; onDraft: (text: string) => void; cancel: () => void; assign?: () => void;
 }) {
     const [decision, setDecision] = useState<"split" | "single">();
     const draft = decision === "split"
@@ -84,8 +84,9 @@ export function DeliveryDecision({message, onDraft, cancel, assign}: {
             : null;
     return <>
         {message && <blockquote className={s.reviewFacts}>{message}</blockquote>}
-        <p>Prepare a reply for staff review. Confirm the delivery details in Hub.</p>
-        <div className={s.paymentSheetActions} role="group" aria-label="Staff decision">
+        <p>Review where the order should go before confirming delivery in Hub.</p>
+        {inline && <strong className={s.decisionLabel}>Staff decision</strong>}
+        <div className={inline ? s.deliveryOptions : s.paymentSheetActions} role="group" aria-label="Staff decision">
             <button type="button" aria-pressed={decision === "split"} onClick={() => setDecision("split")}>Ask for split-delivery details</button>
             <button type="button" aria-pressed={decision === "single"} onClick={() => setDecision("single")}>Confirm one delivery address</button>
         </div>
@@ -93,7 +94,7 @@ export function DeliveryDecision({message, onDraft, cancel, assign}: {
             <p>{draft ?? "Choose a delivery option to preview the reply."}</p>
         </div>
         <div className={s.paymentSheetActions} data-footer>
-            <button type="button" onClick={cancel}>Return to Action</button>
+            <button type="button" onClick={cancel}>{inline ? "Back to handoff" : "Return to Action"}</button>
             {assign && <button type="button" onClick={assign}>Assign to teammate</button>}
             <button type="button" data-primary disabled={!draft} onClick={() => { if (draft) onDraft(draft); }}>
                 Open reply draft
