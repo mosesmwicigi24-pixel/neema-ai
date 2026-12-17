@@ -2,8 +2,8 @@ name: Android
 
 # Builds and tests the Android app (apps/android). On pull requests it proves
 # the app compiles, passes its unit + screenshot tests, and attaches the APKs
-# as a build artifact. On main it also publishes the APKs as a GitHub Release,
-# which is how the app is "deployed" (sideload / MDM) — no Play Store needed.
+# as a build artifact. A separate approved manual job publishes GitHub
+# Releases for sideloading or MDM distribution.
 #
 # Signing: when the repository secrets ANDROID_KEYSTORE_B64,
 # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are set,
@@ -18,18 +18,25 @@ on:
     branches: [main]
     paths: ["apps/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full main commit SHA to publish, or leave blank for a build only
+        required: false
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.release_files.outputs.version }}
     defaults:
       run:
         working-directory: apps/android
@@ -92,20 +99,57 @@ jobs:
             apps/android/app/build/outputs/two-apks/*.apk
             apps/android/app/build/outputs/apk/release/*.apk
 
-      - name: Publish release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Prepare distribution files
+        id: release_files
+        if: github.event_name == 'workflow_dispatch' && inputs.release_sha != ''
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          test -n "$version"
+          mkdir -p publish
+          for apk in app/build/outputs/apk/release/*.apk; do
+            name=$(basename "$apk")
+            cp "$apk" "publish/neema-${version}-${name#app-}"
+          done
+          cp app/build/outputs/mapping/release/mapping.txt "publish/neema-${version}-${GITHUB_RUN_NUMBER}-mapping.txt"
+          cp app/build/outputs/two-apks/Neema-*.apk publish/
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Upload distribution files
+        if: steps.release_files.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: neema-android-distribution
+          path: apps/android/publish/
+          if-no-files-found: error
+
+  publish:
+    name: Publish Android release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_sha != ''
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment: neema-production
+    permissions:
+      contents: write
+    steps:
+      - name: Confirm release revision
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          if [[ "$GITHUB_SHA" != "$RELEASE_SHA" ]]; then
+            echo "::error::The supplied SHA must match the exact main revision selected for this run."
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: neema-android-distribution
+          path: publish
+      - name: Publish the Android packages
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          tag="android-v${version}-${GITHUB_RUN_NUMBER}"
-          cd app/build/outputs/apk/release
-          for f in *.apk; do mv "$f" "neema-${version}-${f#app-}"; done
-          # R8's mapping turns a crash report's obfuscated stack trace back
-          # into class and method names (retrace). Not a secret.
-          cp ../../mapping/release/mapping.txt "neema-${version}-${GITHUB_RUN_NUMBER}-mapping.txt"
-          cp ../../two-apks/Neema-*.apk .
-          gh release create "$tag" *.apk *-mapping.txt \
-            --title "Neema Android ${version} (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Phones: install \`Neema-Android-${version}-${GITHUB_SHA::7}.apk\`. Samsung Galaxy Tab S9 Ultra: install \`Neema-TabS9Ultra-${version}-${GITHUB_SHA::7}.apk\`. (Per-ABI builds are attached too.) Built from ${GITHUB_SHA::7}." \
-            --target "$GITHUB_SHA"
+          set -euo pipefail
+          gh release create "android-v${VERSION}-${GITHUB_RUN_NUMBER}" publish/*.apk publish/*-mapping.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Neema Android ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Android and Galaxy Tab packages from ${GITHUB_SHA::7}. See the Android README for installation."
