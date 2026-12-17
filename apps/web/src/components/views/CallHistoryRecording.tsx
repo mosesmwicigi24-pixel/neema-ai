@@ -27,6 +27,7 @@ export function CallHistoryRecording({ call, onReview, onBack }: {
     const [reviewError, setReviewError] = useState("");
     const [error, setError] = useState("");
     const [playerError, setPlayerError] = useState("");
+    const [sourceReady, setSourceReady] = useState(false);
     const [playback, setPlayback] = useState<"ready" | "playing" | "paused" | "finished">("ready");
     const [time, setTime] = useState(0);
     const [length, setLength] = useState(call.duration ?? 0);
@@ -89,20 +90,35 @@ export function CallHistoryRecording({ call, onReview, onBack }: {
         }
     }
 
+    async function preparePlayer() {
+        const element = audio.current;
+        if (!element || pending.current) return;
+        setPlayerError("");
+        setSourceReady(false);
+        try {
+            const next = await load();
+            if (audio.current !== element || !playerDialog.current?.open) return;
+            const src = mediaSrc(next.recording_url, API_BASE);
+            if (!next.has_recording || !src) {
+                setPlayerError("No playable recording was found for this call.");
+                return;
+            }
+            element.src = src;
+            setSourceReady(true);
+        } catch {
+            setPlayerError("Couldn’t load the recording. Try again.");
+        }
+    }
+
     async function play() {
         const element = audio.current;
         if (!element || pending.current) return;
         if (!element.paused) { element.pause(); return; }
+        if (!sourceReady || element.error) { await preparePlayer(); return; }
         setPlayerError("");
+        if (element.ended) element.currentTime = 0;
         try {
-            if (!element.getAttribute("src") || element.error) {
-                const current = detail?.recording_url && !element.error ? detail : await load();
-                if (audio.current !== element || !playerDialog.current?.open) return;
-                const src = mediaSrc(current.recording_url, API_BASE);
-                if (!src) { setPlayerError("No recording was saved for this call."); return; }
-                element.src = src;
-            }
-            if (element.ended) element.currentTime = 0;
+            // Safari needs play() to run within the button's user gesture.
             await element.play();
         } catch {
             setPlayerError("Couldn’t play the recording. Try again.");
@@ -133,7 +149,7 @@ export function CallHistoryRecording({ call, onReview, onBack }: {
         } finally { setStarting(false); }
     }
 
-    const playerLabel = playback === "playing" ? "Pause recording" : playback === "paused" ? "Resume recording"
+    const playerLabel = !sourceReady && playerError ? "Retry recording" : playback === "playing" ? "Pause recording" : playback === "paused" ? "Resume recording"
         : playback === "finished" ? "Replay recording" : "Play recording";
     const playerState = { ready: "Ready", playing: "Playing", paused: "Paused", finished: "Finished" }[playback];
     function closePlayer() {
@@ -147,7 +163,10 @@ export function CallHistoryRecording({ call, onReview, onBack }: {
     return <section className={s.card} aria-label="Call recording">
         <div className={s.recordingTitle}><h3>Call recording</h3>{length > 0 && <small>Duration {playbackTime(length)}</small>}</div>
         {hasRecording ? <>
-            <button type="button" className={s.openPlayer} onClick={() => playerDialog.current?.showModal()}>
+            <button type="button" className={s.openPlayer} onClick={() => {
+                playerDialog.current?.showModal();
+                if (!sourceReady || audio.current?.error) void preparePlayer();
+            }}>
                 Open recording player
             </button>
             <dialog ref={playerDialog} className={s.playerDialog} aria-label="Recording player"
@@ -164,8 +183,11 @@ export function CallHistoryRecording({ call, onReview, onBack }: {
                             onTimeUpdate={event => setTime(event.currentTarget.currentTime)}
                             onPlaying={() => setPlayback("playing")}
                             onPause={event => { if (!event.currentTarget.ended) setPlayback("paused"); }}
-                            onEnded={() => setPlayback("finished")}
-                            onError={() => setPlayerError("Couldn’t play the recording. Try again.")}/>
+                            onEnded={event => { setTime(event.currentTarget.currentTime); setPlayback("finished"); }}
+                            onError={() => {
+                                setSourceReady(false);
+                                setPlayerError("Couldn’t play the recording. Try again.");
+                            }}/>
                         <button className={s.playerButton} type="button" onClick={() => void play()} disabled={loading || savingReview}>
                             <span><HistoryIcon name={playback === "playing" ? "pause" : playback === "finished" ? "replay" : "play"}/></span>
                             <span>{playerLabel}<small>{loading ? "Loading…" : { ready: "Ready to play", playing: "Playing recording",

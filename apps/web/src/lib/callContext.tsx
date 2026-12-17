@@ -139,7 +139,7 @@ interface CallCtx {
      *  when the call card took over (it then shows every outcome itself); false
      *  only when it could not start at all (already on a call). */
     initiateCall: (to: string, name?: string | null, conversationId?: string | null,
-                   opts?: { channel?: CallChannel }) => Promise<{ ok: boolean; error?: string }>;
+                   opts?: { channel?: CallChannel }) => Promise<{ ok: boolean; error?: string; callId?: string }>;
     requestPermission: () => void;
     redial: () => void;
     dismiss: () => void;
@@ -1451,7 +1451,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
                 const pend = pendingMediaRef.current[call_id];
                 if (pend) { delete pendingMediaRef.current[call_id]; await applyMediaUpdate(call_id, pend.version, pend.sdp); }
                 if (earlyRingingRef.current.has(call_id)) { earlyRingingRef.current.delete(call_id); nowRinging(call_id); }
-                return { ok: true };
+                return { ok: true, callId: call_id };
             }
             const { call_id } = await callsApi.connect(recipient, pc.localDescription!.sdp, name || undefined);
             // Hung up (or started another call) while Meta was placing this one.
@@ -1462,6 +1462,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
             const early = pendingAnswerRef.current[call_id];
             if (early) { delete pendingAnswerRef.current[call_id]; applyOutboundAnswer(call_id, early); }
             else if (earlyRingingRef.current.has(call_id)) { earlyRingingRef.current.delete(call_id); nowRinging(call_id); }
+            return { ok: true, callId: call_id };
         } catch (e) {
             if (!placing()) return { ok: true };
             const info = apiErrorInfo(e);

@@ -157,7 +157,7 @@ export function ConversationCallHistory({
     const storyOpen = view.kind === "story";
     const history = view.kind === "history";
     const [callbackError, setCallbackError] = useState("");
-    const [callbackRequest, setCallbackRequest] = useState<{ originalId: string; previous?: string } | null>(null);
+    const [callbackRequest, setCallbackRequest] = useState<{ originalId: string; attemptId?: string; previous?: string } | null>(null);
     const sendingCallback = useRef(false);
     const scroll = useRef<HTMLDivElement>(null);
     const panel = useRef<HTMLElement>(null);
@@ -197,7 +197,12 @@ export function ConversationCallHistory({
     const positionInList = entry ? neighboringEntries.indexOf(entry) : -1;
     const nearby = positionInList >= 0 ? neighboringEntries[positionInList + 1] ?? neighboringEntries[positionInList - 1] : null;
     const callback = callbackRequest && callBackHistory(calls).get(callbackRequest.originalId);
-    const callbackResult = callback && callback.attempt.call_id !== callbackRequest?.previous ? callback : null;
+    const exactAttempt = callbackRequest?.attemptId && calls.find(row => row.call_id === callbackRequest.attemptId);
+    const callbackResult = callbackRequest?.attemptId ? exactAttempt && !callStatus(exactAttempt).live ? {
+        attempt: exactAttempt,
+        answered: !exactAttempt.audio_failed && ["completed", "ended"].includes(exactAttempt.status)
+            && Boolean(exactAttempt.answered_at || (exactAttempt.duration ?? 0) > 0),
+    } : null : callback && callback.attempt.call_id !== callbackRequest?.previous ? callback : null;
     const recaps = entries.filter(row => hasSummary(row.call));
     const recapCall = recaps[0]?.call;
     const nextStep = recaps.find(row => row.call.insights?.next_action?.trim())?.call.insights?.next_action?.trim();
@@ -219,7 +224,7 @@ export function ConversationCallHistory({
     const handle = call ? callBackHandle(call) : "";
     const canCallback = !!call && !callStatus(call).live && !!presence && (callChannel === "Messenger"
         ? !!handle && !!presence.channels?.messenger?.outbound
-        : !!call.wa_id || isWhatsAppAccountId(call.external_id));
+        : presence.channels?.whatsapp?.outbound !== false && (!!call.wa_id || isWhatsAppAccountId(call.external_id)));
     const currentOutcome = call ? outcome(call) : null;
 
     function saveListPosition(list: HistoryList, opener: string) {
@@ -278,7 +283,10 @@ export function ConversationCallHistory({
             if (!result.ok) {
                 setCallbackRequest(null);
                 setCallbackError(result.error || "Couldn’t place the callback.");
-            } else setView(current => current.kind === "call" ? { kind: current.from } : current);
+            } else {
+                if (result.callId) setCallbackRequest(current => current && { ...current, attemptId: result.callId });
+                setView(current => current.kind === "call" ? { kind: current.from } : current);
+            }
         } catch {
             setCallbackRequest(null);
             setCallbackError("Couldn’t place the callback. Try again.");
@@ -372,9 +380,13 @@ export function ConversationCallHistory({
         <div className={s.body} ref={scroll}>
             {history && <>
                 {callbackResult && <section className={s.result} data-tone={callbackResult.answered ? "neutral" : "attention"} aria-live="polite">
-                    <h3>{callbackResult.answered ? "Callback answered" : "Callback unanswered"}</h3>
+                    <h3>{callbackResult.answered ? "Callback answered" : callbackResult.attempt.audio_failed ? "Callback audio failed"
+                        : callbackResult.attempt.status === "failed" ? "Callback failed" : "Callback unanswered"}</h3>
                     <p>{callbackResult.answered ? callbackResult.attempt.summary?.trim() || "The customer picked up."
-                        : "The customer didn’t pick up. This still needs a follow-up."}</p>
+                        : callbackResult.attempt.audio_failed || callbackResult.attempt.status === "failed"
+                            ? "The callback didn’t connect. This still needs a follow-up."
+                            : "The customer didn’t pick up. This still needs a follow-up."}</p>
+                    <button type="button" className={s.action} onClick={() => openCall(callbackResult.attempt.call_id)}>View callback</button>
                 </section>}
                 {query.isPending && <p role="status">Loading call history…</p>}
                 {query.isError && !pages && <section className={s.card}>
@@ -446,8 +458,9 @@ export function ConversationCallHistory({
                         </span>
                     </div>}
                     {(currentOutcome.tone === "bad" || currentOutcome.tone === "attention") && <p>{currentOutcome.description}</p>}
-                    {!callStatus(call).live && (!!call.duration || handler(call)) && <dl className={s.facts}>
-                        {started && <div><dt>Date &amp; time</dt><dd>{shortDate.format(started)} · {clock.format(started)}</dd></div>}
+                    {!callStatus(call).live && (fmtDuration(call.duration) || handler(call)) && <dl className={s.facts}>
+                        {summaryOnly && currentOutcome.tone !== "bad" && currentOutcome.tone !== "attention" && started &&
+                            <div><dt>Date &amp; time</dt><dd>{shortDate.format(started)} · {clock.format(started)}</dd></div>}
                         {fmtDuration(call.duration) && <div><dt>Duration</dt><dd>{fmtDuration(call.duration)}</dd></div>}
                         {handler(call) && <div><dt>Handled by</dt><dd>{handler(call)}</dd></div>}
                     </dl>}

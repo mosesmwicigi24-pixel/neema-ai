@@ -707,7 +707,9 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         const callback = callbacks.get(c.call_id);
         const returned = callback?.answered && callback.attempt.call_id === c.call_id;
         const retry = callback && !callback.answered;
-        const label = returned ? "Callback answered" : retry ? "No answer" : c.status === "missed" ? "Missed call" : st.word;
+        const label = returned ? "Callback answered" : retry
+            ? callback.attempt.audio_failed ? "Audio failed" : callback.attempt.status === "failed" ? "Callback failed" : "No answer"
+            : c.status === "missed" ? "Missed call" : st.word;
         const tone = c.audio_failed || c.follow_up_open || ["missed", "no_answer", "failed", "rejected"].includes(c.status)
             ? "missed" : st.live || returned || c.answered_at || ["completed", "ended"].includes(c.status) ? "answered" : "other";
         const icon = tone === "missed" ? "missed" : returned || c.direction === "outbound" ? "phone" : "incoming";
@@ -811,7 +813,8 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                         {groups[0] && <span>{groups[0].label}</span>}
                     </div>
                     {changed && !(caughtUp && changed.answered) && <div role="status" className={s.result} data-success={changed.answered}>
-                        <strong>{changed.answered ? "Callback answered" : "No answer on callback"}</strong>
+                        <strong>{changed.answered ? "Callback answered" : changed.attempt.audio_failed ? "Callback audio failed"
+                            : changed.attempt.status === "failed" ? "Callback failed" : "No answer on callback"}</strong>
                         <p>{whoOf(changed.original)} {changed.answered ? "no longer needs follow-up." : "stays in Needs follow-up."}</p>
                     </div>}
                     {caughtUp && <div className={s.caughtUp}>
