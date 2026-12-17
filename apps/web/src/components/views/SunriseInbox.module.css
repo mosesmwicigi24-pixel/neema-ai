@@ -1566,8 +1566,6 @@
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     grid-template-rows: minmax(0, 1fr); overflow: hidden;
 }
-.threadReviewSplit[data-review-split="pending"] { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
-.focus .threadReviewSplit[data-review-split="pending"] > [data-thread-messages] { padding-inline: 12px; }
 .threadReviewSplit [data-chat-bubble] { max-width: 92%; overflow-wrap: anywhere; }
 .threadReviewSplit > [data-thread-messages], .threadReviewPane { min-height: 0; min-width: 0; overscroll-behavior-y: contain; }
 .threadReviewPane { overflow: auto; padding: 16px; background: var(--paper); border-inline-start: 1px solid var(--line); }
@@ -1576,7 +1574,7 @@
 .threadReviewPane .transactionSearch { grid-template-columns: minmax(0, 1fr); }
 .focus[data-review-thread] { container-type: inline-size; }
 @container (max-width: 460px) {
-    .threadReviewSplit, .threadReviewSplit[data-review-split="pending"] {
+    .threadReviewSplit {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
     }

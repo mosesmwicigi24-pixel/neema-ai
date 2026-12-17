@@ -4105,7 +4105,7 @@ export function ConversationsView({
                                 showHistory={showActivity}/>
                         </div>}
                         <div className={reviewPreview ? sunrise.threadReviewSplit : "flex flex-col flex-1 min-h-0 relative"}
-                            data-review-split={reviewPreview ? (paymentPreview && !verifiedPaid ? "pending" : "chat") : undefined}>
+                            data-review-split={reviewPreview || undefined}>
                         <div ref={threadScrollRef}
                             onScroll={(e) => {
                                 const el = e.currentTarget;
