@@ -32,6 +32,7 @@ export function hubStatus(row: PaymentEvidence) {
         case "cancelled": return "Cancelled";
         case "unavailable": return "Check unavailable";
         case "partial": return "Part paid";
+        case "receipt_needed": return "Receipt needed";
         case "awaiting": return "Awaiting confirmation";
         default: return row.order ? "Fully paid" : row.reference ? "Awaiting confirmation" : "Order not linked";
     }
@@ -55,7 +56,7 @@ export function hubRecordHref(record: "order" | "customer", id: number | null | 
 // numeric ID, never by customer text, an external payment ref or a public token.
 export function hubOrderHref(row: PaymentEvidence) {
     const verified = row.order ? !row.review_state && row.order.trim()
-        : row.reference?.trim() && (row.review_state === "awaiting" || row.review_state === "partial" || closedReport(row));
+        : row.reference?.trim() && (row.review_state === "awaiting" || row.review_state === "receipt_needed" || row.review_state === "partial" || closedReport(row));
     return verified ? hubRecordHref("order", row.hub_id) : null;
 }
 

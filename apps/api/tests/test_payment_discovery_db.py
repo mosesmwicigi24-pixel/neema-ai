@@ -300,3 +300,214 @@ def test_two_staff_cannot_overwrite_same_report(env, world):
             assert report["linked_by_staff"]
 
     asyncio.run(run())
+
+
+def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkeypatch):
+    from uuid import UUID
+    from app.models.agent import Agent
+    from app.models.message import Message
+    from app.routers import admin
+    from app.services.inbound_kinds import public_meta
+
+
+    phone = "+254722333444"
+    older = {**order(), "id": 42, "order_number": "BH-42", "customer_id": 7, "sales_bucket": "quoted",
+             "invoice_document": {"number": "INV-42"},
+             "receipt_documents": [{"number": "RCP-123", "payment_id": 81, "status": "issued"}]}
+    older["payments"][0].update(id=81, payment_number="PAY-81",
+                                 provider_transaction_id="TX-EXACT", status="pending")
+    rows = [
+        {"id": 47, "order_number": "WEB-47", "channel": "web"},
+        {"id": 46, "order_number": "WA-46", "channel": "chat"},
+        {"id": 45, "order_number": "POS-45", "channel": "till"},
+        {"id": 44, "order_number": "BH-44", "channel": "quoted", "invoice_number": "INV-44"},
+    ]
+    unrelated = {**order(), "id": 90, "order_number": "BH-90", "customer_id": 8,
+                 "customer_phone": "+256722333444"}
+    unrelated["payments"][0].update(id=91, order_id=90, provider_transaction_id="TX-EXACT")
+    flags = {"duplicate": False, "offline": False}
+
+    def hub(request):
+        route = request.url.path.split("/")[-1]
+        assert request.method == "GET"
+        if route == "by-phone":
+            assert request.url.params["phone"] == phone
+            return httpx.Response(200, json={"phone": phone, "customers": [{"id": 7}],
+                                            "orders": rows, "orders_truncated": True})
+        if route == "orders":
+            assert request.url.params["search"] in {"INV-42", "TX-EXACT", "TX-EX", "RCP-123"}
+            data = [older, unrelated] if flags["duplicate"] else [older]
+            return httpx.Response(200, json={"data": data, "last_page": 1})
+        assert request.url.params["include_receipt_documents"] == "1"
+        if flags["offline"]:
+            raise httpx.ReadTimeout("unavailable")
+        return httpx.Response(200, json={"order": {"42": older, "90": unrelated}[route]})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(review.settings, "hub_api_url", "https://hub.invalid")
+    monkeypatch.setattr(review.settings, "hub_api_token", "synthetic")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(hub), **kw))
+
+    async def run():
+        async with env.maker() as db:
+            chat = Conversation(channel="whatsapp", wa_id=phone[1:], external_id=phone[1:])
+            db.add(chat)
+            await db.flush()
+            claim = Message(conversation_id=chat.id, channel="whatsapp", external_id=phone[1:],
+                            direction="inbound", sender="user", text="I paid yesterday")
+            db.add(claim)
+            await db.commit()
+            agent = await db.get(Agent, UUID(world["ann"]))
+
+            async def lookup(**filters):
+                return await admin.payment_transactions(claim.id, admin.PaymentLookupRequest(**filters), db, agent)
+
+            history = await lookup()
+            assert history["truncated"]
+            assert [r["source"] for r in history["orders"]] == ["web", "whatsapp", "chat_till", "invoice"]
+            assert (await lookup(reference="inv-42"))["orders"][0]["id"] == 42
+            assert (await lookup(receipt="TX-EX"))["state"] == "receipt_unavailable"
+            flags["duplicate"] = True
+            result = await lookup(receipt="TX-EXACT")
+            assert result["state"] == "receipt_conflict"
+            assert 90 not in {r["id"] for r in result["orders"]}
+            assert not any(r["selectable"] for r in result["orders"])
+            flags["duplicate"] = False
+            flags["offline"] = True
+            assert (await lookup(receipt="TX-EXACT"))["state"] == "receipt_unavailable"
+            flags["offline"] = False
+            match = await lookup(receipt="tx-exact")
+            assert match["state"] == "receipt_matched" and match["orders"][0]["id"] == 42
+            assert set(match) == {"state", "orders", "truncated"}
+            mismatch = await lookup(receipt="tx-exact", reference="INV-44")
+            assert mismatch["state"] == "reference_conflict"
+            assert not any(o["selectable"] for o in mismatch["orders"])
+            printed = await lookup(receipt="rcp-123")
+            assert printed["state"] == "receipt_matched" and printed["orders"][0]["id"] == 42
+            older["receipt_documents"][0]["status"] = "void"
+            assert (await lookup(receipt="RCP-123"))["state"] == "receipt_unavailable"
+            older["receipt_documents"][0]["status"] = "issued"
+
+            assert await review.link_claim(db, claim.id, 42, agent.id, from_picker=True, reference="INV-42")
+            row, = (await review.payment_page(db, None, None, True))["items"]
+            assert row["linked_by_staff"] and row["review_state"] == "receipt_needed" and row["hub_id"] == 42
+            assert "TX-EXACT" not in str(row)
+            assert await review.link_claim(db, claim.id, 42, agent.id, previous=42, from_picker=True,
+                                           receipt="TX-EXACT", link_version=row["link_version"])
+            assert not await review.link_claim(db, claim.id, 42, agent.id, previous=42, from_picker=True,
+                                               receipt="TX-EXACT", link_version=row["link_version"])
+            assert not public_meta((await db.get(Message, claim.id)).raw_meta)
+            # The order has a separately approved full payment. The customer's
+            # particular transaction is pending, so this report stays Pending.
+            different = {**older["payments"][0], "id": 82, "payment_number": "PAY-82",
+                         "provider_transaction_id": "TX-OTHER", "status": "paid"}
+            older["payments"].append(different)
+            row, = (await review.payment_page(db, None, None, True))["items"]
+            assert row["review_state"] == "awaiting" and "order" not in row
+            older["payments"][0]["status"] = "paid"
+            del older["payments"][1]
+            paid, = (await review.payment_page(db, None, None, True))["items"]
+            assert paid["order"] == "BH-42" and paid["reports"][0]["claim_id"] == str(claim.id)
+            older["payments"][0]["refunded_at"] = older["payments"][0]["approved_at"]
+            row, = (await review.payment_page(db, None, None, True))["items"]
+            assert row.get("order") is None
+
+    asyncio.run(run())
+
+
+def test_numbered_till_claim_uses_the_verified_phone_and_enters_paid(env, world, monkeypatch):
+    from app.agent import review as reply_review, tools
+    from app.models.message import Message
+    from tests.test_security_db import _as
+
+    phone, other_phone = "+254722333444", "+256722333444"
+    reference = "POS-260103-ABCDE"
+    receipt = f"I paid KES 1,200 by M-Pesa for order {reference}. Please confirm it."
+    whatsapp = order()
+    whatsapp.update(order_number="WA-260101-ABCDE", total_amount="1000.00", currency_code="KES")
+    whatsapp["payments"][0]["counted_amount"] = "1000.00"
+    till = order()
+    till.update(id=43, order_number=reference, customer_id=7, customer_phone=phone,
+                total_amount="1200.00", currency_code="KES", status="completed")
+    till["payments"][0].update(order_id=43, counted_amount="1200.00", payment_method="mpesa_manual")
+    requests = []
+
+    def hub(request):
+        requests.append(request.url.path)
+        assert request.method == "GET" and request.url.host == "hub.invalid"
+        part = request.url.path.split("/")[-1]
+        if part == "by-phone":
+            # Even a contradictory detail returned through a phone lookup
+            # must never confirm someone else's sale.
+            requested = request.url.params["phone"]
+            return httpx.Response(200, json={"phone": requested, "customers": [{"id": 7}],
+                                            "orders": [till, whatsapp], "orders_truncated": False})
+        return httpx.Response(200, json={"order": {"42": whatsapp, "43": till}[part]})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(review.settings, "hub_api_url", "https://hub.invalid")
+    monkeypatch.setattr(review.settings, "hub_api_token", "fixture")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(hub), **kw))
+    cache = Cache()
+    env.client.app.state.redis = cache
+
+    async def seed():
+        async with env.maker() as db:
+            conversation = Conversation(channel="whatsapp", wa_id=phone[1:], external_id=phone[1:])
+            db.add(conversation)
+            await db.flush()
+            claim = Message(conversation_id=conversation.id, channel="whatsapp", external_id=phone[1:],
+                            direction="inbound", sender="user", text=receipt)
+            db.add_all([claim, OrderEvent(id="discovery-older-whatsapp", wa_id=phone[1:], channel="whatsapp",
+                                          hub_order_id=42, hub_order_number=whatsapp["order_number"],
+                                          hub_payment_status="paid")])
+            await db.commit()
+            return str(claim.id)
+
+    async def check_agent():
+        async with env.maker() as db:
+            ctx = tools.ToolContext(db=db, redis=cache, wa_id=phone[1:], customer_words=(receipt,))
+            checked = await tools.run_tool("check_order_status", {}, ctx)
+            assert checked["order_number"] == reference and checked["total_amount"] == "1200.00"
+            assert checked["payment_verified"] and checked["status"] == "completed"
+            assert requests[-2:] == ["/api/v1/admin/orders/by-phone", "/api/v1/admin/orders/43"]
+            count = len(requests)
+            ctx.public_comment = True
+            public = await tools.run_tool("check_order_status", {}, ctx)
+            assert not public["found"] and len(requests) == count
+            ctx.public_comment = False
+            ctx.wa_id = other_phone[1:]
+            wrong_phone = await tools.run_tool("check_order_status", {}, ctx)
+            assert not wrong_phone["found"] and "total_amount" not in wrong_phone
+            ctx.wa_id = phone[1:]
+            ctx.customer_words = ("I paid order POS-260103-UNKNOWN",)
+            unknown = await tools.run_tool("check_order_status", {}, ctx)
+            assert not unknown["found"] and "order_number" not in unknown
+            ctx.customer_words = (receipt + f" Or {whatsapp['order_number']}?",)
+            count = len(requests)
+            unclear = await tools.run_tool("check_order_status", {"order_number": reference}, ctx)
+            assert not unclear["found"] and len(requests) == count
+            ctx.customer_words = (receipt,)
+            till["payments"][0]["approval_status"] = "pending_review"
+            unverified = await tools.run_tool("check_order_status", {}, ctx)
+            assert unverified["payment_status"] == "verification_needed"
+            assert reply_review.paid_ack_without_source(
+                "Thank you for your payment.", [{"tool": "check_order_status", "out": unverified}],
+            )
+
+    claim_id = asyncio.run(seed())
+    headers = _as(world["boss"])
+    path = "/api/admin/conversations/payment-review"
+    response = env.client.get(path, params={"verify": "true"}, headers=headers)
+    assert response.status_code == 200, response.text
+    paid = next(row for row in response.json()["items"] if row.get("order") == reference)
+    assert paid["amount"] == "1200.00" and paid["currency"] == "KES" and paid["fulfillment"] == "Completed"
+    assert paid["reports"][0]["claim_id"] == claim_id
+    count = len(requests)
+    cached = env.client.get(path, params={"verify": "false"}, headers=headers)
+    assert any(row.get("order") == reference for row in cached.json()["items"]) and len(requests) == count
+
+    asyncio.run(check_agent())
+    pending = env.client.get(path, params={"verify": "true"}, headers=headers).json()["items"]
+    assert not any(row.get("order") == reference for row in pending)
+    assert any(row.get("claim_id") == claim_id for row in pending)

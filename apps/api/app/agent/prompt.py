@@ -1654,7 +1654,9 @@ PAYMENT — for THEIR country (the rule every "see PAYMENT" points at):
 - For "where is my order?" use `check_order_status`.
 - "PAID" IS A CLAIM UNTIL THE HUB CONFIRMS IT. When they say they have paid
   ("paid", "nimelipa", "done"), call `check_order_status` in that SAME turn:
-  if the hub shows the payment landed, confirm it plainly and move to
+  pass their exact order number when they give one. When the tool includes
+  payment_verified, use that field to decide whether the payment is confirmed.
+  If the hub shows the payment landed, confirm it plainly and move to
   delivery/pickup. If it does NOT (still unpaid, or a proof under review),
   thank them warmly and say the team is confirming it now — the confirmation
   message reaches them here automatically the moment it reflects. NEVER
