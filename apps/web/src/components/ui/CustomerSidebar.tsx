@@ -269,6 +269,7 @@ interface Props {
         latest?: { label: string; at: string | null };
         shortcut?: {label: string; detail?: string | null; tab: WorkspaceTab};
         contextIdentity?: React.ReactNode;
+    compactProfile?: boolean;
         profileLead?: React.ReactNode;
         insightsLead?: React.ReactNode;
         hold?: import("@/lib/api").WorkspaceHold | null;
@@ -1563,7 +1564,9 @@ export function CustomerSidebar({
     </>;
 
     const callsWorkspace = workspace?.context === "calls";
-    const ProfileTools = callsWorkspace ? "details" : React.Fragment;
+    const compactProfile = !!workspace?.compactProfile;
+    const collapsibleProfile = callsWorkspace || compactProfile;
+    const ProfileTools = collapsibleProfile ? "details" : React.Fragment;
     return (
         <div
             className={className ?? "w-80 flex-shrink-0 flex flex-col overflow-hidden"}
@@ -1631,9 +1634,10 @@ export function CustomerSidebar({
             </div>
             )}
 
+            {compactProfile && activeTab === "profile" && workspace?.contextIdentity}
             {workspace?.contextIdentity && activeTab !== "profile" ? workspace.contextIdentity :
-            <ProfileTools {...(callsWorkspace ? { "data-customer-workspace-actions": true, hidden: activeTab !== "profile" } : {})}>
-            {callsWorkspace && <summary>Contact actions and call permissions</summary>}
+            <ProfileTools {...(collapsibleProfile ? { "data-customer-workspace-actions": true, hidden: activeTab !== "profile" } : {})}>
+            {collapsibleProfile && <summary>Contact actions and call permissions</summary>}
             {/* Profile hero */}
             <div
                 className="px-4 pt-4 pb-3"

@@ -1269,6 +1269,7 @@ export function ConversationsView({
     const [inboxReview, setInboxReview] = useState<{id: string; kind: "history" | "handoff" | "delivery" | "activity"}>();
     const [handoffFailed, setHandoffFailed] = useState(false);
     const [deliveryDraft, setDeliveryDraft] = useState<{id: string; text: string}>();
+    const [actionFullChat, setActionFullChat] = useState<string>();
     const [noteModal, setNoteModal] = useState<boolean>(false);
     // The header's Note button opens the thread note's editor (owner, 2026-11-15).
     const [noteEditSignal, setNoteEditSignal] = useState(0);
@@ -2287,6 +2288,7 @@ export function ConversationsView({
         try {
             const out = (await conversationsApi.intercept(convId)) as { taken_over_from?: string };
             refetchConversations?.();
+            if (activeConvId === convId) retryActivity(n => n + 1);
             onToast(out?.taken_over_from
                 ? `You took over from ${out.taken_over_from} — the team has been told`
                 : "Conversation claimed — you now control replies");
@@ -2376,6 +2378,7 @@ export function ConversationsView({
             await conversationsApi.transfer(conversationId, agentId);
             setTransferModal(undefined);
             refetchConversations?.();
+            if (activeConvId === conversationId) retryActivity(n => n + 1);
             const agent = agents.find((a) => a.id === agentId);
             onToast(`Transferred to ${agent?.name ?? "agent"}`);
             return true;
@@ -3162,6 +3165,19 @@ export function ConversationsView({
         }
     }, [desktopPending, payments.error, payments.loading, payments.pending, channelTab, paymentSearch]);
 
+    const desktopActionQueue = !profileDrawer && work === "attention";
+    const firstActionId = desktopActionQueue ? groupedConvs[0]?.rep.id : undefined;
+    const activeAction = desktopActionQueue && groupedConvs.some(group => group.siblings.some(row => row.id === activeConvId));
+    const selectAction = useRef(handleSelectConv);
+    selectAction.current = handleSelectConv;
+    useEffect(() => {
+        if (firstActionId && !activeAction && !selectMode && actionFullChat !== activeConvId) {
+            setInboxReview(undefined);
+            setActionFullChat(undefined);
+            selectAction.current(firstActionId, false);
+        }
+    }, [firstActionId, activeAction, selectMode, actionFullChat, activeConvId]);
+
     const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
     const choose = (next: Queue) => {
         opening.current++;
@@ -3173,6 +3189,7 @@ export function ConversationsView({
         }
         setInspecting(false);
         setInboxReview(undefined);
+        setActionFullChat(undefined);
         setPaymentSelection(undefined);
         closeActivity();
         setMobileCrmOpen(false);
@@ -3244,7 +3261,7 @@ export function ConversationsView({
                                 </button>
                         </div>
                     </div>
-                ) : !phone ? (
+                ) : !phone && (!desktopActionQueue || showFilters) ? (
                     <div key={queue} className={sunrise.toolbar}>
                         <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner}
                             onChange={next => {
@@ -3338,13 +3355,14 @@ export function ConversationsView({
                 )}
             </div>
     </>);
-    const listWidth = isMobile || fullDesk ? "100%" : desktopPending ? "clamp(300px, 24vw, 384px)"
+    const listWidth = isMobile || fullDesk ? "100%" : desktopPending || desktopActionQueue ? "clamp(300px, 24vw, 384px)"
         : profileDrawer ? LIST_WIDTH : "clamp(310px,24vw,410px)";
     const ConvList = (
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
-            data-pending-workspace={desktopPending || undefined}
+            data-review-workspace={desktopPending || desktopActionQueue || undefined}
+            data-action-workspace={desktopActionQueue || undefined}
             data-desktop-inbox={!profileDrawer || undefined}
             style={{
                 width: listWidth,
@@ -3473,7 +3491,8 @@ export function ConversationsView({
                                 if (selectMode) toggleRow(rowKey, rowIndex, e.shiftKey);
                                 else {
                                     setInboxReview(undefined);
-                                    handleSelectConv(conv.id);
+                                    setActionFullChat(undefined);
+                                    handleSelectConv(conv.id, !desktopActionQueue);
                                     if (history && !profileDrawer) setWorkspaceTab("insights");
                                 }
                             }}
@@ -3490,6 +3509,7 @@ export function ConversationsView({
                                 anchorRow.current = rowIndex;
                             }}
                             className={`w-full text-left p-4 transition-colors relative ${sunrise.row}`} data-current={isActive || isPicked}
+                            aria-current={isActive ? "true" : undefined}
                             style={{
                                 backgroundColor: isPicked ? "#eef6e5" : isActive ? "#fdf6e9" : "transparent",
                                 borderLeft: `3px solid ${isPicked ? "#589b31" : isActive ? ROW_ACCENT : "transparent"}`,
@@ -3654,7 +3674,7 @@ export function ConversationsView({
                                 </div>
                             </div>
                         </button>
-                        {!phoneSearch && !selectMode && (history || action) && <div className={sunrise.queueRowActions}>
+                        {!phoneSearch && !selectMode && (history || action && !desktopActionQueue) && <div className={sunrise.queueRowActions}>
                             {history && <button type="button" onClick={() => {
                                 if (profileDrawer) setInboxReview({id: conv.id, kind: "history"});
                                 else {
@@ -3768,6 +3788,7 @@ export function ConversationsView({
         closeActivity();
         if (id !== activeConvId) handleSelectConv(id);
         else setPaymentSelection(undefined);
+        if (desktopActionQueue) setActionFullChat(id);
         if (at || messageId) setActivitySource({id, at, messageId});
     };
     const latestActivity = ledger?.events.find(event => event.kind !== "flag" && event.level !== "technical");
@@ -3787,8 +3808,14 @@ export function ConversationsView({
         ? activeConv.assigned_agent_id === currentAgentId ? "Assigned to you"
             : activeConv.assigned_agent_name || agents.find(agent => agent.id === activeConv.assigned_agent_id)?.name || "Assigned to a teammate"
         : "Unassigned";
-    const desktopDelivery = canHandleConversations && desktopAction &&
+    const actionPreview = desktopAction && actionFullChat !== activeConv.id;
+    const actionMessage = actionPreview
+        ? sortedActiveMessages.findLast(message => message.direction === "inbound" && !message.isNote &&
+            message.type !== "system_event" && !!message.text?.trim())
+        : undefined;
+    const desktopDelivery = canHandleConversations && actionPreview &&
         inboxReview?.kind === "delivery" && inboxReview.id === activeConv.id;
+    const reviewPreview = !!pendingPreview || !!actionPreview;
     const openDeliveryDraft = (id: string, text: string) => {
         setDeliveryDraft({id, text});
         if (activeConvId !== id || isMobile) handleSelectConv(id, false);
@@ -3804,16 +3831,18 @@ export function ConversationsView({
         shortcut: activePayment ? {label: "Payment history", detail: activePayment.order || activePayment.reference, tab: "activity" as const}
             : desktopRepeat ? {label: "Purchase history", tab: "insights" as const}
             : desktopAction ? {label: "Activity history", tab: "activity" as const} : undefined,
-        contextIdentity: !profileDrawer && (activePayment || desktopRepeat) && activeConv && <div className={sunrise.workspaceContact}>
-            {pendingPreview ? <span className={sunrise.pendingChannel}><ChannelIcon channel={activeConv.channel}/></span>
+        contextIdentity: !profileDrawer && (activePayment || desktopRepeat || actionPreview) && activeConv && <div className={sunrise.workspaceContact}>
+            {reviewPreview ? <span className={sunrise.pendingChannel}><ChannelIcon channel={activeConv.channel}/></span>
                 : <Avatar name={displayName(activeConv.name, activeConv.wa_id)} src={activeConv.avatar_url}
                     customerKey={activeConv.person_id || activeConv.id} size={38}/>}
             <div className="min-w-0">
                 <h3 className="truncate">{displayName(activeConv.name, activeConv.wa_id)}</h3>
                 <small>{CHANNEL_CONFIG[activeConv.channel as Channel]?.label}</small>
                 {pendingPreview && <span data-payment-tag>{pendingPreview.order ? "Paid" : "Pending"}</span>}
+                {actionPreview && <span data-payment-tag>{activeConv.follow_up_due ? "Follow-up due" : "Needs attention"}</span>}
             </div>
         </div>,
+        compactProfile: !!actionPreview,
         profileLead: desktopAction && <section className={sunrise.workspaceCard} aria-label="Staff handoff">
             <h2><UserRound size={16} aria-hidden/> Staff handoff</h2>
             <dl className={sunrise.staffFacts}>
@@ -3856,7 +3885,7 @@ export function ConversationsView({
 
     const ThreadPanel = (
         <div className={fullDesk ? "hidden" : "flex flex-1 min-w-0 overflow-hidden relative"}>
-            <div className={`flex flex-col flex-1 min-w-0 overflow-hidden relative bg-[#f8fafc] dark:bg-[#101b30] ${sunrise.focus}`} data-inbox-thread data-pending-thread={desktopPending && !!activePayment || undefined}>
+            <div className={`flex flex-col flex-1 min-w-0 overflow-hidden relative bg-[#f8fafc] dark:bg-[#101b30] ${sunrise.focus}`} data-inbox-thread data-review-thread={reviewPreview || undefined}>
                 {noChat ? (
                     <NoChatPane key={noChat.waId} waId={noChat.waId} name={noChat.name} prefill={noChat.prefill}
                         onToast={onToast}
@@ -3875,9 +3904,10 @@ export function ConversationsView({
                                 <strong>Delivery reply draft</strong>
                                 <p>{deliveryDraft.text}</p>
                                 {!canCompose && <p>Take over the conversation to use this draft.</p>}
+                                {canCompose && window24?.mode === "closed" && <p>The messaging window is closed. The draft is still available here.</p>}
                                 <div className={sunrise.reviewButtons}>
                                     <button type="button" onClick={() => setDeliveryDraft(undefined)}>Dismiss</button>
-                                    <button type="button" disabled={!canCompose} onClick={() => {
+                                    <button type="button" disabled={!canCompose || window24?.mode === "closed"} onClick={() => {
                                         putInComposer(deliveryDraft.text); setDeliveryDraft(undefined);
                                     }}>Use as reply</button>
                                 </div>
@@ -3908,11 +3938,13 @@ export function ConversationsView({
                                     </svg>
                                 </button>
                             )}
-                            {pendingPreview ? <div className={sunrise.pendingThreadIdentity}>
+                            {reviewPreview ? <div className={sunrise.pendingThreadIdentity}>
                                 <span className={sunrise.pendingChannel}><ChannelIcon channel={activeConv.channel}/></span>
                                 <div><strong>{displayName(activeConv.name, activeConv.wa_id)}</strong>
                                     <p>{[CHANNEL_CONFIG[activeConv.channel as Channel]?.label,
                                         activeConv.intercept_mode === "ai" ? "Handled by Neema"
+                                            : activeConv.intercept_mode === "paused" ? "Automated replies paused"
+                                            : activeConv.assigned_agent_id === currentAgentId ? "Assigned to you"
                                             : activeConv.assigned_agent_name ? `Handled by ${activeConv.assigned_agent_name}` : "Human handoff"
                                     ].filter(Boolean).join(" · ")}</p>
                                 </div>
@@ -3920,7 +3952,7 @@ export function ConversationsView({
                                 locked={convOwnedByOther && !canOverride} compact={phone}
                                 onProfile={profileDrawer ? showProfile : undefined}/>}
                             <div className={sunrise.headerControls}>
-                                {!pendingPreview && <div className={sunrise.headerShortcuts}
+                                {!reviewPreview && <div className={sunrise.headerShortcuts}
                                     role={phone ? "group" : undefined} aria-label={phone ? "Conversation shortcuts" : undefined}>
                                     <ConversationCallButton key={activeConv.id} conversation={activeConv} compact={phone} onError={message => onToast(message, "error")}/>
                                     {phone && showCallHistoryEntry &&
@@ -3953,6 +3985,10 @@ export function ConversationsView({
                                     {headMenu && <>
                                         <div className="fixed inset-0 z-30" onClick={() => setHeadMenu(false)} />
                                             <div className={sunrise.threadMenu} aria-label="Conversation actions">
+                                                {reviewPreview && <button type="button" onClick={() => {
+                                                    setHeadMenu(false);
+                                                    void openActivityChat(activeConv.id, null);
+                                                }}><MessageCircle size={15} aria-hidden/> Open chat</button>}
                                                 {activeConv.channel !== "whatsapp" && (
                                                     <button
                                                             onClick={async () => {
@@ -4023,7 +4059,7 @@ export function ConversationsView({
                                 panel={panelFacts?.id === activeConv.id ? panelFacts.facts : undefined}/>
                         </div>
 
-                        {workspaceHold && !pendingPreview && <div className={sunrise.waitingBanner} role="status">
+                        {workspaceHold && !reviewPreview && <div className={sunrise.waitingBanner} role="status">
                             <div><strong>Waiting · {workspaceHold.reason}</strong>
                                 <small>Automatic sales follow-ups are paused</small></div>
                             <span>{workspaceHold.check_in_at ? "Check-in" : "Pause until"} · {
@@ -4032,21 +4068,14 @@ export function ConversationsView({
                                 })
                             }</span>
                         </div>}
-                        {!activePayment && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
-                        {!phone && showCallHistoryEntry && !pendingPreview &&
+                        {!activePayment && !actionPreview && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
+                        {!phone && showCallHistoryEntry && !reviewPreview &&
                             <ConversationCallHistoryEntry calls={threadCalls} onOpen={() => openCallHistory(null)}/>}
-                        {(activePayment && !desktopPending || desktopDelivery || desktopRepeat) && <div className={sunrise.threadWorkspace}>
+                        {(activePayment && !desktopPending || desktopRepeat) && <div className={sunrise.threadWorkspace}>
                             {activePayment && !desktopPending && <PaymentReview key={paymentKey(activePayment) + ":" + activePayment.hub_id}
                                 row={activePayment} inline canManage={canManageOrders} refresh={payments.refresh}
                                 close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}
                                 showHistory={showActivity}/>}
-                            {desktopDelivery && <section className={sunrise.workspaceCard} aria-label="Resolve delivery exception">
-                                <h2>Resolve delivery exception</h2>
-                                <DeliveryDecision key={activeConv.id} message={activeConv.last_message}
-                                    cancel={() => setInboxReview(undefined)}
-                                    onDraft={text => openDeliveryDraft(activeConv.id, text)}
-                                    assign={canAssignConversation(activeConv) ? () => setTransferModal(activeConv.id) : undefined}/>
-                            </section>}
                             {desktopRepeat && <section className={sunrise.workspaceCard} aria-label="Returning customer">
                                 <h2>Returning customer</h2>
                                 <button type="button" className={sunrise.workspaceContextLink}
@@ -4058,13 +4087,13 @@ export function ConversationsView({
                             onScroll={(e) => {
                                 const el = e.currentTarget;
                                 nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                                if (!fullDesk && !pendingPreview && el.scrollTop < 80) loadOlder();
+                                if (!fullDesk && !reviewPreview && el.scrollTop < 80) loadOlder();
                             }}
                             className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3 bg-[#f5f7f2] dark:bg-[#0b1424]"
                             data-thread-messages
                             style={{ paddingBottom: kbLift ? kbLift + 12 : undefined }}
                         >
-                            {!pendingPreview && <>
+                            {!reviewPreview && <>
                             {activeConvId && threadHasMore[activeConvId] && (
                                 <div className="flex justify-center py-1">
                                     {loadingOlder ? (
@@ -4901,11 +4930,37 @@ export function ConversationsView({
                                     close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}
                                     showHistory={showActivity}/>
                             </div>}
+                            {actionPreview && <div className={sunrise.pendingReview}>
+                                {actionMessage && <blockquote className={sunrise.pendingMessage}>
+                                    <strong>{displayName(activeConv.name, activeConv.wa_id)}</strong>
+                                    <p>{actionMessage.text}</p>
+                                </blockquote>}
+                                {desktopDelivery ? <section className={sunrise.workspaceCard} aria-label="Resolve delivery exception">
+                                    <h2>Resolve delivery exception</h2>
+                                    <DeliveryDecision key={activeConv.id} inline
+                                        cancel={() => setInboxReview(undefined)}
+                                        onDraft={text => openDeliveryDraft(activeConv.id, text)}
+                                        assign={canAssignConversation(activeConv) ? () => setTransferModal(activeConv.id) : undefined}/>
+                                </section> : <section className={sunrise.workspaceCard} aria-label="Review staff handoff">
+                                    <h2>Staff handoff</h2>
+                                    <p>{activeConv.intercept_mode === "ai" ? "Neema is handling replies until staff take over."
+                                        : "Automated replies are paused."}</p>
+                                    <div className={sunrise.paymentSheetActions}>
+                                        {canHandleConversations && activeConv.assigned_agent_id !== currentAgentId &&
+                                            <button type="button" data-primary onClick={() => {
+                                                setHandoffFailed(false);
+                                                setInboxReview({id: activeConv.id, kind: "handoff"});
+                                            }}>Review handoff</button>}
+                                        {canHandleConversations && <button type="button"
+                                            onClick={() => setInboxReview({id: activeConv.id, kind: "delivery"})}>Review delivery request</button>}
+                                    </div>
+                                </section>}
+                            </div>}
                             <div ref={messagesEndRef} />
                         </div>
 
                         </div>
-                        {pendingPreview && !canCompose && <div className={sunrise.pendingReply}>
+                        {reviewPreview && !canCompose && <div className={sunrise.pendingReply}>
                             <span>{activeConv.intercept_mode === "ai" ? "Neema is handling replies." : "Open chat to view reply options."}</span>
                             <button type="button" onClick={() => void openActivityChat(activeConv.id, null)}>Open chat</button>
                         </div>}
@@ -5437,7 +5492,7 @@ export function ConversationsView({
             </div>
             {activeConv && !noChat && !profileDrawer && (
                 <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Contact workspace"
-                    data-pending-workspace={desktopPending || undefined}>
+                    data-review-workspace={desktopPending || desktopActionQueue || undefined}>
                     <div className={sunrise.profileHeading}>
                         <h2><UserRound size={16} aria-hidden/> Contact workspace</h2>
                         <span>Inbox context</span>
