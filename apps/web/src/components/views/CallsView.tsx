@@ -412,7 +412,8 @@ function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onOpenH
         </div>
         <CustomerSidebar {...props} hideHeader hideNeemaTools canSeeOrders={canSeeOrders}
             onOverview={setOverview} onPrefillReply={onPrefillReply} className={s.workspaceProfile}
-            workspace={{ context: "calls", tab, select,
+            workspace={{ context: "calls", tab,
+                select: next => { if (next !== "lead-score") select(next); },
                 afterActions: onOpenHistory && <button type="button" className={s.workspaceHistoryLink}
                     onClick={event => onOpenHistory(event.currentTarget)}><HistoryIcon name="history"/> Call history</button>,
                 latest: { label: `${latest} · ${dayLabel(call.started_at)}`, at: null },

@@ -41,14 +41,14 @@ export function QueueActivitySheet({id, agentId, subtitle, canSeeOrders, close, 
     </InboxReviewSheet>;
 }
 
-export function AssignTeammateSheet({subtitle, agents, canAssign, busy, assign, close}: {
+export function AssignTeammateSheet({subtitle, agents, canAssign, busy, assign, close, inline}: {
     subtitle: string; agents: Agent[]; canAssign: boolean; busy: boolean; assign: (agent: Agent) => Promise<boolean>;
-    close: () => void;
+    close: () => void; inline?: boolean;
 }) {
     const [agentId, setAgentId] = useState("");
     const [failed, setFailed] = useState(false);
     const agent = agents.find(candidate => candidate.id === agentId);
-    return <InboxReviewSheet title="Assign to teammate" subtitle={subtitle} close={() => { if (!busy) close(); }}>
+    const content = <>
         <p>The teammate will own this conversation and handle replies.</p>
         {!canAssign ? <p role="status">Assignment changed. Ask the current owner to hand over the conversation.</p>
             : agents.length ? <div role="group" aria-label="Available teammates" className={s.teammateChoices}>
@@ -63,13 +63,18 @@ export function AssignTeammateSheet({subtitle, agents, canAssign, busy, assign, 
         {agent && canAssign && <p>Automated replies will pause when {agent.name} is assigned.</p>}
         {failed && <p role="alert">Couldn’t assign this conversation. Check the teammate and try again.</p>}
         <div className={s.paymentSheetActions} data-footer>
-            <button type="button" onClick={close} disabled={busy}>Cancel</button>
+            <button type="button" onClick={close} disabled={busy}>{inline ? "Back to handoff" : "Cancel"}</button>
             <button type="button" data-primary disabled={!canAssign || !agent || busy} onClick={async () => {
                 if (!agent) return;
                 setFailed(false);
                 if (!await assign(agent)) setFailed(true);
             }}>{busy ? "Assigning…" : agent ? "Assign to " + agent.name : "Assign to teammate"}</button>
         </div>
+    </>;
+    return inline ? <section className={s.workspaceCard} aria-label="Assign to teammate">
+        <h2>Assign to teammate</h2>{content}
+    </section> : <InboxReviewSheet title="Assign to teammate" subtitle={subtitle} close={() => { if (!busy) close(); }}>
+        {content}
     </InboxReviewSheet>;
 }
 

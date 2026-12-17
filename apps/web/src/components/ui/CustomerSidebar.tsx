@@ -301,7 +301,7 @@ interface ProductionEnquiry {
 export type CustomerProfileOverview = Pick<CustomerProfile,
     "name" | "phone" | "country" | "country_iso" | "lead_stage" | "lead_score">;
 
-type WorkspaceTab = "profile" | "insights" | "activity";
+type WorkspaceTab = "profile" | "insights" | "activity" | "lead-score";
 
 function SidebarDetails({pinned, scrollRef, children}: {
     pinned: boolean;
@@ -325,8 +325,7 @@ interface Props {
         contextIdentity?: React.ReactNode;
         afterActions?: React.ReactNode;
         compactProfile?: boolean;
-        profileLead?: React.ReactNode;
-        insightsLead?: React.ReactNode;
+        openPurchases?: () => void;
         hold?: import("@/lib/api").WorkspaceHold | null;
         quote?: import("@/lib/api").WorkspaceQuote | null;
         openQuote?: () => void;
@@ -992,7 +991,7 @@ function EditableField({
 
     return (
         <div
-            data-contact-field
+            data-contact-field={label.toLowerCase()}
             className="grid grid-cols-[minmax(80px,1fr)_minmax(0,2fr)] items-start gap-3 border-b border-slate-100 py-2 last:border-0 dark:border-slate-700"
         >
             <span
@@ -1039,7 +1038,7 @@ function EditableField({
                     className="min-w-0 break-words text-left text-xs leading-5 text-[#16270c] hover:underline dark:text-slate-100"
                 >
                     {value || (
-                        <span className="text-slate-500 dark:text-slate-400">
+                        <span data-contact-placeholder className="text-slate-500 dark:text-slate-400">
                             {placeholder || "—"}
                         </span>
                     )}
@@ -1391,6 +1390,7 @@ export function CustomerSidebar({
     const [templateBusy, setTemplateBusy] = useState(false);
     const [callSheetOpen, setCallSheetOpen] = useState(false);
     const [localTab, setLocalTab] = useState<WorkspaceTab>(initialTab);
+    const [commitmentContact, setCommitmentContact] = useState<string>();
     const activeTab = workspace?.tab ?? localTab;
     const setActiveTab = workspace?.select ?? setLocalTab;
     const pinnedScroll = useRef<HTMLDivElement>(null);
@@ -1770,6 +1770,10 @@ export function CustomerSidebar({
     </>;
 
     const callsWorkspace = workspace?.context === "calls";
+    const inboxWorkspace = !!workspace && !callsWorkspace;
+    const commitmentOpen = commitmentContact === conversation.id;
+    const workspaceTabs: WorkspaceTab[] = hideActivityTab ? ["profile", "insights"] : ["profile", "insights", "activity"];
+    if (inboxWorkspace) workspaceTabs.push("lead-score");
     const identityHeader = (
         <div className="flex items-start gap-3 mb-3">
             {!compactWorkspace && !callsWorkspace && <Avatar
@@ -1910,6 +1914,221 @@ export function CustomerSidebar({
             </button>
         )}
     </Section>;
+    const leadPipeline = <Section title="Lead Pipeline" cardIcon={<GitBranch size={15} aria-hidden/>}>
+            {stageStatus?.contact === who && <p className="mb-2 text-xs text-slate-600 dark:text-slate-300" role="status">{stageStatus.text}</p>}
+            {profile.lead_stage_source === "auto" && (
+                <div className="text-[10px] text-violet-600 mb-1.5 flex items-center gap-1">
+                    <span className="inline-flex items-center rounded px-1 py-0.5 bg-violet-50 border border-violet-200 font-semibold">
+                        ✦ AI
+                    </span>
+                    set from the conversation — click any stage to override.
+                </div>
+            )}
+            <div data-lead-pipeline className="flex items-center relative pb-5 px-0.5">
+                {pipelineStages.flatMap((stage, i) => {
+                    const state = stepState(
+                        stage,
+                        pendingStage?.contact === who ? pendingStage.stage : profile.lead_stage,
+                        pipelineForward,
+                    );
+                    const isLost = stage === "lost";
+                    const reached =
+                        state === "done" || state === "active";
+
+                    // Circle appearance per state
+                    let circleStyle: React.CSSProperties;
+                    if (state === "active") {
+                        circleStyle = isLost
+                            ? {
+                                  backgroundColor: "#ef4444",
+                                  borderColor: "#ef4444",
+                                  color: "#ffffff",
+                              }
+                            : {
+                                  backgroundColor:
+                                      PIPE_GOLD_SOLID,
+                                  borderColor: PIPE_GOLD_SOLID,
+                                  color: "#ffffff",
+                              };
+                    } else if (state === "done") {
+                        circleStyle = {
+                            backgroundColor: "#ffffff",
+                            borderColor: PIPE_GOLD,
+                            color: PIPE_GOLD,
+                        };
+                    } else if (isLost) {
+                        circleStyle = {
+                            backgroundColor: "#ffffff",
+                            borderColor: PIPE_LOST,
+                            color: PIPE_LOST_ICON,
+                        };
+                    } else {
+                        circleStyle = {
+                            backgroundColor: "#ffffff",
+                            borderColor: PIPE_IDLE,
+                            color: "transparent",
+                        };
+                    }
+
+                    // Label colour + weight per state
+                    const labelColor =
+                        state === "active"
+                            ? isLost
+                                ? "#ef4444"
+                                : PIPE_GOLD_SOLID
+                            : state === "done"
+                              ? PIPE_GOLD
+                              : isLost
+                                ? PIPE_LOST_TEXT
+                                : PIPE_IDLE_TEXT;
+
+                    // Show ✕ for Lost, ✓ for reached forward nodes
+                    const showCheck = reached && !isLost;
+                    const showX =
+                        isLost &&
+                        (state === "active" ||
+                            state === "future");
+
+                    // Connector colour (segment before this node)
+                    const connColor = isLost
+                        ? PIPE_LOST
+                        : reached
+                          ? PIPE_GOLD
+                          : PIPE_IDLE;
+
+                    const els: React.ReactNode[] = [];
+                    if (i > 0) {
+                        els.push(
+                            <div
+                                key={`c-${stage}`}
+                                className="flex-1 h-0.5 rounded-full"
+                                style={{
+                                    backgroundColor: connColor,
+                                }}
+                            />,
+                        );
+                    }
+                    els.push(
+                        <button
+                            key={`n-${stage}`}
+                            type="button"
+                            onClick={() => saveStage(stage)}
+                            disabled={!ready}
+                            aria-current={state === "active" ? "step" : undefined}
+                            title={stageLabel(stage)}
+                            data-stage-state={state}
+                            className="relative flex-shrink-0"
+                        >
+                            <span
+                                className="flex items-center justify-center w-6 h-6 rounded-full border-2 transition-colors"
+                                style={circleStyle}
+                            >
+                                {showCheck && (
+                                    <svg
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth={3.5}
+                                        className="w-3 h-3"
+                                    >
+                                        <path
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            d="M5 13l4 4L19 7"
+                                        />
+                                    </svg>
+                                )}
+                                {showX && (
+                                    <svg
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth={3.5}
+                                        className="w-3 h-3"
+                                    >
+                                        <path
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            d="M6 6l12 12M18 6L6 18"
+                                        />
+                                    </svg>
+                                )}
+                            </span>
+                            <span
+                                className={`absolute top-[26px] left-1/2 -translate-x-1/2 text-[10px] whitespace-nowrap ${
+                                    state === "active"
+                                        ? "font-bold"
+                                        : "font-semibold"
+                                }`}
+                                style={{ color: labelColor }}
+                            >
+                                {stageLabel(stage)}
+                            </span>
+                        </button>,
+                    );
+                    return els;
+                })}
+            </div>
+            {/* Operator-added stage labels — global, admin-saved */}
+            {stageEditorOpen ? (
+                <div className="mt-1.5 space-y-1.5">
+                    {customStages.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                            {customStages.map((s) => (
+                                <span key={s}
+                                    className="inline-flex items-center gap-1 text-[10px] rounded px-1.5 py-0.5 border"
+                                    style={{ backgroundColor: "#fdf8ec", borderColor: "#e3cf9b", color: "#8a6d1f" }}>
+                                    {s}
+                                    <button
+                                        onClick={() => saveCustomStages(customStages.filter((x) => x !== s))}
+                                        className="text-stone-400 hover:text-red-500 ml-0.5">
+                                        ×
+                                    </button>
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                    <div className="flex gap-1">
+                        <input
+                            value={newStage}
+                            onChange={(e) => setNewStage(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter" && newStage.trim()) {
+                                    saveCustomStages([...customStages, newStage.trim()]);
+                                    setNewStage("");
+                                }
+                            }}
+                            maxLength={18}
+                            placeholder="Stage label (e.g. Sampling)…"
+                            className="flex-1 text-[10px] rounded border border-stone-200 px-1.5 py-1 outline-none focus:border-amber-400"
+                        />
+                        <button
+                            onClick={() => {
+                                if (newStage.trim()) {
+                                    saveCustomStages([...customStages, newStage.trim()]);
+                                    setNewStage("");
+                                }
+                            }}
+                            className="text-[10px] rounded px-2 py-1 font-semibold"
+                            style={{ backgroundColor: "#a97c14", color: "#fff" }}>
+                            Add
+                        </button>
+                        <button
+                            onClick={() => setStageEditorOpen(false)}
+                            className="text-[10px] rounded px-1.5 py-1 text-stone-400 hover:text-stone-600">
+                            Done
+                        </button>
+                    </div>
+                </div>
+            ) : (
+                <button
+                    onClick={() => setStageEditorOpen(true)}
+                    className="mt-1 text-[10px] font-semibold hover:underline"
+                    style={{ color: "#c89b3c" }}>
+                    + Add stage
+                </button>
+            )}
+    </Section>;
     return (
         <div
             className={className ?? "w-80 flex-shrink-0 flex flex-col overflow-hidden"}
@@ -1942,7 +2161,7 @@ export function CustomerSidebar({
                 {identityHeader}
                 {leadScore}
                 {(paidCount ?? 0) > 0 && <span className="mb-2 inline-block rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">Repeat customer</span>}
-                {showOrders && <button type="button" data-pinned-purchases onClick={() => setActiveTab("insights")}>
+                {showOrders && <button type="button" data-pinned-purchases onClick={workspace?.openPurchases ?? (() => setActiveTab("insights"))}>
                     <strong>Purchase history</strong>
                     {profile.purchase_history?.status === "unavailable" ? <span>Hub status unavailable</span> :
                         paidCount != null && <span>{paidCount} paid {paidCount === 1 ? "order" : "orders"}
@@ -2292,7 +2511,7 @@ export function CustomerSidebar({
             {compactWorkspace && <div data-workspace-tabs-anchor aria-hidden/>}
             <div className="flex shrink-0" role="group" aria-label="Customer workspace views"
                 style={compactWorkspace ? undefined : { borderBottom: "1px solid #e2e8f0" }}>
-                {(hideActivityTab ? (["profile", "insights"] as const) : (["profile", "insights", "activity"] as const)).map((tab) => (
+                {workspaceTabs.map((tab) => (
                     <button
                         key={tab}
                         type="button"
@@ -2305,14 +2524,20 @@ export function CustomerSidebar({
                             : "border-transparent text-slate-500 dark:text-slate-400"
                         }`}
                     >
-                        {tab}
+                        {tab === "lead-score" ? "Lead score" : tab}
                     </button>
                 ))}
             </div>
 
-            {workspace && activeTab === "activity" && (compactWorkspace
-                ? <div data-workspace-content>{workspace.activity}</div>
-                : workspace.activity)}
+            {workspace && activeTab === "activity" && (inboxWorkspace ? <div data-workspace-content={compactWorkspace || undefined}>
+                {inboxWorkspace && showOrders && <div data-activity-shortcuts>
+                    <button type="button" aria-expanded={commitmentOpen}
+                        onClick={() => setCommitmentContact(commitmentOpen ? undefined : conversation.id)}>Commitment history</button>
+                    <button type="button" onClick={() => setActiveTab("insights")}>Customer insights</button>
+                    {commitmentOpen && <div><CommitmentHistory key={conversation.id} conversationId={conversation.id}/></div>}
+                </div>}
+                {workspace.activity}
+            </div> : compactWorkspace ? <div data-workspace-content>{workspace.activity}</div> : workspace.activity)}
             {/* Tab content */}
             <div data-workspace-content={compactWorkspace || callsWorkspace || notesTarget !== undefined || undefined} hidden={!!workspace && activeTab === "activity"}
                 className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
@@ -2320,13 +2545,12 @@ export function CustomerSidebar({
             >
                 {activeTab === "profile" && (
                     <>
-                        {workspace?.profileLead}
                         {!hideNeemaTools && <>
                             <AskNeemaBox conversationId={conversation.id} />
                             <AnswerViaNeemaBox conversationId={conversation.id} />
                         </>}
-                        <div data-contact-details><Section title="Contact Details" key={who}>
-                            {profile.lead_source && (
+                        <div data-contact-details data-inbox-contact-details={inboxWorkspace || undefined}><Section title="Contact details" key={who}>
+                            {!inboxWorkspace && profile.lead_source && (
                                 <div
                                     style={{
                                         display: "flex",
@@ -2357,7 +2581,7 @@ export function CustomerSidebar({
                                     </span>
                                 </div>
                             )}
-                            {profile.ad_ref && (
+                            {!inboxWorkspace && profile.ad_ref && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50"
                                      title="First-touch ad attribution captured from the webhook">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Came via</span>
@@ -2376,7 +2600,7 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ name: v })}
                                 placeholder="Full name"
                             />
-                            {(namedProfiles.size > 1 || [...namedProfiles.keys()].some(name => name !== profile.name)) &&
+                            {!inboxWorkspace && (namedProfiles.size > 1 || [...namedProfiles.keys()].some(name => name !== profile.name)) &&
                                 <div className="border-b border-slate-100 py-2 dark:border-slate-700">
                                     <h4 className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-300">Names on file</h4>
                                     <dl className="space-y-1 text-xs">
@@ -2429,7 +2653,7 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ country: v })}
                                 placeholder="Country or territory"
                             />
-                            {profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
+                            {!inboxWorkspace && profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
                                 <div
                                     className="flex items-start justify-between py-1.5 border-b border-stone-50"
                                     title={geoTitle(profile.geo.telephone_country)}
@@ -2447,7 +2671,7 @@ export function CustomerSidebar({
                             {/* Verify / correct (slice 17): a placement nobody has confirmed can be
                                 confirmed in one click (recorded as the operator's confirmation);
                                 correcting it is typing the country above. Earlier readings on hover. */}
-                            {profile.geo?.decision?.country_iso && profile.geo.decision.confidence !== "confirmed" && (
+                            {!inboxWorkspace && profile.geo?.decision?.country_iso && profile.geo.decision.confidence !== "confirmed" && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Placement</span>
                                     <span className="text-[10px] text-right flex-1 flex items-center justify-end gap-2">
@@ -2479,29 +2703,32 @@ export function CustomerSidebar({
                                     </span>
                                 </div>
                             )}
-                            <EditableField
+                            {!inboxWorkspace && <EditableField
                                 label="Location"
                                 maxLength={200}
                                 disabled={saving || !ready}
                                 value={profile.location || ""}
                                 onChange={(v) => patch({ location: v })}
                                 placeholder="Area or neighbourhood"
-                            />
+                            />}
                             {EDITABLE_CONTACT_DETAILS.map(field => <EditableField
                                 key={field.key} label={field.label} maxLength={field.maxLength}
                                 disabled={saving || !ready}
-                                value={profile.contact_details?.[field.key] ?? ""}
+                                value={profile.contact_details?.[field.key] || (inboxWorkspace && field.key === "delivery_location"
+                                    ? [profile.contact_details?.address_line1, profile.contact_details?.address_line2,
+                                        profile.contact_details?.region, profile.contact_details?.postal_code].filter(Boolean).join(", ")
+                                    : "")}
                                 onChange={value => patch({ [field.key]: value })}
                                 placeholder={field.placeholder}
                             />)}
-                            {capturedDetails.length > 0 && <dl className="text-xs">
+                            {!inboxWorkspace && capturedDetails.length > 0 && <dl className="text-xs">
                                 {capturedDetails.map(({ label, value }) => <div key={label}
                                     className="grid grid-cols-[minmax(80px,1fr)_minmax(0,2fr)] gap-3 border-b border-slate-100 py-2 leading-5 dark:border-slate-700">
                                     <dt className="font-medium text-slate-600 dark:text-slate-300">{label}</dt>
                                     <dd className="break-words text-[#16270c] dark:text-slate-100">{value}</dd>
                                 </div>)}
                             </dl>}
-                            {!!additionalPhones.length && <div className="border-t border-slate-100 py-2 text-xs dark:border-slate-700">
+                            {!inboxWorkspace && !!additionalPhones.length && <div className="border-t border-slate-100 py-2 text-xs dark:border-slate-700">
                                 <h4 className="font-medium text-slate-600 dark:text-slate-300">Other numbers on file</h4>
                                 {additionalPhones.map(({ number, verified, assumed, source }) => <div key={number} className="mt-1 flex flex-wrap justify-between gap-x-2">
                                     <bdi dir="ltr" className="tabular-nums">{formatPhone(number)}</bdi>
@@ -2524,7 +2751,7 @@ export function CustomerSidebar({
                                         </div>;
                                     })}
                                 </details>}
-                            {profile.parish?.name && (
+                            {!inboxWorkspace && profile.parish?.name && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Parish</span>
                                     <span className="text-[10px] text-stone-700 text-right flex-1">
@@ -2564,221 +2791,7 @@ export function CustomerSidebar({
                             })}
                         </Section>}
 
-                        <Section title="Lead Pipeline" cardIcon={<GitBranch size={15} aria-hidden/>}>
-                            {stageStatus?.contact === who && <p className="mb-2 text-xs text-slate-600 dark:text-slate-300" role="status">{stageStatus.text}</p>}
-                            {profile.lead_stage_source === "auto" && (
-                                <div className="text-[10px] text-violet-600 mb-1.5 flex items-center gap-1">
-                                    <span className="inline-flex items-center rounded px-1 py-0.5 bg-violet-50 border border-violet-200 font-semibold">
-                                        ✦ AI
-                                    </span>
-                                    set from the conversation — click any stage to override.
-                                </div>
-                            )}
-                            <div data-lead-pipeline className="flex items-center relative pb-5 px-0.5">
-                                {pipelineStages.flatMap((stage, i) => {
-                                    const state = stepState(
-                                        stage,
-                                        pendingStage?.contact === who ? pendingStage.stage : profile.lead_stage,
-                                        pipelineForward,
-                                    );
-                                    const isLost = stage === "lost";
-                                    const reached =
-                                        state === "done" || state === "active";
-
-                                    // Circle appearance per state
-                                    let circleStyle: React.CSSProperties;
-                                    if (state === "active") {
-                                        circleStyle = isLost
-                                            ? {
-                                                  backgroundColor: "#ef4444",
-                                                  borderColor: "#ef4444",
-                                                  color: "#ffffff",
-                                              }
-                                            : {
-                                                  backgroundColor:
-                                                      PIPE_GOLD_SOLID,
-                                                  borderColor: PIPE_GOLD_SOLID,
-                                                  color: "#ffffff",
-                                              };
-                                    } else if (state === "done") {
-                                        circleStyle = {
-                                            backgroundColor: "#ffffff",
-                                            borderColor: PIPE_GOLD,
-                                            color: PIPE_GOLD,
-                                        };
-                                    } else if (isLost) {
-                                        circleStyle = {
-                                            backgroundColor: "#ffffff",
-                                            borderColor: PIPE_LOST,
-                                            color: PIPE_LOST_ICON,
-                                        };
-                                    } else {
-                                        circleStyle = {
-                                            backgroundColor: "#ffffff",
-                                            borderColor: PIPE_IDLE,
-                                            color: "transparent",
-                                        };
-                                    }
-
-                                    // Label colour + weight per state
-                                    const labelColor =
-                                        state === "active"
-                                            ? isLost
-                                                ? "#ef4444"
-                                                : PIPE_GOLD_SOLID
-                                            : state === "done"
-                                              ? PIPE_GOLD
-                                              : isLost
-                                                ? PIPE_LOST_TEXT
-                                                : PIPE_IDLE_TEXT;
-
-                                    // Show ✕ for Lost, ✓ for reached forward nodes
-                                    const showCheck = reached && !isLost;
-                                    const showX =
-                                        isLost &&
-                                        (state === "active" ||
-                                            state === "future");
-
-                                    // Connector colour (segment before this node)
-                                    const connColor = isLost
-                                        ? PIPE_LOST
-                                        : reached
-                                          ? PIPE_GOLD
-                                          : PIPE_IDLE;
-
-                                    const els: React.ReactNode[] = [];
-                                    if (i > 0) {
-                                        els.push(
-                                            <div
-                                                key={`c-${stage}`}
-                                                className="flex-1 h-0.5 rounded-full"
-                                                style={{
-                                                    backgroundColor: connColor,
-                                                }}
-                                            />,
-                                        );
-                                    }
-                                    els.push(
-                                        <button
-                                            key={`n-${stage}`}
-                                            type="button"
-                                            onClick={() => saveStage(stage)}
-                                            disabled={!ready}
-                                            aria-current={state === "active" ? "step" : undefined}
-                                            title={stageLabel(stage)}
-                                            data-stage-state={state}
-                                            className="relative flex-shrink-0"
-                                        >
-                                            <span
-                                                className="flex items-center justify-center w-6 h-6 rounded-full border-2 transition-colors"
-                                                style={circleStyle}
-                                            >
-                                                {showCheck && (
-                                                    <svg
-                                                        viewBox="0 0 24 24"
-                                                        fill="none"
-                                                        stroke="currentColor"
-                                                        strokeWidth={3.5}
-                                                        className="w-3 h-3"
-                                                    >
-                                                        <path
-                                                            strokeLinecap="round"
-                                                            strokeLinejoin="round"
-                                                            d="M5 13l4 4L19 7"
-                                                        />
-                                                    </svg>
-                                                )}
-                                                {showX && (
-                                                    <svg
-                                                        viewBox="0 0 24 24"
-                                                        fill="none"
-                                                        stroke="currentColor"
-                                                        strokeWidth={3.5}
-                                                        className="w-3 h-3"
-                                                    >
-                                                        <path
-                                                            strokeLinecap="round"
-                                                            strokeLinejoin="round"
-                                                            d="M6 6l12 12M18 6L6 18"
-                                                        />
-                                                    </svg>
-                                                )}
-                                            </span>
-                                            <span
-                                                className={`absolute top-[26px] left-1/2 -translate-x-1/2 text-[10px] whitespace-nowrap ${
-                                                    state === "active"
-                                                        ? "font-bold"
-                                                        : "font-semibold"
-                                                }`}
-                                                style={{ color: labelColor }}
-                                            >
-                                                {stageLabel(stage)}
-                                            </span>
-                                        </button>,
-                                    );
-                                    return els;
-                                })}
-                            </div>
-                            {/* Operator-added stage labels — global, admin-saved */}
-                            {stageEditorOpen ? (
-                                <div className="mt-1.5 space-y-1.5">
-                                    {customStages.length > 0 && (
-                                        <div className="flex flex-wrap gap-1">
-                                            {customStages.map((s) => (
-                                                <span key={s}
-                                                    className="inline-flex items-center gap-1 text-[10px] rounded px-1.5 py-0.5 border"
-                                                    style={{ backgroundColor: "#fdf8ec", borderColor: "#e3cf9b", color: "#8a6d1f" }}>
-                                                    {s}
-                                                    <button
-                                                        onClick={() => saveCustomStages(customStages.filter((x) => x !== s))}
-                                                        className="text-stone-400 hover:text-red-500 ml-0.5">
-                                                        ×
-                                                    </button>
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
-                                    <div className="flex gap-1">
-                                        <input
-                                            value={newStage}
-                                            onChange={(e) => setNewStage(e.target.value)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === "Enter" && newStage.trim()) {
-                                                    saveCustomStages([...customStages, newStage.trim()]);
-                                                    setNewStage("");
-                                                }
-                                            }}
-                                            maxLength={18}
-                                            placeholder="Stage label (e.g. Sampling)…"
-                                            className="flex-1 text-[10px] rounded border border-stone-200 px-1.5 py-1 outline-none focus:border-amber-400"
-                                        />
-                                        <button
-                                            onClick={() => {
-                                                if (newStage.trim()) {
-                                                    saveCustomStages([...customStages, newStage.trim()]);
-                                                    setNewStage("");
-                                                }
-                                            }}
-                                            className="text-[10px] rounded px-2 py-1 font-semibold"
-                                            style={{ backgroundColor: "#a97c14", color: "#fff" }}>
-                                            Add
-                                        </button>
-                                        <button
-                                            onClick={() => setStageEditorOpen(false)}
-                                            className="text-[10px] rounded px-1.5 py-1 text-stone-400 hover:text-stone-600">
-                                            Done
-                                        </button>
-                                    </div>
-                                </div>
-                            ) : (
-                                <button
-                                    onClick={() => setStageEditorOpen(true)}
-                                    className="mt-1 text-[10px] font-semibold hover:underline"
-                                    style={{ color: "#c89b3c" }}>
-                                    + Add stage
-                                </button>
-                            )}
-                        </Section>
+                        {!inboxWorkspace && leadPipeline}
 
                         <Section title="Tags">
                             {!ready ? (
@@ -3133,9 +3146,17 @@ export function CustomerSidebar({
                     </>
                 )}
 
+                {inboxWorkspace && activeTab === "lead-score" && <>
+                    <Section title="Lead score" cardIcon={<Gauge size={15} aria-hidden/>}>
+                        {!pinSummary ? leadScore : <p className="text-xs text-slate-600 dark:text-slate-300">
+                            {detail === "ready" ? <><strong className={scoreColor}>{computedScore}/100</strong>
+                                {" · "}{stageLabel(profile.lead_stage)}</> : "Score unavailable"}
+                        </p>}
+                    </Section>
+                    {leadPipeline}
+                </>}
                 {activeTab === "insights" && (
-                    <>
-                        {workspace?.insightsLead}
+                    <div data-client-insights={inboxWorkspace || undefined}>
                         {workspace?.hold && <Section title="Right now">
                             <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
                                 <p className="font-semibold">Waiting · {workspace.hold.reason}</p>
@@ -3155,7 +3176,7 @@ export function CustomerSidebar({
                             </div>
                         </Section>}
 
-                        {showOrders && <CommitmentHistory key={conversation.id} conversationId={conversation.id}/>}
+                        {showOrders && !inboxWorkspace && <CommitmentHistory key={conversation.id} conversationId={conversation.id}/>}
                         {showOrders && profile.snapshot && (
                             <Section title="Right now" cardIcon={<Target size={15} aria-hidden/>}>
                                 {/* The commercial snapshot — every line a recorded fact
@@ -3215,7 +3236,7 @@ export function CustomerSidebar({
                         )}
 
                         {showOrders && <>
-                        {!workspace?.insightsLead && <Section title="Purchase Summary" cardIcon={<ReceiptText size={15} aria-hidden/>}>
+                        <Section title="Purchase summary" cardIcon={<ReceiptText size={15} aria-hidden/>}>
                             {profile.purchase_history?.status === "unavailable" && (
                                 <div
                                     className="mb-2 rounded-md px-2 py-1.5 text-[10px]"
@@ -3314,7 +3335,7 @@ export function CustomerSidebar({
                                             : "—",
                                     },
                                 ]}/>
-                        </Section>}
+                        </Section>
 
                         {profile.buying_rhythm && (
                             <Section title="Buying Rhythm" cardIcon={<CalendarClock size={15} aria-hidden/>}>
@@ -3390,7 +3411,7 @@ export function CustomerSidebar({
                             </Section>
                         )}
 
-                        {!!profile.lead_score_breakdown?.length && <Section title="Lead Score Breakdown" cardIcon={<Gauge size={15} aria-hidden/>}>
+                        {!inboxWorkspace && !!profile.lead_score_breakdown?.length && <Section title="Lead Score Breakdown" cardIcon={<Gauge size={15} aria-hidden/>}>
                             {/* Straight from the API — the server owns the scoring,
                                 so this panel can never drift from the ranking. */}
                             {profile.lead_score_breakdown.map((row) => (
@@ -3415,7 +3436,7 @@ export function CustomerSidebar({
                             ))}
                         </Section>}
                         </>}
-                    </>
+                    </div>
                 )}
 
                 {activeTab === "activity" && !hideActivityTab && !workspace && (
