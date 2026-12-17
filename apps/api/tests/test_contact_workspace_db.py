@@ -1,4 +1,5 @@
 import asyncio
+import json
 from types import SimpleNamespace
 from uuid import UUID
 import pytest
@@ -6,10 +7,11 @@ from fastapi import HTTPException
 
 from app.models.agent import Agent
 from app.models.message import Message
-from app.models.person import Identifier, Identity, Person
+from app.models.person import Identifier, Person
 from app.models.user import User
 from app.routers import crm
-from app.services import purchase_history
+from app.services import identity, purchase_history
+from app.services.identity import resolve_person_id_for_wa_id
 from tests import test_calls_db as calls, test_security_db as security
 
 fresh_db, world, env = security.fresh_db, calls.world, calls.env
@@ -19,10 +21,12 @@ pytestmark = calls.pytestmark
 def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
     phone = "12025550153"
     facebook = "990000000000000099"
-    messenger = "990000000000000098"
+    messenger = facebook  # Facebook and Messenger receive the same page-scoped ID.
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
     matches = {phone: [91]}
     hub_reads = []
+    # The calling fixture replaces this resolver so call tests can use synthetic numbers.
+    monkeypatch.setattr(identity, "resolve_person_id_for_wa_id", resolve_person_id_for_wa_id)
 
     async def hub_history(redis, phones):
         return {"status": "none", "orders": [], "customer_matches": matches}
@@ -42,18 +46,24 @@ def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
         async with env.maker() as db:
             ann = await db.get(Agent, UUID(world["ann"]))
             ben = await db.get(Agent, UUID(world["ben"]))
-            person = Person(display_name="Fixture Customer")
-            db.add(person)
-            await db.flush()
+            wa = await identity.resolve_or_create_person(db, "whatsapp", phone)
+            fb = await identity.resolve_or_create_person(db, "facebook", facebook)
+            msg = await identity.resolve_or_create_person(db, "messenger", messenger)
+            assert fb.person_id == msg.person_id != wa.person_id
+            person = await db.get(Person, wa.person_id)
             db.add_all([
                 User(wa_id=phone, person_id=person.id, name="Fixture Customer"),
-                Identity(person_id=person.id, channel="whatsapp", external_id=phone),
-                Identity(person_id=person.id, channel="facebook", external_id=facebook),
-                Identity(person_id=person.id, channel="messenger", external_id=messenger),
-                Identifier(person_id=person.id, type="phone", value="+12025550177",
+                Identifier(person_id=msg.person_id, type="phone", value="+12025550177",
                            confidence="self_reported", source="messenger_capture"),
             ])
             await db.commit()
+
+            redis = env.redis
+            await redis.set("waref:9F2A7C", json.dumps({"channel": "messenger", "external_id": messenger}))
+            assert not await identity.reconcile_waref(db, redis, phone, "I use +12025550177")
+            assert fb.person_id != wa.person_id
+            assert await identity.reconcile_waref(db, redis, phone, "My handoff (ref 9F2A7C)")
+            assert not await identity.reconcile_waref(db, redis, phone, "My handoff (ref 9F2A7C)")
 
             await crm.update_customer(facebook, {"city": " Test City ", "region": "Test District",
                 "location": "Test area", "country": "United States", "email": "local@example.invalid",

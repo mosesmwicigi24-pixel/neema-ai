@@ -3375,7 +3375,7 @@ export function ConversationsView({
                 )}
             </div>
     </>);
-    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments || desktopPreviewQueue ? "clamp(300px, 24vw, 384px)"
+    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments || desktopPreviewQueue ? "clamp(300px, 25vw, 384px)"
         : profileDrawer ? LIST_WIDTH : "clamp(310px,24vw,410px)";
     const ConvList = (
         <div
