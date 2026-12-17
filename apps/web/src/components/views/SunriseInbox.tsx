@@ -443,9 +443,9 @@ type PaymentProps = {
     payments: Payments; paid: boolean; search: string; changeSearch: (value:string)=>void;
     channel: string; open: (id:string, profile?:boolean)=>void; canManage: boolean;
     inspect?: (row: PaymentEvidence) => void;
-    selected?: string;
+    selected?: {id: string; key: string};
     compact?: boolean;
-    desktopPending?: boolean;
+    desktopPayments?: boolean;
 };
 
 export function paymentMatches(row: PaymentEvidence, channel: string, search: string) {
@@ -468,7 +468,7 @@ function PaymentRow({row, open, canManage, refresh, inspect, selected}: Pick<Pay
     const reported = row.reports?.[0]?.at ?? row.at;
     const [sheet, setSheet] = useState<"history" | "review">();
     const canLink = canManage && !!row.claim_id && (row.linked_by_staff || !ref);
-    return <article className={s.hubRow} data-selected={selected === paymentKey(row) || undefined} aria-label={name + (ref ? " · " + ref : "")}>
+    return <article className={s.hubRow} data-selected={selected && matchesPaymentSelection(row, selected) || undefined} aria-label={name + (ref ? " · " + ref : "")}>
         <div className={s.hubCustomer}>
             <span className={s.photo}><Avatar name={name} customerKey={row.person || row.conversation_id}
                 src={row.avatar_url} size={40}/><ChannelIcon channel={row.channel}/></span>
@@ -535,9 +535,20 @@ export function paymentKey(row: PaymentEvidence) {
         ? "order:" + row.hub_id : row.conversation_id + ":" + row.at;
 }
 
+export function matchesPaymentSelection(row: PaymentEvidence, selection: {id: string; key: string}) {
+    return (row.conversation_id === selection.id && paymentKey(row) === selection.key) ||
+        !!row.reports?.some(report => report.conversation_id === selection.id &&
+            "claim:" + report.claim_id === selection.key);
+}
+
 export function paymentReports(row: PaymentEvidence) {
     return row.reports?.length ? row.reports
-        : row.quote ? [{claim_id: row.claim_id, at: row.at, quote: row.quote, conversation_id: row.conversation_id}] : [];
+        : row.quote ? [{claim_id: row.claim_id, linked_by_staff: row.linked_by_staff, at: row.at, quote: row.quote, conversation_id: row.conversation_id}] : [];
+}
+
+export function selectedPaymentReport(row: PaymentEvidence, selection: NonNullable<PaymentProps["selected"]>) {
+    return paymentReports(row).find(report => report.conversation_id === selection.id &&
+        (!selection.key.startsWith("claim:") || selection.key === "claim:" + report.claim_id));
 }
 
 export function PaymentHistory({row, open, review = false}: {row: PaymentEvidence; open: (id: string) => void; review?: boolean}) {
@@ -564,9 +575,9 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
                 <strong>{event.title}</strong>
                 {event.detail && <p>{event.detail}</p>}
             </div>)}
-            <div className={s.pendingHistoryEntry}>
+            <div className={s.pendingHistoryEntry} data-confirmed={paid || undefined}>
                 <span data-payment-tag>Hub verification</span>
-                <strong>{hubStatus(row)}</strong>
+                <strong>{paid ? "Payment confirmed in Hub" : hubStatus(row)}</strong>
                 {row.confirmed_amount && <p>{amount(row.currency, row.confirmed_amount)} confirmed in Hub</p>}
                 {row.confirmed_at && <time dateTime={row.confirmed_at}>{stamp(row.confirmed_at)}</time>}
             </div>
@@ -587,6 +598,30 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
             </li>)}
         </ul> : <p>No payment events available for this order.</p>}
     </>;
+}
+
+export function PaidReceipt({row, canManage, linkedClaim, refresh}: {
+    row: PaymentEvidence; canManage: boolean; linkedClaim?: string; refresh: () => void;
+}) {
+    const href = hubOrderHref(row);
+    return <section className={s.workspaceCard} aria-label="Selected paid payment" data-payment-card>
+        <span className={s.paidStatus}><BadgeCheck size={14} aria-hidden/> Paid</span>
+        <h2>Payment confirmed in Hub</h2>
+        <dl className={s.pendingFacts}>
+            <div><dt>Order</dt><dd><HubOrderLink row={row}/></dd></div>
+            <div><dt>{row.confirmed_amount ? "Confirmed amount" : "Order total"}</dt>
+                <dd>{amount(row.currency, row.confirmed_amount ?? row.amount)}</dd></div>
+            {row.confirmed_at && <div><dt>Confirmed</dt><dd><time dateTime={row.confirmed_at}>{stamp(row.confirmed_at)}</time></dd></div>}
+            {!!row.methods?.length && <div><dt>Method</dt><dd>{row.methods.join(" + ")}</dd></div>}
+            {row.fulfillment && <div><dt>Fulfillment</dt><dd>{row.fulfillment}</dd></div>}
+        </dl>
+        {(href || canManage && linkedClaim && row.hub_id) &&
+            <div className={s.paymentSheetActions}>
+                {href && <a className={s.paymentVerify} href={href} target="_blank" rel="noopener noreferrer">Open order in Hub</a>}
+                {canManage && linkedClaim && row.hub_id &&
+                    <OrderLink key={linkedClaim} claim={linkedClaim} previous={row.hub_id} refresh={refresh}/>}
+            </div>}
+    </section>;
 }
 
 export function PaymentReview({row, initial = "review", inline, open, close, canManage, refresh, showHistory}: {
@@ -680,23 +715,31 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
     </section> : <InboxReviewSheet title={title} subtitle={subtitle} close={close}>{content}</InboxReviewSheet>;
 }
 
-export function PaymentList({payments, paid, search, changeSearch, channel, open, canManage, inspect, selected, compact, desktopPending}: PaymentProps) {
+export function paymentOrder(sort: string) {
+    return (a: PaymentEvidence, b: PaymentEvidence) =>
+        (sort === "Dispatch first" ? dispatchPriority(a) - dispatchPriority(b) : 0)
+        || (sort === "Oldest first" ? -1 : 1) * (Date.parse(b.at) - Date.parse(a.at));
+}
+
+export function PaymentList({payments, paid, search, changeSearch, channel, open, canManage, inspect, selected, compact, desktopPayments}: PaymentProps) {
     const [sort, setSort] = useState(paid ? "Dispatch first" : "Newest first");
     const matches = (row: PaymentEvidence) => paymentMatches(row, channel, search);
     const rows = (paid ? payments.paid : payments.pending).filter(matches)
-        .sort((a,b) => (sort === "Dispatch first" ? dispatchPriority(a)-dispatchPriority(b) : 0)
-            || (sort === "Oldest first" ? -1 : 1) * (Date.parse(b.at)-Date.parse(a.at)));
+        .sort(paymentOrder(sort));
     const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
     const renderRow = (row: PaymentEvidence) => {
         const key = paymentKey(row);
-        if (desktopPending && inspect) {
+        if (desktopPayments && inspect) {
             const name = row.name || "Customer";
-            return <button key={key} type="button" className={s.pendingRow}
-                aria-label={`Review payment for ${name}${row.order ? ` · ${row.order}` : ""}`}
-                aria-current={key === selected ? "true" : undefined} onClick={() => inspect(row)}>
+            const current = selected && matchesPaymentSelection(row, selected);
+            const quote = current ? selectedPaymentReport(row, selected)?.quote : row.quote;
+            return <button key={key} type="button" className={s.paymentDeskRow}
+                aria-label={`${paid ? "Payment history" : "Review payment"} for ${name}${row.order ? ` · ${row.order}` : ""}`}
+                aria-current={current ? "true" : undefined} onClick={() => inspect(row)}>
                 <ChannelIcon channel={row.channel}/>
                 <span><strong>{name}</strong><b>{hubStatus(row)}</b>
-                    {row.quote && <span className={s.pendingQuote}>{row.quote}</span>}
+                    {quote && <span className={s.pendingQuote}>{quote}</span>}
+                    {paid && row.fulfillment && <span className={s.pendingQuote}>{row.fulfillment}</span>}
                 </span>
             </button>;
         }
@@ -704,7 +747,7 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
             inspect={inspect} selected={selected} refresh={payments.refresh}/>;
     };
     return <div className={s.payments} data-paid={paid} data-compact={compact || undefined}
-        data-pending-list={desktopPending || undefined}>
+        data-payment-list={desktopPayments || undefined}>
         {!compact && <header className={s.paymentQueueHeading}>
             <div><h2>{paid ? "Paid queue" : "Pending queue"}</h2>
                 <span>{CHANNEL_CONFIG[channel as Channel]?.label ?? "All channels"}</span></div>
@@ -729,7 +772,7 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
                 {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}><History size={14} aria-hidden/>Check older Hub orders</button>}
             </div>}
         {!rows.length && !payments.more && !payments.incomplete && !payments.loading && !payments.error &&
-            <p className={s.empty}>No matching {paid ? "staff-confirmed payments" : "payment claims"}.</p>}
+            <p className={s.empty}>No matching {paid ? "payments confirmed in Hub" : "payment claims"}.</p>}
         {rows.map(renderRow)}
         {!paid && closed.length > 0 && <details className={s.closed}>
             <summary>Cancelled and refunded reports ({closed.length})</summary>
