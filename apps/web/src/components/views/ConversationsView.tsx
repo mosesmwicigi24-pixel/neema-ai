@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ReelRecordLine } from "./ReelRecordPanel";
 import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance, PaymentEvidence } from "@/lib/api";
@@ -1091,8 +1092,7 @@ function useKeyboardLift(enabled: boolean): number {
 }
 
 interface ConversationsViewProps extends SharedViewProps {
-    desktopHeader?: (search: ReactNode) => ReactNode;
-    desktopRail?: ReactNode;
+    desktopSearchTarget?: HTMLElement | null;
     conversations: Conversation[];
     setConversations: React.Dispatch<React.SetStateAction<Conversation[]>>;
     messages: MessagesMap;
@@ -1170,8 +1170,7 @@ export function ConversationsView({
     onMobileThreadOpen,
     mobileSearchOpen = false,
     closeMobileSearch,
-    desktopHeader,
-    desktopRail,
+    desktopSearchTarget,
 }: ConversationsViewProps): React.ReactElement {
     // Preserve a readable thread alongside the workspace rail and chat list.
     // Only the inbox switches to a single pane on small tablets.
@@ -3288,7 +3287,7 @@ export function ConversationsView({
                                 setOwner(next === "ai" ? "all" : next);
                                 setInterceptFilter(next === "ai" ? "ai" : "all");
                             }}/>
-                        {(!desktopHeader || isMobile) && <InboxSearch value={searchQ} change={setSearchQ}/>}
+                        {(desktopSearchTarget === undefined || isMobile) && <InboxSearch value={searchQ} change={setSearchQ}/>}
                         <button
                             onClick={() => setSelectMode(true)}
                             title="Select several (or press and hold a chat)"
@@ -5812,11 +5811,12 @@ export function ConversationsView({
 
     return (
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            {desktopHeader?.(<InboxSearch pinned payments={paymentView}
-                value={paymentView ? paymentSearch : searchQ}
-                change={paymentView ? setPaymentSearch : setSearchQ}/>)}
+            {desktopSearchTarget && createPortal(
+                <InboxSearch pinned payments={paymentView} value={paymentView ? paymentSearch : searchQ}
+                    change={paymentView ? setPaymentSearch : setSearchQ}/>,
+                desktopSearchTarget,
+            )}
             <div className="flex min-h-0 flex-1 overflow-hidden">
-                {desktopRail}
                 {ConvList}
                 {ThreadPanel}
             </div>
