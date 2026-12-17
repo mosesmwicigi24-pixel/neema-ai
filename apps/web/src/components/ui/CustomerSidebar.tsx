@@ -6,6 +6,7 @@
 // - Open by default; can be minimised with the chevron toggle
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { LatestRead } from "@/lib/inboxLists";
 import { canEditProfile, editBlockedReason, tagsWith } from "@/lib/profileGuard";
 import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target, X } from "lucide-react";
@@ -132,7 +133,7 @@ export interface CustomerProfile {
     hub_customer_id?: number | null;
     hub_customer_name?: string | null;
     hub_contact?: HubContact | null;
-    contact_details?: Partial<Record<ExtraContactField, string | null>>;
+    contact_details?: { city?: string | null };
     captured_phones?: { number: string; verified: boolean }[];
     lead_score: number;
     /** A phone we can actually reach them on, proven (WhatsApp or a
@@ -214,16 +215,6 @@ export interface CustomerProfile {
     geo?: GeoView | null;
 }
 
-const EXTRA_CONTACT_FIELDS = [
-    ["alternate_phone", "Alternate phone", 30, "tel", "+254…"],
-    ["city", "City", 120, "text", "Town or city"],
-    ["region", "Region", 120, "text", "State, county, or province"],
-    ["address_line1", "Address line 1", 200, "text", "Street or building"],
-    ["address_line2", "Address line 2", 200, "text", "Unit or landmark"],
-    ["postal_code", "Postal code", 32, "text", "ZIP or postal code"],
-] as const;
-type ExtraContactField = typeof EXTRA_CONTACT_FIELDS[number][0];
-
 interface HubAddress {
     address_type: "shipping" | "billing" | "both";
     label?: string;
@@ -303,7 +294,8 @@ interface Props {
         latest?: { label: string; at: string | null };
         shortcut?: {label: string; detail?: string | null; tab: WorkspaceTab};
         contextIdentity?: React.ReactNode;
-    compactProfile?: boolean;
+        afterActions?: React.ReactNode;
+        compactProfile?: boolean;
         profileLead?: React.ReactNode;
         insightsLead?: React.ReactNode;
         hold?: import("@/lib/api").WorkspaceHold | null;
@@ -337,6 +329,7 @@ interface Props {
     initialTab?: "profile" | "activity";
     onSummary?: (id: string, facts: CustomerGlance) => void;
     onOverview?: (profile: CustomerProfileOverview | null) => void;
+    notesTarget?: HTMLElement | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1122,7 +1115,7 @@ function SidebarCallPermission({ waId, first, channel = "whatsapp" }: { waId: st
     return (
         <ul className="mt-2 space-y-0.5" aria-label={`${messenger ? "Messenger" : "WhatsApp"} call permission`}>
             {lines.map((l) => (
-                <li key={l.text} className="flex items-center gap-1.5 text-xs" style={{ color: PERM_TONE[l.tone].color }}>
+                <li key={l.text} className="flex items-center gap-1.5 text-xs" data-permission-tone={l.tone} style={{ color: PERM_TONE[l.tone].color }}>
                     <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}
                         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="flex-shrink-0">
                         <path d={PERM_TONE[l.tone].d} />
@@ -1283,6 +1276,9 @@ function rowProfile(conversation: Props["conversation"], custId: string): Custom
 // Main component
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Keep writes ordered even when the operator leaves and reopens a customer's profile.
+const stageWrites = new Map<string, Promise<boolean>>();
+
 export function CustomerSidebar({
     conversation,
     orders = [],
@@ -1302,6 +1298,7 @@ export function CustomerSidebar({
     initialTab = "profile",
     onSummary,
     onOverview,
+    notesTarget,
     workspace,
 }: Props) {
     // Presence only (who we're on a call with) — not the whole call state, so a
@@ -1320,6 +1317,10 @@ export function CustomerSidebar({
     const [saving, setSaving] = useState(false);
     const [editNotes, setEditNotes] = useState(false);
     const [noteDraft, setNoteDraft] = useState("");
+    const [notesSaving, setNotesSaving] = useState(false);
+    const notesBase = useRef("");
+    const [pendingStage, setPendingStage] = useState<{ contact: string; stage: LeadStage } | null>(null);
+    const [stageStatus, setStageStatus] = useState<{ contact: string; text: string } | null>(null);
     const [showMerge, setShowMerge] = useState(false);
     const [mergeQuery, setMergeQuery] = useState("");
     const [tagInput, setTagInput] = useState("");
@@ -1381,6 +1382,10 @@ export function CustomerSidebar({
         const convId = rowRef.current.id;
         if (detailFor.current !== who) setDetail("loading");
         try {
+            for (let pending = stageWrites.get(who); pending; pending = stageWrites.get(who)) {
+                await pending;
+                if (!profileRead.current!.isLatest(read.seq)) return;
+            }
             const data = await crmReq<CustomerProfile>(
                 "GET",
                 `/admin/customers/${encodeURIComponent(custId)}${chParam}`,
@@ -1399,7 +1404,6 @@ export function CustomerSidebar({
             });
             detailFor.current = who;
             setProfile(data);
-            setNoteDraft(data.notes || "");
             setDetail("ready");
         } catch {
             if (!profileRead.current!.isLatest(read.seq) || read.signal.aborted) return;
@@ -1418,7 +1422,7 @@ export function CustomerSidebar({
     useEffect(() => {
         if (detailFor.current !== who) {
             setProfile(rowProfile(rowRef.current, custId));
-            setNoteDraft("");
+            setEditNotes(false);
         }
         loadProfile();
         return () => profileRead.current?.cancel();
@@ -1472,9 +1476,13 @@ export function CustomerSidebar({
 
     const currentContact = useRef(who);
     currentContact.current = who;
+    useEffect(() => {
+        currentContact.current = who;
+        return () => { currentContact.current = ""; };
+    }, [who]);
     const savingContact = useRef(false);
     const patch = useCallback(
-        async (updates: Partial<CustomerProfile & Record<ExtraContactField, string>>) => {
+        async (updates: Partial<CustomerProfile> & { city?: string; notes_base?: string }) => {
             if (!profile || savingContact.current) return false;
             // What is on screen is the inbox row, not this customer's profile:
             // its tags and notes are blanks, and its key may not be the
@@ -1495,16 +1503,15 @@ export function CustomerSidebar({
                     updates,
                 );
                 if (currentContact.current !== who) return true;
-                const extras = Object.fromEntries(EXTRA_CONTACT_FIELDS
-                    .filter(([field]) => field in updates)
-                    .map(([field]) => [field, updates[field]]));
                 setProfile(latest => latest && ({
                     ...latest, ...updates,
-                    contact_details: {...latest.contact_details, ...extras},
+                    contact_details: "city" in updates
+                        ? { ...latest.contact_details, city: updates.city }
+                        : latest.contact_details,
                 }));
                 void loadProfile();
                 onToast("Saved");
-                if ("lead_stage" in updates || "country_iso" in updates || "country" in updates) onFactsChange?.();
+                if ("country_iso" in updates || "country" in updates) onFactsChange?.();
                 if ("name" in updates && updates.name) {
                     onNameChange?.(custId, updates.name);
                 }
@@ -1519,6 +1526,35 @@ export function CustomerSidebar({
         },
         [profile, onToast, onNameChange, onFactsChange, custId, chParam, detail, who, loadProfile],
     );
+
+    const saveStage = (stage: LeadStage) => {
+        if (!canEditProfile(detail) || detailFor.current !== who) return;
+        profileRead.current!.cancel();
+        setPendingStage({ contact: who, stage });
+        setStageStatus({ contact: who, text: "Saving stage…" });
+        const previous = stageWrites.get(who) ?? Promise.resolve(true);
+        const pending = previous.then(async () => {
+            try {
+                await crmReq("PATCH", `/admin/customers/${encodeURIComponent(custId)}${chParam}`, { lead_stage: stage });
+                if (currentContact.current === who) setProfile(latest => latest && ({
+                    ...latest, lead_stage: stage, lead_stage_source: "manual",
+                }));
+                return true;
+            } catch {
+                return false;
+            }
+        });
+        stageWrites.set(who, pending);
+        void pending.then(ok => {
+            if (stageWrites.get(who) !== pending) return;
+            stageWrites.delete(who);
+            if (currentContact.current !== who) return;
+            setPendingStage(null);
+            setStageStatus({ contact: who, text: ok ? "Stage saved" : "Stage couldn’t be saved. Try again." });
+            void loadProfile();
+            if (ok) onFactsChange?.();
+        });
+    };
 
     // Pending made-to-order enquiry for this conversation (measurement form).
     useEffect(() => {
@@ -1634,6 +1670,41 @@ export function CustomerSidebar({
     const compactProfile = !!workspace?.compactProfile;
     const collapsibleProfile = callsWorkspace || compactProfile;
     const ProfileTools = collapsibleProfile ? "details" : React.Fragment;
+    const notes = <Section title={notesTarget ? "Customer notes" : "Notes"}>
+        {!ready ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400" data-profile-wait>
+                {detail === "failed" ? "Retry loading the profile to see notes." : "Loading notes…"}
+            </p>
+        ) : editNotes ? (
+            <form onSubmit={async (event) => {
+                event.preventDefault();
+                if (saving || notesSaving) return;
+                setNotesSaving(true);
+                try {
+                    if (await patch({ notes: noteDraft, notes_base: notesBase.current })) setEditNotes(false);
+                } finally {
+                    setNotesSaving(false);
+                }
+            }}>
+                <textarea aria-label="Internal customer notes" value={noteDraft}
+                    onChange={event => setNoteDraft(event.target.value)} readOnly={notesSaving}
+                    rows={4} autoFocus placeholder="Internal notes about this customer…"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100" />
+                <div className="mt-2 flex gap-2" data-note-actions>
+                    <button type="submit" disabled={saving || notesSaving}>{notesSaving ? "Saving…" : "Save notes"}</button>
+                    <button type="button" disabled={notesSaving} onClick={() => setEditNotes(false)}>Cancel</button>
+                </div>
+            </form>
+        ) : (
+            <button type="button" data-contact-note onClick={() => {
+                notesBase.current = profile.notes ?? "";
+                setNoteDraft(notesBase.current);
+                setEditNotes(true);
+            }} className="w-full min-h-10 whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+                {profile.notes || <span className="text-slate-500 dark:text-slate-400">Add internal notes…</span>}
+            </button>
+        )}
+    </Section>;
     return (
         <div
             className={className ?? "w-80 flex-shrink-0 flex flex-col overflow-hidden"}
@@ -1702,8 +1773,11 @@ export function CustomerSidebar({
             )}
 
             {compactProfile && activeTab === "profile" && workspace?.contextIdentity}
+            {notesTarget && createPortal(notes, notesTarget)}
             {workspace?.contextIdentity && activeTab !== "profile" ? workspace.contextIdentity :
-            <ProfileTools {...(collapsibleProfile ? { "data-customer-workspace-actions": true, hidden: activeTab !== "profile" } : {})}>
+            <ProfileTools {...(collapsibleProfile ? {
+                "data-customer-workspace-actions": true, hidden: !callsWorkspace && activeTab !== "profile",
+            } : {})}>
             {collapsibleProfile && <summary>Contact actions and call permissions</summary>}
             {/* Profile hero */}
             <div
@@ -1711,14 +1785,14 @@ export function CustomerSidebar({
                 style={{ borderBottom: "1px solid #e2e8f0" }}
             >
                 <div className="flex items-start gap-3 mb-3">
-                    <Avatar
+                    {!callsWorkspace && <Avatar
                         name={displayName(profile.name, profile.wa_id)}
                         customerKey={conversation.person_id || conversation.id}
                         src={conversation.avatar_url}
                         size={44}
-                    />
+                    />}
                     <div className="flex-1 min-w-0">
-                        {!compactWorkspace && <div
+                        {!compactWorkspace && !callsWorkspace && <div
                             className={`${nameClassName ?? "text-[11px]"} ${CONTACT_NAME_COLOR} font-bold truncate`}
                         >{profileName}</div>}
                         {profile.name_info?.label && (
@@ -1736,7 +1810,7 @@ export function CustomerSidebar({
                                 )}
                             </div>
                         )}
-                        {!compactWorkspace && contactPhone && <div className="mt-1 break-words text-[11px] tabular-nums text-stone-600 dark:text-stone-300">
+                        {!compactWorkspace && !callsWorkspace && contactPhone && <div className="mt-1 break-words text-[11px] tabular-nums text-stone-600 dark:text-stone-300">
                             {formatPhone(contactPhone)}
                         </div>}
                         <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
@@ -1800,7 +1874,7 @@ export function CustomerSidebar({
                     </div>
                 </div>
 
-                {!compactWorkspace && leadScore}
+                {!compactWorkspace && !callsWorkspace && leadScore}
 
                 {/* Segment badge + buying rhythm — quick read while chatting */}
                 {profile.tier && (
@@ -2018,6 +2092,7 @@ export function CustomerSidebar({
 
             {/* Quick stats */}
             <div
+                data-profile-quick-stats
                 className={showOrders ? "grid grid-cols-3" : "grid"}
                 style={{ borderBottom: "1px solid #e2e8f0" }}
             >
@@ -2061,6 +2136,7 @@ export function CustomerSidebar({
             </div>
 
             </ProfileTools>}
+            {workspace?.afterActions}
             {workspace?.contextIdentity && (activeTab === "insights" || (compactProfile && activeTab === "profile")) &&
                 <div className="px-4">{leadScore}</div>}
 
@@ -2102,7 +2178,7 @@ export function CustomerSidebar({
                 ? <div data-workspace-content>{workspace.activity}</div>
                 : workspace.activity)}
             {/* Tab content */}
-            <div data-workspace-content={compactWorkspace || callsWorkspace || undefined} hidden={!!workspace && activeTab === "activity"}
+            <div data-workspace-content={compactWorkspace || callsWorkspace || notesTarget !== undefined || undefined} hidden={!!workspace && activeTab === "activity"}
                 className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
                 style={{ backgroundColor: "#f8fafc" }}
             >
@@ -2113,7 +2189,7 @@ export function CustomerSidebar({
                             <AskNeemaBox conversationId={conversation.id} />
                             <AnswerViaNeemaBox conversationId={conversation.id} />
                         </>}
-                        <Section title="Contact Details" key={who}>
+                        <div data-contact-details><Section title="Contact Details" key={who}>
                             {profile.lead_source && (
                                 <div
                                     style={{
@@ -2198,12 +2274,6 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ phone: v })}
                                 placeholder="+254..."
                             />
-                            {EXTRA_CONTACT_FIELDS.filter(([field]) => field === "alternate_phone")
-                                .map(([field, label, maxLength, type, placeholder]) => <EditableField key={field}
-                                    label={label} maxLength={maxLength} type={type} placeholder={placeholder}
-                                    value={profile.contact_details?.[field] ?? ""} disabled={saving || !ready}
-                                    onChange={value => patch({[field]: value})}
-                                />)}
                             <EditableField
                                 label="Country"
                                 maxLength={100}
@@ -2211,7 +2281,7 @@ export function CustomerSidebar({
                                 disabled={saving || !ready}
                                 value={profile.country || ""}
                                 onChange={(v) => patch({ country: v })}
-                                placeholder="Where they are (from the number until they say)"
+                                placeholder={callsWorkspace ? "Country or territory" : "Where they are (from the number until they say)"}
                             />
                             {profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
                                 <div
@@ -2271,12 +2341,14 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ location: v })}
                                 placeholder="Area or neighbourhood"
                             />
-                            {EXTRA_CONTACT_FIELDS.filter(([field]) => field !== "alternate_phone")
-                                .map(([field, label, maxLength, type, placeholder]) => <EditableField key={field}
-                                    label={label} maxLength={maxLength} type={type} placeholder={placeholder}
-                                    value={profile.contact_details?.[field] ?? ""} disabled={saving || !ready}
-                                    onChange={value => patch({[field]: value})}
-                                />)}
+                            <EditableField
+                                label="City"
+                                maxLength={120}
+                                disabled={saving || !ready}
+                                value={profile.contact_details?.city ?? ""}
+                                onChange={(city) => patch({ city })}
+                                placeholder="Town or city"
+                            />
                             {profile.parish?.name && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Parish</span>
@@ -2288,6 +2360,7 @@ export function CustomerSidebar({
                             )}
                         </Section>
 
+                        </div>
                         {profile.hub_contact && <Section title="Hub contact record" cardIcon={<ReceiptText size={15} aria-hidden/>}>
                             <InsightRows rows={[
                                 {label: "Customer", value: [profile.hub_contact.first_name, profile.hub_contact.last_name].filter(Boolean).join(" ")},
@@ -2311,6 +2384,7 @@ export function CustomerSidebar({
                         </Section>}
 
                         <Section title="Lead Pipeline" cardIcon={<GitBranch size={15} aria-hidden/>}>
+                            {stageStatus?.contact === who && <p className="mb-2 text-xs text-slate-600 dark:text-slate-300" role="status">{stageStatus.text}</p>}
                             {profile.lead_stage_source === "auto" && (
                                 <div className="text-[10px] text-violet-600 mb-1.5 flex items-center gap-1">
                                     <span className="inline-flex items-center rounded px-1 py-0.5 bg-violet-50 border border-violet-200 font-semibold">
@@ -2319,11 +2393,11 @@ export function CustomerSidebar({
                                     set from the conversation — click any stage to override.
                                 </div>
                             )}
-                            <div className="flex items-center relative pb-5 px-0.5">
+                            <div data-lead-pipeline className="flex items-center relative pb-5 px-0.5">
                                 {pipelineStages.flatMap((stage, i) => {
                                     const state = stepState(
                                         stage,
-                                        profile.lead_stage,
+                                        pendingStage?.contact === who ? pendingStage.stage : profile.lead_stage,
                                         pipelineForward,
                                     );
                                     const isLost = stage === "lost";
@@ -2407,11 +2481,11 @@ export function CustomerSidebar({
                                         <button
                                             key={`n-${stage}`}
                                             type="button"
-                                            onClick={() =>
-                                                patch({ lead_stage: stage })
-                                            }
+                                            onClick={() => saveStage(stage)}
+                                            disabled={!ready}
                                             aria-current={state === "active" ? "step" : undefined}
                                             title={stageLabel(stage)}
+                                            data-stage-state={state}
                                             className="relative flex-shrink-0"
                                         >
                                             <span
@@ -2583,78 +2657,7 @@ export function CustomerSidebar({
                             </>)}
                         </Section>
 
-                        <Section title="Notes">
-                            {!ready ? (
-                                <p className="text-[10px] italic" style={{ color: "#94a3b8" }} data-profile-wait>
-                                    {detail === "failed" ? "Not loaded. Retry above to see and edit." : "Loading…"}
-                                </p>
-                            ) : (<>
-                            {editNotes ? (
-                                <div>
-                                    <textarea
-                                        value={noteDraft}
-                                        onChange={(e) =>
-                                            setNoteDraft(e.target.value)
-                                        }
-                                        rows={4}
-                                        className="w-full text-xs rounded-lg px-2.5 py-2 resize-none focus:outline-none"
-                                        style={{
-                                            backgroundColor: "white",
-                                            border: "1px solid #b5da8b",
-                                            color: "#16270c",
-                                        }}
-                                        placeholder="Internal notes about this customer…"
-                                    />
-                                    <div className="flex gap-2 mt-1.5">
-                                        <button
-                                            onClick={() => {
-                                                // notes_base = the snapshot this edit started
-                                                // from, so the server can MERGE instead of
-                                                // overwriting anything appended meanwhile
-                                                // (e.g. a call summary).
-                                                patch({
-                                                    notes: noteDraft,
-                                                    notes_base: profile.notes ?? "",
-                                                } as any);
-                                                setEditNotes(false);
-                                            }}
-                                            className="text-[10px] text-emerald-600 font-semibold"
-                                        >
-                                            Save
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setNoteDraft(
-                                                    profile.notes || "",
-                                                );
-                                                setEditNotes(false);
-                                            }}
-                                            className="text-[10px] text-stone-400"
-                                        >
-                                            Cancel
-                                        </button>
-                                    </div>
-                                </div>
-                            ) : (
-                                <button
-                                    onClick={() => setEditNotes(true)}
-                                    data-contact-note
-                                    className="w-full text-left text-xs rounded-lg px-2.5 py-2 transition-colors min-h-[40px]"
-                                    style={{
-                                        backgroundColor: "white",
-                                        border: "1px solid #f1f5f9",
-                                        color: "#16270c",
-                                    }}
-                                >
-                                    {profile.notes || (
-                                        <span className="text-stone-300 italic">
-                                            Click to add notes…
-                                        </span>
-                                    )}
-                                </button>
-                            )}
-                            </>)}
-                        </Section>
+                        {notesTarget === undefined && notes}
 
                         <Section
                             title="Cross-channel Identity"
@@ -2693,10 +2696,13 @@ export function CustomerSidebar({
                                             }
                                         />
                                     </svg>
-                                    {showMerge ? "Cancel" : "Merge"}
+                                    {showMerge ? "Cancel" : "Review duplicates"}
                                 </button>
                             }
                         >
+                            <p className="mb-2 text-[11px] text-slate-600 dark:text-slate-300">
+                                Facebook, Messenger and WhatsApp profiles link automatically when the customer completes a verified WhatsApp handoff.
+                            </p>
                             {(profile.channels || []).filter(channel => !profile.linked_identities?.some(
                                 identity => identity.channel === channel.channel && identity.external_id === channel.identifier
                             )).map((ch) => (

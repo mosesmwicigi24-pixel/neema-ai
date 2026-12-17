@@ -7,7 +7,7 @@ import { callsApi, conversationsApi, type ApiCall, type CallTranscriptResp, type
 import { useWs } from "@/lib/websocket";
 import { useCall, channelOf } from "@/lib/callContext";
 import Image from "next/image";
-import { Check } from "lucide-react";
+import { AudioLines, Check, CircleAlert, ScrollText } from "lucide-react";
 import { callStatus, fmtCallDuration, upsertCall, CALL_ICON_PATH, speakerTurns, dayDate } from "@/lib/callStatus";
 import type { Conversation, OpenChatRequest, SharedViewProps } from "@/types";
 import { dayLabel, formatPhone } from "@/lib/utils";
@@ -56,7 +56,7 @@ const CH_BADGE = { whatsapp: { label: "WhatsApp" }, messenger: { label: "Messeng
 
 const glyphSize = {
     missed: 23, incoming: 23, callback: 18, phone: 18, notification: 16, back: 16,
-    chat: 15, play: 15, wave: 19, chevron: 14, reply: 15, "detail-phone": 15,
+    chat: 15, play: 15, chevron: 14, reply: 15, "detail-phone": 15,
 } as const;
 
 function CallGlyph({ name }: { name: keyof typeof glyphSize }) {
@@ -139,6 +139,7 @@ interface CallsViewProps extends SharedViewProps {
 // only when you ask), and polls while it runs.
 function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (text: string) => void }): React.ReactElement {
     const callId = call.call_id;
+    const transcriptId = React.useId();
     const [data, setData] = useState<CallTranscriptResp | null>(null);
     const [failed, setFailed] = useState(false);
     const [showFull, setShowFull] = useState(false);
@@ -190,8 +191,8 @@ function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (tex
         finally { setBusy(false); }
     };
 
-    const insights = data?.insights;
-    const summary = data?.summary;
+    const insights = data ? data.insights : call.insights;
+    const summary = data ? data.summary : call.summary;
     const followUp = insights?.follow_up_message?.trim();
     const src = mediaSrc(data?.recording_url, process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api");
     const turns = showFull ? speakerTurns(data?.transcript) : null;
@@ -202,26 +203,36 @@ function CallTranscript({ call, onUseReply }: { call: ApiCall; onUseReply?: (tex
             <span>Couldn’t load recording details.</span><button type="button" onClick={load}>Retry</button>
         </div>}
         {!data && !failed && <p role="status">Loading recording…</p>}
-        {src && (playing ? <audio src={src} controls autoPlay preload="none" aria-label="Call recording"
-            onError={() => setErr("Couldn’t play the recording. Reload the recording details to try again.")}/>
-            : <button type="button" className={s.play} onClick={() => { setErr(null); setPlaying(true); }}>
+        {src && <div className={s.player}>
+            {playing ? <>
+                <div className={s.playingLabel}><strong>Call recording</strong>
+                    {typeof call.duration === "number" && <small>{fmtCallDuration(call.duration)}</small>}</div>
+                <audio src={src} controls autoPlay preload="none" aria-label="Call recording"
+                    onError={() => setErr("Couldn’t play the recording. Reload the recording details to try again.")}/>
+            </> : <button type="button" className={s.play} onClick={() => { setErr(null); setPlaying(true); }}>
                 <span><CallGlyph name="play"/></span>
-                <span><strong>Play recording</strong>{!!call.duration && <small>{fmtCallDuration(call.duration)}</small>}</span>
-                <CallGlyph name="wave"/>
-            </button>)}
+                <span><strong>Play recording</strong>{typeof call.duration === "number" && <small>{fmtCallDuration(call.duration)}</small>}</span>
+                <AudioLines size={19} aria-hidden/>
+            </button>}
+        </div>}
         {data?.transcript && <div className={s.transcript}>
-            <button type="button" aria-expanded={showFull} onClick={() => setShowFull(value => !value)}>
-                {showFull ? "Hide" : "Show"} full transcript{data.language ? ` · ${data.language}` : ""}
+            <button type="button" aria-expanded={showFull} aria-controls={transcriptId} onClick={() => setShowFull(value => !value)}>
+                <ScrollText size={16} aria-hidden/>
+                <span>{showFull ? "Hide" : "Show"} full transcript</span>
+                {data.language && <small>{data.language.toUpperCase()}</small>}
                 <CallGlyph name="chevron"/>
             </button>
-            {showFull && (turns ? <ol className={s.speakerTurns} aria-label="Transcript">
-                {turns.map((turn, i) => <li key={i}><b>{turn.who}</b><p>{turn.text}</p></li>)}
-            </ol> : <p className={s.copy}>{data.transcript}</p>)}
+            <div id={transcriptId} hidden={!showFull} className={s.transcriptBody}
+                role="region" aria-label="Full transcript" tabIndex={showFull ? 0 : undefined}>
+                {showFull && (turns ? <ol className={s.speakerTurns} aria-label="Transcript">
+                    {turns.map((turn, i) => <li key={i}><b>{turn.who}</b><p>{turn.text}</p></li>)}
+                </ol> : <p className={s.copy}>{data.transcript}</p>)}
+            </div>
         </div>}
         {(summary || insights) && <div className={s.summary}>
-            {summary && <div><h3>Call summary</h3><p className={s.copy}>{summary}</p></div>}
-            {insights?.next_action && <div><h3 className={s.accent}>Next step</h3><p>{insights.next_action}</p></div>}
-            {facts.map(([title, items]) => items?.length ? <div key={title}>
+            {summary && <div className={s.summaryCard}><h3>Call summary</h3><p className={s.copy}>{summary}</p></div>}
+            {insights?.next_action && <div className={s.nextStep}><h3>Next step</h3><p>{insights.next_action}</p></div>}
+            {facts.map(([title, items]) => items?.length ? <div className={s.summaryCard} key={title}>
                 <h3>{title}</h3><ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>
             </div> : null)}
             {followUp && <div className={s.suggestion}>
@@ -290,11 +301,12 @@ function Timeline({ c }: { c: ApiCall }) {
     );
 }
 
-function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onOpenHistory, onUseReply, onFollowUpDone, busyDone, callBusy, isMobile }: {
+function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onOpenHistory, onUseReply, onFollowUpDone, busyDone, callBusy, isMobile, notesRef }: {
     c: ApiCall; onBack: () => void; onCallBack?: () => void; onOpenChat?: () => void;
     onOpenHistory?: (opener: HTMLButtonElement) => void;
     onUseReply?: (text: string) => void;
     onFollowUpDone: () => void; busyDone: boolean; callBusy: boolean; isMobile: boolean; returned: boolean;
+    notesRef?: (element: HTMLDivElement | null) => void;
 }) {
     const who = whoOf(c);
     const status = callStatus(c);
@@ -337,10 +349,11 @@ function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onOpenHistory
             {busyDone ? "Saving…" : "Mark follow-up done"}
         </button>}
         <section className={s.recording}>
-            <h2>Recording &amp; notes</h2>
+            <h2><AudioLines size={18} aria-hidden/> Recording &amp; notes</h2>
             {hasNotes || connected ? <CallTranscript call={c} onUseReply={onUseReply}/>
                 : <p>{status.live ? "The call is still going." : "The call didn’t connect. There’s no recording."}</p>}
         </section>
+        {notesRef && <div className={s.customerNotes} ref={notesRef} />}
         <section className={s.timeline}>
             <div className={s.sectionHeading}><h2>Timeline</h2><span>{dayLabel(c.started_at)}</span></div>
             <Timeline c={c}/>
@@ -349,7 +362,7 @@ function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onOpenHistory
 }
 
 type WorkspaceProps = Pick<React.ComponentProps<typeof CustomerSidebar>,
-    "conversation" | "onToast" | "onOpenIdentity">;
+    "conversation" | "onToast" | "onOpenIdentity" | "notesTarget">;
 type WorkspaceTab = "profile" | "insights" | "activity";
 
 function MobileCustomerPanel({ name, ...props }: WorkspaceProps & { name: string; onClose: () => void }) {
@@ -384,20 +397,25 @@ function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onOpenH
     const channel = channelOf(call.channel);
     const latest = returned ? "Callback answered" : call.status === "missed" ? "Missed call" : callStatus(call).word;
     const score = overview?.lead_score;
+    const visibleScore = typeof score === "number" && Number.isFinite(score)
+        ? Math.max(0, Math.min(100, Math.round(score))) : null;
     return <aside className={s.workspace} aria-label="Contact workspace">
         <header className={s.workspaceHeading}><h2>Contact workspace</h2><span>Calls context</span></header>
         <div className={s.workspaceSummary}>
             <Avatar name={name} customerKey={props.conversation.person_id || props.conversation.external_id || name}
                 src={props.conversation.avatar_url} size={40}/>
             <div><strong>{name}</strong><small>{CH_BADGE[channel].label}{phone && ` · ${phone}`}</small></div>
-            {typeof score === "number" && Number.isFinite(score) && <small className={s.workspaceScore}
-                aria-label="Lead score">{Math.max(0, Math.min(100, Math.round(score)))}/100</small>}
+            {visibleScore !== null && <div className={s.workspaceScore}
+                data-level={visibleScore >= 70 ? "high" : visibleScore >= 40 ? "medium" : "low"}>
+                <small>Lead score</small><strong>{visibleScore}/100</strong>
+            </div>}
         </div>
-        {onOpenHistory && <button type="button" className={s.workspaceHistoryLink}
-            onClick={event => onOpenHistory(event.currentTarget)}><HistoryIcon name="history"/> Call history</button>}
         <CustomerSidebar {...props} hideHeader hideNeemaTools canSeeOrders={canSeeOrders}
             onOverview={setOverview} onPrefillReply={onPrefillReply} className={s.workspaceProfile}
-            workspace={{ context: "calls", tab, select, latest: { label: `${latest} · ${dayLabel(call.started_at)}`, at: null },
+            workspace={{ context: "calls", tab, select,
+                afterActions: onOpenHistory && <button type="button" className={s.workspaceHistoryLink}
+                    onClick={event => onOpenHistory(event.currentTarget)}><HistoryIcon name="history"/> Call history</button>,
+                latest: { label: `${latest} · ${dayLabel(call.started_at)}`, at: null },
                 activity: id ? <CustomerJourney events={activity.data?.events ?? []} evidence={[]}
                     ordersAllowed={canSeeOrders} partial={false} paymentError={false}
                     failed={activity.isError} loading={activity.isFetching} retry={() => void activity.refetch()}
@@ -429,6 +447,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     // Clicking a call opens its details + the caller's FULL CRM panel right
     // here (profile, lead score, orders) — no bouncing to the inbox.
     const [selectedId, setSelectedId] = useState<string | null>();
+    const [notesTarget, setNotesTarget] = useState<HTMLDivElement | null>(null);
     const [historyContact, setHistoryContact] = useState<Conversation | null>(null);
     const historyReturn = useRef<{ opener: HTMLButtonElement; top: number } | null>(null);
     const [busyDone, setBusyDone] = useState<string | null>(null);
@@ -713,6 +732,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         const tone = c.audio_failed || c.follow_up_open || ["missed", "no_answer", "failed", "rejected"].includes(c.status)
             ? "missed" : st.live || returned || c.answered_at || ["completed", "ended"].includes(c.status) ? "answered" : "other";
         const icon = tone === "missed" ? "missed" : returned || c.direction === "outbound" ? "phone" : "incoming";
+        const iconTone = wasMissed(c) ? "missed" : c.follow_up_open || c.audio_failed ? "attention" : tone;
         const when = clock(c.started_at);
         const isSelected = selected?.call_id === c.call_id;
         return <div className={s.row} key={c.call_id} data-tone={tone} data-selected={isSelected}>
@@ -724,7 +744,9 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                 setSelectedId(c.call_id);
             }}
                 aria-label={`${who}, ${label}, details, ${CH_BADGE[channelOf(c.channel)].label}`}>
-                <span className={s.statusIcon}>{returned && !isMobile
+                <span className={s.statusIcon} data-icon-tone={iconTone} aria-hidden>{iconTone === "attention"
+                    ? <CircleAlert size={22}/>
+                    : returned && !isMobile
                     ? <Image src="/calls/desktop/returned.svg" alt="" width={22} height={22} unoptimized className={s.returnedGlyph}/>
                     : <CallGlyph name={icon}/>}</span>
                 <span className={s.rowCopy}>
@@ -760,7 +782,8 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
             onBack={() => setSelectedId(null)}
             onCallBack={canCallBack(call) ? () => askCallback(call) : undefined}
             callBusy={callBusy} onOpenChat={chat} onOpenHistory={isMobile ? linkedHistory : undefined} onUseReply={chat ? (reply) => openChat(call, reply) : undefined}
-            onFollowUpDone={() => markDone(call)} busyDone={busyDone === call.call_id}/>;
+            onFollowUpDone={() => markDone(call)} busyDone={busyDone === call.call_id}
+            notesRef={selConv ? setNotesTarget : undefined}/>;
     }
 
     return (
@@ -870,11 +893,12 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                 {selected && <div className={s.detailColumn} aria-label="Open call details">
                     {renderDetail(selected)}
                     {isMobile && selConv && <MobileCustomerPanel key={selected.call_id} name={whoOf(selected)}
-                        conversation={selConv} onToast={onToast} onOpenIdentity={openIdentity} onClose={() => setSelectedId(null)}/>}
+                        conversation={selConv} notesTarget={notesTarget} onToast={onToast} onOpenIdentity={openIdentity} onClose={() => setSelectedId(null)}/>}
                 </div>}
                 {!isMobile && selected && selConv && <CallsContactWorkspace key={selected.call_id} call={selected} returned={returned}
                     conversation={selConv} onToast={onToast} onOpenIdentity={openIdentity}
                     onOpenConversation={onOpenConversation} onOpenHistory={linkedHistory} canSeeOrders={canSeeOrders}
+                    notesTarget={notesTarget}
                     onPrefillReply={openChatFor(selected) ? text => void openChat(selected, text) : undefined}/>}
             </div>
             <dialog ref={callbackDialog} className={s.callbackDialog} aria-labelledby="call-confirm-title"
