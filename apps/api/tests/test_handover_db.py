@@ -115,3 +115,20 @@ def test_asking_for_your_own_chat_is_refused(env, world, held):
     cid, _ = held
     r = env.client.post(f"/api/admin/conversations/{cid}/handover-request", headers=_as(world["ann"]))
     assert r.status_code == 400
+
+
+def test_assign_from_action_stores_human_ownership(env, world, held):
+    cid, sent = held
+    assert env.client.post(f"/api/admin/conversations/{cid}/release", headers=_as(world["ann"])).status_code == 200
+    assert _row(env, world, cid)["intercept_mode"] == "ai"
+    sent.clear()
+
+    endpoint = f"/api/admin/conversations/{cid}/transfer"
+    result = env.client.post(endpoint, json={"agent_id": world["ben"]}, headers=_as(world["ann"]))
+    assert result.status_code == 200, result.text
+    row = _row(env, world, cid)
+    assert (row["intercept_mode"], row["assigned_agent_id"]) == ("human", world["ben"])
+    assert env.client.post(endpoint, json={"agent_id": world["ann"]}, headers=_as(world["ann"])).status_code == 409
+    events = env.client.get(f"/api/admin/conversations/{cid}/activity", headers=_as(world["ben"])).json()["events"]
+    assert [event["detail"] for event in events if event["kind"] == "transfer"] == ["Ann Wanjiru → Ben Otieno"]
+    assert sent == []

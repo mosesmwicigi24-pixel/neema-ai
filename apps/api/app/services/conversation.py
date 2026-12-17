@@ -1,3 +1,4 @@
+import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from datetime import datetime, timezone
@@ -255,7 +256,8 @@ async def transfer_conversation(
     target_agent_id: str,
     redis=None,
 ) -> dict:
-    result = await db.execute(select(Conversation).where(Conversation.id == conv_id))
+    result = await db.execute(select(Conversation).where(Conversation.id == conv_id)
+                              .with_for_update().execution_options(populate_existing=True))
     conv = result.scalar_one_or_none()
     if not conv:
         from fastapi import HTTPException
@@ -269,6 +271,12 @@ async def transfer_conversation(
     # Handing on someone else's chat is the super admin's override too.
     await _refuse_if_held_by_other(db, conv, agent)
 
+    # The assignment and the hold are one transition. The row and broadcast
+    # must agree even when the conversation came directly from the AI queue.
+    paused_on_assignment = conv.intercept_mode != InterceptMode.human
+    if paused_on_assignment:
+        conv.intercept_mode = InterceptMode.human
+        conv.intercept_since = datetime.now(timezone.utc)
     conv.assigned_agent_id = target_agent_id
     log = Intercept(
         conversation_id=conv.id,
@@ -286,6 +294,11 @@ async def transfer_conversation(
     # timeline; the new person says so themselves if it helps.
 
     if redis:
+        if paused_on_assignment:
+            try:
+                await redis.delete(f"context:{conv.wa_id}")
+            except Exception:
+                logging.getLogger(__name__).warning("Could not clear reply context after assignment", exc_info=True)
         await _broadcast(redis, str(conv.id), {
             "type":              "intercept_changed",
             "conversationId":    str(conv.id),

@@ -2,13 +2,14 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMe
 import type { ReactNode } from "react";
 import { ReelRecordLine } from "./ReelRecordPanel";
 import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
-import type { CustomerGlance } from "@/lib/api";
+import type { CustomerGlance, PaymentEvidence } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, InboxReviewSheet, PurchaseHistorySheet, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistory, paymentKey, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
+import { AssignTeammateSheet, DeliveryDecision, QueueActivitySheet } from "./InboxWorkspaceCards";
 import { threadEvidence } from "@/lib/customerJourney";
 import sunrise from "./SunriseInbox.module.css";
 import { Avatar } from "@/components/ui/Avatar";
@@ -1090,6 +1091,7 @@ function useKeyboardLift(enabled: boolean): number {
 }
 
 interface ConversationsViewProps extends SharedViewProps {
+    desktopHeader?: (search: ReactNode) => ReactNode;
     conversations: Conversation[];
     setConversations: React.Dispatch<React.SetStateAction<Conversation[]>>;
     messages: MessagesMap;
@@ -1167,6 +1169,7 @@ export function ConversationsView({
     onMobileThreadOpen,
     mobileSearchOpen = false,
     closeMobileSearch,
+    desktopHeader,
 }: ConversationsViewProps): React.ReactElement {
     // Preserve a readable thread alongside the workspace rail and chat list.
     // Only the inbox switches to a single pane on small tablets.
@@ -1211,6 +1214,7 @@ export function ConversationsView({
     const [owner, setOwner] = useState<Owner>("all");
     const [queue, setQueue] = useState<Queue>("all");
     const [paymentSearch, setPaymentSearch] = useState("");
+    const [paymentSelection, setPaymentSelection] = useState<{id: string; key: string}>();
     const phoneSearch = phone && mobileSearchOpen;
     const [searchAllChannels, setSearchAllChannels] = useState(false);
     const [moreInboxOpen, setMoreInboxOpen] = useState(false);
@@ -1226,7 +1230,21 @@ export function ConversationsView({
         if (!canSeePayments && ["returning", "paid", "pending"].includes(queue)) setQueue("all");
     }, [canSeePayments, queue]);
     const [searchQ, setSearchQ] = useState<string>("");
-    const [replyText, setReplyText] = useState<string>("");
+    const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+    const replyText = replyDrafts[activeConvId] ?? "";
+    const updateReplyText = useCallback((id: string, value: React.SetStateAction<string>) => {
+        if (!id) return;
+        setReplyDrafts(previous => {
+            const current = previous[id] ?? "";
+            const next = typeof value === "function" ? value(current) : value;
+            if (next === current) return previous;
+            const drafts = {...previous};
+            if (next) drafts[id] = next;
+            else delete drafts[id];
+            return drafts;
+        });
+    }, []);
+    const setReplyText = (value: React.SetStateAction<string>) => updateReplyText(activeConvId, value);
     // Reply-box translate toggle (per conversation): the human types English,
     // the customer receives their own language. undefined = smart default
     // (ON whenever the thread has a detected foreign language).
@@ -1235,18 +1253,18 @@ export function ConversationsView({
     const [txBusy, setTxBusy] = useState(false);
     // The message the agent is replying to. Same-channel → a native threaded reply
     // (reply_to id, shown as a quoted strip on the bubble; WhatsApp delivers it as a
-    // native reply too). A quote grabbed from ANOTHER channel keeps the old
-    // prepend-as-text behaviour. View-level so it survives switching channel chips.
-    const [quoted, setQuoted] = useState<{ msgId?: string; sender?: string; text: string;
-        channel: string; mediaUrl?: string; mediaType?: string } | null>(null);
+    // native reply too). An explicitly linked channel for the same person
+    // can carry the quote as text. An unrelated conversation never receives it.
+    const [quoteDraft, setQuoteDraft] = useState<{ msgId?: string; sender?: string; text: string;
+        channel: string; mediaUrl?: string; mediaType?: string; conversationId: string; personId?: string | null } | null>(null);
     const [draftVisible, setDraftVisible] = useState<boolean>(false);
     const [draftExpanded, setDraftExpanded] = useState<boolean>(false);
     const [draftText, setDraftText] = useState<string>("");
     const [draftEditing, setDraftEditing] = useState<boolean>(false);
     const [generatingDraft, setGeneratingDraft] = useState<boolean>(false);
     const [transferModal, setTransferModal] = useState<string>();
-    const [inboxReview, setInboxReview] = useState<{id: string; kind: "history" | "handoff" | "delivery"}>();
-    const [deliveryChoice, setDeliveryChoice] = useState<"split" | "single">();
+    const [inboxReview, setInboxReview] = useState<{id: string; kind: "history" | "handoff" | "delivery" | "activity"}>();
+    const [handoffFailed, setHandoffFailed] = useState(false);
     const [deliveryDraft, setDeliveryDraft] = useState<{id: string; text: string}>();
     const [noteModal, setNoteModal] = useState<boolean>(false);
     // The header's Note button opens the thread note's editor (owner, 2026-11-15).
@@ -1291,13 +1309,13 @@ export function ConversationsView({
     // The reply box only shows once this agent holds the chat — until then a
     // suggestion waits in the draft (it appears the moment they pick it up).
     const canComposeRef = useRef(false);
-    const putInComposer = useCallback((text: string) => {
-        if (!canComposeRef.current) {
+    const putInComposer = useCallback((text: string, conversationId = activeConvId) => {
+        if (conversationId === activeConvId && !canComposeRef.current) {
             onToast("The reply is ready — pick up the chat to edit and send it", "warning");
         }
         // Never throw away what the agent already typed: the suggestion goes
         // under it (and a second tap on the same suggestion is a no-op).
-        setReplyText((cur) => {
+        updateReplyText(conversationId, cur => {
             const had = cur.trim();
             if (!had) return text;
             if (cur.includes(text)) return cur;
@@ -1306,7 +1324,7 @@ export function ConversationsView({
         setMobileCrmOpen(false);
         requestAnimationFrame(() => {
             const t = composerRef.current;
-            if (!t) return;
+            if (t?.dataset.conversationId !== conversationId) return;
             t.focus({ preventScroll: true });
             t.style.height = "auto";
             t.style.height = Math.min(t.scrollHeight, 132) + "px";
@@ -1316,7 +1334,7 @@ export function ConversationsView({
             // at the newest message there.
             if (nearBottomRef.current) messagesEndRef.current?.scrollIntoView({ block: "end" });
         });
-    }, [onToast]);
+    }, [activeConvId, onToast, updateReplyText]);
     // "Open chat" for a caller who has never messaged: there is no thread to
     // open, so the pane says so plainly and offers what the agent can do.
     const [noChat, setNoChat] = useState<{ waId: string; name: string | null; prefill: string | null } | null>(null);
@@ -1589,6 +1607,8 @@ export function ConversationsView({
     }, [conversations.length > 0, activeConvId]);
 
     const activeConv = conversations.find((c) => c.id === activeConvId);
+    const quoted = quoteDraft && (quoteDraft.conversationId === activeConvId ||
+        !!quoteDraft.personId && quoteDraft.personId === activeConv?.person_id) ? quoteDraft : null;
     // Resolve from the same loaded channels even when the list is filtered.
     const identities = useMemo(() => {
         const byPerson = new Map<string, Conversation[]>();
@@ -1759,7 +1779,7 @@ export function ConversationsView({
             setNoChat(null);
             if (id === activeConvId) { if (isMobile) setMobilePanel("thread"); }
             else handleSelectConv(id);
-            if (req.prefill) putInComposer(req.prefill);
+            if (req.prefill) putInComposer(req.prefill, id);
         };
         // A thread this list hasn't loaded (the inbox is paged): fetch the one
         // conversation and reveal it, or the pane would say "Select a
@@ -2224,6 +2244,7 @@ export function ConversationsView({
     useEffect(() => () => { if (readTimer.current) clearTimeout(readTimer.current); }, []);
 
     const handleSelectConv = (id: string, markRead = true) => {
+        setPaymentSelection(undefined);
         setActivitySource(undefined);
         opening.current++;
         closeActivity();
@@ -2258,7 +2279,7 @@ export function ConversationsView({
     const [convBusy, setConvBusy] = useState<"" | "intercept" | "release" | "pause" | "handover" | "handover-yes" | "handover-no">("");
 
     const intercept = async (convId: string) => {
-        if (convBusy) return;
+        if (convBusy) return false;
         setConvBusy("intercept");
         try {
             const out = (await conversationsApi.intercept(convId)) as { taken_over_from?: string };
@@ -2266,12 +2287,14 @@ export function ConversationsView({
             onToast(out?.taken_over_from
                 ? `You took over from ${out.taken_over_from} — the team has been told`
                 : "Conversation claimed — you now control replies");
+            return true;
         } catch (err: any) {
             if (err?.message?.includes("409")) {
                 onToast("Someone else has this chat — ask them to release it, or ask the super admin", "error");
             } else {
                 onToast("Failed to claim conversation", "error");
             }
+            return false;
         } finally {
             setConvBusy("");
         }
@@ -2279,15 +2302,17 @@ export function ConversationsView({
 
     // Ask the colleague holding this chat to hand it over (they accept or keep it).
     const askHandover = async (convId: string) => {
-        if (convBusy) return;
+        if (convBusy) return false;
         setConvBusy("handover");
         try {
             const out = await conversationsApi.askHandover(convId);
             refetchConversations?.();
             onToast(out?.already ? "You've already asked — waiting for their answer"
                                  : "Asked — they'll be told to hand it over or keep it");
+            return true;
         } catch (err: any) {
             onToast(String(err?.message ?? "").replace(/^.*?:\s*/, "") || "Couldn't send the request", "error");
+            return false;
         } finally {
             setConvBusy("");
         }
@@ -2341,17 +2366,19 @@ export function ConversationsView({
         }
     };
 
-    const transfer = async (agentId: string) => {
-        if (!activeConvId || convBusy) return;
+    const transfer = async (conversationId: string, agentId: string) => {
+        if (convBusy) return false;
         setConvBusy("release");
         try {
-            await conversationsApi.transfer(activeConvId, agentId);
+            await conversationsApi.transfer(conversationId, agentId);
             setTransferModal(undefined);
             refetchConversations?.();
             const agent = agents.find((a) => a.id === agentId);
             onToast(`Transferred to ${agent?.name ?? "agent"}`);
+            return true;
         } catch {
             onToast("Failed to transfer", "error");
+            return false;
         } finally {
             setConvBusy("");
         }
@@ -2449,7 +2476,7 @@ export function ConversationsView({
                 [activeConvId]: [...(m[activeConvId] ?? []), optimisticMsg],
             }));
             setReplyText("");
-            setQuoted(null);
+            setQuoteDraft(current => current === quoted ? null : current);
             setTxPreview(null);
             const res: any = await conversationsApi.sendReply(
                 activeConvId, sendText, replyToId, extras);
@@ -2527,7 +2554,9 @@ export function ConversationsView({
         const mediaUrl = (msg as any).media_url as string | undefined;
         const mediaType = (msg as any).media_type as string | undefined;
         if (!(msg.text || "").trim() && !mediaUrl) return;
-        setQuoted({
+        setQuoteDraft({
+            conversationId: activeConvId,
+            personId: activeConv?.person_id,
             msgId: msg.id,
             sender: msg.sender,
             text: (msg.text || "").replace(/^\[comment\]\s*/, "").slice(0, 300),
@@ -3087,7 +3116,7 @@ export function ConversationsView({
 
     // ── Render ────────────────────────────────────────────────────────────────
 
-    const openPayment = async (id: string, profile = false) => {
+    const openPayment = async (id: string, profile = false, record?: PaymentEvidence) => {
         const request = ++opening.current;
         try {
             if (!conversations.some(c => c.id === id)) {
@@ -3095,13 +3124,17 @@ export function ConversationsView({
                 if (request !== opening.current || one.id !== id) return;
                 setConversations(prev => prev.some(c => c.id === id) ? prev : [one, ...prev]);
             }
-            handleSelectConv(id);
+            handleSelectConv(id, !record);
+            if (record) {
+                setPaymentSelection({id, key: paymentKey(record)});
+                setWorkspaceTab("activity");
+            }
             if (profile) showProfile();
         } catch {
             if (request === opening.current) onToast("Could not open this conversation.", "error");
         }
     };
-    const chosenQueue: Queue = phone && queue === "all" && owner === "yours" ? "yours" : queue;
+    const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
     const choose = (next: Queue) => {
         opening.current++;
         if (next !== chosenQueue || next === "all") {
@@ -3111,6 +3144,8 @@ export function ConversationsView({
             setSelectMode(false); setSelected(new Set());
         }
         setInspecting(false);
+        setInboxReview(undefined);
+        setPaymentSelection(undefined);
         closeActivity();
         setMobileCrmOpen(false);
         setHeadMenu(false);
@@ -3118,7 +3153,12 @@ export function ConversationsView({
         setMobilePanel("list");
     };
     const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone};
-    const dockChannels = phone || (!isMobile && !fullDesk);
+    const dockChannels = phone;
+    const canAssignConversation = (conversation: Conversation) => {
+        const holder = conversation.intercept_mode === "human" ? conversation.assigned_agent_id : null;
+        return canHandleConversations && (!holder || holder === currentAgentId || isSuperuser) &&
+            (conversation.intercept_mode !== "human" || holder === currentAgentId || isAdminOrSuper);
+    };
     const closePhoneSearch = () => {
         setSearchQ("");
         setSearchAllChannels(false);
@@ -3140,14 +3180,14 @@ export function ConversationsView({
                     })}
                     {phone ? <button type="button" className={sunrise.phoneDockMore} onClick={() => setMoreInboxOpen(open => !open)}
                         aria-expanded={moreInboxOpen} aria-label="More inbox options"><PhoneInboxIcon name="more"/></button>
-                    : dockChannels && <button type="button" onClick={() => setShowFilters(v => !v)}
+                    : !isMobile && !paymentView && <button type="button" onClick={() => setShowFilters(v => !v)}
                         aria-expanded={showFilters} aria-label="More inbox filters" title="More inbox filters">
                         <MoreHorizontal size={19} aria-hidden/>More
                     </button>}
                 </div>
     );
     const inboxBands = (<>
-            <SunriseTabs {...tabProps}/>
+            <SunriseTabs {...tabProps} scope={phone ? undefined : scopeName}/>
             <div className={sunrise.filters}>
                 {!dockChannels && channelBar}
                 {!paymentView && (selectMode ? (
@@ -3183,7 +3223,7 @@ export function ConversationsView({
                                 setOwner(next === "ai" ? "all" : next);
                                 setInterceptFilter(next === "ai" ? "ai" : "all");
                             }}/>
-                        <InboxSearch value={searchQ} change={setSearchQ}/>
+                        {(!desktopHeader || isMobile) && <InboxSearch value={searchQ} change={setSearchQ}/>}
                         <button
                             onClick={() => setSelectMode(true)}
                             title="Select several (or press and hold a chat)"
@@ -3270,11 +3310,12 @@ export function ConversationsView({
                 )}
             </div>
     </>);
-    const listWidth = isMobile || fullDesk ? "100%" : profileDrawer ? LIST_WIDTH : "clamp(302px,22.25vw,360px)";
+    const listWidth = isMobile || fullDesk ? "100%" : profileDrawer ? LIST_WIDTH : "clamp(310px,24vw,410px)";
     const ConvList = (
         <div
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
+            data-desktop-inbox={!profileDrawer || undefined}
             style={{
                 width: listWidth,
                 minWidth: listWidth,
@@ -3299,7 +3340,9 @@ export function ConversationsView({
 
             <InboxHealth inbox={inbox}/>
             {paymentView ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} paid={queue === "paid"}
-                search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}/> : <>
+                search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}
+                inspect={profileDrawer ? undefined : row => void openPayment(row.conversation_id, false, row)}
+                compact={!profileDrawer && !fullDesk} selected={paymentSelection?.key}/> : <>
             {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
                 "Unread requests for help and due follow-ups"}</div>}
             {/* Conversation list — paged: the next page of people loads as the
@@ -3314,7 +3357,7 @@ export function ConversationsView({
                     <h2>Find a conversation</h2><p>Search by name in {scopeName.toLowerCase()}.</p>
                 </div>}
                 {phone && !phoneSearch && <div className={sunrise.inboxTitle}>
-                    <h1>Inbox</h1>
+                    <h1>{work === "attention" ? "Action queue" : "Inbox"}</h1>
                     <span>{scopeName}</span>
                 </div>}
                 {(!phoneSearch || searchQ.trim()) && filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
@@ -3391,16 +3434,18 @@ export function ConversationsView({
                     };
                     const history = queue === "returning" && canSeePayments && rowOrders > 0;
                     const action = queue === "attention";
-                    const heldByOther = conv.intercept_mode === "human" && !!conv.assigned_agent_id && conv.assigned_agent_id !== currentAgentId;
-                    const canAssign = canHandleConversations && (!heldByOther || isSuperuser) &&
-                        (conv.intercept_mode !== "human" || conv.assigned_agent_id === currentAgentId || isAdminOrSuper);
+                    const canAssign = canAssignConversation(conv);
                     return (
-                        <div key={rowKey}>
+                        <div key={rowKey} data-action-queue-row={action || undefined}>
                         <button
                             onClick={(e) => {
                                 if (longPressed.current) { longPressed.current = false; return; }
                                 if (selectMode) toggleRow(rowKey, rowIndex, e.shiftKey);
-                                else handleSelectConv(conv.id);
+                                else {
+                                    setInboxReview(undefined);
+                                    handleSelectConv(conv.id);
+                                    if (history && !profileDrawer) setWorkspaceTab("insights");
+                                }
                             }}
                             onPointerDown={startPress}
                             onPointerUp={cancelPress}
@@ -3580,16 +3625,27 @@ export function ConversationsView({
                             </div>
                         </button>
                         {!phoneSearch && !selectMode && (history || action) && <div className={sunrise.queueRowActions}>
-                            {history && <button type="button" onClick={() => setInboxReview({id: conv.id, kind: "history"})}>
+                            {history && <button type="button" onClick={() => {
+                                if (profileDrawer) setInboxReview({id: conv.id, kind: "history"});
+                                else {
+                                    setInboxReview(undefined);
+                                    handleSelectConv(conv.id, false);
+                                    setWorkspaceTab("insights");
+                                }
+                            }}>
                                 {rowOrders} completed {rowOrders === 1 ? "purchase" : "purchases"}
                             </button>}
                             {action && <>
                                 {canHandleConversations && (conv.intercept_mode === "ai" || (conv.intercept_mode === "human" && conv.assigned_agent_id !== currentAgentId)) &&
-                                    <button type="button" onClick={() => setInboxReview({id: conv.id, kind: "handoff"})}>Review handoff</button>}
-                                {canAssign && <button type="button" onClick={() => { handleSelectConv(conv.id, false); setTransferModal(conv.id); }}>Assign to teammate</button>}
-                                <button type="button" onClick={() => { handleSelectConv(conv.id, false); setWorkspaceTab("activity"); showProfile(); }}>Activity history</button>
+                                    <button type="button" data-queue-primary onClick={() => {
+                                        setHandoffFailed(false);
+                                        setInboxReview({id: conv.id, kind: "handoff"});
+                                    }}>Review handoff</button>}
+                                {canAssign && <button type="button" onClick={() => setTransferModal(conv.id)}>Assign to teammate</button>}
+                                <button type="button" onClick={() => setInboxReview({id: conv.id, kind: "activity"})}>Activity history</button>
                                 {canHandleConversations && <button type="button" onClick={() => {
-                                    setDeliveryChoice(undefined); setInboxReview({id: conv.id, kind: "delivery"});
+                                    if (!profileDrawer) handleSelectConv(conv.id, false);
+                                    setInboxReview({id: conv.id, kind: "delivery"});
                                 }}>Review delivery request</button>}
                             </>}
                         </div>}
@@ -3684,6 +3740,25 @@ export function ConversationsView({
         if (at || messageId) setActivitySource({id, at, messageId});
     };
     const latestActivity = ledger?.events.find(event => event.kind !== "flag" && event.level !== "technical");
+    const activePayment = paymentView && canSeePayments && !payments.error && paymentSelection && activeConv && paymentSelection.id === activeConv.id &&
+        [...payments.pending, ...payments.paid, ...payments.closed].find(row =>
+            (activeConv.id === row.conversation_id && paymentKey(row) === paymentSelection.key) ||
+            row.reports?.some(report => report.conversation_id === activeConv.id && "claim:" + report.claim_id === paymentSelection.key));
+    const visibleInQueue = activeConv && groupedConvs.some(group =>
+        group.siblings.some(conversation => conversation.id === activeConv.id));
+    const desktopRepeat = !profileDrawer && queue === "returning" && canSeePayments && visibleInQueue && activeConv;
+    const desktopAction = !profileDrawer && work === "attention" && visibleInQueue && activeConv;
+    const currentHandoffOwner = desktopAction && activeConv.assigned_agent_id
+        ? activeConv.assigned_agent_id === currentAgentId ? "Assigned to you"
+            : activeConv.assigned_agent_name || agents.find(agent => agent.id === activeConv.assigned_agent_id)?.name || "Assigned to a teammate"
+        : "Unassigned";
+    const desktopDelivery = canHandleConversations && desktopAction &&
+        inboxReview?.kind === "delivery" && inboxReview.id === activeConv.id;
+    const openDeliveryDraft = (id: string, text: string) => {
+        setDeliveryDraft({id, text});
+        if (activeConvId !== id || isMobile) handleSelectConv(id, false);
+        setInboxReview(undefined);
+    };
     const activityWorkspace = {
         tab: workspaceTab,
         select: setWorkspaceTab,
@@ -3691,11 +3766,42 @@ export function ConversationsView({
         quote: workspaceQuote,
         openQuote: workspaceQuote && activeConv ? () => openActivityChat(activeConv.id, workspaceQuote.at, workspaceQuote.message_id) : undefined,
         latest: latestActivity && {label: latestActivity.label, at: latestActivity.at},
-        activity: <CustomerJourney key={activityScope}
-            onOpenChat={openActivityChat} ordersAllowed={!!ledger?.orders}
-            events={ledger?.events ?? []} evidence={evidence} paymentError={!!payments.error && canSeePayments}
-            partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
-            retry={() => retryActivity(n => n + 1)} close={closeActivity}/>,
+        shortcut: activePayment ? {label: "Payment history", detail: activePayment.order || activePayment.reference, tab: "activity" as const}
+            : desktopRepeat ? {label: "Purchase history", tab: "insights" as const}
+            : desktopAction ? {label: "Activity history", tab: "activity" as const} : undefined,
+        contextIdentity: !profileDrawer && (activePayment || desktopRepeat) && activeConv && <div className={sunrise.workspaceContact}>
+            <Avatar name={displayName(activeConv.name, activeConv.wa_id)} src={activeConv.avatar_url}
+                customerKey={activeConv.person_id || activeConv.id} size={38}/>
+            <div className="min-w-0">
+                <h3 className="truncate">{displayName(activeConv.name, activeConv.wa_id)}</h3>
+                <small>{CHANNEL_CONFIG[activeConv.channel as Channel]?.label}</small>
+            </div>
+        </div>,
+        profileLead: desktopAction && <section className={sunrise.workspaceCard} aria-label="Staff handoff">
+            <h2><UserRound size={16} aria-hidden/> Staff handoff</h2>
+            <dl className={sunrise.staffFacts}>
+                <div><dt>Current assignment</dt><dd>{currentHandoffOwner}</dd></div>
+                <div><dt>Automation</dt><dd>{activeConv.intercept_mode === "ai" ? "Neema is handling replies." : "Automated replies are paused."}</dd></div>
+            </dl>
+            {canAssignConversation(activeConv) && <div className={sunrise.paymentSheetActions}>
+                <button type="button" onClick={() => setTransferModal(activeConv.id)}>Assign to teammate</button>
+            </div>}
+        </section>,
+        insightsLead: desktopRepeat && <section className={sunrise.workspaceCard} aria-label="Purchase history">
+            <h2>Purchase history</h2><PurchaseHistory key={desktopRepeat.id} id={desktopRepeat.id}/>
+        </section>,
+        activity: <div className={sunrise.workspaceActivity}>
+            {activePayment && <section className={sunrise.workspaceCard} aria-label="Selected payment history">
+                <h2>Payment history</h2>
+                <PaymentHistory row={activePayment} open={id => void openActivityChat(id, null)}/>
+            </section>}
+            <CustomerJourney key={activityScope}
+                onOpenChat={openActivityChat} ordersAllowed={!!ledger?.orders}
+                events={ledger?.events ?? []} evidence={activePayment ? evidence.filter(row => row !== activePayment) : evidence}
+                paymentError={!!payments.error && canSeePayments}
+                partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
+                retry={() => retryActivity(n => n + 1)} close={closeActivity}/>
+        </div>,
     };
     const showActivity = () => {
         setWorkspaceTab("activity");
@@ -3704,7 +3810,7 @@ export function ConversationsView({
 
     const ThreadPanel = (
         <div className={fullDesk ? "hidden" : "flex flex-1 min-w-0 overflow-hidden relative"}>
-            <div className={`flex flex-col flex-1 min-w-0 overflow-hidden relative bg-[#f8fafc] dark:bg-[#101b30] ${sunrise.focus}`}>
+            <div className={`flex flex-col flex-1 min-w-0 overflow-hidden relative bg-[#f8fafc] dark:bg-[#101b30] ${sunrise.focus}`} data-inbox-thread>
                 {noChat ? (
                     <NoChatPane key={noChat.waId} waId={noChat.waId} name={noChat.name} prefill={noChat.prefill}
                         onToast={onToast}
@@ -3722,6 +3828,7 @@ export function ConversationsView({
                             <div className={sunrise.deliveryDraft}>
                                 <strong>Delivery reply draft</strong>
                                 <p>{deliveryDraft.text}</p>
+                                {!canCompose && <p>Take over the conversation to use this draft.</p>}
                                 <div className={sunrise.reviewButtons}>
                                     <button type="button" onClick={() => setDeliveryDraft(undefined)}>Dismiss</button>
                                     <button type="button" disabled={!canCompose} onClick={() => {
@@ -3871,9 +3978,27 @@ export function ConversationsView({
                                 })
                             }</span>
                         </div>}
-                        <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>
+                        {!activePayment && <ThreadPayments key={activityScope} rows={evidence} partial={partialEvidence}/>}
                         {!phone && showCallHistoryEntry &&
                             <ConversationCallHistoryEntry calls={threadCalls} onOpen={() => openCallHistory(null)}/>}
+                        {(activePayment || desktopDelivery || desktopRepeat) && <div className={sunrise.threadWorkspace}>
+                            {activePayment && <PaymentReview key={paymentKey(activePayment) + ":" + activePayment.hub_id}
+                                row={activePayment} inline canManage={canManageOrders} refresh={payments.refresh}
+                                close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}
+                                showHistory={showActivity}/>}
+                            {desktopDelivery && <section className={sunrise.workspaceCard} aria-label="Resolve delivery exception">
+                                <h2>Resolve delivery exception</h2>
+                                <DeliveryDecision key={activeConv.id} message={activeConv.last_message}
+                                    cancel={() => setInboxReview(undefined)}
+                                    onDraft={text => openDeliveryDraft(activeConv.id, text)}
+                                    assign={canAssignConversation(activeConv) ? () => setTransferModal(activeConv.id) : undefined}/>
+                            </section>}
+                            {desktopRepeat && <section className={sunrise.workspaceCard} aria-label="Returning customer">
+                                <h2>Returning customer</h2>
+                                <button type="button" className={sunrise.workspaceContextLink}
+                                    onClick={() => setWorkspaceTab("insights")}>View purchase history</button>
+                            </section>}
+                        </div>}
                         <div className="flex flex-col flex-1 min-h-0 relative">
                         <div ref={threadScrollRef}
                             onScroll={(e) => {
@@ -4916,7 +5041,7 @@ export function ConversationsView({
                                                      className="w-9 h-9 rounded object-cover flex-shrink-0" />
                                             )}
                                             <button
-                                                onClick={() => setQuoted(null)}
+                                                onClick={() => setQuoteDraft(null)}
                                                 title="Remove quote"
                                                 className="text-[#94a3b8] hover:text-[#475569] text-sm leading-none flex-shrink-0"
                                             >✕</button>
@@ -5029,6 +5154,7 @@ export function ConversationsView({
                                                 : "Type a reply…"}
                                             rows={1}
                                             aria-label="Reply"
+                                            data-conversation-id={activeConvId}
                                             // text-[14px] on mobile is load-bearing: any
                                             // input under 16px makes iOS Safari zoom the
                                             // whole page on focus, which is the single
@@ -5242,6 +5368,7 @@ export function ConversationsView({
                 <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Contact workspace">
                     <div className={sunrise.profileHeading}>
                         <h2><UserRound size={16} aria-hidden/> Contact workspace</h2>
+                        <span>Inbox context</span>
                     </div>
                     <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
@@ -5280,85 +5407,51 @@ export function ConversationsView({
         CHANNEL_CONFIG[reviewConversation.channel as Channel]?.label].filter(Boolean).join(" · ") : "";
     const reviewHeld = reviewConversation?.intercept_mode === "human" && !!reviewConversation.assigned_agent_id;
     const reviewCanClaim = canHandleConversations && (!reviewHeld || isSuperuser);
-    const deliveryText = deliveryChoice === "split"
-        ? "Please confirm which items should go to each address, and send the delivery address and recipient contact for each shipment. We’ll check the schedule and any additional cost before confirming."
-        : "Please confirm the one address and recipient contact for the whole order. We’ll check delivery and get back to you.";
-    const InboxReviewEl = inboxReview && reviewConversation && (inboxReview.kind === "history"
-        ? canSeePayments && <PurchaseHistorySheet key={reviewConversation.id} id={reviewConversation.id}
-            subtitle={reviewSubtitle} close={() => setInboxReview(undefined)}/>
-        : inboxReview.kind === "delivery" ? canHandleConversations &&
-            <InboxReviewSheet title="Review delivery request" subtitle={reviewSubtitle} close={() => setInboxReview(undefined)}>
-                {reviewConversation.last_message && <p>{reviewConversation.last_message}</p>}
-                <p>Choose the reply to draft. Delivery details are confirmed in Hub.</p>
-                <div className={sunrise.reviewButtons}>
-                    <button type="button" aria-pressed={deliveryChoice === "split"} onClick={() => setDeliveryChoice("split")}>Ask for split-delivery details</button>
-                    <button type="button" aria-pressed={deliveryChoice === "single"} onClick={() => setDeliveryChoice("single")}>Confirm one delivery address</button>
-                </div>
-                {deliveryChoice && <p className={sunrise.reviewHighlight}>{deliveryText}</p>}
-                <div className={sunrise.reviewButtons}>
-                    <button type="button" onClick={() => setInboxReview(undefined)}>Return to Action</button>
-                    <button type="button" disabled={!deliveryChoice} onClick={() => {
-                        setDeliveryDraft({id: reviewConversation.id, text: deliveryText});
-                        handleSelectConv(reviewConversation.id, false);
-                        setInboxReview(undefined);
-                    }}>Open reply draft</button>
-                </div>
+    const closeInboxReview = () => setInboxReview(undefined);
+    const InboxReviewEl = inboxReview && reviewConversation && (
+        inboxReview.kind === "history" ? canSeePayments && <PurchaseHistorySheet key={reviewConversation.id}
+            id={reviewConversation.id} subtitle={reviewSubtitle} close={closeInboxReview}/>
+        : inboxReview.kind === "activity" ? <QueueActivitySheet key={reviewConversation.id} id={reviewConversation.id}
+            subtitle={reviewSubtitle} agentId={currentAgentId} canSeeOrders={canSeePayments} close={closeInboxReview}
+            openFull={() => { closeInboxReview(); handleSelectConv(reviewConversation.id, false); showActivity(); }}/>
+        : inboxReview.kind === "delivery" ? profileDrawer && canHandleConversations &&
+            <InboxReviewSheet title="Resolve delivery exception" subtitle={reviewSubtitle} close={closeInboxReview}>
+                <DeliveryDecision key={reviewConversation.id} message={reviewConversation.last_message}
+                    cancel={closeInboxReview} onDraft={text => openDeliveryDraft(reviewConversation.id, text)}/>
             </InboxReviewSheet>
-        : canHandleConversations && <InboxReviewSheet title="Review handoff" subtitle={reviewSubtitle} close={() => setInboxReview(undefined)}>
-            <p>{reviewConversation.last_message || "No messages yet"}</p>
-            <p>{reviewCanClaim ? "You’ll handle this conversation. Automated replies will pause." : "Ask the assigned teammate to hand over this conversation."}</p>
-            <div className={sunrise.reviewButtons}>
-                <button type="button" onClick={() => setInboxReview(undefined)}>Cancel</button>
-                <button type="button" disabled={!!convBusy || (reviewHeld && reviewConversation.assigned_agent_id === currentAgentId)} onClick={() => {
-                    setInboxReview(undefined);
-                    if (reviewCanClaim) void intercept(reviewConversation.id);
-                    else void askHandover(reviewConversation.id);
-                }}>{reviewCanClaim ? (reviewHeld ? "Take over" : "Pick up") : "Ask for handoff"}</button>
+        : canHandleConversations && <InboxReviewSheet
+            title={reviewCanClaim ? "Take over conversation?" : "Request handoff"} subtitle={reviewSubtitle}
+            close={() => { if (!convBusy) closeInboxReview(); }}>
+            <div className={sunrise.reviewFacts}>
+                <strong>Latest customer message</strong>
+                <p>{reviewConversation.last_message || "No messages yet"}</p>
+            </div>
+            <p>{reviewCanClaim ? "This moves the conversation to Me. You’ll handle it and automated replies will pause."
+                : "Ask the assigned teammate to hand over this conversation."}</p>
+            {handoffFailed && <p role="alert">Couldn’t complete the handoff. Refresh the conversation or try again.</p>}
+            <div className={sunrise.paymentSheetActions} data-footer>
+                <button type="button" disabled={!!convBusy} onClick={closeInboxReview}>Cancel</button>
+                <button type="button" data-primary disabled={!!convBusy || (reviewHeld && reviewConversation.assigned_agent_id === currentAgentId)}
+                    onClick={async () => {
+                        setHandoffFailed(false);
+                        const ok = reviewCanClaim ? await intercept(reviewConversation.id) : await askHandover(reviewConversation.id);
+                        if (!ok) { setHandoffFailed(true); return; }
+                        closeInboxReview();
+                        if (reviewCanClaim) {
+                            choose("yours");
+                            setChannelTab(channelTab);
+                            if (!isMobile) handleSelectConv(reviewConversation.id, false);
+                        }
+                    }}>{convBusy ? "Working…" : reviewCanClaim ? "Take over" : "Ask for handoff"}</button>
             </div>
         </InboxReviewSheet>);
-
-    // Transfer modal
-    const TransferModalEl = (
-        <Modal
-            show={!!transferModal && transferModal === activeConv?.id && !!canActOnThisConv}
-            onClose={() => setTransferModal(undefined)}
-            title="Assign to teammate"
-        >
-            <p className="text-[10px] mb-3" style={{ color: "#8a9e80" }}>
-                Select an agent to transfer this conversation to:
-            </p>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
-                {agents
-                    .filter(
-                        (a) =>
-                            a.is_available &&
-                            a.id !== activeConv?.assigned_agent_id,
-                    )
-                    .map((a) => (
-                        <button
-                            key={a.id}
-                            onClick={() => transfer(a.id)}
-                            className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-[#fafbf8] border border-[#edf0ea] transition-colors"
-                        >
-                            <Avatar name={a.name} size={32} />
-                            <div className="text-left">
-                                <div className="text-[11px] font-semibold text-[#1c2917]">
-                                    {a.name}
-                                </div>
-                                <div className="text-xs text-[#b5c9a8]">
-                                    {a.active_convs} active conversations
-                                </div>
-                            </div>
-                        </button>
-                    ))}
-                {agents.filter((a) => a.is_available).length === 0 && (
-                    <p className="text-[10px] text-[#b5c9a8] text-center py-4">
-                        No available agents
-                    </p>
-                )}
-            </div>
-        </Modal>
-    );
+    const transferConversation = conversations.find(c => c.id === transferModal);
+    const TransferModalEl = transferConversation && <AssignTeammateSheet key={transferConversation.id}
+        subtitle={[displayName(transferConversation.name, transferConversation.wa_id),
+            CHANNEL_CONFIG[transferConversation.channel as Channel]?.label].filter(Boolean).join(" · ")}
+        agents={agents.filter(agent => agent.is_available && agent.id !== transferConversation.assigned_agent_id)}
+        canAssign={canAssignConversation(transferConversation)} busy={!!convBusy}
+        assign={agent => transfer(transferConversation.id, agent.id)} close={() => setTransferModal(undefined)}/>;
 
     const NoteModalEl = (
         <Modal
@@ -5547,11 +5640,16 @@ export function ConversationsView({
     }
 
     return (
-        <div className="flex flex-1 overflow-hidden">
-            {ConvList}
-            {ThreadPanel}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            {desktopHeader?.(<InboxSearch pinned payments={paymentView}
+                value={paymentView ? paymentSearch : searchQ}
+                change={paymentView ? setPaymentSearch : setSearchQ}/>)}
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+                {ConvList}
+                {ThreadPanel}
+            </div>
             {InboxReviewEl}
-                {TransferModalEl}
+            {TransferModalEl}
             {NoteModalEl}
             {ClearHistoryModalEl}
             {NeemaToolModal}
