@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Avatar } from "@/components/ui/Avatar";
 import { Btn } from "@/components/ui/Btn";
 import { Modal } from "@/components/ui/Modal";
@@ -10,12 +11,15 @@ import {
     displayName,
 } from "@/lib/utils";
 import { ordersApi } from "@/lib/api";
-import type { Order, OrderStatus, SharedViewProps } from "@/types";
+import type { Channel, OpenChatRequest, Order, OrderStatus, SharedViewProps } from "@/types";
+import { CHANNEL_CONFIG } from "@/lib/channels";
 
 interface OrdersViewProps extends SharedViewProps {
     orders: Order[];
     setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
     refetchOrders?: () => void;
+    checkoutViewer?: string;
+    onOpenConversation: (request: OpenChatRequest) => void;
 }
 
 type FilterStatus = "all" | OrderStatus;
@@ -148,18 +152,84 @@ const STATUS_META: Record<
     },
 };
 
+function CheckoutAttention({viewer, back, open}: {
+    viewer: string;
+    back: () => void;
+    open: (request: OpenChatRequest) => void;
+}) {
+    const query = useInfiniteQuery({
+        queryKey: ["checkout-attention", viewer],
+        initialPageParam: null as string | null,
+        queryFn: ({pageParam, signal}) => ordersApi.checkoutAttention(pageParam, signal),
+        getNextPageParam: page => page.next_cursor,
+        retry: false,
+        gcTime: 0,
+    });
+    const items = query.data?.pages.flatMap(page => page.items) ?? [];
+    const statuses = {
+        pending: "Hub order unconfirmed",
+        refused: "Hub rejected the request",
+        superseded: "Checkout replaced before confirmation",
+        placed: "Hub order ID missing",
+    };
+    return <section className="rounded-xl border border-stone-200 bg-white p-4 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-lg font-bold">Checkout issues</h1>
+            <div className="flex gap-2">
+                <Btn variant="outline" onClick={back}>Back to orders</Btn>
+                <Btn variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh</Btn>
+            </div>
+        </div>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+            Check Hub before starting a new checkout for one of these customers.
+        </p>
+        {query.isPending && <p role="status" className="mt-4 text-sm">Loading checkout issues…</p>}
+        {query.isError && <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-300">
+            Couldn’t refresh checkout issues. Try again.
+        </p>}
+        {query.isSuccess && !items.length && <p className="mt-4 text-sm">No checkout issues found.</p>}
+        {items.length > 0 && <ul className="mt-3 divide-y divide-stone-200 dark:divide-slate-700">
+            {items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <strong className="break-words text-sm">{item.name || "Checkout"}</strong>
+                        <span className="rounded-md bg-amber-100 px-2 py-1 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                            {statuses[item.state]}
+                        </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                        {CHANNEL_CONFIG[item.channel as Channel]?.label ?? item.channel}
+                        {" · "}{item.tries} {item.tries === 1 ? "submission attempt" : "submission attempts"}
+                        {" · Updated "}<time dateTime={item.updated_at} title={new Date(item.updated_at).toLocaleString()}>{timeAgo(item.updated_at)}</time>
+                    </p>
+                </div>
+                {item.conversation_id && <Btn variant="outline" onClick={() => {
+                    if (item.conversation_id) open({key: item.conversation_id, conversationId: item.conversation_id});
+                }}>Open chat</Btn>}
+            </li>)}
+        </ul>}
+        {query.hasNextPage && <Btn variant="outline" disabled={query.isFetching}
+            onClick={() => void query.fetchNextPage()}>
+            {query.isFetchingNextPage ? "Loading…" : "Load more"}
+        </Btn>}
+    </section>;
+}
+
 export function OrdersView({
     orders,
     setOrders,
     onToast,
     isMobile,
     refetchOrders,
+    checkoutViewer,
+    onOpenConversation,
 }: OrdersViewProps): React.ReactElement {
     const [filter, setFilter] = useState<FilterStatus>("all");
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<Order | null>(null);
     const [updating, setUpdating] = useState<string | null>(null);
     const [page, setPage] = useState(1);
+    const [showCheckoutAttention, setShowCheckoutAttention] = useState(false);
 
     const filtered = orders.filter((o) => {
         if (filter !== "all" && o.status !== filter) return false;
@@ -206,6 +276,12 @@ export function OrdersView({
         .filter((o) => o.status !== "cancelled")
         .reduce((s, o) => s + (o.total || o.subtotal || 0), 0);
 
+    if (showCheckoutAttention && checkoutViewer) {
+        return <div className={`flex-1 overflow-y-auto ${isMobile ? "p-4 pb-24" : "p-6"}`}>
+            <CheckoutAttention viewer={checkoutViewer} back={() => setShowCheckoutAttention(false)} open={onOpenConversation}/>
+        </div>;
+    }
+
     return (
         <div
             className={`flex-1 overflow-y-auto ${isMobile ? "p-4 pb-24" : "p-6"}`}
@@ -232,25 +308,28 @@ export function OrdersView({
                         )}
                     </p>
                 </div>
-                {/* Revenue summary pill */}
-                <div
-                    className="rounded-xl px-4 py-2.5 shadow-sm text-right flex-shrink-0"
-                    style={{
-                        backgroundColor: "white",
-                        border: "1px solid #cee6b2",
-                    }}
-                >
+                <div className="flex flex-wrap items-start justify-end gap-2">
+                    {checkoutViewer && <Btn variant="outline" onClick={() => setShowCheckoutAttention(true)}>Checkout issues</Btn>}
+                    {/* Revenue summary pill */}
                     <div
-                        className="text-xs font-medium mb-0.5"
-                        style={{ color: "#699a32" }}
+                        className="rounded-xl px-4 py-2.5 shadow-sm text-right flex-shrink-0"
+                        style={{
+                            backgroundColor: "white",
+                            border: "1px solid #cee6b2",
+                        }}
                     >
-                        Total Revenue
-                    </div>
-                    <div
-                        className="text-base font-bold"
-                        style={{ color: "#427425" }}
-                    >
-                        {fmtCurrency(totalRevenue)}
+                        <div
+                            className="text-xs font-medium mb-0.5"
+                            style={{ color: "#699a32" }}
+                        >
+                            Total Revenue
+                        </div>
+                        <div
+                            className="text-base font-bold"
+                            style={{ color: "#427425" }}
+                        >
+                            {fmtCurrency(totalRevenue)}
+                        </div>
                     </div>
                 </div>
             </div>

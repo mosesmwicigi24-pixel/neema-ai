@@ -153,12 +153,18 @@ async def _ask(phone: str) -> tuple[str, dict | None, str]:
     return OK, body, ""
 
 
-def unique_contact_customer(matches: dict, verified: set[str]) -> int | None:
-    """Require a complete, unambiguous exact-phone match for the verified numbers."""
-    if not verified or not verified <= matches.keys():
-        return None
+def contact_customer_match(matches: dict, verified: set[str]) -> tuple[str, int | None]:
+    """Describe the match without guessing when a verified lookup is incomplete."""
+    if not verified:
+        return "verification_required", None
+    if not verified <= matches.keys():
+        return "lookup_incomplete", None
     customer_ids = {customer_id for number in verified for customer_id in matches[number]}
-    return next(iter(customer_ids)) if len(customer_ids) == 1 else None
+    if len(customer_ids) > 1:
+        return "multiple_matches", None
+    if not customer_ids:
+        return "no_match", None
+    return "matched", next(iter(customer_ids))
 
 
 async def read(redis, phones: list[str]) -> dict:

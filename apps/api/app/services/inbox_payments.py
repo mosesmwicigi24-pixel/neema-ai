@@ -7,12 +7,14 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 import httpx
-from sqlalchemy import String, and_, case, cast, func, or_, select
+from sqlalchemy import String, and_, case, cast, func, or_, select, tuple_
 from sqlalchemy.orm import aliased
 
 from app.core.hub_client import _api_headers, settings
+from app.models.checkout_attempt import CheckoutAttempt
 from app.models.conversation import Conversation
 from app.models.deal import Deal
+from app.models.hub_event import HubEventRecord
 from app.models.message import Message
 from app.models.order_event import OrderEvent
 from app.services import payment_picker as picker
@@ -139,6 +141,13 @@ def _review_detail(order, oid, number):
     return result
 
 
+def _checked_review_detail(order, oid, number):
+    evidence = _review_detail(order, oid, number)
+    if evidence:
+        evidence["hub_checked_at"] = datetime.now(timezone.utc).isoformat()
+    return evidence
+
+
 async def invalidate_order(redis, order):
     """An event asks for fresh evidence. It cannot grant approval."""
     if redis is None or not order:
@@ -172,7 +181,7 @@ async def _verify(client, redis, oid, number, verify):
         resp = await client.get(url, headers=_api_headers())
         resp.raise_for_status()
         order = resp.json()["order"]
-        result = _review_detail(order, oid, number)
+        result = _checked_review_detail(order, oid, number)
     except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError, InvalidOperation):
         log.warning("Hub approval evidence unavailable")
         return None, True
@@ -201,7 +210,7 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
             return None, False
         try:
             order = await picker.order_detail(client, oid, number)
-            evidence = _review_detail(order, oid, number)
+            evidence = _checked_review_detail(order, oid, number)
             codes = {}
             approved = set()
             documents = picker.receipt_documents(order)
@@ -248,7 +257,7 @@ async def check_exact_order(client, redis, phone, reference):
             oid, number = order["id"], order["order_number"]
             result = {
                 "state": "matched", "hub_id": oid, "reference": number,
-                "evidence": _review_detail(order, oid, number),
+                "evidence": _checked_review_detail(order, oid, number),
                 "status": order.get("status"), "payment_status": order.get("payment_status"),
                 "fulfillment_status": order.get("fulfillment_status") or order.get("fulfilment_status"),
                 "total_amount": order.get("total_amount"), "currency_code": order.get("currency_code"),
@@ -684,8 +693,68 @@ async def payment_page(db, redis, before, verify):
         elif evidence:
             claim.update(evidence)
         unresolved.append(claim)
-    return {"items": unresolved + list(paid.values()), "incomplete": incomplete, "unchecked": remaining,
+    rows = unresolved + list(paid.values())
+    if verify:
+        # Numbered reports and receipt matches can resolve outside the initial batch.
+        additional_ids = {row["hub_id"] for row in rows if row.get("hub_id")} - wanted
+        if additional_ids:
+            linked.update(await _linked(db, additional_ids))
+        await _attach_order_progress(db, rows, linked)
+    return {"items": rows, "incomplete": incomplete, "unchecked": remaining,
             "before": ids[BATCH - 1] if len(ids) > BATCH else None}
+
+
+async def _attach_order_progress(db, rows, linked):
+    """Add status from the exact order already scoped to the visible contact."""
+    scoped = []
+    for row in rows:
+        order_id = row.get("hub_id")
+        match = linked.get(order_id)
+        if match is None:
+            continue
+        number, conversation_id, person_id = match
+        if number == (row.get("order") or row.get("reference")) and row["person"] == str(person_id or conversation_id):
+            scoped.append((row, (order_id, number)))
+    refs = {ref for _, ref in scoped}
+    if not refs:
+        return
+
+    progress = {}
+    checkout = CheckoutAttempt
+    checkouts = select(checkout.hub_order_id, checkout.hub_order_number, func.max(checkout.completed_at)).where(
+        tuple_(checkout.hub_order_id, checkout.hub_order_number).in_(refs), checkout.state == "placed",
+        checkout.completed_at.is_not(None),
+    ).group_by(checkout.hub_order_id, checkout.hub_order_number)
+    for order_id, number, completed_at in (await db.execute(checkouts)).all():
+        progress[(order_id, number)] = {"checkout_recorded_at": completed_at.isoformat()}
+
+    event = HubEventRecord
+    events = select(
+        event.hub_order_id, event.order_number, event.received_at,
+        event.state, event.effect, event.next_attempt_at,
+    ).where(
+        tuple_(event.hub_order_id, event.order_number).in_(refs),
+        event.type.in_(("order.paid", "payment.partial")),
+    ).distinct(event.hub_order_id, event.order_number).order_by(
+        event.hub_order_id, event.order_number,
+        func.coalesce(event.occurred_at, event.received_at).desc(), event.received_at.desc(), event.id.desc(),
+    )
+    for order_id, number, received_at, state, effect, retry_at in (await db.execute(events)).all():
+        if effect in {"ambiguous", "no_order"} or (state == "failed" and effect is None):
+            status = "needs_review"
+        elif effect in {"applied", "stale"}:
+            status = effect
+        elif state == "received":
+            status = "retrying" if retry_at else "received"
+        else:
+            continue
+        info = progress.setdefault((order_id, number), {})
+        info.update(payment_event_status=status, payment_event_received_at=received_at.isoformat())
+        if status == "retrying":
+            info["next_retry_at"] = retry_at.isoformat()
+    for row, ref in scoped:
+        if ref in progress:
+            row["order_progress"] = progress[ref]
 
 
 async def _linked(db, ids):

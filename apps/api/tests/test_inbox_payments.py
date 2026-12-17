@@ -121,7 +121,11 @@ def test_real_read_path_caches_only_reduced_evidence(monkeypatch):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(detail)) as client:
             result = await review._verify(client, Cache(), 42, "BH-42", True)
-        assert result == ({"at": AT, "currency": "USD", "amount": "220.00"}, False)
+        evidence, missing = result
+        assert not missing and evidence["hub_checked_at"]
+        assert {key: value for key, value in evidence.items() if key != "hub_checked_at"} == {
+            "at": AT, "currency": "USD", "amount": "220.00",
+        }
         assert await review._verify(None, Cache(), 42, "BH-42", False) == result
         assert await review._verify(None, Cache(), 42, "BH-43", False) == (None, True)
         assert "private" not in str(saved) and "approved_by" not in str(saved)

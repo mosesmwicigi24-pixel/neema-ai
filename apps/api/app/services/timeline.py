@@ -135,6 +135,57 @@ async def note(db, *, channel: str, contact: str, kind: str, summary: str,
         pass
 
 
+async def commitment_history(db, conversation, *, include_calls: bool) -> list[dict]:
+    """Read recorded commitments only from the current, linked identity."""
+    from sqlalchemy import case, or_, select, tuple_
+    from app.models.agent_activity import AgentActivity
+    from app.models.call import Call
+    from app.models.conversation import Conversation
+    from app.models.person import Identity, Person
+
+    person_id = conversation.person_id
+    if person_id is None:
+        return []
+    handles = set((await db.execute(
+        select(Identity.channel, Identity.external_id)
+        .join(Person, Person.id == Identity.person_id)
+        .where(Person.id == person_id, Person.merged_into_id.is_(None))
+    )).all())
+    current_handle = conversation.wa_id if conversation.channel == "whatsapp" else conversation.external_id
+    if (conversation.channel, current_handle) not in handles:
+        return []
+
+    thread_handle = case((Conversation.channel == "whatsapp", Conversation.wa_id), else_=Conversation.external_id)
+    notes = await db.scalars(select(AgentActivity).join(Conversation, Conversation.id == AgentActivity.conversation_id)
+        .where(Conversation.person_id == person_id, AgentActivity.person_id == person_id,
+               tuple_(Conversation.channel, thread_handle).in_(handles), AgentActivity.tool == "commitment")
+        .order_by(AgentActivity.created_at.desc(), AgentActivity.id.desc()).limit(6))
+    events = [{
+        "id": str(note.id), "at": note.created_at.isoformat(), "channel": note.channel,
+        "source": "activity", "label": note.summary, "detail": (note.detail or "")[:500],
+    } for note in notes]
+
+    if include_calls:
+        wa_handles = {handle for channel, handle in handles if channel == "whatsapp"}
+        calls = await db.scalars(select(Call).where(
+            Call.person_id == person_id, Call.reviewed_at.is_not(None),
+            Call.insights["commitments"].astext.is_not(None),
+            or_(tuple_(Call.channel, Call.external_id).in_(handles),
+                (Call.channel == "whatsapp") & Call.wa_id.in_(wa_handles)),
+        ).order_by(Call.started_at.desc(), Call.id.desc()).limit(6))
+        for call in calls:
+            commitments = call.insights.get("commitments") if isinstance(call.insights, dict) else None
+            if not isinstance(commitments, list):
+                continue
+            detail = " · ".join(text.strip() for text in commitments if isinstance(text, str) and text.strip())
+            if detail:
+                events.append({
+                    "id": str(call.id), "at": call.started_at.isoformat(), "channel": call.channel,
+                    "source": "reviewed_call", "label": "Commitments from call summary", "detail": detail[:500],
+                })
+    return sorted(events, key=lambda event: (event["at"], event["id"]), reverse=True)[:6]
+
+
 # Explicitly safe labels only. Even titles, reasons, tool summaries and staff
 # notes can contain order amounts. Unknown new event kinds fail closed.
 _RESTRICTED_LABELS = {

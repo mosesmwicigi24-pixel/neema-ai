@@ -8,6 +8,8 @@ import sqlalchemy as sa
 
 import app.main  # noqa: F401
 from app.models.conversation import Conversation
+from app.models.checkout_attempt import CheckoutAttempt
+from app.models.hub_event import HubEventRecord
 from app.models.order_event import OrderEvent
 from app.models.person import Person
 from app.services import inbox_payments as review
@@ -197,6 +199,17 @@ def test_reconcile_without_history_page_or_matching_timestamp(env, world, monkey
             parent = message("order update", outbound=True)
             parent.raw_meta = {"source": "hub_events", "reference": "BH-42"}
             await db.flush()
+            received = datetime(2026, 12, 8, tzinfo=timezone.utc)
+            retry = received + timedelta(minutes=5)
+            db.add_all([
+                CheckoutAttempt(client_request_id="discovery-checkout", channel="messenger", store_key="mine",
+                    person_id=person.id, fingerprint="fixture", state="placed", hub_order_id=42,
+                    hub_order_number="BH-42", completed_at=received, buyer_phone="private fixture"),
+                HubEventRecord(id="discovery-payment", type="order.paid", hub_order_id=42, order_number="BH-42",
+                    received_at=received, next_attempt_at=retry, last_error="private fixture"),
+                HubEventRecord(id="discovery-mismatch", type="order.paid", hub_order_id=42, order_number="BH-43",
+                    received_at=retry, state="failed"),
+            ])
             matched = message("I paid for BH-42")
             message("I paid", parent.id)
             unlinked = message("I paid last night")
@@ -214,8 +227,16 @@ def test_reconcile_without_history_page_or_matching_timestamp(env, world, monkey
                 rows = await page()
                 paid = next(r for r in rows if r.get("order") == "BH-42")
                 assert len(paid["reports"]) == 2
+                assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
+                assert paid["order_progress"] == {
+                    "checkout_recorded_at": received.isoformat(),
+                    "payment_event_status": "retrying",
+                    "payment_event_received_at": received.isoformat(),
+                    "next_retry_at": retry.isoformat(),
+                }
                 assert {r["claim_id"] for r in rows if r.get("quote")} == {str(unlinked.id), str(conflict.id)}
                 assert all(r.get("reference") is None for r in rows if r.get("quote"))
+                assert all("order_progress" not in r for r in rows if r.get("quote"))
             assert not await review.link_claim(db, unlinked.id, 52, staff.id)
             assert not await review.link_claim(db, parent.id, 42, staff.id)
 
@@ -311,10 +332,10 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
 
 
     phone = "+254722333444"
-    older = {**order(), "id": 42, "order_number": "BH-42", "customer_id": 7, "sales_bucket": "quoted",
-             "invoice_document": {"number": "INV-42"},
+    older = {**order(), "id": 142, "order_number": "BH-142", "customer_id": 7, "sales_bucket": "quoted",
+             "invoice_document": {"number": "INV-142"},
              "receipt_documents": [{"number": "RCP-123", "payment_id": 81, "status": "issued"}]}
-    older["payments"][0].update(id=81, payment_number="PAY-81",
+    older["payments"][0].update(id=81, order_id=142, payment_number="PAY-81",
                                  provider_transaction_id="TX-EXACT", status="pending")
     rows = [
         {"id": 47, "order_number": "WEB-47", "channel": "web"},
@@ -335,13 +356,13 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             return httpx.Response(200, json={"phone": phone, "customers": [{"id": 7}],
                                             "orders": rows, "orders_truncated": True})
         if route == "orders":
-            assert request.url.params["search"] in {"INV-42", "TX-EXACT", "TX-EX", "RCP-123"}
+            assert request.url.params["search"] in {"INV-142", "TX-EXACT", "TX-EX", "RCP-123"}
             data = [older, unrelated] if flags["duplicate"] else [older]
             return httpx.Response(200, json={"data": data, "last_page": 1})
         assert request.url.params["include_receipt_documents"] == "1"
         if flags["offline"]:
             raise httpx.ReadTimeout("unavailable")
-        return httpx.Response(200, json={"order": {"42": older, "90": unrelated}[route]})
+        return httpx.Response(200, json={"order": {"142": older, "90": unrelated}[route]})
 
     original = httpx.AsyncClient
     monkeypatch.setattr(review.settings, "hub_api_url", "https://hub.invalid")
@@ -355,7 +376,15 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             await db.flush()
             claim = Message(conversation_id=chat.id, channel="whatsapp", external_id=phone[1:],
                             direction="inbound", sender="user", text="I paid yesterday")
-            db.add(claim)
+            completed = datetime(2026, 1, 3, tzinfo=timezone.utc)
+            db.add_all([
+                claim,
+                OrderEvent(id="discovery-picker-mirror", wa_id=phone[1:], channel="whatsapp",
+                           hub_order_id=142, hub_order_number="BH-142", hub_payment_status="pending"),
+                CheckoutAttempt(client_request_id="discovery-picker-checkout", channel="whatsapp",
+                                store_key=phone[1:], fingerprint="fixture", state="placed",
+                                hub_order_id=142, hub_order_number="BH-142", completed_at=completed),
+            ])
             await db.commit()
             agent = await db.get(Agent, UUID(world["ann"]))
 
@@ -365,7 +394,7 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             history = await lookup()
             assert history["truncated"]
             assert [r["source"] for r in history["orders"]] == ["web", "whatsapp", "chat_till", "invoice"]
-            assert (await lookup(reference="inv-42"))["orders"][0]["id"] == 42
+            assert (await lookup(reference="inv-142"))["orders"][0]["id"] == 142
             assert (await lookup(receipt="TX-EX"))["state"] == "receipt_unavailable"
             flags["duplicate"] = True
             result = await lookup(receipt="TX-EXACT")
@@ -377,24 +406,24 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             assert (await lookup(receipt="TX-EXACT"))["state"] == "receipt_unavailable"
             flags["offline"] = False
             match = await lookup(receipt="tx-exact")
-            assert match["state"] == "receipt_matched" and match["orders"][0]["id"] == 42
+            assert match["state"] == "receipt_matched" and match["orders"][0]["id"] == 142
             assert set(match) == {"state", "orders", "truncated"}
             mismatch = await lookup(receipt="tx-exact", reference="INV-44")
             assert mismatch["state"] == "reference_conflict"
             assert not any(o["selectable"] for o in mismatch["orders"])
             printed = await lookup(receipt="rcp-123")
-            assert printed["state"] == "receipt_matched" and printed["orders"][0]["id"] == 42
+            assert printed["state"] == "receipt_matched" and printed["orders"][0]["id"] == 142
             older["receipt_documents"][0]["status"] = "void"
             assert (await lookup(receipt="RCP-123"))["state"] == "receipt_unavailable"
             older["receipt_documents"][0]["status"] = "issued"
 
-            assert await review.link_claim(db, claim.id, 42, agent.id, from_picker=True, reference="INV-42")
+            assert await review.link_claim(db, claim.id, 142, agent.id, from_picker=True, reference="INV-142")
             row, = (await review.payment_page(db, None, None, True))["items"]
-            assert row["linked_by_staff"] and row["review_state"] == "receipt_needed" and row["hub_id"] == 42
+            assert row["linked_by_staff"] and row["review_state"] == "receipt_needed" and row["hub_id"] == 142
             assert "TX-EXACT" not in str(row)
-            assert await review.link_claim(db, claim.id, 42, agent.id, previous=42, from_picker=True,
+            assert await review.link_claim(db, claim.id, 142, agent.id, previous=142, from_picker=True,
                                            receipt="TX-EXACT", link_version=row["link_version"])
-            assert not await review.link_claim(db, claim.id, 42, agent.id, previous=42, from_picker=True,
+            assert not await review.link_claim(db, claim.id, 142, agent.id, previous=142, from_picker=True,
                                                receipt="TX-EXACT", link_version=row["link_version"])
             assert not public_meta((await db.get(Message, claim.id)).raw_meta)
             # The order has a separately approved full payment. The customer's
@@ -407,7 +436,9 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             older["payments"][0]["status"] = "paid"
             del older["payments"][1]
             paid, = (await review.payment_page(db, None, None, True))["items"]
-            assert paid["order"] == "BH-42" and paid["reports"][0]["claim_id"] == str(claim.id)
+            assert paid["order"] == "BH-142" and paid["reports"][0]["claim_id"] == str(claim.id)
+            assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
+            assert paid["order_progress"] == {"checkout_recorded_at": completed.isoformat()}
             older["payments"][0]["refunded_at"] = older["payments"][0]["approved_at"]
             row, = (await review.payment_page(db, None, None, True))["items"]
             assert row.get("order") is None
@@ -503,6 +534,7 @@ def test_numbered_till_claim_uses_the_verified_phone_and_enters_paid(env, world,
     paid = next(row for row in response.json()["items"] if row.get("order") == reference)
     assert paid["amount"] == "1200.00" and paid["currency"] == "KES" and paid["fulfillment"] == "Completed"
     assert paid["reports"][0]["claim_id"] == claim_id
+    assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
     count = len(requests)
     cached = env.client.get(path, params={"verify": "false"}, headers=headers)
     assert any(row.get("order") == reference for row in cached.json()["items"]) and len(requests) == count

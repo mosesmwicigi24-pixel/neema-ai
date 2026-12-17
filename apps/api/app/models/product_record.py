@@ -17,7 +17,7 @@ Every table here is additive. A record leaves Neema's answers by `status`
 """
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (DateTime, Float, ForeignKey, Index, Integer, Numeric, String, Text,
@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base
+from app.models.checkout_attempt import CheckoutAttempt
 
 
 class VideoProductLink(Base):
@@ -203,6 +204,23 @@ class CustomerQuote(Base):
     status: Mapped[str] = mapped_column(String(12), default="confirmed", server_default="confirmed")
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[str | None] = mapped_column(String(120))
+
+
+class CheckoutQuoteLink(Base):
+    """Attribution for accepted quote lines on an existing Hub checkout."""
+    __tablename__ = "checkout_quote_links"
+    __table_args__ = (Index("ix_checkout_quote_links_quote_id", "quote_id"),)
+
+    checkout_attempt_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(CheckoutAttempt.__table__.c.id, ondelete="CASCADE"), primary_key=True)
+    quote_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("customer_quotes.id", ondelete="RESTRICT"), primary_key=True)
+    acceptance_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"))
+    linked_by_agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL"))
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
 class RecordRevision(Base):

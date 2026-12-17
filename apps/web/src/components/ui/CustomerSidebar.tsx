@@ -25,6 +25,9 @@ import { useWs } from "@/lib/websocket";
 import { callStatus, fmtCallDuration, upsertCall, CALL_ICON_PATH, permissionLines, type PermTone } from "@/lib/callStatus";
 import { lastCallBrief } from "@/lib/callCard";
 import { useCallPresence, firstName } from "@/lib/callContext";
+import { CHANNEL_CONFIG } from "@/lib/channels";
+import type { CommitmentHistoryItem } from "@/lib/api";
+import type { Channel } from "@/types";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -133,6 +136,7 @@ export interface CustomerProfile {
     hub_customer_id?: number | null;
     hub_customer_name?: string | null;
     hub_contact?: HubContact | null;
+    hub_contact_status?: HubContactStatus;
     contact_details?: { city?: string | null };
     captured_phones?: { number: string; verified: boolean }[];
     lead_score: number;
@@ -236,6 +240,18 @@ interface HubContact {
     company?: string;
     addresses: HubAddress[];
 }
+
+const hubContactMessages = {
+    verification_required: "Link a verified phone to check for a Hub contact.",
+    lookup_incomplete: "Hub could not complete the verified phone lookup.",
+    no_match: "Hub has no contact for the verified phone.",
+    multiple_matches: "More than one Hub contact matches the verified numbers.",
+    details_unverified: "Hub contact details could not be verified against the linked phone.",
+    access_restricted: "Hub did not grant access to this contact record.",
+    unavailable: "Hub contact details are temporarily unavailable.",
+};
+
+type HubContactStatus = "available" | keyof typeof hubContactMessages;
 
 interface GeoReading {
     value: string | null;
@@ -854,6 +870,36 @@ function Section({
             {children}
         </section>
     );
+}
+
+function CommitmentHistory({conversationId}: {conversationId: string}) {
+    const [items, setItems] = useState<CommitmentHistoryItem[]>([]);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        const controller = new AbortController();
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]);
+        conversationsApi.commitmentHistory(conversationId, signal).then(
+            result => { if (!controller.signal.aborted) setItems(result.items); },
+            () => { if (!controller.signal.aborted) setFailed(true); },
+        );
+        return () => controller.abort();
+    }, [conversationId]);
+
+    if (!items.length && !failed) return null;
+    return <Section title="Commitment history" cardIcon={<CalendarClock size={15} aria-hidden/>}>
+        {failed ? <p className="text-xs text-slate-600 dark:text-slate-300">Commitment history is unavailable.</p>
+            : <ul className="divide-y divide-slate-200 dark:divide-slate-700">
+                {items.map(item => <li key={item.source + item.id} className="py-2 first:pt-0 last:pb-0">
+                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{item.label}</p>
+                    <p className="mt-1 text-xs text-slate-700 dark:text-slate-200">{item.detail}</p>
+                    <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                        {CHANNEL_CONFIG[item.channel as Channel]?.label ?? item.channel}
+                        {" · "}{item.source === "reviewed_call" ? "Recording reviewed" : "Activity record"}
+                        {" · "}<time dateTime={item.at}>{fmtDate(item.at)}</time>
+                    </p>
+                </li>)}
+            </ul>}
+    </Section>;
 }
 
 function InsightRows({ rows }: { rows: { label: string; value: React.ReactNode; title?: string }[] }) {
@@ -2361,6 +2407,12 @@ export function CustomerSidebar({
                         </Section>
 
                         </div>
+                        {!profile.hub_contact && profile.hub_contact_status && profile.hub_contact_status !== "available" &&
+                            <Section title="Hub contact record" cardIcon={<ReceiptText size={15} aria-hidden/>}>
+                                <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">
+                                    {hubContactMessages[profile.hub_contact_status]}
+                                </p>
+                            </Section>}
                         {profile.hub_contact && <Section title="Hub contact record" cardIcon={<ReceiptText size={15} aria-hidden/>}>
                             <InsightRows rows={[
                                 {label: "Customer", value: [profile.hub_contact.first_name, profile.hub_contact.last_name].filter(Boolean).join(" ")},
@@ -2974,6 +3026,7 @@ export function CustomerSidebar({
                             </div>
                         </Section>}
 
+                        {showOrders && <CommitmentHistory key={conversation.id} conversationId={conversation.id}/>}
                         {showOrders && profile.snapshot && (
                             <Section title="Right now" cardIcon={<Target size={15} aria-hidden/>}>
                                 {/* The commercial snapshot — every line a recorded fact
