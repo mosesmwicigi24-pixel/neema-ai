@@ -90,6 +90,9 @@ def test_glance_requires_existing_contact_and_verified_hub_history(env, world, m
             {"kind": "paid", "currency_code": "KES", "total": 18000, "payment_status": "paid", "id": 101},
         ]}
 
+    async def empty(*args):
+        return {"status": "none", "orders": []}
+
     async def verified(*args, **kwargs):
         return [handle], []
 
@@ -112,8 +115,13 @@ def test_glance_requires_existing_contact_and_verified_hub_history(env, world, m
             assert set(facts) == {"lead_score", "collected"}
             assert facts["collected"] == [{"currency": "KES", "orders": 1, "amount": 18000},
                                            {"currency": "USD", "orders": 1, "amount": 220}]
+            purchases = await crm.conversation_glance(chat.id, request, db, staff, purchases=True)
+            assert {order["hub_id"] for order in purchases["purchases"]} == {99, 101}
             assert not db.new and not db.dirty
+            monkeypatch.setattr(purchase_history, "read", empty)
+            assert (await crm.conversation_glance(chat.id, request, db, staff, purchases=True))["purchases"] == []
             monkeypatch.setattr(purchase_history, "verified_phones", offline)
+            assert (await crm.conversation_glance(chat.id, request, db, staff, purchases=True))["purchases"] is None
             assert (await crm.conversation_glance(chat.id, request, db, staff))["collected"] == []
 
     asyncio.run(run())

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence } from "@/lib/api";
@@ -9,7 +10,7 @@ import { countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
-import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubOrderHref } from "@/lib/inboxEvidence";
+import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubOrderHref, hubRecordHref } from "@/lib/inboxEvidence";
 import { HubOrderLink } from "./CustomerJourney";
 import s from "./SunriseInbox.module.css";
 
@@ -25,9 +26,12 @@ export function InboxReviewSheet({title, subtitle, close, children}: {
     </Dialog>;
 }
 
-export function PurchaseHistorySheet({id, subtitle, close}: {id: string; subtitle: string; close: () => void}) {
+export function PurchaseHistorySheet({id, agentId, subtitle, close}: {
+    id: string; agentId?: string; subtitle: string; close: () => void;
+}) {
+    const history = usePurchaseHistory(id, agentId);
     return <InboxReviewSheet title="Purchase history" subtitle={subtitle} close={close}>
-        <PurchaseHistory id={id}/>
+        <PurchaseHistory history={history}/>
         <div className={s.paymentSheetActions} data-footer><button type="button" onClick={close}>Done</button></div>
     </InboxReviewSheet>;
 }
@@ -36,40 +40,62 @@ const orderDate = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Africa/Nairobi", day: "numeric", month: "short", year: "numeric",
 });
 
-export function PurchaseHistory({id}: {id: string}) {
-    const [history, setHistory] = useState<CustomerGlance | null>();
-    const [failed, setFailed] = useState(false);
-    const [attempt, retry] = useState(0);
-    useEffect(() => {
-        let stale = false;
-        conversationsApi.glance(id, true).then(data => { if (!stale) setHistory(data); }, () => {
-            if (!stale) setFailed(true);
-        });
-        return () => { stale = true; };
-    }, [id, attempt]);
+export function usePurchaseHistory(id?: string, agentId?: string) {
+    return useQuery({
+        queryKey: ["inbox-purchases", agentId, id],
+        enabled: !!id,
+        queryFn: () => conversationsApi.glance(id!, true),
+        retry: false,
+        gcTime: 0,
+    });
+}
+
+type PurchaseQuery = ReturnType<typeof usePurchaseHistory>;
+
+export function purchaseCount(history: CustomerGlance | null | undefined) {
+    return history?.purchases ? history.collected.reduce((count, group) => count + group.orders, 0) : null;
+}
+
+export function purchaseAmount(currency: string, value: number) {
+    if (!/^[A-Z]{3}$/.test(currency)) return amount(undefined, undefined);
+    return new Intl.NumberFormat("en-KE", {
+        style: "currency", currency, currencyDisplay: currency === "USD" ? "narrowSymbol" : "code",
+    }).format(value);
+}
+
+export function PurchaseHistory({history}: {history: PurchaseQuery}) {
+    const data = history.data;
+    if (history.isError) return <p role="alert">Couldn’t load purchase history.{" "}
+        <button type="button" onClick={() => void history.refetch()}>Retry</button>
+    </p>;
+    if (history.isPending) return <p role="status">Loading purchases…</p>;
+    if (!data?.purchases) return <p>Verified purchase history is unavailable.</p>;
+    if (!data.purchases.length) return <p>No completed purchases in Hub.</p>;
+    const count = purchaseCount(data);
+    const purchases = [...data.purchases].sort((a, b) =>
+        (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0)
+    );
     return <>
-        {failed ? <p role="alert">Couldn’t load purchase history. <button type="button" onClick={() => {
-            setFailed(false); retry(n => n + 1);
-        }}>Retry</button></p> : history === undefined ? <p role="status">Loading purchases…</p>
-            : !history?.purchases ? <p>Verified purchase history is unavailable.</p>
-            : !history.purchases.length ? <p>No completed purchases in Hub.</p>
-            : <>
-                {history.collected.map(group => <div className={s.reviewHighlight} key={group.currency}>
-                    <span>Total paid · {group.currency}</span>
-                    <strong>{amount(group.currency, String(group.amount))}</strong>
-                    <span>{group.orders} paid {group.orders === 1 ? "order" : "orders"}</span>
-                </div>)}
-                <div className={s.purchaseColumns}><span>Order / Order date</span><span>Paid amount</span></div>
-                <ul className={s.reviewLines}>{[...history.purchases].sort((a, b) =>
-                    (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0)
-                ).map((order, index) => <li key={order.number ?? index}>
-                    <span><strong>{order.number || "Order"}</strong><br/>
-                        {order.at && Number.isFinite(Date.parse(order.at))
-                            ? <time dateTime={order.at}>{orderDate.format(new Date(order.at))}</time> : "Date unavailable"}
-                    </span>
-                    <strong>{amount(order.currency, String(order.amount))}</strong>
-                </li>)}</ul>
-            </>}
+        {data.collected.map(group => <div className={s.purchaseTotal} key={group.currency}>
+            <div><span>Total paid · {group.currency}</span>
+                <strong>{purchaseAmount(group.currency, group.amount)}</strong>
+            </div>
+            <span data-payment-tag>{group.orders} paid {group.orders === 1 ? "order" : "orders"}</span>
+        </div>)}
+        <div className={s.purchaseColumns}><span>Order / date</span><span>Paid amount</span></div>
+        <ul className={s.reviewLines}>{purchases.map((order, index) => {
+            const href = hubRecordHref("order", order.hub_id);
+            const label = order.number || "Order";
+            return <li key={order.hub_id ?? `${label}:${index}`}>
+                <span>{href ? <a href={href} target="_blank" rel="noopener noreferrer" className={s.purchaseLink}>{label}</a>
+                    : <strong>{label}</strong>}<br/>
+                    {order.at && Number.isFinite(Date.parse(order.at))
+                        ? <time dateTime={order.at}>{orderDate.format(new Date(order.at))}</time> : "Date unavailable"}
+                </span>
+                <strong>{purchaseAmount(order.currency, order.amount)}</strong>
+            </li>;
+        })}</ul>
+        {count != null && purchases.length < count && <p>Showing {purchases.length} of {count} paid orders.</p>}
     </>;
 }
 
