@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.core.whatsapp_recipient import account_id, contact_names
+from app.core.whatsapp_recipient import account_id, contact_profiles
 
 _log = logging.getLogger("neema.wa_native")
 
@@ -66,7 +66,7 @@ def parse_events(payload: dict) -> list[dict]:
             if change.get("field") != "messages":
                 continue
             value = change.get("value") or {}
-            names = contact_names(value.get("contacts") or [])
+            profiles = contact_profiles(value.get("contacts") or [])
             for msg in value.get("messages", []) or []:
                 wa_id = (msg.get("from") or account_id(msg.get("from_user_id")) or "").strip()
                 wamid = msg.get("id")
@@ -95,8 +95,11 @@ def parse_events(payload: dict) -> list[dict]:
                 # WACID. Marked so the dashboard folds it into that call's card.
                 if mtype == "audio" and str(wamid).startswith("wacid."):
                     meta = {"v": 1, "type": "audio", "kind": "voicemail", "call_id": wamid}
+                # Prefer the exact account/phone match. A batch can contain
+                # several customers, so another entry is never a fallback.
+                profile = profiles.get(wa_id) or profiles.get(wa_id.lstrip("+")) or {}
                 out.append({"wa_id": wa_id, "wamid": wamid,
-                            "name": names.get(wa_id), "type": mtype,
+                            "name": profile.get("name"), "contact_profile": profile, "type": mtype,
                             "text": d["text"], "agent_text": d["agent_text"],
                             "wake": d["wake"], "meta": meta,
                             "media": media, "ts_ms": ts_ms,
@@ -581,6 +584,8 @@ async def _store_account_message(db, redis, event: dict, text: str, media_url: s
     recipient, wamid = event["wa_id"], event["wamid"]
     name = event.get("name")
     identity = await resolve_or_create_person(db, "whatsapp", recipient, display_name=name,
+                                               raw_profile={"contact_profile": event["contact_profile"]}
+                                               if event.get("contact_profile") else None,
                                                source="whatsapp_inbound", confidence="deterministic")
     conv = await get_or_create_conversation(db, "whatsapp", recipient, person_id=identity.person_id)
     medium = event.get("media") or {}
@@ -596,9 +601,14 @@ async def _store_account_message(db, redis, event: dict, text: str, media_url: s
     if result.scalar_one_or_none() is None:
         await db.rollback()
         return
+    from app.services.messaging import _record_self_introduction
+    await _record_self_introduction(db, identity.person_id, text if event.get("type") == "text" else None)
     conv.last_message_at = now
     conv.last_message_preview = text[:100]
     await db.commit()
+    if event.get("type") == "text":
+        from app.services import copilot
+        copilot.schedule_account_capture(redis, recipient, text, str(message_id))
     try:
         await _broadcast(redis, str(conv.id), {"type": "message", "conversationId": str(conv.id),
                          "channel": "whatsapp", "direction": "inbound", "sender": "user",
@@ -720,11 +730,12 @@ async def _ingest_guarded(event: dict, redis) -> None:
         # The one persistence path: conversation upsert, provision_user
         # (name + country), previews, broadcast, video/document escalation.
         if handoff_message:
-            await svc.upsert_message(db, redis, dto, message_id=row_id, provider_message_id=wamid)
+            await svc.upsert_message(db, redis, dto, message_id=row_id, provider_message_id=wamid,
+                                     contact_profile=event.get("contact_profile"))
         else:
             await svc.upsert_message(db, redis, dto, message_id=row_id,
                                      transcript_status="queued" if voice_id else None,
-                                     video_read=video_id is not None)
+                                     video_read=video_id is not None, contact_profile=event.get("contact_profile"))
         if quoted is not None:
             try:
                 from app.models.message import Message as _Msg

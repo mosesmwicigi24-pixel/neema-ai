@@ -7,7 +7,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence,
     type PaymentTransaction, type PaymentTransactionFilters, type PaymentTransactionResults } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
-import { countryName, displayName, formatPhone } from "@/lib/utils";
+import { countryFlag, countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
@@ -111,12 +111,12 @@ const tabs = [
 export type Queue = typeof tabs[number][0];
 export type Owner = "all" | "yours" | "team" | "waiting";
 
-function Country({ iso, fallback, hideFlag = false }: {iso?: string | null; fallback?: string | null; hideFlag?: boolean}) {
+function Country({ iso, fallback, hideFlag }: {iso?: string | null; fallback?: string | null; hideFlag?: boolean}) {
     const code = iso?.trim().toUpperCase();
     const valid = code && /^[A-Z]{2}$/.test(code);
     const label = valid ? countryName(code) : fallback?.trim();
     if (!label) return null;
-    const flag = valid && Array.from(code, c => String.fromCodePoint(127397 + c.charCodeAt(0))).join("");
+    const flag = countryFlag(code);
     return <span className={s.country}>{flag && !hideFlag && <span aria-hidden>{flag}</span>}{label}</span>;
 }
 
@@ -134,13 +134,14 @@ function Handler({ conversation, agent, handler = conversation, locked, full }: 
     </span>;
 }
 
-export function CustomerFacts({ conversation, agent, handler = conversation, locked, full, hideFlag, hideHandler }: {
-    conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean; hideFlag?: boolean; hideHandler?: boolean;
+export function CustomerFacts({ conversation, agent, handler = conversation, locked, full, hideCountry, hideFlag, hideHandler }: {
+    conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean;
+    hideCountry?: boolean; hideFlag?: boolean; hideHandler?: boolean;
 }) {
     // The CRM starts unstaged leads at New. Pickup is channel-specific.
     const stage = conversation.lead_stage?.trim() || "new";
     return <span className={s.facts}>
-        <Country iso={conversation.country_iso} fallback={conversation.country} hideFlag={hideFlag}/>
+        {!hideCountry && <Country iso={conversation.country_iso} fallback={conversation.country} hideFlag={hideFlag}/>}
         <span className={s.stage} data-stage={stage} title={`Lead stage: ${stage}`}>
             {stage.replace(/_/g, " ")}
         </span>
@@ -151,29 +152,37 @@ export function CustomerFacts({ conversation, agent, handler = conversation, loc
 export function ThreadIdentity({ conversation: c, agent, locked, onProfile, compact }: {
     conversation: Conversation; agent?: string; locked: boolean; onProfile?: () => void; compact?: boolean;
 }) {
-    const phone = formatPhone(chatNumber(c));
+    const phone = formatPhone(c.contact_phone || chatNumber(c));
     const name = displayName(c.name, phone);
     const duplicate = phone && name.replace(/\D/g, "") === phone.replace(/\D/g, "") && !/\p{L}/u.test(name);
     const countryCode = c.country_iso?.trim().toUpperCase();
-    const flag = countryCode && /^[A-Z]{2}$/.test(countryCode)
-        ? Array.from(countryCode, char => String.fromCodePoint(127397 + char.charCodeAt(0))).join("") : null;
+    const country = c.country?.trim() || (countryCode ? countryName(countryCode) : null);
+    const flag = countryFlag(countryCode);
+    const channel = <>
+        <ChannelIcon channel={c.channel}/>
+        <span className="sr-only">{CHANNEL_CONFIG[c.channel]?.label || c.channel}</span>
+    </>;
     return <div className={s.identity}>
         <div className={s.photo}>
-            <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={compact ? 36 : 44}/>
-            {flag && <span className={s.avatarFlag} aria-label={countryName(countryCode!)}>{flag}</span>}
+            <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={44}/>
+            {flag && <span className={s.avatarFlag} aria-hidden>{flag}</span>}
+            {compact && channel}
         </div>
         <div className={s.contact}>
             {onProfile ? <button className={s.customerName} onClick={onProfile} title="View customer profile">{name}</button>
                 : <strong className={s.customerName}>{name}</strong>}
+            {compact && (country || (phone && !duplicate)) && <div className={s.contactLine}>
+                {country && <span>{country}</span>}
+                {phone && !duplicate && <bdi dir="ltr">{phone}</bdi>}
+            </div>}
             <div className={s.identityMeta}>
-                <CustomerFacts conversation={c} agent={agent} locked={locked} full hideFlag hideHandler/>
+                <CustomerFacts conversation={c} agent={agent} locked={locked} full hideCountry={compact} hideFlag hideHandler={!compact}/>
             </div>
-            <div className={s.contactLine}>
-                <ChannelIcon channel={c.channel}/>
-                <span className="sr-only">{CHANNEL_CONFIG[c.channel]?.label || c.channel}</span>
+            {!compact && <div className={s.contactLine}>
+                {channel}
                 {phone && !duplicate && <bdi dir="ltr">{phone}</bdi>}
                 <Handler conversation={c} agent={agent} locked={locked} full/>
-            </div>
+            </div>}
         </div>
     </div>;
 }

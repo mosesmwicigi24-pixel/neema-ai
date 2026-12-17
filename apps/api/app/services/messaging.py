@@ -58,6 +58,7 @@ async def provision_user(
     last_text: str | None = None,
     last_direction: str | None = None,
     name_source: str = "whatsapp",
+    contact_profile: dict | None = None,
 ) -> User:
     """Find-or-create the User row behind a wa_id and enrich it server-side.
 
@@ -133,6 +134,7 @@ async def provision_user(
         ident = await resolve_or_create_person(
             db, WHATSAPP, wa_id,
             display_name=None,
+            raw_profile={"contact_profile": contact_profile} if contact_profile else None,
             source="whatsapp_inbound", confidence="deterministic",
         )
         if user.person_id is None:
@@ -700,7 +702,7 @@ async def catalog_items(db: AsyncSession, redis) -> list[dict]:
 async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
                          transcript_status: str | None = None,
                          provider_message_id: str | None = None,
-                         video_read: bool = False) -> list:
+                         video_read: bool = False, contact_profile: dict | None = None) -> list:
     """`message_id` / `transcript_status` are set only by in-process callers
     (wa_native, for a voice note it will transcribe in the background) — never
     from a request body."""
@@ -726,6 +728,7 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
         name=body.name if body.direction == "inbound" else None,
         last_text=(body.text or None),
         last_direction=body.direction,
+        contact_profile=contact_profile if body.direction == "inbound" else None,
     )
     # Identity spine (additive): stamp the conversation with its person/channel.
     if conv.person_id is None:
@@ -735,7 +738,10 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     # "My name is Peter" / "I'm Bishop Daniel" — the customer's own word on
     # who they are, recorded the moment they say it (services/names).
     if body.direction == "inbound" and body.text and user.person_id is not None:
-        await _record_self_introduction(db, user.person_id, body.text)
+        meta = getattr(body, "raw_meta", None) or {}
+        # Contact cards can name a different person.
+        stated_name_text = None if meta.get("kind") == "contacts" else body.text
+        await _record_self_introduction(db, user.person_id, stated_name_text)
 
     sender    = MsgSender.user       if body.direction == "inbound" else MsgSender.ai
     direction = MsgDirection.inbound if body.direction == "inbound" else MsgDirection.outbound

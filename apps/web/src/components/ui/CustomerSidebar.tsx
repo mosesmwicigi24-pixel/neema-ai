@@ -17,6 +17,7 @@ import {
     fmtDate,
     formatPhone,
     displayName,
+    countryFlag,
 } from "@/lib/utils";
 import type { Conversation, Order } from "@/types";
 import type { CustomerGlance } from "@/lib/api";
@@ -137,8 +138,8 @@ export interface CustomerProfile {
     hub_customer_name?: string | null;
     hub_contact?: HubContact | null;
     hub_contact_status?: HubContactStatus;
-    contact_details?: { city?: string | null };
-    captured_phones?: { number: string; verified: boolean }[];
+    contact_details?: Partial<Record<ContactDetailKey, string | null>>;
+    captured_phones?: { number: string; verified: boolean; assumed?: boolean; source?: string | null }[];
     lead_score: number;
     /** A phone we can actually reach them on, proven (WhatsApp or a
      *  deterministically-captured number) — scores 10, replacing "email known". */
@@ -193,6 +194,7 @@ export interface CustomerProfile {
         display_name?: string | null;
         source?: string | null;
         confidence?: string | null;
+        profile?: { name?: string; username?: string; locale?: string; account_id?: string; phone?: string };
     }[];
     total_orders: number;
     total_spent: number;
@@ -533,6 +535,29 @@ const CH_META: Record<string, { label: string; color: string }> = {
     email: { label: "Email", color: "#6366f1" },
     sms: { label: "SMS", color: "#64748b" },
 };
+
+const EDITABLE_CONTACT_DETAILS = [
+    { key: "city", label: "City", maxLength: 120, placeholder: "Town or city" },
+    { key: "delivery_location", label: "Delivery address", maxLength: 200, placeholder: "Delivery destination" },
+] as const;
+const CAPTURED_CONTACT_DETAILS = [
+    { key: "address_line1", label: "Street address" },
+    { key: "address_line2", label: "Address line 2" },
+    { key: "region", label: "Region" },
+    { key: "postal_code", label: "Postal code" },
+    { key: "alternate_phone", label: "Alternate phone" },
+] as const;
+type EditableContactDetail = (typeof EDITABLE_CONTACT_DETAILS)[number]["key"];
+type ContactDetailKey = EditableContactDetail | (typeof CAPTURED_CONTACT_DETAILS)[number]["key"];
+
+function capturedPhoneSource(source?: string | null) {
+    if (source === "mpesa_payment") return "M-Pesa payment";
+    if (source?.endsWith("_capture")) {
+        const channel = CH_META[source.slice(0, -"_capture".length)]?.label;
+        return channel ? `Shared on ${channel}` : "Shared in chat";
+    }
+    return "On file";
+}
 
 // SVG channel icons
 const CHANNEL_ICON_SVG: Record<string, { svg: string; bg: string }> = {
@@ -972,7 +997,7 @@ function EditableField({
         >
             <span
                 data-contact-field-label
-                className="pt-0.5 text-[10px] font-medium leading-4 text-slate-600 dark:text-slate-300"
+                className="pt-0.5 text-xs font-medium leading-4 text-slate-600 dark:text-slate-300"
             >
                 {label}
             </span>
@@ -990,7 +1015,7 @@ function EditableField({
                         onKeyDown={(e) => {
                             if (e.key === "Escape" && !saving) cancel();
                         }}
-                        className="min-w-0 flex-1 rounded px-2 py-1 text-[11px] focus:outline-none focus:ring-1"
+                        className="min-w-0 flex-1 rounded px-2 py-1 text-base focus:outline-none focus:ring-1"
                         style={{
                             backgroundColor: "white",
                             border: "1px solid #b5da8b",
@@ -1011,7 +1036,7 @@ function EditableField({
                 <button type="button" aria-label={`Edit ${label}`} disabled={disabled}
                     onClick={() => setEditing(true)}
                     data-contact-field-value
-                    className="min-w-0 break-words text-left text-[11px] leading-4 text-[#16270c] hover:underline dark:text-slate-100"
+                    className="min-w-0 break-words text-left text-xs leading-5 text-[#16270c] hover:underline dark:text-slate-100"
                 >
                     {value || (
                         <span className="text-slate-500 dark:text-slate-400">
@@ -1300,7 +1325,7 @@ function rowProfile(conversation: Props["conversation"], custId: string): Custom
         name: conversation.name ?? null,
         name_confirmed: false,
         email: null,
-        phone: conversation.wa_id,
+        phone: conversation.contact_phone || (conversation.channel === "whatsapp" && /^\+?[1-9]\d{6,14}$/.test(conversation.wa_id || "") ? conversation.wa_id : null),
         location: null,
         age: null,
         tags: [],
@@ -1543,7 +1568,7 @@ export function CustomerSidebar({
     }, [who]);
     const savingContact = useRef(false);
     const patch = useCallback(
-        async (updates: Partial<CustomerProfile> & { city?: string; notes_base?: string }) => {
+        async (updates: Partial<CustomerProfile> & Partial<Record<EditableContactDetail, string>> & { notes_base?: string }) => {
             if (!profile || savingContact.current) return false;
             // What is on screen is the inbox row, not this customer's profile:
             // its tags and notes are blanks, and its key may not be the
@@ -1566,13 +1591,15 @@ export function CustomerSidebar({
                 if (currentContact.current !== who) return true;
                 setProfile(latest => latest && ({
                     ...latest, ...updates,
-                    contact_details: "city" in updates
-                        ? { ...latest.contact_details, city: updates.city }
-                        : latest.contact_details,
+                    contact_details: {
+                        ...latest.contact_details,
+                        ...Object.fromEntries(EDITABLE_CONTACT_DETAILS.flatMap(({ key }) =>
+                            key in updates ? [[key, updates[key]]] : [])),
+                    },
                 }));
                 void loadProfile();
                 onToast("Saved");
-                if ("country_iso" in updates || "country" in updates) onFactsChange?.();
+                if ("country_iso" in updates || "country" in updates || "phone" in updates) onFactsChange?.();
                 if ("name" in updates && updates.name) {
                     onNameChange?.(custId, updates.name);
                 }
@@ -1707,12 +1734,36 @@ export function CustomerSidebar({
 
     const stageMeta = STAGE_META[profile.lead_stage] ?? STAGE_META.new;
     const senderId = conversation.external_id || conversation.wa_id;
-    const contactPhone = [profile.phone, conversation.channel === "whatsapp" ? conversation.wa_id : null]
+    const contactPhone = [profile.phone, conversation.contact_phone, conversation.channel === "whatsapp" ? conversation.wa_id : null]
         .find((value) => {
             if (!value || !/^\+?[\d\s().-]+$/.test(value)) return false;
             const length = value.replace(/\D/g, "").length;
             return length >= 7 && length <= 15;
         });
+    const contactCountry = countryFullName(profile.country_iso, profile.country);
+    const flag = countryFlag(profile.country_iso);
+    const showSenderId = senderId && senderId.replace(/^\+/, "") !== contactPhone?.replace(/\D/g, "");
+    const channelProfiles = (profile.linked_identities ?? []).filter(({ profile: metadata }) =>
+        metadata?.username || metadata?.locale || (metadata?.account_id && metadata.account_id !== senderId));
+    const namedProfiles = new Map<string, Set<string>>();
+    for (const { name, label } of profile.name_info?.profiles ?? []) {
+        if (name) namedProfiles.set(name, new Set([...(namedProfiles.get(name) ?? []), label]));
+    }
+    for (const identity of profile.linked_identities ?? []) {
+        const name = identity.profile?.name || identity.display_name;
+        const label = CH_META[identity.channel]?.label || identity.channel;
+        if (name) {
+            const sources = namedProfiles.get(name) ?? new Set<string>();
+            if (!sources.has(`${label} profile`)) sources.add(label);
+            namedProfiles.set(name, sources);
+        }
+    }
+    const additionalPhones = (profile.captured_phones ?? []).filter(({ number }) =>
+        number.replace(/\D/g, "") !== contactPhone?.replace(/\D/g, ""));
+    const capturedDetails = CAPTURED_CONTACT_DETAILS.flatMap(({ key, label }) => {
+        const value = profile.contact_details?.[key];
+        return value ? [{ label, value: key === "alternate_phone" ? formatPhone(value) : value }] : [];
+    });
     const profileName = <>
         {profile.name || <span className="text-stone-400 italic font-normal">Unknown</span>}
         {profile.name_confirmed && <span className="ml-1 text-[10px] text-emerald-600 font-bold">✓</span>}
@@ -1721,7 +1772,7 @@ export function CustomerSidebar({
     const callsWorkspace = workspace?.context === "calls";
     const identityHeader = (
         <div className="flex items-start gap-3 mb-3">
-            {!callsWorkspace && <Avatar
+            {!compactWorkspace && !callsWorkspace && <Avatar
                 name={displayName(profile.name, profile.wa_id)}
                 customerKey={conversation.person_id || conversation.id}
                 src={conversation.avatar_url}
@@ -1729,7 +1780,7 @@ export function CustomerSidebar({
             />}
             <div className="flex-1 min-w-0">
                 {!compactWorkspace && !callsWorkspace && <div
-                    className={`${pinSummary ? "text-lg leading-tight" : nameClassName ?? "text-[11px]"} ${CONTACT_NAME_COLOR} font-bold ${pinSummary ? "break-words" : "truncate"}`}
+                    className={`${pinSummary ? "text-lg leading-tight" : nameClassName ?? "text-sm"} ${CONTACT_NAME_COLOR} break-words font-bold`}
                 >{profileName}</div>}
                 {profile.name_info?.label && (
                     <div
@@ -1760,7 +1811,7 @@ export function CustomerSidebar({
                     </span>
                     {/* Country flag + ISO — the decided country; its source and
                         confidence on hover (services/geography) */}
-                    {profile.country_iso && (
+                    {!compactWorkspace && profile.country_iso && (
                         <span
                             className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 cursor-default select-none"
                             title={geoTitle(
@@ -1868,10 +1919,16 @@ export function CustomerSidebar({
             }}
         >
             {compactWorkspace && <header data-workspace-identity>
+                <Avatar name={displayName(profile.name, profile.wa_id)}
+                    customerKey={conversation.person_id || conversation.id} src={conversation.avatar_url} size={36}/>
                 <div data-workspace-contact>
                     <h2 className={CONTACT_NAME_COLOR} title={profile.name || undefined}>{profileName}</h2>
+                    {contactCountry && <div className="flex items-center gap-1.5">
+                        {flag && <span aria-hidden>{flag}</span>}
+                        <span>{contactCountry}</span>
+                    </div>}
                     {contactPhone && <div className="tabular-nums">{formatPhone(contactPhone)}</div>}
-                    {senderId && <div data-workspace-sender title={senderId}>Sender ID <span>{senderId}</span></div>}
+                    {showSenderId && <div data-workspace-sender title={senderId}>Sender ID <span>{senderId}</span></div>}
                 </div>
                 <div data-workspace-score>
                     <span>Lead score</span>
@@ -2319,6 +2376,16 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ name: v })}
                                 placeholder="Full name"
                             />
+                            {(namedProfiles.size > 1 || [...namedProfiles.keys()].some(name => name !== profile.name)) &&
+                                <div className="border-b border-slate-100 py-2 dark:border-slate-700">
+                                    <h4 className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-300">Names on file</h4>
+                                    <dl className="space-y-1 text-xs">
+                                        {[...namedProfiles].map(([name, sources]) => <div key={name} className="flex flex-wrap justify-between gap-x-3 break-words">
+                                            <dt className="font-medium [overflow-wrap:anywhere]">{name}</dt>
+                                            <dd className="text-slate-600 dark:text-slate-300">{[...sources].join(" · ")}</dd>
+                                        </div>)}
+                                    </dl>
+                                </div>}
                             <EditableField
                                 label="Role"
                                 maxLength={100}
@@ -2351,7 +2418,7 @@ export function CustomerSidebar({
                                 disabled={saving || !ready}
                                 value={profile.phone || ""}
                                 onChange={(v) => patch({ phone: v })}
-                                placeholder="+254..."
+                                placeholder="Add phone number"
                             />
                             <EditableField
                                 label="Country"
@@ -2360,7 +2427,7 @@ export function CustomerSidebar({
                                 disabled={saving || !ready}
                                 value={profile.country || ""}
                                 onChange={(v) => patch({ country: v })}
-                                placeholder={callsWorkspace ? "Country or territory" : "Where they are (from the number until they say)"}
+                                placeholder="Country or territory"
                             />
                             {profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
                                 <div
@@ -2420,14 +2487,43 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ location: v })}
                                 placeholder="Area or neighbourhood"
                             />
-                            <EditableField
-                                label="City"
-                                maxLength={120}
+                            {EDITABLE_CONTACT_DETAILS.map(field => <EditableField
+                                key={field.key} label={field.label} maxLength={field.maxLength}
                                 disabled={saving || !ready}
-                                value={profile.contact_details?.city ?? ""}
-                                onChange={(city) => patch({ city })}
-                                placeholder="Town or city"
-                            />
+                                value={profile.contact_details?.[field.key] ?? ""}
+                                onChange={value => patch({ [field.key]: value })}
+                                placeholder={field.placeholder}
+                            />)}
+                            {capturedDetails.length > 0 && <dl className="text-xs">
+                                {capturedDetails.map(({ label, value }) => <div key={label}
+                                    className="grid grid-cols-[minmax(80px,1fr)_minmax(0,2fr)] gap-3 border-b border-slate-100 py-2 leading-5 dark:border-slate-700">
+                                    <dt className="font-medium text-slate-600 dark:text-slate-300">{label}</dt>
+                                    <dd className="break-words text-[#16270c] dark:text-slate-100">{value}</dd>
+                                </div>)}
+                            </dl>}
+                            {!!additionalPhones.length && <div className="border-t border-slate-100 py-2 text-xs dark:border-slate-700">
+                                <h4 className="font-medium text-slate-600 dark:text-slate-300">Other numbers on file</h4>
+                                {additionalPhones.map(({ number, verified, assumed, source }) => <div key={number} className="mt-1 flex flex-wrap justify-between gap-x-2">
+                                    <bdi dir="ltr" className="tabular-nums">{formatPhone(number)}</bdi>
+                                    <span className="text-slate-600 dark:text-slate-300">
+                                        {capturedPhoneSource(source)} · {verified ? "Verified" : assumed ? "Country code unconfirmed" : "Unverified"}
+                                    </span>
+                                </div>)}
+                            </div>}
+                            {((!compactWorkspace && showSenderId) || channelProfiles.length > 0) &&
+                                <details className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+                                    <summary className="cursor-pointer py-1">Channel profile</summary>
+                                    {!compactWorkspace && showSenderId && <div className="mt-1">Sender ID <bdi dir="ltr" className="select-all [overflow-wrap:anywhere]">{senderId}</bdi></div>}
+                                    {channelProfiles.map(identity => {
+                                        const { username, locale, account_id } = identity.profile ?? {};
+                                        return <div key={`${identity.channel}:${identity.external_id}`} className="mt-1 [overflow-wrap:anywhere]">
+                                            {CH_META[identity.channel]?.label || identity.channel}
+                                            {username && ` · @${username.replace(/^@/, "")}`}
+                                            {locale && ` · Locale ${locale}`}
+                                            {account_id && account_id !== senderId && <div>Account ID <bdi dir="ltr" className="select-all">{account_id}</bdi></div>}
+                                        </div>;
+                                    })}
+                                </details>}
                             {profile.parish?.name && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Parish</span>
@@ -2820,7 +2916,7 @@ export function CustomerSidebar({
                                         // wa.me chat; every other channel jumps to that
                                         // conversation inside Neema. Both are one tap.
                                         const digits = (id.external_id || "").replace(/\D/g, "");
-                                        const isRealPhone = id.channel === "whatsapp" && digits.length >= 7 && digits.length <= 15;
+                                        const isRealPhone = id.channel === "whatsapp" && /^\+?[1-9]\d{6,14}$/.test(id.external_id);
                                         const clickable = isRealPhone || !!onOpenIdentity;
                                         const onClick = () => {
                                             if (onOpenIdentity) onOpenIdentity(id.channel, id.external_id);
@@ -2840,7 +2936,7 @@ export function CustomerSidebar({
                                                 <div className="min-w-0 flex-1">
                                                     <div className="text-[10px] font-semibold" style={{ color: meta.color }}>{meta.label}</div>
                                                     <div className="text-[10px] font-mono truncate" style={{ color: "#64748b" }}>
-                                                        {id.channel === "whatsapp" ? formatPhone(id.external_id) : id.external_id}
+                                                        {isRealPhone ? formatPhone(id.external_id) : id.external_id}
                                                     </div>
                                                 </div>
                                                 {clickable && (
@@ -2863,7 +2959,7 @@ export function CustomerSidebar({
                                         className="mt-1 flex flex-wrap justify-between gap-x-2 text-[11px]">
                                         <span className="tabular-nums">{formatPhone(phone.number)}</span>
                                         <span className="text-slate-500 dark:text-slate-400">
-                                            {phone.verified ? "Verified number" : "Unverified"}
+                                            {capturedPhoneSource(phone.source)} · {phone.verified ? "Verified" : "Unverified"}
                                         </span>
                                     </div>)}
                                 </div>

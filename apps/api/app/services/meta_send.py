@@ -336,6 +336,10 @@ async def fetch_profile(external_id: str, channel: str = "messenger", *, page_id
             name = (d.get("name") or d.get("username")
                     or f"{d.get('first_name', '')} {d.get('last_name', '')}".strip())
             out = {"name": name or None}
+            for field in ("first_name", "last_name", "username"):
+                value = d.get(field)
+                if isinstance(value, str) and value.strip():
+                    out[field] = value.strip()[:200]
             # An explicit null removes a photo. A missing field or failed read
             # is not evidence of deletion.
             pic = meta_photo(d.get("profile_pic"))
@@ -351,8 +355,10 @@ async def fetch_profile(external_id: str, channel: str = "messenger", *, page_id
                         headers={"Authorization": f"Bearer {token}"},
                         timeout=10.0,
                     )
-                if r2.is_success and r2.json().get("locale"):
-                    out["locale"] = r2.json()["locale"]
+                locale_profile = r2.json() if r2.is_success else {}
+                locale = locale_profile.get("locale")
+                if str(locale_profile.get("id")) == str(external_id) and isinstance(locale, str) and locale.strip():
+                    out["locale"] = locale.strip()[:20]
             except Exception:
                 pass
             return out

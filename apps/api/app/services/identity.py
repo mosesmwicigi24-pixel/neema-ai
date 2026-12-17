@@ -98,7 +98,7 @@ async def _resolve_or_create_person(
         # photo (e.g. the Meta Profile API only started answering once the app was
         # approved) must land on BOTH — otherwise the contact stays "Unknown"
         # forever despite the identity now knowing its name.
-        if display_name and not ident.display_name:
+        if display_name and (not ident.display_name or (raw_profile or {}).get("contact_profile", {}).get("name")):
             ident.display_name = display_name[:200]
         stored = dict(ident.raw_profile or {})
         incoming = raw_profile or {}
@@ -111,6 +111,8 @@ async def _resolve_or_create_person(
         if "profile_pic" in incoming:
             # Explicit null means removed. An unavailable profile omits the key.
             stored["profile_pic"] = incoming["profile_pic"]
+        if incoming.get("contact_profile"):
+            stored["contact_profile"] = {**(stored.get("contact_profile") or {}), **incoming["contact_profile"]}
         if stored != (ident.raw_profile or {}):
             ident.raw_profile = stored
         if display_name:
@@ -208,6 +210,18 @@ async def resolve_person_id_for_wa_id(
 
 
 # ── Proof of life: a WhatsApp handle the phone library can't validate ─────────
+
+def whatsapp_profile_phone(identities) -> str | None:
+    """Read a phone Meta provided on a linked WhatsApp profile or phone identity."""
+    from app.core.whatsapp_recipient import recipient_phone
+
+    for ident in identities or ():
+        if ident.channel == WHATSAPP:
+            profile = (getattr(ident, "raw_profile", None) or {}).get("contact_profile") or {}
+            if phone := recipient_phone(profile.get("phone")) or recipient_phone(ident.external_id):
+                return phone
+    return None
+
 
 async def whatsapp_handle_proven(db: AsyncSession, handle: str | None) -> bool:
     """Proof of life for `to_e164(..., proven=True)`: WhatsApp itself delivered

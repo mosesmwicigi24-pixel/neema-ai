@@ -44,6 +44,12 @@ def schedule_human_held(redis, key: str, channel: str, text: str) -> None:
     _spawn(_human_held(redis, key, channel, text))
 
 
+def schedule_account_capture(redis, key: str, text: str, message_id: str) -> None:
+    """Use the scribe for WhatsApp accounts handled entirely by staff."""
+    if settings.anthropic_api_key and text.strip():
+        _spawn(_scribe(redis, key, "whatsapp", text, inbound_ids=[message_id]))
+
+
 async def _human_held(redis, key: str, channel: str, text: str) -> None:
     from app.database import AsyncSessionLocal
     from app.agent import runtime
@@ -69,19 +75,28 @@ async def _human_held(redis, key: str, channel: str, text: str) -> None:
     except Exception as exc:
         _log.info("copilot draft failed for %s: %s", key, exc)
 
-    # C3 — the scribe: save facts, say nothing.
+    await _scribe(redis, key, channel, text)
+
+
+async def _scribe(redis, key: str, channel: str, text: str, *, inbound_ids=None) -> None:
+    from app.database import AsyncSessionLocal
+    from app.agent import runtime
+    from app.core.whatsapp_recipient import account_id
+
     try:
         async with AsyncSessionLocal() as db:
             await runtime.run_turn(
                 db, redis, wa_id=key, user_text=text, llm=runtime.build_llm(purpose="copilot"),
                 channel=channel,
                 external_id=(None if channel == "whatsapp" else key),
-                scribe_only=True)
+                scribe_only=True, inbound_ids=inbound_ids)
+        if channel == "whatsapp" and account_id(key):
+            return
         async with AsyncSessionLocal() as db2:
             from app.services.deals import scribe_update
             await scribe_update(db2, key, channel, reply="", inbound_text=text)
     except Exception as exc:
-        _log.info("copilot scribe failed for %s: %s", key, exc)
+        _log.info("copilot scribe failed on %s (%s)", channel, type(exc).__name__)
 
 
 async def _conv_of(db, key: str, channel: str):

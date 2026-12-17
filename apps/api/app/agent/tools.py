@@ -424,19 +424,26 @@ TOOLS: list[dict] = [
     },
     {
         "name": "capture_contact",
-        "description": "Save a Messenger/Instagram customer's details to their profile: name, "
-                       "phone, and city/country. Their profile name is usually already in your "
-                       "context — NEVER re-ask a name you can see there; only when no name has "
-                       "appeared may you ask once, warmly (with city & country for delivery), "
-                       "then call this. A shared WhatsApp number is unverified until the customer "
-                       "continues on WhatsApp with their handoff link or staff verify the link.",
+        "description": "Save details the customer explicitly shares about themselves on any channel. "
+                       "Call this in the same turn when they give a name, phone, email, city, location, "
+                       "or delivery address, even if only one detail is known. Keep their current "
+                       "location separate from the parcel destination. Use their profile name when it "
+                       "is in context. Save only volunteered details from public comments. A forwarded "
+                       "contact card can describe someone else. A shared WhatsApp number stays "
+                       "unverified until the customer uses the WhatsApp handoff or staff verify the link.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "name": {"type": "string", "description": "the customer's name"},
                 "phone": {"type": "string", "description": "phone/WhatsApp number if they shared it"},
                 "location": {"type": "string", "description": "where the buyer says they are, not the parcel destination"},
-                "delivery_location": {"type": "string", "description": "where the buyer wants the parcel delivered, when stated separately"},
+                "city": {"type": "string", "description": "the town or city the customer says they are in"},
+                "email": {"type": "string", "description": "their own explicitly shared email address"},
+                "delivery_location": {"type": "string", "description": "the full delivery destination in the customer's words"},
+                "address_line1": {"type": "string", "description": "street address they gave for delivery, including the building or house number"},
+                "address_line2": {"type": "string", "description": "additional delivery address details such as apartment, suite, or floor"},
+                "region": {"type": "string", "description": "state, province, or county they gave for the delivery address"},
+                "postal_code": {"type": "string", "description": "postal code they gave for the delivery address"},
                 "role": {"type": "string", "description": "their title/role if mentioned, e.g. Bishop, Pastor, Founder"},
                 "organization": {"type": "string", "description": "their church/ministry/organization if mentioned"},
             },
@@ -2818,11 +2825,11 @@ async def _drop_assumed_readings(db, person_id, e164: str) -> list[str]:
 async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
     """Save stated contact details. Cross-channel identity linking requires verification."""
     from app.services.identity import _select_identity, resolve_or_create_person, WHATSAPP
+    from app.services import profile_guard as _guard
     from app.models.person import Person
     name = (args.get("name") or "").strip()
     phone = (args.get("phone") or "").strip()
     location = (args.get("location") or "").strip()
-    delivery_location = (args.get("delivery_location") or "").strip()
 
     ident = await _select_identity(ctx.db, ctx.channel, ctx.wa_id)
     if ident is None:
@@ -2832,12 +2839,22 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
     _change = None
     person = await ctx.db.get(Person, ident.person_id)
 
-    if delivery_location and person is not None:
-        from sqlalchemy.orm.attributes import flag_modified
+    details = {
+        field: value[:limit] for field, limit in _guard.CAPTURE_FIELDS.items()
+        if isinstance(args.get(field), str) and (value := args[field].strip())
+    }
+    if "email" in details and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", details["email"]):
+        del details["email"]
+    if details and person is not None:
         person = await lock_for_write(ctx.db, person)
-        person.state = {**(person.state or {}), "delivery_location": delivery_location[:200]}
-        flag_modified(person, "state")
-        out["delivery_location"] = delivery_location[:200]
+        state = dict(person.state or {})
+        details = {field: value for field, value in details.items() if not _guard.confirmed(field, state)}
+        if details:
+            state["contact_details"] = {**(state.get("contact_details") or {}), **details}
+            if "delivery_location" in details:
+                state["delivery_location"] = details["delivery_location"]
+            person.state = state
+            out.update(details)
 
     prof = await _save_profile_fields(ctx.db, ident.person_id,
                                       args.get("role"), args.get("organization"))
@@ -2856,7 +2873,6 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
             out["name_note"] = _note
 
     if location and person is not None:
-        from app.services import profile_guard as _guard
         # a colleague's confirmed location is marked on the person (routers/crm)
         _pst = getattr(person, "state", None) or {}
         if _guard.confirmed("location", _pst) and location != (_pst.get("location") or ""):
@@ -2978,7 +2994,7 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
             # The identifier's confidence remains self-reported.
             _users2 = await users_for_person(ctx.db, ident.person_id)
             user = _users2[0] if _users2 else None
-            if user is not None and (not user.phone or user.phone in superseded):
+            if user is not None and not assumed and (not user.phone or user.phone in superseded):
                 user.phone = e164
             # The dialing prefix is the strongest country signal — set the
             # profile's country from it (overwrites a location-derived guess).

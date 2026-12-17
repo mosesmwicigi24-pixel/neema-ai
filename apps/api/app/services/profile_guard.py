@@ -17,7 +17,15 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-FIELDS = ("role", "organization", "location")
+CONTACT_FIELDS = {
+    "city": 120, "region": 120, "address_line1": 200, "address_line2": 200,
+    "postal_code": 32, "alternate_phone": 30, "delivery_location": 200,
+}
+CAPTURE_FIELDS = {
+    "email": 200,
+    **{field: limit for field, limit in CONTACT_FIELDS.items() if field != "alternate_phone"},
+}
+FIELDS = ("role", "organization", "location", *CAPTURE_FIELDS)
 KEY = "staff_confirmed"
 
 

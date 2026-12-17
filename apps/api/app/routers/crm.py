@@ -14,28 +14,27 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
+from sqlalchemy.exc import IntegrityError
 from app.core.config import settings
 from app.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
 from app.core.phone import is_plausible_phone, to_e164
+from app.core.whatsapp_recipient import recipient_phone
 from app.models.order_event import OrderEvent
 from app.models.conversation import Conversation
 from app.models.customer_history import CustomerHistory
 from app.models.person import Person, Identity, Identifier, PersonMerge
 from app.routers.admin import get_current_agent
 from app.core import hub_client
-from app.services.identity import whatsapp_handle_proven
+from app.services.identity import whatsapp_handle_proven, whatsapp_profile_phone
+from app.services.profile_guard import CONTACT_FIELDS
 from datetime import datetime, timezone
 import json
 import uuid as _uuid
 
 router = APIRouter()
 
-CONTACT_FIELDS = {
-    "city": 120, "region": 120, "address_line1": 200, "address_line2": 200,
-    "postal_code": 32, "alternate_phone": 30,
-}
 DIRECT_CONTACT_FIELDS = {"name": 100, "email": 200, "phone": 30, "location": 200, "country": 100}
 
 
@@ -392,6 +391,9 @@ def _build_profile(
             "display_name": i.display_name,
             "source":       i.source,
             "confidence":   i.confidence,
+            "profile": {key: value for key, value in
+                        ((getattr(i, "raw_profile", None) or {}).get("contact_profile") or {}).items()
+                        if key in ("name", "first_name", "last_name", "username", "locale", "phone", "account_id")},
         }
         for i in (identities or [])
     ]
@@ -400,16 +402,16 @@ def _build_profile(
                        **(_pst.get("contact_details") or {})}
     phone_display = contact_details.get("phone", user.phone)
     if not phone_display:
-        phone_display = next((i["external_id"] for i in linked_identities
-                              if i["channel"] == "whatsapp" and is_plausible_phone(i["external_id"])), None)
-    if not phone_display and is_plausible_phone(user.wa_id):
-        phone_display = user.wa_id
+        phone_display = whatsapp_profile_phone(identities)
+    if not phone_display and "whatsapp" in channel_map:
+        phone_display = recipient_phone(user.wa_id)
     phone_display = to_e164(phone_display) or phone_display
     for field in ("phone", "alternate_phone"):
         if (formatted := to_e164(contact_details.get(field))):
             contact_details[field] = formatted
     geo = _geo_view(person_state, phone_display)
     contact_details.setdefault("city", (geo.get("city") or {}).get("value"))
+    contact_details.setdefault("delivery_location", _pst.get("delivery_location") or state.get("delivery_location"))
     linked_numbers = {i["external_id"].lstrip("+") for i in linked_identities
                       if i["channel"] == "whatsapp"}
 
@@ -432,7 +434,9 @@ def _build_profile(
         "location":       contact_details.get("location", user.location or _pst.get("location")),
         "contact_details": {field: contact_details.get(field) for field in CONTACT_FIELDS},
         "captured_phones": [
-            {"number": p.value, "verified": p.confidence == "deterministic"}
+            {"number": p.value, "verified": p.confidence == "deterministic",
+             "source": p.source,
+             **({"assumed": True} if (p.raw or {}).get("region_assumed") else {})}
             for p in (captured_phones or []) if p.value.lstrip("+") not in linked_numbers
         ],
         "staff_confirmed": sorted(set(((person_state or {}).get("staff_confirmed") or {}))
@@ -524,7 +528,7 @@ def _country_fields(user, person_state: dict | None, phone: str | None) -> dict:
     location. The phone fallback retroactively fills every existing contact that
     has a number but a blank country (e.g. a +234 contact captured before country
     derivation shipped), with no backfill job."""
-    from app.core.countries import resolve_country, iso_from_text, name_for_iso, flag_url_for
+    from app.core.countries import iso_from_text, name_for_iso, flag_url_for
     from app.services import geography as _geo
     ps = person_state or {}
     # The geography record decides first (confirmed residence → probable
@@ -537,9 +541,8 @@ def _country_fields(user, person_state: dict | None, phone: str | None) -> dict:
     iso = user.country_iso or ps.get("country_iso")
     country = user.country or ps.get("country")
     flag = user.flag_url or ps.get("flag_url")
-    if not iso and phone and is_plausible_phone(phone):
-        loc = resolve_country(phone)
-        iso, country, flag = loc.get("country_iso"), loc.get("country"), loc.get("flag_url")
+    if not iso and (loc := _geo.telephone_country(phone)):
+        iso, country, flag = loc["iso"], loc["country"], loc["flag_url"]
     if not iso:
         loc_txt = (user.location or ps.get("location") or "")
         t_iso = iso_from_text(loc_txt)
@@ -602,18 +605,29 @@ async def _resolve_customer_user(
     #    location from person.state. wa_id holds the channel handle (a PSID/IGSID
     #    never collides with a phone wa_id) — never shown as a phone.
     person = await db.get(Person, identity.person_id)
-    phone_idf = (await db.execute(
+    phone_idfs = (await db.execute(
         select(Identifier).where(Identifier.person_id == identity.person_id,
-                                 Identifier.type == "phone"))).scalars().first()
+                                 Identifier.type == "phone")
+        .order_by(Identifier.created_at.desc(), Identifier.id))).scalars()
+    phone = next((i.value for i in phone_idfs if not (i.raw or {}).get("region_assumed")), None)
+    # Long WhatsApp account IDs stay on the identity. User.wa_id is also
+    # used as a legacy CRM key and has a 30-character limit.
+    user_key = ident if len(ident) <= 30 else f"crm_{identity.id.hex[:26]}"
     user = User(
-        wa_id=ident, person_id=identity.person_id,
+        wa_id=user_key, person_id=identity.person_id,
         name=(identity.display_name
               or (person.display_name if person else None) or None),
-        phone=(phone_idf.value if phone_idf else None),
+        phone=phone,
         location=((person.state or {}).get("location") if person else None),
     )
-    db.add(user)
-    await db.flush()
+    try:
+        async with db.begin_nested():
+            db.add(user)
+            await db.flush()
+    except IntegrityError:
+        user = await db.scalar(select(User).where(User.wa_id == user_key, User.person_id == identity.person_id))
+        if user is None:
+            raise
     return user
 
 
@@ -1168,8 +1182,10 @@ async def update_customer(
     details = {key: body[key] for key in (*CONTACT_FIELDS, "email", "phone", "location")
                if body.get(key) is not None}
     if details and person is not None:
-        pst = dict(person.state or {})
+        pst = _guard.mark(person.state, details, _staff_name)
         pst["contact_details"] = {**(pst.get("contact_details") or {}), **details}
+        if "delivery_location" in details:
+            pst["delivery_location"] = details["delivery_location"]
         person.state = pst
     elif details:
         state["contact_details"] = {**(state.get("contact_details") or {}), **details}

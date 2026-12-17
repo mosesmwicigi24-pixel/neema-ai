@@ -81,6 +81,12 @@ export const cn = (...classes: (string | undefined | null | false)[]): string =>
 // anything the runtime can't name. Built lazily once — the conversation list
 // calls this for every row on every render.
 let _regionNames: any | null | undefined;
+export function countryFlag(iso?: string | null): string {
+    const code = iso?.trim().toUpperCase();
+    if (!code || !/^[A-Z]{2}$/.test(code)) return "";
+    return Array.from(code, char => String.fromCodePoint(127397 + char.charCodeAt(0))).join("");
+}
+
 export function countryName(iso?: string | null): string {
     if (!iso) return "";
     const code = iso.trim().toUpperCase();

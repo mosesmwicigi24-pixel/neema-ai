@@ -1146,22 +1146,29 @@ async def _conversation_rows(
         p = person_map.get(getattr(c, "person_id", None))
         return (getattr(p, "state", None) or {}) if p else {}
 
-    def _list_country(c: Conversation) -> tuple:
-        """(country_iso, flag_url) for the row: stored User → person.state → the
-        contact's own phone prefix (external_id/wa_id). The phone fallback fills
-        the flag for a Meta contact whose number is their key, with no backfill."""
-        from app.core.countries import resolve_country
-        from app.core.phone import is_plausible_phone
+    from app.core.countries import flag_url_for, name_for_iso
+    from app.core.whatsapp_recipient import recipient_phone
+    from app.services.geography import decide, telephone_country
+    from app.services.identity import whatsapp_profile_phone
+
+    def _list_phone(c: Conversation) -> str | None:
+        u = user_map.get(c.wa_id)
+        details = _pstate(c).get("contact_details") or {}
+        phone = details.get("phone") or (u.phone if u else None)
+        if not phone and c.channel == "whatsapp":
+            phone = recipient_phone(c.wa_id) or recipient_phone(c.external_id)
+        return phone or whatsapp_profile_phone(identities_by_person.get(c.person_id))
+
+    def _list_country(c: Conversation) -> tuple[str | None, str | None, str | None]:
         u = user_map.get(c.wa_id)
         ps = _pstate(c)
-        iso = (u.country_iso if u else None) or ps.get("country_iso")
-        flag = (u.flag_url if u else None) or ps.get("flag_url")
-        if not iso:
-            handle = (u.phone if u and u.phone else None) or c.wa_id or getattr(c, "external_id", None)
-            if handle and is_plausible_phone(handle):
-                loc = resolve_country(handle)
-                iso, flag = loc.get("country_iso"), loc.get("flag_url")
-        return iso, flag
+        place = decide(ps)
+        iso = place["country_iso"] or (u.country_iso if u else None) or ps.get("country_iso")
+        if not iso and (telephone := telephone_country(phone_map[c.id])):
+            iso = telephone["iso"]
+        flag = flag_url_for(iso) if iso else None
+        country = (name_for_iso(iso) if iso else None) or (u.country if u else None) or ps.get("country")
+        return iso, flag, country
 
     def _name_for(c: Conversation):
         u = user_map.get(c.wa_id)
@@ -1268,10 +1275,8 @@ async def _conversation_rows(
             .group_by(OrderEvent.wa_id))).all():
             wa_orders[wid] = n
 
-    # Resolve each row's country ONCE. This used to be called twice per row
-    # (country_iso and flag_url), and on a row with no stored country it parses
-    # the phone number each time — double the work for every conversation, on
-    # every poll.
+    # Resolve these once per row so the header and inbox chips share the result.
+    phone_map = {c.id: _list_phone(c) for c in conversations}
     country_map = {str(c.id): _list_country(c) for c in conversations}
 
     # An open "please hand this chat over" request (services/handover): the
@@ -1320,8 +1325,10 @@ async def _conversation_rows(
             "updated_at":           c.updated_at.isoformat() if c.updated_at else None,
             "name":                 _name_for(c),
             "avatar_url":           conversation_photo(c, identities_by_person.get(c.person_id, ())),
+            "contact_phone":        phone_map[c.id],
             "country_iso":          country_map[str(c.id)][0],
             "flag_url":             country_map[str(c.id)][1],
+            "country":              country_map[str(c.id)][2],
             "channel":              getattr(c, "channel", "whatsapp") or "whatsapp",
             "unread":               unread_map.get(str(c.id), 0),
             "orders_count":         max(person_orders.get(getattr(c, "person_id", None), 0),
@@ -1568,6 +1575,23 @@ def _conversation_call_conditions(conv: Conversation) -> list:
 CALL_REVIEW_PERMISSIONS = {"view_conversations", "add_notes"}
 
 
+@router.get("/conversations/{conv_id}/call-history/availability")
+async def conversation_call_history_availability(
+    conv_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    from app.core.permissions import require_permission
+
+    await require_permission(db, agent, "view_conversations", "Inbox access required")
+    conv = await db.get(Conversation, conv_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    conds = _conversation_call_conditions(conv)
+    call_id = await db.scalar(select(Call.id).where(or_(*conds)).limit(1)) if conds else None
+    return {"has_calls": call_id is not None}
+
+
 @router.get("/conversations/{conv_id}/call-history")
 async def conversation_call_history(
     conv_id: UUID,
@@ -1579,6 +1603,9 @@ async def conversation_call_history(
     """Read-only, paginated call history. The chat timeline stays bounded separately."""
     from app.services import call_log
 
+    permissions = await permissions_of(db, agent)
+    if "view_conversations" not in permissions:
+        raise HTTPException(status_code=403, detail="Inbox access required")
     conv = await db.get(Conversation, conv_id)
     if conv is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -1610,7 +1637,7 @@ async def conversation_call_history(
         "next_cursor": next_cursor,
         "total": total,
         "with_summaries": with_summaries,
-        "can_review": CALL_REVIEW_PERMISSIONS <= await permissions_of(db, agent),
+        "can_review": CALL_REVIEW_PERMISSIONS <= permissions,
     }
 
 

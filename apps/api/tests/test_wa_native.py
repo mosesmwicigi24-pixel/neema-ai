@@ -28,9 +28,24 @@ def test_parses_text_with_profile_name():
     e = events[0]
     assert e["wa_id"] == "254700000001" and e["wamid"] == "wamid.1"
     assert e["name"] == "Cynthia Kaffi"
+    assert e["contact_profile"] == {"name": "Cynthia Kaffi", "phone": "+254700000001"}
     assert e["text"] == "Hi Bethany House"
     assert e["media"] is None
     assert e["ts_ms"] == 1753600000000
+
+
+def test_contact_profile_matches_only_the_sender_in_a_batch():
+    events = wn.parse_events(_payload([
+        {"from_user_id": "KE.FictionalAccount", "id": "w1", "type": "text", "text": {"body": "Hello"}},
+        {"from_user_id": "US.AnotherAccount", "id": "w2", "type": "text", "text": {"body": "Hello"}},
+    ], [
+        {"user_id": "US.AnotherAccount", "wa_id": "12025550170",
+         "profile": {"name": "Another Customer", "username": "another", "arbitrary": "ignored"}},
+        {"user_id": "KE.FictionalAccount", "profile": {"name": "Fictional Customer"}},
+    ]))
+    assert events[0]["contact_profile"] == {"name": "Fictional Customer", "account_id": "KE.FictionalAccount"}
+    assert events[1]["contact_profile"] == {"name": "Another Customer", "username": "another",
+                                            "account_id": "US.AnotherAccount", "phone": "+12025550170"}
 
 
 def test_parses_interactive_button_and_location_and_contacts():
