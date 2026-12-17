@@ -1193,7 +1193,7 @@
 
 .desktopInboxHeader {
     flex: none;
-    min-height: 66px;
+    min-height: 68px;
     padding: 8px 20px;
     gap: 10px;
     border-bottom: 1px solid var(--line);
@@ -1276,7 +1276,8 @@
 .payments[data-compact] .hubRow > .hubActions > :not([data-payment-review],[data-payment-history]) { font-size: 10px; }
 .workspaceContact { margin: 12px; padding: 11px 12px; min-width: 0; display: flex; align-items: center; gap: 10px;
     border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); }
-.workspaceContact h3 { font-size: 15px; font-weight: 750; }
+.workspaceContact h3 { color: #115e59; font-size: 15px; font-weight: 750; }
+:global(.dark) .workspaceContact h3 { color: #99f6e4; }
 .workspaceContact small { display: block; color: var(--muted-ink); }
 
 /* Desktop Inbox keeps the queue and customer context visible during review. */
@@ -1386,7 +1387,7 @@
 .pendingFacts dd { font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
 .pendingReview .paymentMatch { border: 0; padding: 0; min-height: 28px; }
 .pendingReview .paymentSheetActions > :is(button, a) { font-size: 12px; min-height: 34px; }
-.profileColumn[data-review-workspace] { width: clamp(316px, 30vw, 480px); }
+.profileColumn[data-review-workspace] { width: clamp(316px, 31.25vw, 480px); }
 
 :global(.dark) :is(.inbox,.profileColumn)[data-review-workspace] { background: #0e192b; }
 :global(.dark) .inbox[data-review-workspace] .heading > span { background: var(--subtle); color: var(--ink); }
@@ -1424,7 +1425,12 @@
     background: #eda539; font-size: 11px; font-weight: 750; border-radius: 8px;
 }
 .profileColumn[data-review-workspace] .workspaceActivity { background: inherit; }
-.profileColumn[data-review-workspace] .profileHeading { background: var(--paper); }
+.profileColumn[data-review-workspace] .profileHeading {
+    min-height: 48px;
+    padding-inline: 16px;
+    background: var(--paper);
+}
+.profileColumn[data-review-workspace] .profileHeading h2 { font-size: 15px; }
 .profileColumn[data-review-workspace] [aria-label="Customer workspace views"] {
     gap: 6px; padding: 8px 12px; background: var(--paper);
 }

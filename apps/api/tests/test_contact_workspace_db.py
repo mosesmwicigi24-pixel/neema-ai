@@ -1,0 +1,160 @@
+import asyncio
+import json
+from types import SimpleNamespace
+from uuid import UUID
+import pytest
+from fastapi import HTTPException
+
+from app.models.agent import Agent
+from app.models.message import Message
+from app.models.person import Identifier, Person
+from app.models.user import User
+from app.routers import crm
+from app.services import identity, purchase_history
+from app.services.identity import resolve_person_id_for_wa_id
+from tests import test_calls_db as calls, test_security_db as security
+
+fresh_db, world, env = security.fresh_db, calls.world, calls.env
+pytestmark = calls.pytestmark
+
+
+def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
+    phone = "12025550153"
+    facebook = "990000000000000099"
+    messenger = facebook  # Facebook and Messenger receive the same page-scoped ID.
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
+    matches = {phone: [91]}
+    hub_reads = []
+    # The calling fixture replaces this resolver so call tests can use synthetic numbers.
+    monkeypatch.setattr(identity, "resolve_person_id_for_wa_id", resolve_person_id_for_wa_id)
+
+    async def hub_history(redis, phones):
+        return {"status": "none", "orders": [], "customer_matches": matches}
+
+    async def hub_contact(customer_id, phones):
+        hub_reads.append((customer_id, phones))
+        return {"customer_number": "TEST-91", "addresses": [{"address_type": "shipping", "city": "Fixture City"}]}
+
+    async def permissions_of(db, agent):
+        return {"view_conversations", "view_orders"} if agent.id == UUID(world["ann"]) else {"view_conversations"}
+
+    monkeypatch.setattr(purchase_history, "read", hub_history)
+    monkeypatch.setattr(crm.hub_client, "fetch_customer_contact", hub_contact)
+    monkeypatch.setattr("app.core.permissions.permissions_of", permissions_of)
+
+    async def run():
+        async with env.maker() as db:
+            ann = await db.get(Agent, UUID(world["ann"]))
+            ben = await db.get(Agent, UUID(world["ben"]))
+            wa = await identity.resolve_or_create_person(db, "whatsapp", phone)
+            fb = await identity.resolve_or_create_person(db, "facebook", facebook)
+            msg = await identity.resolve_or_create_person(db, "messenger", messenger)
+            assert fb.person_id == msg.person_id != wa.person_id
+            person = await db.get(Person, wa.person_id)
+            db.add_all([
+                User(wa_id=phone, person_id=person.id, name="Fixture Customer"),
+                Identifier(person_id=msg.person_id, type="phone", value="+12025550177",
+                           confidence="self_reported", source="messenger_capture"),
+            ])
+            await db.commit()
+
+            redis = env.redis
+            await redis.set("waref:9F2A7C", json.dumps({"channel": "messenger", "external_id": messenger}))
+            assert not await identity.reconcile_waref(db, redis, phone, "I use +12025550177")
+            assert fb.person_id != wa.person_id
+            assert await identity.reconcile_waref(db, redis, phone, "My handoff (ref 9F2A7C)")
+            assert not await identity.reconcile_waref(db, redis, phone, "My handoff (ref 9F2A7C)")
+
+            await crm.update_customer(facebook, {"city": " Test City ", "region": "Test District",
+                "location": "Test area", "country": "United States", "email": "local@example.invalid",
+                "alternate_phone": "+12025550170", "postal_code": "00001",
+                "address_line1": "42 Fixture Street"}, db, ann, "facebook")
+            for key, channel in ((phone, "whatsapp"), (facebook, "facebook"), (messenger, "messenger")):
+                result = await crm.get_customer(key, request, db, ann, channel)
+                assert result["email"] == "local@example.invalid"
+                assert result["location"] == "Test area"
+                assert result["contact_details"]["city"] == "Test City"
+                assert result["contact_details"]["postal_code"] == "00001"
+                assert result["country_iso"] == "US"
+                assert len(result["linked_identities"]) == 3
+                assert result["captured_phones"] == [{"number": "+12025550177", "verified": False}]
+                assert "hub_contact" not in result
+            assert not hub_reads
+
+            db.add(Message(wa_id=phone, channel="whatsapp", sender="user", direction="inbound",
+                           person_id=person.id, text="Fictional message"))
+            await db.commit()
+            result = await crm.get_customer(messenger, request, db, ann, "messenger")
+            assert result["hub_contact"]["addresses"][0]["city"] == "Fixture City"
+            assert hub_reads == [(91, {phone})]
+            result = await crm.get_customer(messenger, request, db, ben, "messenger")
+            assert "hub_contact" not in result
+            matches[phone] = [91, 92]
+            result = await crm.get_customer(messenger, request, db, ann, "messenger")
+            assert "hub_contact" not in result
+            assert len(hub_reads) == 1
+
+            with pytest.raises(HTTPException) as error:
+                await crm.update_customer(facebook, {"city": "x" * 121}, db, ann, "facebook")
+            assert error.value.status_code == 422
+            await crm.update_customer(messenger, {"city": "", "email": ""}, db, ann, "messenger")
+            result = await crm.get_customer(phone, request, db, ann, "whatsapp")
+            assert not result["contact_details"]["city"] and not result["email"]
+
+            archived = Person(merged_into_id=person.id,
+                              state={"contact_details": {"address_line2": "Merged fixture address"}})
+            db.add(archived)
+            await db.commit()
+            merged = await crm.get_customer(phone, request, db, ann, "whatsapp")
+            assert merged["contact_details"]["address_line2"] == "Merged fixture address"
+            archived.merged_into_id = None
+            await db.commit()
+            separated = await crm.get_customer(phone, request, db, ann, "whatsapp")
+            assert separated["contact_details"]["address_line2"] is None
+
+    asyncio.run(run())
+
+
+def test_hub_contact_projection_rechecks_current_phone(monkeypatch):
+    import httpx
+    from app.core.config import settings
+
+    phone = "12025550153"
+    monkeypatch.setattr(settings, "hub_api_url", "https://hub.example.invalid")
+    monkeypatch.setattr(settings, "hub_api_token", "fixture")
+    customer = {
+        "id": 91, "customer_number": "TEST-91", "first_name": "Fixture",
+        "phone": "+12025550153", "email": "noemail+fixture@placeholder.local",
+        "tax_id": "internal", "notes": "internal", "preferred_language": "en",
+        "addresses": [{
+            "address_type": "shipping", "address_line1": "42 Fixture Street",
+            "city": "Fixture City", "is_default": True,
+            "delivery_instructions": "internal", "latitude": "1.0",
+        }],
+    }
+
+    class Hub:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, **kwargs):
+            assert url.endswith("/customers/91")
+            return httpx.Response(200, json={"customer": customer}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(crm.hub_client.httpx, "AsyncClient", Hub)
+    contact = asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone}))
+    assert contact == {
+        "customer_number": "TEST-91", "first_name": "Fixture", "phone": "+12025550153",
+        "addresses": [{
+            "address_type": "shipping", "address_line1": "42 Fixture Street",
+            "city": "Fixture City", "is_default": True,
+        }],
+    }
+    customer["phone"] = "+12025550177"
+    assert asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone})) is None
