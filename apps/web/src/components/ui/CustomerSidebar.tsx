@@ -9,7 +9,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { LatestRead } from "@/lib/inboxLists";
 import { canEditProfile, editBlockedReason, tagsWith } from "@/lib/profileGuard";
-import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target, X } from "lucide-react";
+import { CalendarClock, Gauge, GitBranch, Package, ReceiptText, Target, UserRound, X } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Btn } from "@/components/ui/Btn";
 import {
@@ -29,6 +29,7 @@ import { useCallPresence, firstName } from "@/lib/callContext";
 import { CHANNEL_CONFIG } from "@/lib/channels";
 import type { CommitmentHistoryItem } from "@/lib/api";
 import type { Channel } from "@/types";
+import workspaceStyle from "./ContactWorkspace.module.css";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -301,7 +302,14 @@ interface ProductionEnquiry {
 export type CustomerProfileOverview = Pick<CustomerProfile,
     "name" | "phone" | "country" | "country_iso" | "lead_stage" | "lead_score">;
 
-type WorkspaceTab = "profile" | "insights" | "activity" | "lead-score";
+export type WorkspaceTab = "profile" | "insights" | "activity" | "lead-score";
+
+export function ContactWorkspaceHeading({context}: {context: "Inbox" | "Calls"}) {
+    return <header className={workspaceStyle.heading}>
+        <h2><UserRound size={16} aria-hidden/> Contact workspace</h2>
+        <span>{context} context</span>
+    </header>;
+}
 
 function SidebarDetails({pinned, scrollRef, children}: {
     pinned: boolean;
@@ -1770,20 +1778,20 @@ export function CustomerSidebar({
     </>;
 
     const callsWorkspace = workspace?.context === "calls";
-    const inboxWorkspace = !!workspace && !callsWorkspace;
+    const contactWorkspace = !!workspace;
     const commitmentOpen = commitmentContact === conversation.id;
     const workspaceTabs: WorkspaceTab[] = hideActivityTab ? ["profile", "insights"] : ["profile", "insights", "activity"];
-    if (inboxWorkspace) workspaceTabs.push("lead-score");
+    if (contactWorkspace) workspaceTabs.push("lead-score");
     const identityHeader = (
         <div className="flex items-start gap-3 mb-3">
-            {!compactWorkspace && !callsWorkspace && <Avatar
+            {!compactWorkspace && <Avatar
                 name={displayName(profile.name, profile.wa_id)}
                 customerKey={conversation.person_id || conversation.id}
                 src={conversation.avatar_url}
                 size={44}
             />}
             <div className="flex-1 min-w-0">
-                {!compactWorkspace && !callsWorkspace && <div
+                {!compactWorkspace && <div
                     className={`${pinSummary ? "text-lg leading-tight" : nameClassName ?? "text-sm"} ${CONTACT_NAME_COLOR} break-words font-bold`}
                 >{profileName}</div>}
                 {profile.name_info?.label && (
@@ -1801,7 +1809,7 @@ export function CustomerSidebar({
                         )}
                     </div>
                 )}
-                {!compactWorkspace && !callsWorkspace && contactPhone && <div className="mt-1 break-words text-[11px] tabular-nums text-stone-600 dark:text-stone-300">
+                {!compactWorkspace && contactPhone && <div className="mt-1 break-words text-[11px] tabular-nums text-stone-600 dark:text-stone-300">
                     {formatPhone(contactPhone)}
                 </div>}
                 <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
@@ -2131,7 +2139,10 @@ export function CustomerSidebar({
     </Section>;
     return (
         <div
-            className={className ?? "w-80 flex-shrink-0 flex flex-col overflow-hidden"}
+            className={[
+                className ?? "w-80 flex-shrink-0 flex flex-col overflow-hidden",
+                contactWorkspace && workspaceStyle.sidebar,
+            ].filter(Boolean).join(" ")}
             style={{
                 backgroundColor: "#ffffff",
                 ...(className ? {} : { borderLeft: "1px solid #e2e8f0" }),
@@ -2529,19 +2540,19 @@ export function CustomerSidebar({
                 ))}
             </div>
 
-            {workspace && activeTab === "activity" && (inboxWorkspace ? <div data-workspace-content={compactWorkspace || undefined}>
-                {inboxWorkspace && showOrders && <div data-activity-shortcuts>
+            {workspace && activeTab === "activity" && <div data-workspace-content>
+                {showOrders && <div data-activity-shortcuts>
                     <button type="button" aria-expanded={commitmentOpen}
                         onClick={() => setCommitmentContact(commitmentOpen ? undefined : conversation.id)}>Commitment history</button>
                     <button type="button" onClick={() => setActiveTab("insights")}>Customer insights</button>
                     {commitmentOpen && <div><CommitmentHistory key={conversation.id} conversationId={conversation.id}/></div>}
                 </div>}
                 {workspace.activity}
-            </div> : compactWorkspace ? <div data-workspace-content>{workspace.activity}</div> : workspace.activity)}
+            </div>}
             {/* Tab content */}
-            <div data-workspace-content={compactWorkspace || callsWorkspace || notesTarget !== undefined || undefined} hidden={!!workspace && activeTab === "activity"}
+            <div data-workspace-content={contactWorkspace || compactWorkspace || notesTarget !== undefined || undefined} hidden={!!workspace && activeTab === "activity"}
                 className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
-                style={{ backgroundColor: "#f8fafc" }}
+                style={contactWorkspace ? undefined : { backgroundColor: "#f8fafc" }}
             >
                 {activeTab === "profile" && (
                     <>
@@ -2549,8 +2560,8 @@ export function CustomerSidebar({
                             <AskNeemaBox conversationId={conversation.id} />
                             <AnswerViaNeemaBox conversationId={conversation.id} />
                         </>}
-                        <div data-contact-details data-inbox-contact-details={inboxWorkspace || undefined}><Section title="Contact details" key={who}>
-                            {!inboxWorkspace && profile.lead_source && (
+                        <div data-contact-details data-workspace-contact-details={contactWorkspace || undefined}><Section title={contactWorkspace ? "Contact Details" : "Contact details"} key={who}>
+                            {!contactWorkspace && profile.lead_source && (
                                 <div
                                     style={{
                                         display: "flex",
@@ -2581,7 +2592,7 @@ export function CustomerSidebar({
                                     </span>
                                 </div>
                             )}
-                            {!inboxWorkspace && profile.ad_ref && (
+                            {!contactWorkspace && profile.ad_ref && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50"
                                      title="First-touch ad attribution captured from the webhook">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Came via</span>
@@ -2600,7 +2611,7 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ name: v })}
                                 placeholder="Full name"
                             />
-                            {!inboxWorkspace && (namedProfiles.size > 1 || [...namedProfiles.keys()].some(name => name !== profile.name)) &&
+                            {!contactWorkspace && (namedProfiles.size > 1 || [...namedProfiles.keys()].some(name => name !== profile.name)) &&
                                 <div className="border-b border-slate-100 py-2 dark:border-slate-700">
                                     <h4 className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-300">Names on file</h4>
                                     <dl className="space-y-1 text-xs">
@@ -2653,7 +2664,7 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ country: v })}
                                 placeholder="Country or territory"
                             />
-                            {!inboxWorkspace && profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
+                            {!contactWorkspace && profile.geo?.discrepancy && profile.geo.telephone_country?.value && (
                                 <div
                                     className="flex items-start justify-between py-1.5 border-b border-stone-50"
                                     title={geoTitle(profile.geo.telephone_country)}
@@ -2671,7 +2682,7 @@ export function CustomerSidebar({
                             {/* Verify / correct (slice 17): a placement nobody has confirmed can be
                                 confirmed in one click (recorded as the operator's confirmation);
                                 correcting it is typing the country above. Earlier readings on hover. */}
-                            {!inboxWorkspace && profile.geo?.decision?.country_iso && profile.geo.decision.confidence !== "confirmed" && (
+                            {!contactWorkspace && profile.geo?.decision?.country_iso && profile.geo.decision.confidence !== "confirmed" && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Placement</span>
                                     <span className="text-[10px] text-right flex-1 flex items-center justify-end gap-2">
@@ -2703,7 +2714,7 @@ export function CustomerSidebar({
                                     </span>
                                 </div>
                             )}
-                            {!inboxWorkspace && <EditableField
+                            {!contactWorkspace && <EditableField
                                 label="Location"
                                 maxLength={200}
                                 disabled={saving || !ready}
@@ -2714,21 +2725,21 @@ export function CustomerSidebar({
                             {EDITABLE_CONTACT_DETAILS.map(field => <EditableField
                                 key={field.key} label={field.label} maxLength={field.maxLength}
                                 disabled={saving || !ready}
-                                value={profile.contact_details?.[field.key] || (inboxWorkspace && field.key === "delivery_location"
+                                value={profile.contact_details?.[field.key] || (contactWorkspace && field.key === "delivery_location"
                                     ? [profile.contact_details?.address_line1, profile.contact_details?.address_line2,
                                         profile.contact_details?.region, profile.contact_details?.postal_code].filter(Boolean).join(", ")
                                     : "")}
                                 onChange={value => patch({ [field.key]: value })}
                                 placeholder={field.placeholder}
                             />)}
-                            {!inboxWorkspace && capturedDetails.length > 0 && <dl className="text-xs">
+                            {!contactWorkspace && capturedDetails.length > 0 && <dl className="text-xs">
                                 {capturedDetails.map(({ label, value }) => <div key={label}
                                     className="grid grid-cols-[minmax(80px,1fr)_minmax(0,2fr)] gap-3 border-b border-slate-100 py-2 leading-5 dark:border-slate-700">
                                     <dt className="font-medium text-slate-600 dark:text-slate-300">{label}</dt>
                                     <dd className="break-words text-[#16270c] dark:text-slate-100">{value}</dd>
                                 </div>)}
                             </dl>}
-                            {!inboxWorkspace && !!additionalPhones.length && <div className="border-t border-slate-100 py-2 text-xs dark:border-slate-700">
+                            {!contactWorkspace && !!additionalPhones.length && <div className="border-t border-slate-100 py-2 text-xs dark:border-slate-700">
                                 <h4 className="font-medium text-slate-600 dark:text-slate-300">Other numbers on file</h4>
                                 {additionalPhones.map(({ number, verified, assumed, source }) => <div key={number} className="mt-1 flex flex-wrap justify-between gap-x-2">
                                     <bdi dir="ltr" className="tabular-nums">{formatPhone(number)}</bdi>
@@ -2751,7 +2762,7 @@ export function CustomerSidebar({
                                         </div>;
                                     })}
                                 </details>}
-                            {!inboxWorkspace && profile.parish?.name && (
+                            {!contactWorkspace && profile.parish?.name && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50">
                                     <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Parish</span>
                                     <span className="text-[10px] text-stone-700 text-right flex-1">
@@ -2791,7 +2802,7 @@ export function CustomerSidebar({
                             })}
                         </Section>}
 
-                        {!inboxWorkspace && leadPipeline}
+                        {!contactWorkspace && leadPipeline}
 
                         <Section title="Tags">
                             {!ready ? (
@@ -3146,7 +3157,7 @@ export function CustomerSidebar({
                     </>
                 )}
 
-                {inboxWorkspace && activeTab === "lead-score" && <>
+                {contactWorkspace && activeTab === "lead-score" && <>
                     <Section title="Lead score" cardIcon={<Gauge size={15} aria-hidden/>}>
                         {!pinSummary ? leadScore : <p className="text-xs text-slate-600 dark:text-slate-300">
                             {detail === "ready" ? <><strong className={scoreColor}>{computedScore}/100</strong>
@@ -3156,7 +3167,7 @@ export function CustomerSidebar({
                     {leadPipeline}
                 </>}
                 {activeTab === "insights" && (
-                    <div data-client-insights={inboxWorkspace || undefined}>
+                    <div data-client-insights={contactWorkspace || undefined}>
                         {workspace?.hold && <Section title="Right now">
                             <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
                                 <p className="font-semibold">Waiting · {workspace.hold.reason}</p>
@@ -3176,7 +3187,7 @@ export function CustomerSidebar({
                             </div>
                         </Section>}
 
-                        {showOrders && !inboxWorkspace && <CommitmentHistory key={conversation.id} conversationId={conversation.id}/>}
+                        {showOrders && !contactWorkspace && <CommitmentHistory key={conversation.id} conversationId={conversation.id}/>}
                         {showOrders && profile.snapshot && (
                             <Section title="Right now" cardIcon={<Target size={15} aria-hidden/>}>
                                 {/* The commercial snapshot — every line a recorded fact
@@ -3411,7 +3422,7 @@ export function CustomerSidebar({
                             </Section>
                         )}
 
-                        {!inboxWorkspace && !!profile.lead_score_breakdown?.length && <Section title="Lead Score Breakdown" cardIcon={<Gauge size={15} aria-hidden/>}>
+                        {!contactWorkspace && !!profile.lead_score_breakdown?.length && <Section title="Lead Score Breakdown" cardIcon={<Gauge size={15} aria-hidden/>}>
                             {/* Straight from the API — the server owns the scoring,
                                 so this panel can never drift from the ranking. */}
                             {profile.lead_score_breakdown.map((row) => (

@@ -30,7 +30,7 @@ import { conversationsApi, mapConversation, profileApi, whatsappApi, type ApiAct
 import { useCallPresence } from "@/lib/callContext";
 import type { Inbox } from "@/hooks/useInbox";
 import { useConversationEvents, buildSystemEventFromWs } from "@/lib/websocket";
-import { AnswerViaNeemaBox, AskNeemaBox, CustomerSidebar } from "@/components/ui/CustomerSidebar";
+import { AnswerViaNeemaBox, AskNeemaBox, ContactWorkspaceHeading, CustomerSidebar } from "@/components/ui/CustomerSidebar";
 import type {
     Conversation,
     Message,
@@ -5587,10 +5587,7 @@ export function ConversationsView({
             {activeConv && !noChat && !profileDrawer && (
                 <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Contact workspace"
                     data-review-workspace={desktopPayments || desktopPreviewQueue || undefined}>
-                    <div className={sunrise.profileHeading}>
-                        <h2><UserRound size={16} aria-hidden/> Contact workspace</h2>
-                        <span>Inbox context</span>
-                    </div>
+                    <ContactWorkspaceHeading context="Inbox"/>
                     <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
                         orders={orders}
