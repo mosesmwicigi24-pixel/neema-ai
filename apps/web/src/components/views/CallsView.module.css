@@ -26,7 +26,7 @@
     --calls-player:#e8f2ec;
     --calls-player-ink:#205845;
     --calls-note:#edf3f8;
-    --calls-placeholder:#66736a;
+    --calls-placeholder:#6e706e;
     width:100%;
     height:100%;
     min-height:0;
@@ -61,7 +61,7 @@
     --calls-player:#243b35;
     --calls-player-ink:#b9f0d6;
     --calls-note:#263341;
-    --calls-placeholder:#9aabbb;
+    --calls-placeholder:#999ca3;
 }
 .screen :is(button,h1,h2,h3,small,strong,b,p,summary,time,span) {font-family:inherit}
 .screen button:focus-visible,.screen summary:focus-visible {outline:2px solid var(--calls-information);outline-offset:2px}
@@ -389,11 +389,11 @@
 :is(.workspaceProfile,.profile) [data-contact-field-value],
 :is(.workspaceProfile,.profile) [data-contact-field] input {
     min-height:34px;width:100%;padding:6px 8px;border:1px solid var(--calls-line);border-radius:8px;
-    background:var(--calls-card);color:var(--calls-ink);font-weight:700;
+    background:var(--calls-card);color:var(--calls-ink);font-weight:400;
 }
 :is(.workspaceProfile,.profile) [data-contact-field-value]:enabled:hover {border-color:var(--calls-information);text-decoration:none}
 :is(.workspaceProfile,.profile) [data-contact-field-value] span,:is(.workspaceProfile,.profile) [data-contact-field] input::placeholder {
-    color:var(--calls-placeholder);font-weight:500;
+    color:var(--calls-placeholder);font-weight:400;
 }
 :is(.workspaceProfile,.profile) [data-contact-field] input {
     background:var(--calls-bg)!important;color:var(--calls-ink)!important;border-color:var(--calls-line)!important;
