@@ -1,6 +1,6 @@
 {
-  "sequence": 4,
-  "commit": "9e821c5c3af1e30c014cb58e352bc55a6492212d",
-  "api": "sha256:1fb76d27241becb38ac8702dcc00202ff1e5d90f84f53b0d1937b6321751264e",
-  "web": "sha256:ba6d3b53b5f509dc14269f91b67e066be766ef55b5cec72ad446f36cc6ae55cc"
+  "sequence": 5,
+  "commit": "258d598849dba5ede1eb19d481af7ee45b0c73ab",
+  "api": "sha256:5fee54a4d611cd67e12c314a91b7347b7b12231c542dfb7c3556f840cae26c63",
+  "web": "sha256:a5e50e633aca60929e89c878e835647a498ae63b304bb47a53029a9b5534cc9a"
 }
