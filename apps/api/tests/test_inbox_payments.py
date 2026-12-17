@@ -6,8 +6,27 @@ from fastapi import HTTPException
 
 from app.routers import admin
 from app.services import inbox_payments as review
+from app.services.payment_picker import prioritize_report_orders
 
 AT = "2026-12-08T08:30:00+00:00"
+
+
+def test_phone_matches_rank_the_order_on_the_report_and_flag_later_orders():
+    recent = {"id": 20, "number": "POS-20", "at": "2026-12-10T12:00:00+03:00", "match": "phone"}
+    matching = {"id": 10, "number": "WA-10", "at": "2026-12-07T12:00:00+03:00", "match": "phone"}
+    same_day = {"id": 19, "number": "WA-19", "at": "2026-12-08T10:30:00+03:00", "match": "phone"}
+    result = {"orders": [recent, matching, same_day]}
+    claim = {"reference": "WA-10", "hub_id": 10, "at": AT}
+
+    prioritize_report_orders(result, claim)
+    assert [order["id"] for order in result["orders"]] == [10, 19, 20]
+    assert matching["report_reference"] and not matching["after_report"]
+    assert recent["after_report"] and not recent["report_reference"]
+    assert not same_day["after_report"]
+
+    same_day["match"] = "receipt"
+    prioritize_report_orders(result, claim)
+    assert result["orders"][0]["id"] == 19
 
 
 def order(**changes):

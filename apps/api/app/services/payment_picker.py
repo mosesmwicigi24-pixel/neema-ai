@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import re
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
@@ -276,3 +277,29 @@ async def lookup(phone, reference="", receipt=""):
             return await _lookup(phone, reference, receipt)
     except TimeoutError as exc:
         raise LookupUnavailable from exc
+
+
+def _time(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        when = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return when.timestamp() if when.tzinfo is not None else None
+
+
+def prioritize_report_orders(result, claim):
+    """Prefer exact evidence and show when a phone match postdates the claim."""
+    reported = _time(claim.get("at"))
+    reference = reference_key(claim.get("reference"))
+
+    def rank(row):
+        ordered = _time(row.get("at"))
+        row["after_report"] = ordered is not None and reported is not None and ordered > reported
+        row["report_reference"] = bool(reference and (
+            row["id"] == claim.get("hub_id") and reference_key(row["number"]) == reference
+        ))
+        return row["match"] == "receipt", row["report_reference"], not row["after_report"], ordered or 0, row["id"]
+
+    result["orders"].sort(key=rank, reverse=True)

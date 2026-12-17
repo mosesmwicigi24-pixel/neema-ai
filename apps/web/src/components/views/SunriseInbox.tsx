@@ -485,6 +485,8 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh}: {
                             <strong>{row.number}</strong>
                             <span>{sourceNames[row.source]}{row.invoice && ` · ${row.invoice}`}</span>
                             {row.at && Number.isFinite(Date.parse(row.at)) && <time dateTime={row.at}>{orderDate.format(new Date(row.at))}</time>}
+                            {row.report_reference && <span data-match="report">Order on this report</span>}
+                            {row.after_report && <span data-match="later">Order created after this report</span>}
                         </span>
                         <span className={s.transactionDetails}>
                             <strong>{amount(row.currency ?? undefined, row.amount ?? undefined)}</strong>

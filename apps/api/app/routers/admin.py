@@ -619,6 +619,7 @@ async def payment_transactions(message_id: UUID, body: PaymentLookupRequest,
     try:
         phone = await payment_picker.claim_phone(db, claims[0])
         result = await payment_picker.lookup(phone, body.reference, body.receipt)
+        payment_picker.prioritize_report_orders(result, claims[0])
     except payment_picker.LookupUnavailable as exc:
         raise HTTPException(status_code=503, detail="Hub transaction lookup unavailable") from exc
     return {key: value for key, value in result.items() if not key.startswith("_")}

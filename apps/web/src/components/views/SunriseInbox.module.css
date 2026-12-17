@@ -1536,6 +1536,8 @@
 .transactionDetails { text-align: right; max-width: 10em; }
 .transactionDetails span { text-transform: capitalize; }
 .transactionDetails [data-match=receipt] { color: var(--teal); font-weight: 700; }
+.transactionIdentity [data-match=report] { color: var(--teal); font-weight: 700; }
+.transactionIdentity [data-match=later] { color: var(--amber); }
 .transactionMore { justify-self: start; }
 .transactionActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .transactionActions button[data-primary] { background: #174b3c; color: #fff; border-color: transparent; }

@@ -1680,6 +1680,8 @@ export interface PaymentTransaction {
     status?: string | null;
     selectable: boolean;
     match: "phone" | "receipt";
+    report_reference?: boolean;
+    after_report?: boolean;
 }
 
 export interface PaymentTransactionResults {
