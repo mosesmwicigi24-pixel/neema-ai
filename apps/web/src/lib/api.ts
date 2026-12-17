@@ -1694,6 +1694,11 @@ export interface PaymentTransactionFilters {
     receipt: string;
 }
 
+export interface HubTransactionStatus {
+    status?: string;
+    approval?: string;
+}
+
 export interface PaymentTransaction {
     id: number;
     number: string;
@@ -1705,6 +1710,7 @@ export interface PaymentTransaction {
     status?: string | null;
     selectable: boolean;
     match: "phone" | "receipt";
+    hub_transaction?: HubTransactionStatus;
     report_reference?: boolean;
     after_report?: boolean;
 }
@@ -1724,6 +1730,7 @@ export interface PaymentEvidence {
     link_version?: string | null;
     suggestions?: {id: number; number: string}[];
     picker_linked?: boolean;
+    hub_transaction?: HubTransactionStatus;
     review_state?: "awaiting" | "partial" | "cancelled" | "refunded" | "unavailable" | "receipt_needed";
     balance?: string;
     confirmed_at?: string;

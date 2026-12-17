@@ -25,6 +25,8 @@ import json
 import logging
 from datetime import datetime, timezone
 
+from app.core.phone import is_plausible_phone, to_e164
+
 _log = logging.getLogger("neema.history")
 
 OK, NONE, UNAVAILABLE = "ok", "none", "unavailable"
@@ -125,8 +127,10 @@ def money(orders: list[dict]) -> dict:
             "cancelled_orders": cancelled}
 
 
-def _digits(phone: str) -> str:
-    return "".join(ch for ch in str(phone or "") if ch.isdigit())
+def phone_key(phone: str | None, *, proven: bool = False) -> str:
+    """Country-qualified digits for history deduplication and cache keys."""
+    number = to_e164(phone, proven=proven) if is_plausible_phone(phone) else None
+    return number[1:] if number else ""
 
 
 async def _ask(phone: str) -> tuple[str, dict | None, str]:
@@ -134,12 +138,15 @@ async def _ask(phone: str) -> tuple[str, dict | None, str]:
     import httpx
     from app.core import hub_client
     from app.core.config import settings
+    number = phone_key(phone, proven=True)
+    if not number:
+        return UNAVAILABLE, None, "no usable phone number"
     base = settings.hub_api_url.rstrip("/")
     try:
         async with httpx.AsyncClient(timeout=WAIT_S) as client:
             resp = await client.get(f"{base}/api/v1/admin/orders/by-phone",
                                     headers=hub_client._api_headers(),
-                                    params={"phone": "+" + _digits(phone)})
+                                    params={"phone": "+" + number})
     except Exception as exc:
         return UNAVAILABLE, None, type(exc).__name__
     if resp.status_code != 200:
@@ -178,12 +185,9 @@ async def read(redis, phones: list[str]) -> dict:
     number returned orders (then it is `ok`, and `partial` says a number is
     missing from it)."""
     from app.core.config import settings
-    from app.core.phone import is_plausible_phone
-    nums = []
-    for p in phones or []:
-        d = _digits(p)
-        if d and is_plausible_phone(d) and d not in nums:
-            nums.append(d)
+    # The existing history callers also supply real WhatsApp legacy handles.
+    nums = list(dict.fromkeys(number for raw in phones or []
+                              if (number := phone_key(raw, proven=True))))
     if not nums:
         return _empty(UNAVAILABLE, "no phone number on record")
     if not (settings.hub_api_token and settings.hub_api_url):
@@ -251,20 +255,18 @@ async def verified_phones(db, *, channel: str, handle: str, person_id) -> tuple[
     under, not enough to read someone's purchase history aloud to whoever
     typed it (second review, 2026-11-30)."""
     from sqlalchemy import select
-    from app.core.phone import is_plausible_phone
     from app.models.person import Identifier
     ok: list[str] = []
     weak: list[str] = []
-    if channel == "whatsapp" and is_plausible_phone(handle):
-        ok.append(_digits(handle))
+    if channel == "whatsapp" and (number := phone_key(handle, proven=True)):
+        ok.append(number)
     if person_id is not None:
         rows = (await db.execute(select(Identifier.value, Identifier.confidence).where(
             Identifier.person_id == person_id, Identifier.type == "phone"))).all()
         for value, confidence in rows:
-            d = _digits(value)
-            if not d or not is_plausible_phone(d):
-                continue
-            (ok if str(confidence or "").lower() == "deterministic" else weak).append(d)
+            proven = str(confidence or "").lower() == "deterministic"
+            if (number := phone_key(value, proven=proven)):
+                (ok if proven else weak).append(number)
     ok = list(dict.fromkeys(ok))
     return ok, [w for w in dict.fromkeys(weak) if w not in ok]
 

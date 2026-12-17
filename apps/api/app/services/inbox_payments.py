@@ -159,7 +159,7 @@ async def invalidate_order(redis, order):
         await redis.delete("inbox:approval:v1:" + suffix)
         await redis.delete("inbox:review:v2:" + suffix)
         await redis.delete(_SCAN + ":order:" + suffix)
-        await redis.delete("inbox:receipt-review:v1:" + suffix)
+        await redis.delete("inbox:receipt-review:v2:" + suffix)
     except Exception:
         log.warning("Inbox payment cache invalidation failed; refresh on expiry")
 
@@ -197,7 +197,7 @@ async def _verify(client, redis, oid, number, verify):
 
 
 async def _verify_picker(client, redis, oid, number, saved, verify):
-    key = f"inbox:receipt-review:v1:{oid}:{number}"
+    key = f"inbox:receipt-review:v2:{oid}:{number}"
     cached = None
     if redis is not None:
         try:
@@ -213,18 +213,21 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
             evidence = _checked_review_detail(order, oid, number)
             codes = {}
             approved = set()
+            transactions = {}
             documents = picker.receipt_documents(order)
             for payment in order.get("payments") or []:
                 pid = picker.order_id(payment.get("id"))
                 if not pid or picker.order_id(payment.get("order_id")) != oid:
                     continue
+                transactions[str(pid)] = picker.payment_status_fields(payment)
                 for receipt in picker.payment_codes(payment, documents):
                     codes.setdefault(picker.fingerprint(receipt), []).append(pid)
                 if (payment.get("status") == "paid" and payment.get("approval_status") == "approved"
                         and payment.get("approved_at") and payment.get("approved_by")
                         and picker.usable_payment(payment)):
                     approved.add(pid)
-            cached = {"evidence": evidence, "codes": codes, "approved": list(approved)}
+            cached = {"evidence": evidence, "codes": codes, "approved": list(approved),
+                      "transactions": transactions}
         except (picker.LookupUnavailable, ValueError, TypeError, AttributeError, InvalidOperation):
             return None, True
         if redis is not None:
@@ -234,13 +237,16 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
                 log.warning("Could not cache inbox receipt evidence")
     evidence = cached["evidence"]
     state = evidence.get("review_state") if evidence else None
+    matches = cached["codes"].get(picker.fingerprint(saved["receipt"])) == [saved["payment_id"]]
+    transaction = cached["transactions"].get(str(saved["payment_id"])) if matches else None
+    status = {"hub_transaction": transaction} if transaction else {}
     if state in {"cancelled", "refunded"}:
-        return evidence, False
-    if cached["codes"].get(picker.fingerprint(saved["receipt"])) != [saved["payment_id"]]:
+        return {**evidence, **status}, False
+    if not matches:
         return {"review_state": "receipt_needed"}, False
     if saved["payment_id"] in cached["approved"] or state == "awaiting":
-        return evidence, False
-    return {"review_state": "awaiting"}, False
+        return {**(evidence or {}), **status} or None, False
+    return {"review_state": "awaiting", **status}, False
 
 
 def _exact_key(phone, reference):
@@ -434,14 +440,16 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
     chosen = phone = person = payment_id = None
     if from_picker:
         claims = await _claims(db, message_id)
-        if len(claims) != 1 or order_id is None:
+        if len(claims) != 1 or (order_id is None and not receipt):
             return False
         person = claims[0]["person"]
         phone = await picker.claim_phone(db, claims[0])
         result = await picker.lookup(phone, reference, receipt)
-        chosen = next((o for o in result["orders"] if o["id"] == order_id and o["selectable"]), None)
-        if not chosen:
+        options = [o for o in result["orders"] if o["selectable"] and (order_id is None or o["id"] == order_id)]
+        if len(options) != 1 or (receipt and result["state"] != "receipt_matched"):
             return False
+        chosen = options[0]
+        order_id = chosen["id"]
         payment_id = result.get("_payment_id")
         if not receipt:
             # History and order detail have separate Hub scopes.

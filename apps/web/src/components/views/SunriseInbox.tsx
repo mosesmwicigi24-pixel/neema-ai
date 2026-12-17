@@ -405,6 +405,41 @@ const transactionFeedback: Record<PaymentTransactionResults["state"], string> = 
 const blankTransactionSearch = {reference: "", receipt: ""};
 const transactionBatch = 6;
 
+function SaveReceiptCode({row, refresh}: {row: PaymentEvidence; refresh: () => void}) {
+    const [code, setCode] = useState("");
+    const [saving, setSaving] = useState(false);
+    const [feedback, setFeedback] = useState("");
+    return <form className={s.receiptSave} aria-label="Save Hub transaction code" onSubmit={async event => {
+        event.preventDefault();
+        if (!row.claim_id || !code.trim() || saving) return;
+        setSaving(true);
+        setFeedback("");
+        try {
+            await conversationsApi.linkPayment(row.claim_id, null, row.linked_by_staff ? row.hub_id : undefined,
+                {reference: "", receipt: code.trim()}, row.link_version);
+            setCode("");
+            setFeedback("Transaction saved.");
+            refresh();
+        } catch {
+            setFeedback("Couldn’t save this code. Search Hub to check for a matching transaction.");
+        } finally {
+            setSaving(false);
+        }
+    }}>
+        <label>Receipt or transaction code
+            <input type="text" value={code} maxLength={64} autoComplete="off" disabled={saving}
+                onChange={event => { setCode(event.currentTarget.value); setFeedback(""); }}/>
+        </label>
+        <button type="submit" disabled={!code.trim() || saving}>{saving ? "Saving…" : "Save transaction code"}</button>
+        {feedback && <p role="status">{feedback}</p>}
+    </form>;
+}
+
+function HubTransaction({value}: {value?: PaymentEvidence["hub_transaction"]}) {
+    const labels = [value?.status, value?.approval].flatMap(item => item ? [item.replaceAll("_", " ")] : []);
+    return labels.length > 0 ? <p className={s.transactionStatus}>Hub transaction · {labels.join(" · ")}</p> : null;
+}
+
 function TransactionPicker({claim, previous, linkVersion, cancel, refresh}: {
     claim: string; previous?: number; linkVersion?: string | null; cancel: () => void; refresh: () => void;
 }) {
@@ -490,7 +525,8 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh}: {
                         </span>
                         <span className={s.transactionDetails}>
                             <strong>{amount(row.currency ?? undefined, row.amount ?? undefined)}</strong>
-                            {row.match === "receipt" ? <span data-match="receipt">Receipt match</span>
+                            {row.match === "receipt" ? <><span data-match="receipt">Receipt match</span>
+                                <HubTransaction value={row.hub_transaction}/></>
                                 : !row.selectable && filters.receipt ? <span>Receipt unverified</span>
                                 : row.status && <span>{row.status.replaceAll("_", " ")}</span>}
                         </span>
@@ -730,6 +766,7 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
                 {row.confirmed_at && <time dateTime={row.confirmed_at}>{stamp(row.confirmed_at)}</time>}
             </div>
             <PaymentOrderProgress row={row}/>
+            <HubTransaction value={row.hub_transaction}/>
         </>;
     }
     return <>
@@ -740,6 +777,7 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
             {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
         </div>
         <PaymentOrderProgress row={row}/>
+        <HubTransaction value={row.hub_transaction}/>
         {paymentEvents.length > 0 ? <ul className={s.reviewLines} aria-label="Payment events, newest first">
             {paymentEvents.map(event => <li key={event.key} data-confirmed={event.confirmed || undefined}>
                 <div><strong>{event.title}</strong>{event.at && <time dateTime={event.at}>{stamp(event.at)}</time>}
@@ -765,6 +803,7 @@ export function PaidReceipt({row, canManage, linkedClaim, refresh}: {
             {!!row.methods?.length && <div><dt>Method</dt><dd>{row.methods.join(" + ")}</dd></div>}
             {row.fulfillment && <div><dt>Fulfillment</dt><dd>{row.fulfillment}</dd></div>}
         </dl>
+        <HubTransaction value={row.hub_transaction}/>
         {(href || canManage && linkedClaim && row.hub_id) &&
             <div className={s.paymentSheetActions}>
                 {href && <a className={s.paymentVerify} href={href} target="_blank" rel="noopener noreferrer">Open order in Hub</a>}
@@ -806,6 +845,8 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
                 <div><dt>Reference</dt><dd>{ref || "Unavailable"}</dd></div>
             </dl>
             <PaymentOrderProgress row={row}/>
+            <HubTransaction value={row.hub_transaction}/>
+            {canManage && row.claim_id && <SaveReceiptCode key={row.claim_id} row={row} refresh={refresh}/>}
             {canManage && reviewHref && <label className={s.paymentMatch}>
                 <input type="checkbox" disabled={!reviewHref} checked={!!reviewHref && matchedOrder === reviewHref}
                     onChange={event => setMatchedOrder(event.currentTarget.checked ? reviewHref ?? undefined : undefined)}/>
@@ -831,6 +872,9 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
                 {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
             </div>
             <PaymentOrderProgress row={row}/>
+            <HubTransaction value={row.hub_transaction}/>
+            {sheet === "review" && canManage && row.claim_id &&
+                <SaveReceiptCode key={row.claim_id} row={row} refresh={refresh}/>}
             {report?.quote && <blockquote className={s.reviewFacts}>{report.quote}</blockquote>}
         </>}
         {sheet === "mismatch" && <>
