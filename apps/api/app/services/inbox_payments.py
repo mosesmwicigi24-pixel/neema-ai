@@ -22,13 +22,14 @@ BATCH = 8
 PAID_HINTS = ("paid", "settled", "completed")
 _SCAN = "inbox:discovery:v1"
 _REQUESTED = _SCAN + ":requested"
+_EXACT_CURSOR = "inbox:exact-order:v1:cursor"
 
 
 def approval(order, oid, number):
     """Only positive evidence from the matching Hub detail can enter Paid."""
     if not isinstance(order, dict) or str(order.get("id")) != str(oid) or not number or order.get("order_number") != number:
         raise ValueError("Unmatched Hub order")
-    if order.get("payment_status") != "paid" or order.get("status") in {"cancelled", "canceled", "void", "refunded"}:
+    if order.get("payment_status") != "paid" or order.get("status") in {"cancelled", "canceled", "void", "voided", "refunded"}:
         return None
     return _confirmed_credit(order, oid, partial=False)
 
@@ -73,6 +74,7 @@ def _desk_fields(order):
     """Display only, after approval. No raw payment references or customer data."""
     settled = [p for p in order["payments"] if p.get("status") == "paid" and not p.get("voided_at")]
     methods = {"inmpaybill": "I&M Paybill", "mpesa": "M-Pesa", "m-pesa": "M-Pesa",
+               "mpesa_manual": "M-Pesa (Send Money)",
                "cash": "Cash", "paystack": "Paystack", "flutterwave": "Flutterwave",
                "bank_transfer": "Bank transfer", "card": "Card"}
     labels = [methods.get(str(p.get("payment_method") or "").strip().lower()) for p in settled]
@@ -121,7 +123,7 @@ def _review_detail(order, oid, number):
     result = approval(order, oid, number)
     if order.get("payment_status") == "refunded" or order.get("status") == "refunded":
         return {"review_state": "refunded"}
-    if {order.get("status"), order.get("payment_status")} & {"cancelled", "canceled", "void"}:
+    if {order.get("status"), order.get("payment_status")} & {"cancelled", "canceled", "void", "voided"}:
         return {"review_state": "cancelled"}
     if order.get("payment_status") in {"partial", "partially_paid", "deposit"}:
         result = _confirmed_credit(order, oid, partial=True)
@@ -232,6 +234,68 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
     return {"review_state": "awaiting"}, False
 
 
+def _exact_key(phone, reference):
+    return "inbox:exact-order:v1:" + picker.fingerprint(f"{phone}:{reference}")
+
+
+async def check_exact_order(client, redis, phone, reference):
+    """Share reduced, short-lived evidence without storing contact or receipt data."""
+    try:
+        order = await picker.exact_order(client, phone, reference)
+        if order is None:
+            result = {"state": "missing"}
+        else:
+            oid, number = order["id"], order["order_number"]
+            result = {
+                "state": "matched", "hub_id": oid, "reference": number,
+                "evidence": _review_detail(order, oid, number),
+                "status": order.get("status"), "payment_status": order.get("payment_status"),
+                "fulfillment_status": order.get("fulfillment_status") or order.get("fulfilment_status"),
+                "total_amount": order.get("total_amount"), "currency_code": order.get("currency_code"),
+            }
+    except (picker.LookupUnavailable, ValueError, TypeError, AttributeError, InvalidOperation):
+        result = {"state": "unavailable"}
+    if redis is not None:
+        try:
+            await redis.set(_exact_key(phone, reference), json.dumps(result),
+                            ex=20 if result["state"] == "unavailable" else 60)
+        except Exception:
+            log.warning("Could not cache inbox exact order check")
+    return result
+
+
+async def _exact_checks(client, redis, pairs, verify):
+    results = {}
+    if redis is not None:
+        try:
+            for start in range(0, len(pairs), 128):
+                group = pairs[start:start + 128]
+                values = await redis.mget([_exact_key(*pair) for pair in group])
+                for pair, value in zip(group, values, strict=True):
+                    cached = json.loads(value) if value else None
+                    if isinstance(cached, dict) and cached.get("state") in {"matched", "missing", "unavailable"}:
+                        results[pair] = cached
+        except Exception:
+            log.warning("Could not read inbox exact order checks")
+    if not verify:
+        return results
+    pending = [pair for pair in pairs if pair not in results]
+    if len(pending) > BATCH and redis is not None:
+        try:
+            cursor = await redis.get(_EXACT_CURSOR)
+            if isinstance(cursor, bytes):
+                cursor = cursor.decode()
+            cut = next((i + 1 for i, pair in enumerate(pairs) if _exact_key(*pair) == cursor), 0)
+            pending = [pair for pair in pairs[cut:] + pairs[:cut] if pair not in results]
+            await redis.set(_EXACT_CURSOR, _exact_key(*pending[BATCH - 1]), ex=3600)
+        except Exception:
+            log.warning("Could not advance inbox exact order discovery")
+    batch = pending[:BATCH]
+    answers = await asyncio.gather(*(check_exact_order(client, redis, *pair) for pair in batch))
+    results.update(zip(batch, answers, strict=True))
+    return results
+
+
 # This staff queue requires a completed-payment statement. The agent's
 # broader "paid_claim" signal also covers receipts and questions.
 _CLAIM = re.compile(
@@ -337,6 +401,12 @@ async def _claims(db, message_id=None, *, include_picker=False):
                 row["linked_by_staff"] = True
         if match:
             row["hub_id"], row["reference"] = match
+        elif include_picker and len(text) < 500:
+            exact = picker.order_references(text)
+            if parent_ref:
+                exact.add(picker.reference_key(parent_ref))
+            if len(exact) == 1:
+                row["_exact_reference"] = next(iter(exact))
         # An exact reference mentioned by the customer can still be wrong.
         # The mismatch picker can offer only other orders for this same person.
         current_id = match[0] if match else None
@@ -507,6 +577,12 @@ async def payment_page(db, redis, before, verify):
     linked = await _linked(db, wanted)
     incomplete |= len(linked) != len(wanted)
     paid = {}
+    exact_refs = [(claim, claim.pop("_exact_reference")) for claim in
+                  sorted(items, key=lambda row: row["at"], reverse=True) if claim.get("_exact_reference")]
+    phone_claims = [claim for claim in items if claim.get("_picker_link")] + [claim for claim, _ in exact_refs]
+    current_phones = await picker.claim_phones(db, phone_claims)
+    exact_targets = {claim["claim_id"]: (phone, ref) for claim, ref in exact_refs
+                     if (phone := current_phones.get(claim["conversation_id"]))}
     async with httpx.AsyncClient(timeout=5, limits=httpx.Limits(max_connections=4)) as client:
         # Four simultaneous requests, bounded wait even if Hub is unhealthy.
         # Cached confirmations are reused across screens. A timeout is unknown.
@@ -518,9 +594,8 @@ async def payment_page(db, redis, before, verify):
         async def match_receipt(claim, saved):
             return await _verify_picker(client, redis, claim["hub_id"], claim["reference"], saved, verify)
 
-        receipt_checks = {}
+        claim_checks = {}
         receipt_targets = []
-        current_phones = await picker.claim_phones(db, [claim for claim in items if claim.get("_picker_link")])
         for claim in items:
             saved = claim.pop("_picker_link", None)
             if not saved:
@@ -535,17 +610,21 @@ async def payment_page(db, redis, before, verify):
                 receipt_targets.append((claim, saved))
 
         checks = {}
+        exact_checks = {}
+        exact_pairs = list(dict.fromkeys(exact_targets.values()))
         ordered = sorted(linked, key=lambda k: (k not in targets, -k))
         try:
             async with asyncio.timeout(10):
+                if exact_pairs:
+                    exact_checks = await _exact_checks(client, redis, exact_pairs, verify)
                 for start in range(0, len(ordered), BATCH):
                     batch = ordered[start:start + BATCH]
                     checks.update(await asyncio.gather(*(check(oid) for oid in batch)))
                 for start in range(0, len(receipt_targets), BATCH):
                     batch = receipt_targets[start:start + BATCH]
                     answers = await asyncio.gather(*(match_receipt(claim, saved) for claim, saved in batch))
-                    receipt_checks.update((claim["claim_id"], result)
-                                          for (claim, _), result in zip(batch, answers, strict=True))
+                    claim_checks.update((claim["claim_id"], result)
+                                        for (claim, _), result in zip(batch, answers, strict=True))
         except TimeoutError:
             log.warning("Hub review time budget reached; remaining evidence unavailable")
             incomplete = True
@@ -553,16 +632,24 @@ async def payment_page(db, redis, before, verify):
         incomplete |= missing
         if evidence and not evidence.get("review_state"):
             paid[oid] = dict(conversation_id=str(cid), person=person, order=number, hub_id=oid, **evidence)
+    incomplete |= verify and len(exact_checks) < len(exact_pairs)
     unresolved = []
     for claim in items:
+        exact = exact_checks.get(exact_targets.get(claim["claim_id"]), {})
+        if exact.get("state") == "matched":
+            claim.update(hub_id=exact["hub_id"], reference=exact["reference"], review_state="awaiting")
+            claim_checks[claim["claim_id"]] = (exact["evidence"], False)
+        elif exact.get("state") == "unavailable":
+            claim["review_state"] = "unavailable"
+            incomplete = True
         oid = claim.get("hub_id")
-        if claim.get("picker_linked"):
-            receipt_result = receipt_checks.get(claim["claim_id"])
-            if receipt_result is None:
+        if claim.get("picker_linked") or exact.get("state") == "matched":
+            result = claim_checks.get(claim["claim_id"])
+            if result is None:
                 if claim["review_state"] == "awaiting" and verify:
                     claim["review_state"] = "unavailable"
             else:
-                evidence, missing = receipt_result
+                evidence, missing = result
                 if missing:
                     claim["review_state"] = "unavailable"
                     incomplete = True

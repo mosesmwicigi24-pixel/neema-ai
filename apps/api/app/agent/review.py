@@ -1282,6 +1282,8 @@ _PAID_STATES = frozenset({"paid", "completed", "settled", "success", "successful
 def _result_says_paid(out) -> bool:
     if not isinstance(out, dict):
         return False
+    if "payment_verified" in out:
+        return out["payment_verified"] is True
     for k in ("payment_status", "hub_payment_status", "status", "state"):
         v = out.get(k)
         if isinstance(v, str) and v.strip().lower() in _PAID_STATES:

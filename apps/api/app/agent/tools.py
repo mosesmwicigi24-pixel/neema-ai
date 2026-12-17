@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,6 +81,7 @@ class ToolContext:
     # policy step — or withholds it with a held reply. None (a direct call, a
     # test, an older caller) sends at once, as before.
     outbox: list | None = None
+    public_comment: bool = False
 
 
 def _channel_label(ctx: "ToolContext") -> str:
@@ -282,12 +284,15 @@ TOOLS: list[dict] = [
     },
     {
         "name": "check_order_status",
-        "description": "Look up the live status of the customer's most recent order "
-                       "(payment + fulfilment). Call it to answer 'where's my order?', "
+        "description": "Look up live payment and fulfilment for the order number the "
+                       "customer supplied, or their latest order when they give no number. "
+                       "Call it to answer 'where's my order?', "
                        "to VERIFY any payment claim in the SAME turn the customer says "
                        "they've paid — never confirm payment without it — and before "
                        "answering any complaint about an order.",
-        "input_schema": {"type": "object", "properties": {}},
+        "input_schema": {"type": "object", "properties": {
+            "order_number": {"type": "string", "description": "The full order number supplied by the customer."},
+        }},
     },
     {
         "name": "capture_customer",
@@ -2526,7 +2531,48 @@ async def _hand_failed_order_to_team(ctx: ToolContext, *, phone: str, why: str, 
         return False
 
 
+async def _check_numbered_order(number: str, ctx: ToolContext) -> dict:
+    from app.services import inbox_payments, payment_picker
+
+    if ctx.public_comment:
+        return {"found": False, "note": "Check private order details in a direct conversation."}
+    phone = await payment_picker.verified_thread_phone(ctx.db, ctx.channel, ctx.wa_id)
+    if not phone:
+        return {"found": False, "note": "The team needs to confirm which phone belongs to this order."}
+    try:
+        async with asyncio.timeout(12), httpx.AsyncClient(timeout=5) as client:
+            match = await inbox_payments.check_exact_order(client, None if ctx.read_only else ctx.redis, phone, number)
+    except TimeoutError:
+        match = {"state": "unavailable"}
+    if match["state"] != "matched":
+        return {"found": False, "live": match["state"] != "unavailable",
+                "note": "This order number could not be verified for this contact. "
+                        "Ask the team to check it before confirming a payment or delivery."}
+
+    evidence = match["evidence"]
+    paid = bool(evidence and not evidence.get("review_state"))
+    payment_status = match["payment_status"]
+    if paid:
+        payment_status = "paid"
+    elif isinstance(payment_status, str) and payment_status.lower() in {"paid", "settled", "completed"}:
+        payment_status = "verification_needed"
+    return {"found": True, "order_number": match["reference"], "status": match["status"],
+            "payment_status": payment_status, "payment_verified": paid,
+            "fulfillment_status": match["fulfillment_status"],
+            "total_amount": match["total_amount"], "currency_code": match["currency_code"],
+            "payment_url": None}
+
+
 async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
+    from app.services import payment_picker
+
+    numbers = payment_picker.order_references(*ctx.customer_words)
+    if len(numbers) > 1:
+        return {"found": False, "note": "Ask which order number the customer wants checked."}
+    reference = next(iter(numbers), None) or payment_picker.reference_key(args.get("order_number"))
+    if reference:
+        return await _check_numbered_order(reference, ctx)
+
     # Orders are keyed on the customer's PHONE and stamped with their person — a
     # Messenger/IG buyer's handle is a PSID, so look them up by either, or their
     # own order comes back "not found".

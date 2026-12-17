@@ -12,11 +12,19 @@ from sqlalchemy import and_, func, select
 from app.core.hub_client import _api_headers, settings
 from app.core.phone import is_plausible_phone, same_number, to_e164
 from app.models.conversation import Conversation
-from app.models.person import Identifier
-from app.services.purchase_history import OK, _ask
+from app.models.person import Identifier, Identity
+from app.services.purchase_history import OK, _ask, verified_phones
 
 SEARCH_LIMIT = 20
 ORDER_CODES = re.compile(r"[A-Z0-9][A-Z0-9 /._-]{1,63}", re.ASCII)
+EXACT_ORDER_CODE = re.compile(r"[A-Z0-9][A-Z0-9._/-]{1,49}", re.ASCII)
+_ORDER_IN_TEXT = re.compile(
+    r"(?<![\w/-])(?:POS|WA|ONL|WEB|ORD|BH)-[A-Z0-9]+(?:[-/][A-Z0-9]+)*(?![\w/-])"
+    r"|\border\s+(?:(?:number|no\.?|ref(?:erence)?)\s*[:#]?\s*|#\s*|)"
+    r"([A-Z][A-Z0-9]*-[A-Z0-9]+(?:[-/][A-Z0-9]+)*|[0-9]{3,})(?![\w/-]|[,.]\d)",
+    re.IGNORECASE,
+)
+_REPLY_QUOTE = re.compile(r'\[replying to your message: "[^\n]*?"\]\s*', re.IGNORECASE)
 PAYMENT_REFERENCES = ("payment_number", "provider_transaction_id", "provider_reference")
 RECEIPT_CODES = re.compile(r"[A-Z0-9][A-Z0-9/._-]{2,63}", re.ASCII)
 DEAD = {"cancelled", "canceled", "void", "voided", "refunded", "failed"}
@@ -28,6 +36,15 @@ class LookupUnavailable(Exception):
 
 def reference_key(value):
     return value.strip().upper() if isinstance(value, str) else ""
+
+
+def order_references(*texts):
+    """Keep order numbers from the customer's words, outside quoted messages."""
+    return {
+        code for text in texts if isinstance(text, str)
+        for hit in _ORDER_IN_TEXT.finditer(_REPLY_QUOTE.sub("", text))
+        if EXACT_ORDER_CODE.fullmatch(code := reference_key(hit.group(1) or hit.group()))
+    }
 
 
 def order_id(value):
@@ -59,6 +76,20 @@ async def claim_phones(db, claims):
 
 async def claim_phone(db, claim):
     return (await claim_phones(db, [claim])).get(claim["conversation_id"])
+
+
+async def verified_thread_phone(db, channel, handle):
+    if channel == "whatsapp" and is_plausible_phone(handle):
+        return to_e164(handle, proven=True)
+    person = await db.scalar(select(Identity.person_id).where(
+        Identity.channel == channel, Identity.external_id == handle,
+        Identity.confidence == "deterministic",
+    ))
+    if person is None:
+        return None
+    verified, _ = await verified_phones(db, channel=channel, handle=handle, person_id=person)
+    phones = {number for raw in verified if (number := to_e164(raw))}
+    return next(iter(phones)) if len(phones) == 1 else None
 
 
 def fingerprint(value):
@@ -185,21 +216,63 @@ async def _details(client, rows):
                                 return_exceptions=True)
 
 
-async def _lookup(phone, reference, receipt):
-    status, body, _ = await _ask(phone)
-    if status != OK or not body or not same_number(phone, body.get("phone"), proven=True):
+async def _phone_history(phone, client=None):
+    if client is None:
+        status, body, _ = await _ask(phone)
+        if status != OK:
+            raise LookupUnavailable
+    else:
+        body = await hub_get(client, "/by-phone", phone=phone)
+    if not body or not same_number(phone, body.get("phone"), proven=True):
         raise LookupUnavailable
     customers, history = body.get("customers"), body.get("orders")
     if (not isinstance(customers, list) or not all(isinstance(row, dict) and order_id(row.get("id")) for row in customers)
             or not isinstance(history, list) or not all(map(_valid_row, history))):
         raise LookupUnavailable
     if len(customers) > 1:
-        return {"state": "shared_phone", "orders": [], "truncated": False}
+        return None, {}, False, True
     customer_id = customers[0]["id"] if customers else None
     recent = {row["id"]: row for row in history
               if not customer_id or row.get("customer_id") in (None, customer_id)}
+    return customer_id, recent, bool(body.get("orders_truncated")), False
+
+
+async def exact_order(client, phone, reference):
+    """Read one exact order through the verified, scoped Hub phone history."""
+    reference = reference_key(reference)
+    if not phone or not EXACT_ORDER_CODE.fullmatch(reference):
+        return None
+    if not settings.hub_api_url or not settings.hub_api_token:
+        raise LookupUnavailable
+    customer_id, recent, truncated, shared = await _phone_history(phone, client)
+    if shared:
+        return None
+    matches = [o for o in recent.values() if reference_key(o["order_number"]) == reference]
+    if not matches and truncated:
+        hits, limited = await _search(client, reference)
+        if limited:
+            raise LookupUnavailable
+        matches = [o for o in hits if reference_key(o["order_number"]) == reference
+                   and _owns(o, phone, recent, customer_id)]
+    if len(matches) != 1:
+        return None
+    candidate = matches[0]
+    detail = await order_detail(client, candidate["id"], candidate["order_number"])
+    if not _owns(detail, phone, recent, customer_id):
+        return None
+    # The buyer on an order can differ from a linked Hub profile. Do not use a
+    # contradictory whole phone to validate an automatic payment check.
+    buyer = detail.get("customer_phone")
+    if is_plausible_phone(buyer) and not same_number(phone, buyer, proven=True):
+        return None
+    return detail
+
+
+async def _lookup(phone, reference, receipt):
+    customer_id, recent, truncated, shared = await _phone_history(phone)
+    if shared:
+        return {"state": "shared_phone", "orders": [], "truncated": False}
     rows = dict(recent)
-    truncated = bool(body.get("orders_truncated"))
     matches = []
     incomplete = False
     hub_hint = False
