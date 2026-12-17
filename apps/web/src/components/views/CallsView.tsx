@@ -3,7 +3,7 @@
 // Call history and detail share the live call context and server records.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { callsApi, conversationsApi, type ApiCall, type CallTranscriptResp, type CustomerGlance } from "@/lib/api";
+import { callsApi, conversationsApi, type ApiCall, type CallTranscriptResp } from "@/lib/api";
 import { useWs } from "@/lib/websocket";
 import { useCall, channelOf } from "@/lib/callContext";
 import Image from "next/image";
@@ -11,8 +11,7 @@ import { AudioLines, Check, CircleAlert, ScrollText } from "lucide-react";
 import { callStatus, fmtCallDuration, upsertCall, CALL_ICON_PATH, speakerTurns, dayDate } from "@/lib/callStatus";
 import type { Conversation, OpenChatRequest, SharedViewProps } from "@/types";
 import { dayLabel, formatPhone } from "@/lib/utils";
-import { CustomerSidebar, type CustomerProfileOverview } from "@/components/ui/CustomerSidebar";
-import { Avatar } from "@/components/ui/Avatar";
+import { ContactWorkspaceHeading, CustomerSidebar, type WorkspaceTab } from "@/components/ui/CustomerSidebar";
 import { callBackHandle, isWhatsAppAccountId, mediaSrc } from "@/lib/callCard";
 import { callBackHistory } from "@/lib/callHistory";
 import { ConversationCallHistory } from "./ConversationCallHistory";
@@ -363,19 +362,6 @@ function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onOpenHistory
 
 type WorkspaceProps = Pick<React.ComponentProps<typeof CustomerSidebar>,
     "conversation" | "onToast" | "onOpenIdentity" | "notesTarget">;
-type WorkspaceTab = "profile" | "insights" | "activity";
-
-function MobileCustomerPanel({ name, ...props }: WorkspaceProps & { name: string; onClose: () => void }) {
-    const [score, setScore] = useState<number | null>(null);
-    const onSummary = useCallback((_id: string, facts: CustomerGlance) => setScore(facts.lead_score ?? null), []);
-    return <details className={s.customer}>
-        <summary><span><strong>Customer</strong><small>{name}</small></span>
-            {score !== null && <span className={s.score}><strong>{score}/100</strong><small>Lead score</small></span>}
-            <CallGlyph name="chevron"/>
-        </summary>
-        <CustomerSidebar {...props} onSummary={onSummary} className={s.profile}/>
-    </details>;
-}
 
 function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onOpenHistory, onPrefillReply, returned, ...props }: WorkspaceProps & {
     call: ApiCall; returned: boolean; canSeeOrders: boolean;
@@ -384,7 +370,6 @@ function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onOpenH
     onPrefillReply?: (text: string) => void;
 }) {
     const [tab, select] = useState<WorkspaceTab>("profile");
-    const [overview, setOverview] = useState<CustomerProfileOverview | null>(null);
     const id = call.conversation_id;
     const activity = useQuery({
         queryKey: ["calls-workspace-activity", id],
@@ -392,28 +377,12 @@ function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onOpenH
         enabled: tab === "activity" && !!id,
         retry: false,
     });
-    const name = overview?.name || props.conversation.name || whoOf(call);
-    const phone = formatPhone(overview?.phone || call.wa_id);
-    const channel = channelOf(call.channel);
     const latest = returned ? "Callback answered" : call.status === "missed" ? "Missed call" : callStatus(call).word;
-    const score = overview?.lead_score;
-    const visibleScore = typeof score === "number" && Number.isFinite(score)
-        ? Math.max(0, Math.min(100, Math.round(score))) : null;
     return <aside className={s.workspace} aria-label="Contact workspace">
-        <header className={s.workspaceHeading}><h2>Contact workspace</h2><span>Calls context</span></header>
-        <div className={s.workspaceSummary}>
-            <Avatar name={name} customerKey={props.conversation.person_id || props.conversation.external_id || name}
-                src={props.conversation.avatar_url} size={40}/>
-            <div><strong>{name}</strong><small>{CH_BADGE[channel].label}{phone && ` · ${phone}`}</small></div>
-            {visibleScore !== null && <div className={s.workspaceScore}
-                data-level={visibleScore >= 70 ? "high" : visibleScore >= 40 ? "medium" : "low"}>
-                <small>Lead score</small><strong>{visibleScore}/100</strong>
-            </div>}
-        </div>
-        <CustomerSidebar {...props} hideHeader hideNeemaTools canSeeOrders={canSeeOrders}
-            onOverview={setOverview} onPrefillReply={onPrefillReply} className={s.workspaceProfile}
-            workspace={{ context: "calls", tab,
-                select: next => { if (next !== "lead-score") select(next); },
+        <ContactWorkspaceHeading context="Calls"/>
+        <CustomerSidebar {...props} hideHeader hideNeemaTools pinSummary canSeeOrders={canSeeOrders}
+            onPrefillReply={onPrefillReply} className={s.workspaceProfile}
+            workspace={{ context: "calls", tab, select,
                 afterActions: onOpenHistory && <button type="button" className={s.workspaceHistoryLink}
                     onClick={event => onOpenHistory(event.currentTarget)}><HistoryIcon name="history"/> Call history</button>,
                 latest: { label: `${latest} · ${dayLabel(call.started_at)}`, at: null },
@@ -553,8 +522,13 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         const match = [...calls]
             .sort((a, b) => (b.started_at ?? "").localeCompare(a.started_at ?? ""))
             .find((c) => c.wa_id === key);
-        if (match) setSelectedId(match.call_id);
-        else onToast?.("No calls with this customer yet — showing the full call log.", "warning");
+        if (match) {
+            setFilter("all");
+            setChFilter("all");
+            setSelectedId(match.call_id);
+        } else {
+            onToast?.("No calls with this customer yet — showing the full call log.", "warning");
+        }
         onConsumeFocus?.();
     }, [focusWaId, calls, onConsumeFocus, onToast]);
 
@@ -576,19 +550,19 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
     const anyMessenger = messengerOut || !!callCtx?.channels?.messenger?.inbound
         || (calls ?? []).some((c) => channelOf(c.channel) === "messenger");
     const followCount = followUps?.length;
-    const initialSelection = !isMobile && selectedId === undefined
-        ? shown?.find(row => {
-            const result = callbacks.get(row.call_id);
-            return result?.answered && result.attempt.call_id === row.call_id;
-        }) ?? shown?.[0]
-        : undefined;
-    const visibleSelectionId = selectedId ?? initialSelection?.call_id;
-    const selected = shown?.find(row => row.call_id === visibleSelectionId) ?? null;
+    const selectedInFilter = shown?.find(row => row.call_id === selectedId);
+    const defaultSelection = selectedId === undefined ? shown?.find(row => {
+        const result = callbacks.get(row.call_id);
+        return result?.answered && result.attempt.call_id === row.call_id;
+    }) ?? shown?.[0] : shown?.[0];
+    const selected = selectedInFilter ?? (!isMobile && selectedId !== null ? defaultSelection : null) ?? null;
     const selectedReturn = selected ? callbacks.get(selected.call_id) : undefined;
     const returned = Boolean(selectedReturn?.answered && selectedReturn.attempt.call_id === selected?.call_id);
     useEffect(() => {
-        if (initialSelection) setSelectedId(current => current === undefined ? initialSelection.call_id : current);
-    }, [initialSelection]);
+        if (!isMobile && selected && selected.call_id !== selectedId) {
+            setSelectedId(current => current === selectedId ? selected.call_id : current);
+        }
+    }, [isMobile, selected, selectedId]);
 
     const groups = useMemo(() => {
         const out: { label: string; rows: ApiCall[] }[] = [];
@@ -787,6 +761,11 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
             notesRef={selConv ? setNotesTarget : undefined}/>;
     }
 
+    const contactWorkspace = selected && selConv && <CallsContactWorkspace key={selected.call_id} call={selected} returned={returned}
+        conversation={selConv} onToast={onToast} onOpenIdentity={openIdentity}
+        onOpenConversation={onOpenConversation} onOpenHistory={!isMobile ? linkedHistory : undefined} canSeeOrders={canSeeOrders}
+        notesTarget={notesTarget} onPrefillReply={openChatFor(selected) ? text => void openChat(selected, text) : undefined}/>;
+
     return (
         <div className={s.screen} ref={screen} data-mobile={Boolean(isMobile)} data-customer-history={!!historyContact}>
             {historyContact && <ConversationCallHistory key={historyContact.id} conversation={historyContact}
@@ -796,7 +775,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                 onUseReply={(reply, call) => void openChat(call.conversation_id || handleOf(call) ? call
                     : { ...call, conversation_id: historyContact.id }, reply)}
                 composerReady={false}/>}
-            <div className={s.layout} hidden={!!historyContact} data-split={!isMobile} data-detail={!!selected} data-workspace={!!selConv}>
+            <div className={s.layout} hidden={!!historyContact} data-split={!isMobile}>
                 {showList && <div className={s.history}>
                     <header className={s.overview}>
                         <h1>Calls</h1>
@@ -808,7 +787,10 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                             {(isMobile ? [["all", "All calls"], ["follow_up", "Follow-ups"]] as const
                                 : [["all", "All"], ["answered", "Answered"], ["missed", "Missed"], ["follow_up", "Needs action"]] as const
                             ).map(([id, label]) =>
-                                <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+                                <button key={id} type="button" aria-pressed={filter === id} onClick={() => {
+                                    if (filter !== id && !isMobile) setSelectedId(current => current === null ? undefined : current);
+                                    setFilter(id);
+                                }}>
                                     {label}
                                     {isMobile && id === "follow_up" && followCount != null &&
                                         <span className={s.count} data-clear={caughtUp}>{followCount}</span>}
@@ -816,7 +798,10 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                         </div>
                         {anyMessenger && <div className={s.channels} role="group" aria-label="Filter by app">
                             {([["all", "All apps"], ["whatsapp", "WhatsApp"], ["messenger", "Messenger"]] as const).map(([id, label]) =>
-                                <button key={id} type="button" aria-pressed={chFilter === id} onClick={() => setChFilter(id)}>
+                                <button key={id} type="button" aria-pressed={chFilter === id} onClick={() => {
+                                if (chFilter !== id && !isMobile) setSelectedId(current => current === null ? undefined : current);
+                                setChFilter(id);
+                            }}>
                                     {id === "all" ? label : <ChannelBadge channel={id}/>}
                                 </button>)}
                         </div>}
@@ -893,14 +878,21 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
 
                 {selected && <div className={s.detailColumn} aria-label="Open call details">
                     {renderDetail(selected)}
-                    {isMobile && selConv && <MobileCustomerPanel key={selected.call_id} name={whoOf(selected)}
-                        conversation={selConv} notesTarget={notesTarget} onToast={onToast} onOpenIdentity={openIdentity} onClose={() => setSelectedId(null)}/>}
+                    {isMobile && contactWorkspace && <details className={s.customer}>
+                        <summary>Contact workspace <CallGlyph name="chevron"/></summary>
+                        {contactWorkspace}
+                    </details>}
                 </div>}
-                {!isMobile && selected && selConv && <CallsContactWorkspace key={selected.call_id} call={selected} returned={returned}
-                    conversation={selConv} onToast={onToast} onOpenIdentity={openIdentity}
-                    onOpenConversation={onOpenConversation} onOpenHistory={linkedHistory} canSeeOrders={canSeeOrders}
-                    notesTarget={notesTarget}
-                    onPrefillReply={openChatFor(selected) ? text => void openChat(selected, text) : undefined}/>}
+                {!isMobile && !selected && <section className={s.detailColumn} aria-label="Call details">
+                    <h2>Call details</h2>
+                    <p className={s.empty}>{shown?.length ? "Select a call to review its details." :
+                        "Call details appear here when this filter has a matching call."}</p>
+                </section>}
+                {!isMobile && (!selected || !selConv) && <aside className={s.workspace} aria-label="Contact workspace">
+                    <ContactWorkspaceHeading context="Calls"/>
+                    <p className={s.empty}>{selected ? "This call has no linked contact profile." : "Select a call to view its contact."}</p>
+                </aside>}
+                {!isMobile && contactWorkspace}
             </div>
             <dialog ref={callbackDialog} className={s.callbackDialog} aria-labelledby="call-confirm-title"
                 onClose={event => { if (!event.currentTarget.open) setConfirm(null); }}>
