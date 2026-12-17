@@ -13,7 +13,7 @@ from app.services import hub_contacts, names
 from tests.test_calls_db import env, fresh_db, pytestmark, world  # noqa: F401
 
 
-def test_agent_evidence_drives_queue_matching_permission_and_review(env, world, monkeypatch):
+def test_agent_evidence_drives_queue_matching_permission_and_review(env, world, monkeypatch):  # noqa: F811 — reuse database fixtures
     from fastapi import HTTPException
 
     monkeypatch.setattr(hub_contacts.settings, "hub_contact_sync_key", "neema-contact-test-credential-2026")
