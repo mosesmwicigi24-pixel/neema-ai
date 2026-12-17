@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { apiErrorDetail, callsApi, type ApiCall, type CallTranscriptResp } from "@/lib/api";
 import { fmtDuration, mediaSrc } from "@/lib/callCard";
 import { callStatus, speakerTurns } from "@/lib/callStatus";
@@ -12,9 +12,10 @@ const BARS = [8, 12, 16, 9, 22, 28, 19, 10, 17, 25, 31, 18, 9, 15, 23, 29, 25, 1
     24, 13, 12, 17, 22, 29, 17, 12, 9, 17, 24, 20, 14, 9];
 const playbackTime = (seconds: number) => fmtDuration(seconds) ?? "0:00";
 
-export function CallHistoryRecording({ call, onReview, onBack }: {
-    call: ApiCall; onReview?: () => Promise<void>; onBack: () => void;
+export function CallHistoryRecording({ call, callLabel, onReview, onBack }: {
+    call: ApiCall; callLabel: string; onReview?: () => Promise<void>; onBack: () => void;
 }) {
+    const descriptionId = useId();
     const audio = useRef<HTMLAudioElement>(null);
     const playerDialog = useRef<HTMLDialogElement>(null);
     const pending = useRef(false);
@@ -169,10 +170,13 @@ export function CallHistoryRecording({ call, onReview, onBack }: {
             }}>
                 Open recording player
             </button>
-            <dialog ref={playerDialog} className={s.playerDialog} aria-label="Recording player"
+            <dialog ref={playerDialog} className={s.playerDialog} aria-label="Recording player" aria-describedby={descriptionId}
                 onCancel={event => { event.preventDefault(); closePlayer(); }}
                 onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
-                <h2>{playerState}</h2>
+                <div className={s.recordingTitle}>
+                    <div><h2 aria-live="polite">{playerState}</h2><p id={descriptionId}>{callLabel} · Recording</p></div>
+                    {call.reviewed_at && <span className={s.badge} data-tone="ready">Reviewed</span>}
+                </div>
                 <section className={s.card}>
                     <div className={s.recordingTitle}><h3>Call recording</h3>{length > 0 && <small>Duration {playbackTime(length)}</small>}</div>
                     <div className={s.player}>
@@ -212,7 +216,11 @@ export function CallHistoryRecording({ call, onReview, onBack }: {
                     <button type="button" className={s.action} data-tone="ready" disabled={savingReview} onClick={() => void markReviewed()}>
                         {savingReview ? "Saving review…" : "Mark as reviewed"}
                     </button>
-                    <button type="button" className={s.action} disabled={savingReview} onClick={onBack}>Back without marking</button>
+                    <small>Saves the review and returns to where you opened the call.</small>
+                    <button type="button" className={s.action} disabled={savingReview} onClick={() => {
+                        closePlayer();
+                        onBack();
+                    }}>Back without marking</button>
                     {reviewError && <p role="alert">{reviewError}</p>}
                 </div> : <button type="button" className={s.action} onClick={closePlayer}>Done</button>}
                 {playerError && <p role="alert">{playerError}</p>}
