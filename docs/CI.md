@@ -7,11 +7,10 @@ Two workflows:
 | `.github/workflows/ci.yml` | **CI** | The tests. Also reusable (`workflow_call`). |
 | `.github/workflows/deploy.yml` | **Build & Push** | Builds the two images and pushes them to GHCR. |
 
-**The image push is the deploy.** The VPS runs `scripts/box-deploy.sh` on a
-systemd timer and pulls `ghcr.io/…:latest` every couple of minutes, so anything
-that reaches GHCR is in production within ~2 min. That is why `deploy.yml`
-calls `ci.yml` as a gate: **a red suite means no image is built, so nothing
-ships.**
+Production requires a manual release for an exact main revision. CI must pass
+and the owner must approve the protected publishing job. The VPS applies
+only the signed release record containing both image digests. See
+[Neema releases](NEEMA_RELEASES.md).
 
 The API container's command is:
 
@@ -29,8 +28,8 @@ crash-loops it. `import-smoke` and `migrations` exist specifically for that.
 | Event | CI | Build & Push |
 | --- | --- | --- |
 | Open a PR, or push to a branch **with** an open PR | ✅ standalone | ✅ build only, no push |
-| Push to `main` | ✅ **as the gate inside Build & Push** | ✅ push to GHCR → deploys |
-| `workflow_dispatch` on Build & Push | ✅ unless `skip_tests` | ✅ push to GHCR → deploys |
+| Push to `main` | ✅ inside Build & Push | ✅ build check |
+| Manual release with exact main SHA | ✅ inside Build & Push | ✅ publish and deploy after owner approval |
 | Push to a branch with **no** PR | — | — |
 
 `ci.yml` has no bare `push:` trigger, and that is deliberate. Between
@@ -218,29 +217,9 @@ dedicated passes.
 
 ---
 
-## Emergency: shipping without the gate
-
-**When:** production is down, you have a one-line fix, and you cannot wait for
-the suite (or the suite itself is broken by an infrastructure problem — a GitHub
-outage, a dead package index).
-
-**When not:** a test is failing and you think it's flaky. Investigate it. A
-flaky test in this suite has never been flaky; the suite is pure and
-deterministic (no network, no clock dependence, no services).
-
-**How:** Actions → **Build & Push** → *Run workflow* → branch `main` → tick
-**skip_tests** → *Run workflow*. This skips the `ci` job and builds/pushes the
-images directly, so the box picks them up on the next tick.
-
-**Afterwards:** open a follow-up PR the same day that gets CI green again. A
-skipped gate is a debt, not a decision.
-
----
-
 ## Recommended branch protection
 
-CI only *blocks the deploy*; it does not by itself stop a merge. To make these
-checks required on `main`, the repo owner can run:
+To require passing checks before merging to `main`, the repository owner can run:
 
 ```bash
 gh api -X PUT repos/mosesmwicigi24-pixel/neema-ai/branches/main/protection \

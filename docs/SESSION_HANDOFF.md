@@ -6,43 +6,12 @@ doing" that a fresh session otherwise wouldn't have.
 
 Repo: `mosesmwicigi24-pixel/neema-ai`
 
-## How to deploy (read this before pushing)
+## How to deploy
 
-UI-refresh work happens on branch **`feat/ui-refresh`**. Deploy by pushing it to
-`main`, but only after the gated check:
-
-1. `git fetch origin`
-2. If `origin/main` advanced, `git merge origin/main --no-edit` (a concurrent
-   backend session pushes here too — never revert it).
-3. Confirm it's a fast-forward, then `git push origin feat/ui-refresh:main`.
-
-CI ("Build & Push", `.github/workflows/deploy.yml`) builds the GHCR images on
-every push to `main`. **Nobody deploys by hand after that.** The VPS runs
-`scripts/box-deploy.sh` itself on a systemd timer every 2 minutes
-(`deploy/neema-deploy.timer`): it fetches `origin/main`, pulls the images, and
-recreates the containers only when something changed. Merge to `main` and the
-change is live within about five minutes — roughly three for the build, then
-the next timer tick. (The old "SSH in and run box-deploy.sh" step is gone; the
-timer replaced it because the Hostinger edge intermittently blocks inbound
-SSH from GitHub runners, so the box pulls instead of being pushed to.)
-
-**To confirm a deploy landed**, read the running commit from the public health
-endpoint — it is the git sha baked into the image at build time:
-
-```
-curl -s https://neema.bethanyhouse.co.ke/api/health
-# {"status":"ok","version":"<sha of origin/main>","agent":{"replies":"ok"}}
-```
-
-If `version` still shows the previous sha five minutes after the merge, check
-the Build & Push run on `main` before anything else. The same endpoint reports
-`agent.replies` — `"failing"` with a `kind` (`credit`, `auth`, `meta`, …) means
-Neema cannot answer and says why; it clears itself the moment a turn succeeds.
-
-**Hard rule:** the box brings services up with BOTH compose files
-(`docker-compose.yml` + `docker-compose.vps.yml`) — never a plain
-`docker compose up` (that caused a 502 outage once). `box-deploy.sh` already
-does this correctly, which is one more reason not to run compose by hand.
+Develop locally and open a PR for review. Merging to main runs CI and builds.
+Production requires approval for the exact release in GitHub Actions. The VPS
+polls the signed web and API release record. See [Neema releases](NEEMA_RELEASES.md)
+for dispatch, approval and health verification.
 
 ## How to verify
 
@@ -69,7 +38,7 @@ does this correctly, which is one more reason not to run compose by hand.
   skips locally; CI's migrations job covers it. (If your local machine is stuck
   on Python 3.9 the suite won't run there; a remote session has 3.11+.)
 
-## Recently shipped (all on `main`; live within ~5 min of merge — see above)
+## Earlier releases
 
 - **Font switch** → Manrope / DM Serif Display / DM Mono across the admin UI.
 - **Inbox polish** — channel-tab count badges no longer cropped; handoff/system
@@ -86,8 +55,8 @@ does this correctly, which is one more reason not to run compose by hand.
 
 ## Open / next
 
-- Nothing to run — the timer deploys `main`. Confirm the `version` sha at
-  `/api/health`, then hard-refresh (⌘+Shift+R) on `neema.bethanyhouse.co.ke`.
+- After an approved web release, confirm the revision at `/api/health` and
+  then reload the Neema dashboard.
 - Review on the live site: the FB tab, inbound image rendering, and the Lead
   Pipeline stepper (gold shade + label spacing in the narrow sidebar).
 - Media re-host + FB-channel changes affect **new** activity only; conversations
