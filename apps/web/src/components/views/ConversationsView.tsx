@@ -9,7 +9,7 @@ import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { ContactConfirmations, useContactConfirmations } from "./ContactConfirmations";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistory, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, purchaseCount, purchaseAmount, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, purchaseCount, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { AssignTeammateSheet, DeliveryDecision, QueueActivitySheet } from "./InboxWorkspaceCards";
 import { threadEvidence } from "@/lib/customerJourney";
@@ -139,7 +139,7 @@ function NoChatPane({ waId, name, prefill, onBack, onToast }: {
 }
 
 function ContactWorkspaceDrawer({ activeTab, close, children }: {
-    activeTab: "profile" | "insights" | "activity"; close: () => void; children: ReactNode;
+    activeTab: "profile" | "insights" | "activity" | "lead-score"; close: () => void; children: ReactNode;
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
@@ -1293,7 +1293,7 @@ export function ConversationsView({
         human_agent_until?: string | null;
         reason?: string;
     } | null>(null);
-    const [workspaceTab, setWorkspaceTab] = useState<"profile" | "insights" | "activity">("profile");
+    const [workspaceTab, setWorkspaceTab] = useState<"profile" | "insights" | "activity" | "lead-score">("profile");
     const activityLogOpen = workspaceTab === "activity";
     const profileDrawer = isMobile || drawer;
     const [activitySource, setActivitySource] = useState<{id: string; at: string | null; messageId?: string | null}>();
@@ -3134,7 +3134,7 @@ export function ConversationsView({
             handleSelectConv(id, !record);
             if (record) {
                 setPaymentSelection({id, key: paymentKey(record)});
-                setWorkspaceTab("activity");
+                setWorkspaceTab("profile");
             }
             if (profile) showProfile();
         } catch {
@@ -3155,7 +3155,6 @@ export function ConversationsView({
             if (confirmed) {
                 if (channelTab !== "all" && confirmed.channel !== channelTab) setChannelTab("all");
                 if (!paymentMatches(confirmed, "all", paymentSearch)) setPaymentSearch("");
-                setWorkspaceTab("activity");
                 setQueue("paid");
                 return;
             }
@@ -3195,9 +3194,8 @@ export function ConversationsView({
             setInboxReview(undefined);
             setFullChatId(undefined);
             selectPreview.current(firstPreviewId, false);
-            if (desktopRepeatQueue) setWorkspaceTab("insights");
         }
-    }, [firstPreviewId, activeInPreviewQueue, selectMode, fullChatId, activeConvId, desktopRepeatQueue]);
+    }, [firstPreviewId, activeInPreviewQueue, selectMode, fullChatId, activeConvId]);
 
     const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
     const choose = (next: Queue) => {
@@ -3212,7 +3210,7 @@ export function ConversationsView({
         setInboxReview(undefined);
         setFullChatId(undefined);
         setPaymentSelection(undefined);
-        setWorkspaceTab(next === "returning" && !profileDrawer ? "insights" : "profile");
+        setWorkspaceTab("profile");
         setMobileCrmOpen(false);
         setHeadMenu(false);
         setQueue(next === "yours" ? "all" : next);
@@ -3526,7 +3524,6 @@ export function ConversationsView({
                                     setInboxReview(undefined);
                                     setFullChatId(undefined);
                                     handleSelectConv(conv.id, !desktopPreviewQueue);
-                                    if (history && !profileDrawer) setWorkspaceTab("insights");
                                 }
                             }}
                             onPointerDown={startPress}
@@ -3832,6 +3829,9 @@ export function ConversationsView({
         [...payments.pending, ...payments.paid, ...payments.closed].find(row =>
             (!desktopPayments || paymentMatches(row, channelTab, paymentSearch)) && matchesPaymentSelection(row, paymentSelection));
     const paymentPreview = desktopPayments && activePayment ? activePayment : undefined;
+    const reviewPayments = paymentPreview && activeConv
+        ? [...evidence, ...threadEvidence({pending: payments.closed, paid: []}, activeConv.id, activeConv.person_id)]
+        : [];
     const verifiedPaid = !!paymentPreview?.order && !paymentPreview.review_state;
     const shownReport = paymentPreview && paymentSelection && selectedPaymentReport(paymentPreview, paymentSelection);
     const visibleInQueue = activeConv && groupedConvs.some(group =>
@@ -3840,8 +3840,6 @@ export function ConversationsView({
     const repeatPreview = desktopRepeat && fullChatId !== activeConv.id;
     const repeatHistory = usePurchaseHistory(desktopRepeat ? activeConv.id : undefined, currentAgentId);
     const repeatCount = purchaseCount(repeatHistory.data);
-    const recentOrders = (repeatHistory.data?.purchases ?? []).map(order => order.number).filter(Boolean).slice(0, 3);
-    const paidOrdersLabel = repeatCount == null ? undefined : `${repeatCount} paid ${repeatCount === 1 ? "order" : "orders"}`;
     const desktopAction = !profileDrawer && work === "attention" && visibleInQueue && activeConv;
     const currentHandoffOwner = desktopAction && activeConv.assigned_agent_id
         ? activeConv.assigned_agent_id === currentAgentId ? "Assigned to you"
@@ -3858,6 +3856,64 @@ export function ConversationsView({
         if (activeConvId !== id || isMobile) handleSelectConv(id, false);
         setInboxReview(undefined);
     };
+    const reviewConversation = conversations.find(c => c.id === inboxReview?.id);
+    const reviewSubtitle = reviewConversation ? [displayName(reviewConversation.name, reviewConversation.wa_id),
+        CHANNEL_CONFIG[reviewConversation.channel as Channel]?.label].filter(Boolean).join(" · ") : "";
+    const reviewHeld = reviewConversation?.intercept_mode === "human" && !!reviewConversation.assigned_agent_id;
+    const reviewCanClaim = canHandleConversations && (!reviewHeld || isSuperuser);
+    const closeInboxReview = () => setInboxReview(undefined);
+    const inlineHandoff = !!actionPreview && inboxReview?.kind === "handoff" && inboxReview.id === activeConv.id;
+    const handoffContent = reviewConversation && <>
+        <div className={sunrise.reviewFacts}>
+            <strong>Latest customer message</strong>
+            <p>{reviewConversation.last_message || "No messages yet"}</p>
+        </div>
+        <p>{reviewCanClaim ? "This moves the conversation to Me. You’ll handle it and automated replies will pause."
+            : "Ask the assigned teammate to hand over this conversation."}</p>
+        {handoffFailed && <p role="alert">Couldn’t complete the handoff. Refresh the conversation or try again.</p>}
+        <div className={sunrise.paymentSheetActions} data-footer>
+            <button type="button" disabled={!!convBusy} onClick={closeInboxReview}>Cancel</button>
+            <button type="button" data-primary disabled={!!convBusy || (reviewHeld && reviewConversation.assigned_agent_id === currentAgentId)}
+                onClick={async () => {
+                    setHandoffFailed(false);
+                    const ok = reviewCanClaim ? await intercept(reviewConversation.id) : await askHandover(reviewConversation.id);
+                    if (!ok) { setHandoffFailed(true); return; }
+                    closeInboxReview();
+                    if (reviewCanClaim) {
+                        choose("yours");
+                        setChannelTab(channelTab);
+                        if (!isMobile) handleSelectConv(reviewConversation.id, false);
+                    }
+                }}>{convBusy ? "Working…" : reviewCanClaim ? "Take over" : "Ask for handoff"}</button>
+        </div>
+    </>;
+    const InboxReviewEl = inboxReview && reviewConversation && (
+        inboxReview.kind === "history" ? canSeePayments && <PurchaseHistorySheet key={reviewConversation.id}
+            id={reviewConversation.id} agentId={currentAgentId} subtitle={reviewSubtitle} close={closeInboxReview}/>
+        : inboxReview.kind === "activity" ? <QueueActivitySheet key={reviewConversation.id} id={reviewConversation.id}
+            subtitle={reviewSubtitle} agentId={currentAgentId} canSeeOrders={canSeePayments} close={closeInboxReview}
+            openFull={() => { closeInboxReview(); handleSelectConv(reviewConversation.id, false); showActivity(); }}/>
+        : inboxReview.kind === "delivery" ? profileDrawer && canHandleConversations &&
+            <InboxReviewSheet title="Resolve delivery exception" subtitle={reviewSubtitle} close={closeInboxReview}>
+                <DeliveryDecision key={reviewConversation.id} message={reviewConversation.last_message}
+                    cancel={closeInboxReview} onDraft={text => openDeliveryDraft(reviewConversation.id, text)}/>
+            </InboxReviewSheet>
+        : !inlineHandoff && canHandleConversations && <InboxReviewSheet
+            title={reviewCanClaim ? "Take over conversation?" : "Request handoff"} subtitle={reviewSubtitle}
+            close={() => { if (!convBusy) closeInboxReview(); }}>
+            {handoffContent}
+        </InboxReviewSheet>);
+    const transferConversation = conversations.find(c => c.id === transferModal);
+    const inlineAssignment = !!actionPreview && activeConv.id === transferConversation?.id;
+    const assignmentCard = transferConversation && <AssignTeammateSheet key={transferConversation.id}
+        inline={inlineAssignment}
+        subtitle={[displayName(transferConversation.name, transferConversation.wa_id),
+            CHANNEL_CONFIG[transferConversation.channel as Channel]?.label].filter(Boolean).join(" · ")}
+        agents={agents.filter(agent => agent.is_available && agent.id !== transferConversation.assigned_agent_id)}
+        canAssign={canAssignConversation(transferConversation)} busy={!!convBusy}
+        assign={agent => transfer(transferConversation.id, agent.id)} close={() => setTransferModal(undefined)}/>;
+    const TransferModalEl = !inlineAssignment && assignmentCard;
+
     const activityWorkspace = {
         tab: workspaceTab,
         select: setWorkspaceTab,
@@ -3865,11 +3921,8 @@ export function ConversationsView({
         quote: workspaceQuote,
         openQuote: workspaceQuote && activeConv ? () => openActivityChat(activeConv.id, workspaceQuote.at, workspaceQuote.message_id) : undefined,
         latest: latestActivity && {label: latestActivity.label, at: latestActivity.at},
-        shortcut: activePayment ? {label: "Payment history", detail: activePayment.order || activePayment.reference, tab: "activity" as const}
-            : desktopRepeat ? {label: "Purchase history", tab: "insights" as const,
-                detail: paidOrdersLabel && [paidOrdersLabel, ...(repeatHistory.data?.collected ?? [])
-                    .map(group => purchaseAmount(group.currency, group.amount))].join(" · ")}
-            : desktopAction ? {label: "Activity history", tab: "activity" as const} : undefined,
+        shortcut: desktopAction ? {label: "Activity history", tab: "activity" as const} : undefined,
+        openPurchases: repeatPreview ? () => document.getElementById("inbox-purchase-history")?.focus() : undefined,
         contextIdentity: !profileDrawer && (activePayment || desktopRepeat || actionPreview) && activeConv && <div className={sunrise.workspaceContact}>
             {reviewPreview ? <span className={sunrise.pendingChannel}><ChannelIcon channel={activeConv.channel}/></span>
                 : <Avatar name={displayName(activeConv.name, activeConv.wa_id)} src={activeConv.avatar_url}
@@ -3885,38 +3938,11 @@ export function ConversationsView({
             </div>
         </div>,
         compactProfile: !!actionPreview || !!repeatPreview,
-        profileLead: desktopAction && <section className={sunrise.workspaceCard} aria-label="Staff handoff">
-            <h2><UserRound size={16} aria-hidden/> Staff handoff</h2>
-            <dl className={sunrise.staffFacts}>
-                <div><dt>Current assignment</dt><dd>{currentHandoffOwner}</dd></div>
-                <div><dt>Automation</dt><dd>{activeConv.intercept_mode === "ai" ? "Neema is handling replies." : "Automated replies are paused."}</dd></div>
-            </dl>
-            {canAssignConversation(activeConv) && <div className={sunrise.paymentSheetActions}>
-                <button type="button" onClick={() => setTransferModal(activeConv.id)}>Assign to teammate</button>
-            </div>}
-        </section>,
-        insightsLead: desktopRepeat && <section className={sunrise.workspaceCard} aria-label="Purchase history">
-            <h2><Package size={17} aria-hidden/> Purchase history</h2><PurchaseHistory history={repeatHistory}/>
-        </section>,
         activity: <div className={sunrise.workspaceActivity}>
-            {activePayment && <section className={sunrise.workspaceCard} aria-label="Selected payment history">
-                <h2>Payment history</h2>
-                <PaymentHistory row={activePayment} open={id => void openActivityChat(id, null)} review={!!paymentPreview}/>
-            </section>}
-            {activeConv && paymentPreview && shownReport && <section className={sunrise.workspaceCard} aria-label="Conversation event">
-                <h2>Conversation event</h2>
-                <div className={sunrise.paymentEventHead}><strong>Customer message</strong>
-                    <span data-payment-tag>{CHANNEL_CONFIG[activeConv.channel as Channel]?.label ?? activeConv.channel}</span>
-                </div>
-                <blockquote className={sunrise.paymentQuote}>{shownReport.quote}</blockquote>
-                <button className={sunrise.workspaceContextLink} type="button"
-                    onClick={() => void openActivityChat(shownReport.conversation_id, shownReport.at)}>Open report chat</button>
-            </section>}
             <CustomerJourney key={activityScope}
                 onOpenChat={openActivityChat} ordersAllowed={!!ledger?.orders}
-                events={ledger?.events ?? []} evidence={activePayment ? evidence.filter(row => row !== activePayment) : evidence}
-                paymentError={!!payments.error && canSeePayments}
-                partial={canSeePayments && partialEvidence} failed={!!ledger?.failed} loading={!ledger}
+                events={ledger?.events ?? []} evidence={[]}
+                paymentError={false} partial={false} failed={!!ledger?.failed} loading={!ledger}
                 retry={() => retryActivity(n => n + 1)} close={closeActivity}/>
         </div>,
     };
@@ -4117,8 +4143,7 @@ export function ConversationsView({
                         {activePayment && !desktopPayments && <div className={sunrise.threadWorkspace}>
                             <PaymentReview key={paymentKey(activePayment) + ":" + activePayment.hub_id}
                                 row={activePayment} inline canManage={canManageOrders} refresh={payments.refresh}
-                                close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}
-                                showHistory={showActivity}/>
+                                close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}/>
                         </div>}
                         <div className={reviewPreview ? sunrise.threadReviewSplit : "flex flex-col flex-1 min-h-0 relative"}
                             data-review-split={reviewPreview || undefined}>
@@ -4976,20 +5001,35 @@ export function ConversationsView({
                                     refresh={payments.refresh}/> :
                                     <PaymentReview key={paymentKey(paymentPreview) + ":" + paymentPreview.hub_id}
                                         row={paymentPreview} inline canManage={canManageOrders} refresh={payments.refresh}
-                                        close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}
-                                        showHistory={showActivity}/>}
+                                        close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}/>}
+                                <PaymentHistoryCard key={paymentKey(paymentPreview)} selected={paymentPreview} evidence={reviewPayments}
+                                    partial={partialEvidence} open={id => void openActivityChat(id, null)}/>
+                                {!verifiedPaid && shownReport && <section className={sunrise.workspaceCard} aria-label="Conversation event">
+                                    <h2>Conversation event</h2>
+                                    <div className={sunrise.paymentEventHead}><strong>Customer message</strong>
+                                        <span data-payment-tag>{CHANNEL_CONFIG[activeConv.channel as Channel]?.label ?? activeConv.channel}</span>
+                                    </div>
+                                    <blockquote className={sunrise.paymentQuote}>{shownReport.quote}</blockquote>
+                                    <button className={sunrise.workspaceContextLink} type="button"
+                                        onClick={() => void openActivityChat(shownReport.conversation_id, shownReport.at)}>Open report chat</button>
+                                </section>}
                             </div>}
                             {actionPreview && <div className={sunrise.pendingReview}>
-                                {desktopDelivery ? <section className={sunrise.workspaceCard} aria-label="Resolve delivery exception">
+                                {inlineAssignment ? assignmentCard : inlineHandoff ? <section className={sunrise.workspaceCard} aria-label="Review handoff">
+                                    <h2>{reviewCanClaim ? "Take over conversation?" : "Request handoff"}</h2>
+                                    {handoffContent}
+                                </section> : desktopDelivery ? <section className={sunrise.workspaceCard} aria-label="Resolve delivery exception">
                                     <h2>Resolve delivery exception</h2>
-                                    <DeliveryDecision key={activeConv.id} inline
+                                    <DeliveryDecision key={activeConv.id} inline message={activeConv.last_message}
                                         cancel={() => setInboxReview(undefined)}
                                         onDraft={text => openDeliveryDraft(activeConv.id, text)}
                                         assign={canAssignConversation(activeConv) ? () => setTransferModal(activeConv.id) : undefined}/>
                                 </section> : <section className={sunrise.workspaceCard} aria-label="Review staff handoff">
                                     <h2>Staff handoff</h2>
-                                    <p>{activeConv.intercept_mode === "ai" ? "Neema is handling replies until staff take over."
-                                        : "Automated replies are paused."}</p>
+                                    <dl className={sunrise.staffFacts}>
+                                        <div><dt>Current assignment</dt><dd>{currentHandoffOwner}</dd></div>
+                                        <div><dt>Automation</dt><dd>{activeConv.intercept_mode === "ai" ? "Neema is handling replies." : "Automated replies are paused."}</dd></div>
+                                    </dl>
                                     <div className={sunrise.paymentSheetActions}>
                                         {canHandleConversations && activeConv.assigned_agent_id !== currentAgentId &&
                                             <button type="button" data-primary onClick={() => {
@@ -4998,17 +5038,18 @@ export function ConversationsView({
                                             }}>Review handoff</button>}
                                         {canHandleConversations && <button type="button"
                                             onClick={() => setInboxReview({id: activeConv.id, kind: "delivery"})}>Review delivery request</button>}
+                                        {canAssignConversation(activeConv) && <button type="button"
+                                            onClick={() => setTransferModal(activeConv.id)}>Assign to teammate</button>}
                                     </div>
                                 </section>}
                             </div>}
                             {repeatPreview && <div className={sunrise.pendingReview}>
                                 <section className={sunrise.workspaceCard} aria-label="Returning customer">
-                                    <h2>{repeatCount == null ? "Purchase history" : `${repeatCount} completed ${repeatCount === 1 ? "purchase" : "purchases"}`}</h2>
-                                    {repeatHistory.isPending ? <p role="status">Loading purchases…</p>
-                                        : repeatCount == null ? <p>Verified purchase history is unavailable.</p>
-                                            : !!recentOrders.length && <p>Recent paid orders · {recentOrders.join(", ")}</p>}
-                                    <button type="button" className={sunrise.workspaceContextLink}
-                                        onClick={() => setWorkspaceTab("insights")}>View purchase history</button>
+                                    <h2>{repeatCount == null ? "Completed purchases" : `${repeatCount} completed ${repeatCount === 1 ? "purchase" : "purchases"}`}</h2>
+                                </section>
+                                <section id="inbox-purchase-history" tabIndex={-1} className={sunrise.workspaceCard} aria-label="Purchase history">
+                                    <h2><Package size={17} aria-hidden/> Purchase history</h2>
+                                    <PurchaseHistory history={repeatHistory}/>
                                 </section>
                             </div>}
                         </section>}
@@ -5582,57 +5623,6 @@ export function ConversationsView({
             )}
         </div>
     );
-
-    const reviewConversation = conversations.find(c => c.id === inboxReview?.id);
-    const reviewSubtitle = reviewConversation ? [displayName(reviewConversation.name, reviewConversation.wa_id),
-        CHANNEL_CONFIG[reviewConversation.channel as Channel]?.label].filter(Boolean).join(" · ") : "";
-    const reviewHeld = reviewConversation?.intercept_mode === "human" && !!reviewConversation.assigned_agent_id;
-    const reviewCanClaim = canHandleConversations && (!reviewHeld || isSuperuser);
-    const closeInboxReview = () => setInboxReview(undefined);
-    const InboxReviewEl = inboxReview && reviewConversation && (
-        inboxReview.kind === "history" ? canSeePayments && <PurchaseHistorySheet key={reviewConversation.id}
-            id={reviewConversation.id} agentId={currentAgentId} subtitle={reviewSubtitle} close={closeInboxReview}/>
-        : inboxReview.kind === "activity" ? <QueueActivitySheet key={reviewConversation.id} id={reviewConversation.id}
-            subtitle={reviewSubtitle} agentId={currentAgentId} canSeeOrders={canSeePayments} close={closeInboxReview}
-            openFull={() => { closeInboxReview(); handleSelectConv(reviewConversation.id, false); showActivity(); }}/>
-        : inboxReview.kind === "delivery" ? profileDrawer && canHandleConversations &&
-            <InboxReviewSheet title="Resolve delivery exception" subtitle={reviewSubtitle} close={closeInboxReview}>
-                <DeliveryDecision key={reviewConversation.id} message={reviewConversation.last_message}
-                    cancel={closeInboxReview} onDraft={text => openDeliveryDraft(reviewConversation.id, text)}/>
-            </InboxReviewSheet>
-        : canHandleConversations && <InboxReviewSheet
-            title={reviewCanClaim ? "Take over conversation?" : "Request handoff"} subtitle={reviewSubtitle}
-            close={() => { if (!convBusy) closeInboxReview(); }}>
-            <div className={sunrise.reviewFacts}>
-                <strong>Latest customer message</strong>
-                <p>{reviewConversation.last_message || "No messages yet"}</p>
-            </div>
-            <p>{reviewCanClaim ? "This moves the conversation to Me. You’ll handle it and automated replies will pause."
-                : "Ask the assigned teammate to hand over this conversation."}</p>
-            {handoffFailed && <p role="alert">Couldn’t complete the handoff. Refresh the conversation or try again.</p>}
-            <div className={sunrise.paymentSheetActions} data-footer>
-                <button type="button" disabled={!!convBusy} onClick={closeInboxReview}>Cancel</button>
-                <button type="button" data-primary disabled={!!convBusy || (reviewHeld && reviewConversation.assigned_agent_id === currentAgentId)}
-                    onClick={async () => {
-                        setHandoffFailed(false);
-                        const ok = reviewCanClaim ? await intercept(reviewConversation.id) : await askHandover(reviewConversation.id);
-                        if (!ok) { setHandoffFailed(true); return; }
-                        closeInboxReview();
-                        if (reviewCanClaim) {
-                            choose("yours");
-                            setChannelTab(channelTab);
-                            if (!isMobile) handleSelectConv(reviewConversation.id, false);
-                        }
-                    }}>{convBusy ? "Working…" : reviewCanClaim ? "Take over" : "Ask for handoff"}</button>
-            </div>
-        </InboxReviewSheet>);
-    const transferConversation = conversations.find(c => c.id === transferModal);
-    const TransferModalEl = transferConversation && <AssignTeammateSheet key={transferConversation.id}
-        subtitle={[displayName(transferConversation.name, transferConversation.wa_id),
-            CHANNEL_CONFIG[transferConversation.channel as Channel]?.label].filter(Boolean).join(" · ")}
-        agents={agents.filter(agent => agent.is_available && agent.id !== transferConversation.assigned_agent_id)}
-        canAssign={canAssignConversation(transferConversation)} busy={!!convBusy}
-        assign={agent => transfer(transferConversation.id, agent.id)} close={() => setTransferModal(undefined)}/>;
 
     const NoteModalEl = (
         <Modal

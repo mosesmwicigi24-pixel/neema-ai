@@ -1613,3 +1613,60 @@
     .mast[data-phone-queues=true] .tabs:has([data-view=confirm]) button {min-width:43px}
 }
 :global(.dark) .tabs button[data-view=confirm] {--queue-color:#d1b5ff}
+
+/* Keep evidence and decisions in the same, independently scrolling review column. */
+.threadReviewPane .pendingReview { display: grid; gap: 12px; }
+.threadReviewPane .paymentSheetActions[data-footer] > :last-child { flex: 1 0 auto; }
+.threadReviewPane .pendingMessage { margin: 0; }
+.historyDetails { border-top: 1px solid var(--line); padding-top: 6px; }
+.historyDetails > summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: 42px; padding-block: 4px; color: var(--teal); cursor: pointer;
+}
+.historyDetails > summary::after { content: "›"; color: var(--muted-ink); font-size: 16px; }
+.historyDetails[open] > summary::after { transform: rotate(90deg); }
+.historyDetails > summary > span:first-child { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.historyDetails > summary small { color: var(--muted-ink); font-variant-numeric: tabular-nums; }
+.historyDetails > summary [data-payment-tag] { white-space: normal; }
+
+:is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-field] {
+    grid-template-columns: minmax(76px, .9fr) minmax(0, 2fr);
+    align-items: center; padding-block: 4px; border: 0;
+}
+:is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-field-label] {
+    font-weight: 650; padding: 0;
+}
+:is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-field-label]::after { content: ":"; }
+:is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-field-value] {
+    min-height: 37px; padding: 6px 10px; border-radius: 10px;
+    background: #f3f6f4; border: 1px solid #e1e9e4; overflow-wrap: anywhere;
+}
+:is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-field="name"] button[data-contact-field-value] {
+    font-size: 15px; font-weight: 700;
+}
+:is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-field="country"] button[data-contact-field-value] {
+    font-weight: 700;
+}
+:is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-placeholder] {
+    color: #68766f; font-weight: 400; font-size: 12px;
+}
+:global(.dark) :is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-field-value] {
+    background: #1d2c41; border-color: #314359;
+}
+:global(.dark) :is(.profileColumn, .workspaceDrawerScroll) [data-inbox-contact-details] [data-contact-placeholder] { color: #9bacbd; }
+:is(.profileColumn, .workspaceDrawerScroll) [data-activity-shortcuts] {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px;
+}
+:is(.profileColumn, .workspaceDrawerScroll) [data-activity-shortcuts] > button {
+    min-height: 38px; border: 1px solid var(--line, #e1e9e4); border-radius: 8px;
+    padding: 5px 9px; background: var(--subtle, #f3f6f4);
+    color: var(--teal, #007761); font-size: 11px; font-weight: 650;
+}
+:is(.profileColumn, .workspaceDrawerScroll) [data-activity-shortcuts] > button[aria-expanded=true] {
+    border-color: currentColor;
+}
+:is(.profileColumn, .workspaceDrawerScroll) [data-activity-shortcuts] > div { grid-column: 1 / -1; }
+:is(.profileColumn, .workspaceDrawerScroll) [data-client-insights] { display: grid; gap: 10px; }
+:global(.dark) .workspaceDrawerScroll [data-activity-shortcuts] > button {
+    background: #1d2c41; border-color: #314359; color: #a7dfc6;
+}

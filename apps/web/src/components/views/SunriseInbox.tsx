@@ -765,7 +765,7 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
     if (review) {
         return <>
             {(row.order || row.reference) && <HubOrderLink row={row}/>}
-            {paymentEvents.filter(event => !event.confirmed).map(event => <div key={event.key} className={s.pendingHistoryEntry}>
+            {paymentEvents.filter(event => !event.confirmed).slice(0, 10).map(event => <div key={event.key} className={s.pendingHistoryEntry}>
                 <span data-payment-tag>Customer report</span>
                 <strong>{event.title}</strong>
                 {event.detail && <p>{event.detail}</p>}
@@ -799,6 +799,32 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
     </>;
 }
 
+export function PaymentHistoryCard({selected, evidence, partial, open}: {
+    selected: PaymentEvidence;
+    evidence: PaymentEvidence[];
+    partial: boolean;
+    open: (id: string) => void;
+}) {
+    const key = paymentKey(selected);
+    const recent = [...new Map(evidence.map(row => [paymentKey(row), row])).values()]
+        .filter(row => paymentKey(row) !== key)
+        .sort((a, b) => (Date.parse(b.confirmed_at || b.at) || 0) - (Date.parse(a.confirmed_at || a.at) || 0));
+    return <section className={s.workspaceCard} aria-label="Payment history">
+        <h2>Payment history</h2>
+        {partial && <p role="status">Partial history. Check older Hub orders from the queue.</p>}
+        <PaymentHistory row={selected} open={open} review/>
+        {recent.slice(0, 9).map(row => <details key={paymentKey(row)} className={s.historyDetails}>
+            <summary>
+                <span><strong>{row.order || row.reference || "Payment report"}</strong>
+                    <small>{stamp(row.confirmed_at || row.at)}</small></span>
+                <span data-payment-tag>{hubStatus(row)}</span>
+            </summary>
+            <PaymentHistory row={row} open={open}/>
+        </details>)}
+        {recent.length > 9 && <p>Showing 10 of {recent.length + 1} available payment records.</p>}
+    </section>;
+}
+
 export function PaidReceipt({row, canManage, linkedClaim, refresh}: {
     row: PaymentEvidence; canManage: boolean; linkedClaim?: string; refresh: () => void;
 }) {
@@ -824,9 +850,9 @@ export function PaidReceipt({row, canManage, linkedClaim, refresh}: {
     </section>;
 }
 
-export function PaymentReview({row, initial = "review", inline, open, close, canManage, refresh, showHistory}: {
+export function PaymentReview({row, initial = "review", inline, open, close, canManage, refresh}: {
     row: PaymentEvidence; initial?: "review" | "history"; inline?: boolean; open: (id: string) => void;
-    close: () => void; canManage: boolean; refresh: () => void; showHistory?: () => void;
+    close: () => void; canManage: boolean; refresh: () => void;
 }) {
     const [view, setView] = useState<"history" | "review" | "mismatch">(initial);
     const [matchedOrder, setMatchedOrder] = useState<string>();
@@ -900,7 +926,7 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
             <p>{receiptNeeded ? "Match the receipt to this order. The report stays Pending until Hub verifies the payment." : "Confirm payment in Hub. Neema updates the queue after Hub verifies the payment."}</p>
             <div className={s.paymentSheetActions}>
                 {referenceMismatch}
-                <button type="button" onClick={showHistory ?? (() => setView("history"))}>Payment history</button>
+                <button type="button" onClick={() => setView("history")}>Payment history</button>
                 <button type="button" onClick={() => openReport(row.conversation_id)}>Open chat</button>
             </div>
         </>}
