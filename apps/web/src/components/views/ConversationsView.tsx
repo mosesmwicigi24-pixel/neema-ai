@@ -49,7 +49,7 @@ import { commitOlderPage, pagingBoundary, reopenThread } from "@/lib/thread";
 import { LatestRead, ThreadEpochs } from "@/lib/inboxLists";
 import { CallCard } from "@/components/views/CallCard";
 import { useQueryClient } from "@tanstack/react-query";
-import { ConversationCallButton, ConversationCallHistory, ConversationCallHistoryEntry, invalidateConversationCallHistory } from "./ConversationCallHistory";
+import { ConversationCallButton, ConversationCallHistory, ConversationCallHistoryEntry, invalidateConversationCallHistory, useConversationHasCalls } from "./ConversationCallHistory";
 import type { ApiCall } from "@/lib/api";
 import { VoiceNoteText } from "@/components/ui/VoiceNoteText";
 import { nearestCallId, mediaKey } from "@/lib/callCard";
@@ -1625,7 +1625,6 @@ export function ConversationsView({
     }, [conversations]);
     const activeMessages: Message[] = messages[activeConvId] ?? NO_MESSAGES;
     const threadCalls = useMemo(() => activeMessages.flatMap(message => message.call ? [message.call] : []), [activeMessages]);
-    const showCallHistoryEntry = threadCalls.length > 0 || activeConv?.channel === "whatsapp" || activeConv?.channel === "messenger";
     // Memoized: this sort ran inline in the thread JSX on EVERY render of the
     // view (each keystroke, poll, ws event), allocating Dates per comparison.
     const sortedActiveMessages = useMemo(() => [...activeMessages].sort((a, b) => {
@@ -3838,6 +3837,8 @@ export function ConversationsView({
     const desktopDelivery = canHandleConversations && actionPreview &&
         inboxReview?.kind === "delivery" && inboxReview.id === activeConv.id;
     const reviewPreview = !!paymentPreview || !!actionPreview || !!repeatPreview;
+    const hasOlderCalls = useConversationHasCalls(!reviewPreview && !threadCalls.length ? activeConv?.id : undefined);
+    const showCallHistoryEntry = threadCalls.length > 0 || hasOlderCalls;
     const openDeliveryDraft = (id: string, text: string) => {
         setDeliveryDraft({id, text});
         if (activeConvId !== id || isMobile) handleSelectConv(id, false);
@@ -3980,6 +3981,7 @@ export function ConversationsView({
                                 onProfile={profileDrawer ? showProfile : undefined}/>}
                             <div className={sunrise.headerControls}>
                                 {!reviewPreview && <div className={sunrise.headerShortcuts}
+                                    data-has-history={phone && showCallHistoryEntry}
                                     role={phone ? "group" : undefined} aria-label={phone ? "Conversation shortcuts" : undefined}>
                                     <ConversationCallButton key={activeConv.id} conversation={activeConv} compact={phone} onError={message => onToast(message, "error")}/>
                                     {phone && showCallHistoryEntry &&

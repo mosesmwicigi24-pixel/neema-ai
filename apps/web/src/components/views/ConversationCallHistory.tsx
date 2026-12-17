@@ -1,7 +1,7 @@
 "use client";
 
 import { History, Phone } from "lucide-react";
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { skipToken, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { HistoryIcon, type CallHistoryIconName } from "./CallHistoryIcon";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Conversation } from "@/types";
@@ -31,6 +31,15 @@ const dateOf = (value: string | null) => {
     return Number.isFinite(parsed.getTime()) ? parsed : null;
 };
 const queryKey = (id: string) => ["conversation-call-history", id];
+
+export function useConversationHasCalls(id?: string) {
+    const { data } = useQuery({
+        queryKey: [...queryKey(id ?? ""), "availability"],
+        queryFn: id ? ({ signal }) => callsApi.conversationHistoryAvailability(id, signal) : skipToken,
+        staleTime: 30_000,
+    });
+    return data?.has_calls ?? false;
+}
 
 export function invalidateConversationCallHistory(client: ReturnType<typeof useQueryClient>, id: string) {
     void client.invalidateQueries({ queryKey: queryKey(id) });

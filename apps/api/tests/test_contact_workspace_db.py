@@ -4,18 +4,78 @@ from types import SimpleNamespace
 from uuid import UUID
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import text
 
 from app.models.agent import Agent
 from app.models.message import Message
 from app.models.person import Identifier, Person
 from app.models.user import User
 from app.routers import crm
+from app.routers import admin
 from app.services import identity, purchase_history
 from app.services.identity import resolve_person_id_for_wa_id
 from tests import test_calls_db as calls, test_security_db as security
 
 fresh_db, world, env = security.fresh_db, calls.world, calls.env
 pytestmark = calls.pytestmark
+
+
+def test_account_only_contact_details_and_linked_call_history(env, world, monkeypatch):
+    from app.agent.tools import ToolContext, _capture_contact
+    from app.models.call import Call
+    from app.services import wa_native
+    from app.services.channel import get_or_create_conversation
+
+    account = "KE." + "Sample" * 16
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
+    monkeypatch.setattr("app.core.config.settings.anthropic_api_key", "")
+
+    async def run():
+        async with env.maker() as db:
+            agent = await db.get(Agent, UUID(world["ann"]))
+            await wa_native._store_account_message(db, env.redis, {
+                "wa_id": account, "wamid": "wamid.contact.fixture", "name": "Alex",
+                "type": "text", "contact_profile": {"account_id": account, "name": "Alex"},
+            }, "My name is Alex Rivera", None, None)
+            wa = await identity._select_identity(db, "whatsapp", account)
+            chat = await get_or_create_conversation(db, "whatsapp", account, person_id=wa.person_id)
+            assert await admin.conversation_call_history_availability(chat.id, db, agent) == {"has_calls": False}
+            profile = await crm.get_customer(account, request, db, agent, "whatsapp")
+            assert profile["phone"] is None and profile["country_iso"] is None
+            assert profile["name"] == "Alex Rivera"
+            assert profile["linked_identities"][0]["profile"]["name"] == "Alex"
+
+            ctx = ToolContext(db=db, redis=env.redis, wa_id=account)
+            await _capture_contact({"phone": "0712345678"}, ctx)
+            profile = await crm.get_customer(account, request, db, agent, "whatsapp")
+            assert profile["phone"] is None and profile["country_iso"] is None
+            assert profile["captured_phones"] == [
+                {"number": "+254712345678", "verified": False, "source": "whatsapp_capture", "assumed": True},
+            ]
+            await _capture_contact({"city": "Kampala", "email": "alex@example.invalid",
+                                    "delivery_location": "42 Fixture Street, Entebbe",
+                                    "postal_code": "001"}, ctx)
+            await crm.update_customer(account, {"city": "Kampala Central"}, db, agent, "whatsapp")
+            await _capture_contact({"city": "Entebbe", "email": "not an email"}, ctx)
+            profile = await crm.get_customer(account, request, db, agent, "whatsapp")
+            assert profile["email"] == "alex@example.invalid"
+            assert profile["contact_details"]["city"] == "Kampala Central"
+            assert profile["contact_details"]["delivery_location"] == "42 Fixture Street, Entebbe"
+            assert profile["contact_details"]["postal_code"] == "001"
+
+            db.add(Call(call_id="fixture-related-call", channel="messenger", external_id="7291045",
+                        person_id=wa.person_id, direction="inbound", status="completed"))
+            await db.commit()
+            assert await admin.conversation_call_history_availability(chat.id, db, agent) == {"has_calls": True}
+            await db.execute(text("UPDATE agents SET custom_permissions = '[\"view_catalog\"]' WHERE id = :id"),
+                             {"id": agent.id})
+            await db.commit()
+            for read in (admin.conversation_call_history_availability, admin.conversation_call_history):
+                with pytest.raises(HTTPException) as denied:
+                    await read(chat.id, db=db, agent=agent)
+                assert denied.value.status_code == 403
+
+    asyncio.run(run())
 
 
 def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
@@ -77,7 +137,9 @@ def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
                 assert result["contact_details"]["postal_code"] == "00001"
                 assert result["country_iso"] == "US"
                 assert len(result["linked_identities"]) == 3
-                assert result["captured_phones"] == [{"number": "+12025550177", "verified": False}]
+                assert result["captured_phones"] == [
+                    {"number": "+12025550177", "verified": False, "source": "messenger_capture"},
+                ]
                 assert "hub_contact" not in result
                 assert result["hub_contact_status"] == "verification_required"
             assert not hub_reads

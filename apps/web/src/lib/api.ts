@@ -402,6 +402,7 @@ const del = <T>(path: string) => req<T>("DELETE", path);
 // ── Conversations ─────────────────────────────────────────────────────────────
 
 export interface ApiConversation {
+    contact_phone?: string | null;
     id: string;
     wa_id: string;
     person_id?: string | null;
@@ -1517,6 +1518,10 @@ const callPath = (callId: string) => `/admin/calls/${encodeURIComponent(callId)}
 
 // WhatsApp + Messenger voice calling — the dashboard softphone's backend.
 export const callsApi = {
+    conversationHistoryAvailability: (conversationId: string, signal?: AbortSignal) =>
+        get<{ has_calls: boolean }>(
+            `/admin/conversations/${encodeURIComponent(conversationId)}/call-history/availability`, signal,
+        ),
     conversationHistory: (conversationId: string, cursor?: string | null, signal?: AbortSignal) => {
         const q = new URLSearchParams();
         if (cursor) q.set("cursor", cursor);
@@ -1797,7 +1802,7 @@ export function mapConversation(c: ApiConversation): Conversation {
         external_id: c.external_id ?? c.wa_id ?? null,
         name: c.name ?? null,
         contact_name: c.name ?? null,
-        contact_phone: c.wa_id,
+        contact_phone: c.contact_phone ?? "",
         channel: (c.channel ?? "whatsapp") as Channel,
         intercept_mode: c.intercept_mode,
         lead_stage: c.lead_stage ?? null,

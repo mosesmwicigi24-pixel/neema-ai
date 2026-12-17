@@ -490,8 +490,8 @@ def _meta_addendum(currency: str = "USD") -> str:
         "(`update_cart`), then show the items + total and confirm.\n"
         "- THE PHONE IS WHAT MAKES THE ORDER REAL. Once the items are settled, "
         "warmly ask for their WhatsApp/phone number — for the order confirmation "
-        "and delivery — and pass it to capture_contact IN THAT SAME TURN. It also "
-        "links their Messenger and WhatsApp into one customer. Frame it as "
+        "and delivery — and pass it to capture_contact IN THAT SAME TURN. The verified "
+        "WhatsApp handoff links their Messenger and WhatsApp profiles. Frame it as "
         "staying in touch, never as sending them away. Without it we cannot place "
         "the order.\n"
         "- That number request IS your one natural WhatsApp invitation (see THE "
@@ -2791,8 +2791,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     if read_only or scribe_only:
         # Draft mode never creates an order, edits the cart or sends a message;
         # the copilot scribe (plan C3) only keeps records while a human talks.
-        ctx.allowed_tools = frozenset(
-            (_SCRIBE_TOOL_NAMES if scribe_only else _READONLY_TOOL_NAMES) & may_run)
+        from app.core.whatsapp_recipient import account_id
+        allowed = _SCRIBE_TOOL_NAMES if scribe_only else _READONLY_TOOL_NAMES
+        if scribe_only and channel == "whatsapp" and account_id(key):
+            allowed = {"capture_contact"}
+        ctx.allowed_tools = frozenset(allowed & may_run)
     elif lookup_only:
         # A real reply (the gate runs, it is sent) that may only LOOK THINGS UP:
         # the unclaimed-chat answer in a chat a colleague owns (audit H12).
@@ -2808,7 +2811,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             "\n\n[SCRIBE MODE — a human colleague is handling this chat. "
             "You are ONLY the record-keeper this turn: from the latest "
             "messages, call tools to save any facts revealed (name, city, "
-            "phone, role/title, church/ministry, measurements, durable "
+            "phone, email, delivery address, role/title, church/ministry, measurements, durable "
             "preferences). Do NOT compose anything customer-facing. When "
             "done (or if there is nothing to save), reply with exactly: "
             "noted]")
