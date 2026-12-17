@@ -636,6 +636,8 @@ export default function NeemaDashboard(): React.ReactElement {
                 orders={orders}
                 setOrders={setOrders}
                 refetchOrders={refetchOrders}
+                checkoutViewer={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.MANAGE_ORDERS) ? orderViewer : undefined}
+                onOpenConversation={openConversationFor}
                 {...viewProps}
             />
         ),

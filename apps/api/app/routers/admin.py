@@ -3204,6 +3204,32 @@ async def list_orders(
     return result.scalars().all()
 
 
+@router.get("/orders/checkout-attention")
+async def checkout_attention_queue(
+    cursor: str | None = None,
+    limit: int = 25,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    """Checkout issues visible to staff who already manage orders and view Inbox."""
+    from app.services.checkout import checkout_attention
+
+    if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order management access required")
+    before = None
+    if cursor:
+        decoded = _decode_cursor(cursor) if len(cursor) <= 256 else None
+        if not decoded or decoded[0] == _NEG_INF or decoded[0].tzinfo is None:
+            raise HTTPException(status_code=400, detail="Invalid checkout cursor")
+        try:
+            before = (decoded[0], UUID(decoded[1]))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid checkout cursor") from None
+    items, has_more = await checkout_attention(db, before=before, limit=max(1, min(limit, 50)))
+    next_cursor = _encode_cursor(items[-1]["created_at"], items[-1]["id"]) if has_more else None
+    return {"items": items, "next_cursor": next_cursor}
+
+
 @router.get("/orders/{order_id}")
 async def get_order(
     order_id: str,

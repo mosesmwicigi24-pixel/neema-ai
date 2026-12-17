@@ -33,7 +33,7 @@ def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
 
     async def hub_contact(customer_id, phones):
         hub_reads.append((customer_id, phones))
-        return {"customer_number": "TEST-91", "addresses": [{"address_type": "shipping", "city": "Fixture City"}]}
+        return "available", {"customer_number": "TEST-91", "addresses": [{"address_type": "shipping", "city": "Fixture City"}]}
 
     async def permissions_of(db, agent):
         return {"view_conversations", "view_orders"} if agent.id == UUID(world["ann"]) else {"view_conversations"}
@@ -79,6 +79,7 @@ def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
                 assert len(result["linked_identities"]) == 3
                 assert result["captured_phones"] == [{"number": "+12025550177", "verified": False}]
                 assert "hub_contact" not in result
+                assert result["hub_contact_status"] == "verification_required"
             assert not hub_reads
 
             db.add(Message(wa_id=phone, channel="whatsapp", sender="user", direction="inbound",
@@ -86,12 +87,22 @@ def test_contact_persistence_and_guarded_hub_data(env, world, monkeypatch):
             await db.commit()
             result = await crm.get_customer(messenger, request, db, ann, "messenger")
             assert result["hub_contact"]["addresses"][0]["city"] == "Fixture City"
+            assert result["hub_contact_status"] == "available"
             assert hub_reads == [(91, {phone})]
             result = await crm.get_customer(messenger, request, db, ben, "messenger")
             assert "hub_contact" not in result
+            assert "hub_contact_status" not in result
             matches[phone] = [91, 92]
             result = await crm.get_customer(messenger, request, db, ann, "messenger")
             assert "hub_contact" not in result
+            assert result["hub_contact_status"] == "multiple_matches"
+            assert len(hub_reads) == 1
+            matches[phone] = []
+            result = await crm.get_customer(messenger, request, db, ann, "messenger")
+            assert result["hub_contact_status"] == "no_match"
+            matches.clear()
+            result = await crm.get_customer(messenger, request, db, ann, "messenger")
+            assert result["hub_contact_status"] == "lookup_incomplete"
             assert len(hub_reads) == 1
 
             with pytest.raises(HTTPException) as error:
@@ -133,6 +144,8 @@ def test_hub_contact_projection_rechecks_current_phone(monkeypatch):
         }],
     }
 
+    status_code = 200
+
     class Hub:
         def __init__(self, **kwargs):
             pass
@@ -145,10 +158,11 @@ def test_hub_contact_projection_rechecks_current_phone(monkeypatch):
 
         async def get(self, url, **kwargs):
             assert url.endswith("/customers/91")
-            return httpx.Response(200, json={"customer": customer}, request=httpx.Request("GET", url))
+            return httpx.Response(status_code, json={"customer": customer}, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(crm.hub_client.httpx, "AsyncClient", Hub)
-    contact = asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone}))
+    status, contact = asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone}))
+    assert status == "available"
     assert contact == {
         "customer_number": "TEST-91", "first_name": "Fixture", "phone": "+12025550153",
         "addresses": [{
@@ -157,4 +171,8 @@ def test_hub_contact_projection_rechecks_current_phone(monkeypatch):
         }],
     }
     customer["phone"] = "+12025550177"
-    assert asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone})) is None
+    assert asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone})) == ("details_unverified", None)
+    status_code = 403
+    assert asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone})) == ("access_restricted", None)
+    status_code = 503
+    assert asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone})) == ("unavailable", None)

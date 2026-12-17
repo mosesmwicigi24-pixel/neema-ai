@@ -8,6 +8,8 @@ import sqlalchemy as sa
 
 import app.main  # noqa: F401
 from app.models.conversation import Conversation
+from app.models.checkout_attempt import CheckoutAttempt
+from app.models.hub_event import HubEventRecord
 from app.models.order_event import OrderEvent
 from app.models.person import Person
 from app.services import inbox_payments as review
@@ -197,6 +199,17 @@ def test_reconcile_without_history_page_or_matching_timestamp(env, world, monkey
             parent = message("order update", outbound=True)
             parent.raw_meta = {"source": "hub_events", "reference": "BH-42"}
             await db.flush()
+            received = datetime(2026, 12, 8, tzinfo=timezone.utc)
+            retry = received + timedelta(minutes=5)
+            db.add_all([
+                CheckoutAttempt(client_request_id="discovery-checkout", channel="messenger", store_key="mine",
+                    person_id=person.id, fingerprint="fixture", state="placed", hub_order_id=42,
+                    hub_order_number="BH-42", completed_at=received, buyer_phone="private fixture"),
+                HubEventRecord(id="discovery-payment", type="order.paid", hub_order_id=42, order_number="BH-42",
+                    received_at=received, next_attempt_at=retry, last_error="private fixture"),
+                HubEventRecord(id="discovery-mismatch", type="order.paid", hub_order_id=42, order_number="BH-43",
+                    received_at=retry, state="failed"),
+            ])
             matched = message("I paid for BH-42")
             message("I paid", parent.id)
             unlinked = message("I paid last night")
@@ -214,8 +227,16 @@ def test_reconcile_without_history_page_or_matching_timestamp(env, world, monkey
                 rows = await page()
                 paid = next(r for r in rows if r.get("order") == "BH-42")
                 assert len(paid["reports"]) == 2
+                assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
+                assert paid["order_progress"] == {
+                    "checkout_recorded_at": received.isoformat(),
+                    "payment_event_status": "retrying",
+                    "payment_event_received_at": received.isoformat(),
+                    "next_retry_at": retry.isoformat(),
+                }
                 assert {r["claim_id"] for r in rows if r.get("quote")} == {str(unlinked.id), str(conflict.id)}
                 assert all(r.get("reference") is None for r in rows if r.get("quote"))
+                assert all("order_progress" not in r for r in rows if r.get("quote"))
             assert not await review.link_claim(db, unlinked.id, 52, staff.id)
             assert not await review.link_claim(db, parent.id, 42, staff.id)
 

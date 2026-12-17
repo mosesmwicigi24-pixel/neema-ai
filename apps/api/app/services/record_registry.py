@@ -14,11 +14,13 @@ import logging
 import os
 import secrets
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import delete, select
 
-from app.models.product_record import (CustomerQuote, RecordRevision, SalesCampaign, VideoEvidence,
+from app.models.product_record import (CheckoutQuoteLink, CustomerQuote, RecordRevision, SalesCampaign, VideoEvidence,
                                        VideoMatchCandidate, VideoProductLink, VideoPublication,
                                        VideoSighting)
 from app.models.video_record import VideoRecord
@@ -580,6 +582,79 @@ async def withdraw_quote(db, redis, q: CustomerQuote, *, actor: str, why: str) -
     await _audit(db, "quote", q.id, 2, "withdrawn", actor, before, {**pr.quote_dict(q), "why": why[:300]})
     await _commit(db, redis)
     return q
+
+
+async def link_accepted_checkout(db, *, attempt_id, message_id, quote_ids, agent_id) -> None:
+    """Record staff-attested quote acceptance for a checkout already placed in Hub."""
+    from app.models.checkout_attempt import CheckoutAttempt
+    from app.models.conversation import Conversation
+    from app.models.message import Message, MsgDirection, MsgSender
+    from app.services.checkout import PLACED, quote_for_cart
+    from app.services.quote_followup import QUOTE_META
+
+    invalid = "Checkout, customer acceptance, and quote must refer to the same confirmed terms"
+    attempt = await db.scalar(select(CheckoutAttempt).where(CheckoutAttempt.id == attempt_id).with_for_update())
+    if attempt is None or attempt.state != PLACED or not attempt.hub_order_id or attempt.person_id is None:
+        raise RecordError(invalid, status=409)
+    requested = set(quote_ids)
+    existing = (await db.scalars(select(CheckoutQuoteLink).where(
+        CheckoutQuoteLink.checkout_attempt_id == attempt.id,
+    ))).all()
+    if existing:
+        if {link.quote_id for link in existing} == requested and all(
+            link.acceptance_message_id == message_id for link in existing
+        ):
+            return
+        raise RecordError("This checkout already has recorded quote evidence", status=409)
+
+    reply = await db.get(Message, message_id)
+    if (reply is None or reply.direction != MsgDirection.inbound or reply.sender != MsgSender.user
+            or not reply.reply_to_id or not (reply.text or "").strip()):
+        raise RecordError(invalid, status=409)
+    sent = await db.get(Message, reply.reply_to_id)
+    thread = await db.get(Conversation, reply.conversation_id) if reply.conversation_id else None
+    if (sent is None or thread is None or sent.direction != MsgDirection.outbound
+            or sent.conversation_id != thread.id or thread.person_id != attempt.person_id
+            or sent.person_id != attempt.person_id or reply.person_id != attempt.person_id
+            or not (sent.channel == reply.channel == thread.channel == attempt.channel)
+            or (thread.wa_id if thread.channel == "whatsapp" else thread.external_id) != attempt.store_key
+            or not sent.created_at <= reply.created_at <= attempt.created_at):
+        raise RecordError(invalid, status=409)
+
+    quotes = (await db.scalars(select(CustomerQuote)
+        .where(CustomerQuote.id.in_(requested)).with_for_update(read=True))).all()
+    source_ids = {str(sent.id), sent.waba_msg_id} - {None, ""}
+    owner = f"{attempt.channel}:{attempt.store_key}"
+    if not requested or len(quotes) != len(requested) or any(
+        quote.owner != owner or quote.status != "confirmed" or quote.message_id not in source_ids
+        or quote.conversation_id not in (None, thread.id)
+        or (quote.valid_until and reply.created_at > quote.valid_until)
+        for quote in quotes
+    ):
+        raise RecordError(invalid, status=409)
+
+    # Read the terms recorded at checkout. This check has no effect on what
+    # the customer is charged, the Hub order or any payment state.
+    checkout = attempt.request or {}
+    lines = checkout.get("accepted_lines") or []
+    evidence = (sent.raw_meta or {}).get(QUOTE_META) or []
+    try:
+        selected = quote_for_cart(lines, evidence, attempt.accepted_currency) if checkout.get("quote_prices") else []
+        found = Counter((str(line["product_id"]), line.get("sku") or None, line["quantity"],
+                         line["currency"], Decimal(str(line["price"]))) for line in selected)
+        recorded = Counter((quote.hub_product_id, quote.variant_sku or None, quote.quantity, quote.currency,
+                            quote.amount) for quote in quotes)
+        prices_match = all(Decimal(str(line["unit_price"])) == Decimal(str(quote["price"]))
+                           for line, quote in zip(lines, selected, strict=True))
+    except (AttributeError, KeyError, TypeError, ValueError, InvalidOperation):
+        raise RecordError(invalid, status=409) from None
+    if not selected or not prices_match or found != recorded:
+        raise RecordError(invalid, status=409)
+    db.add_all(CheckoutQuoteLink(
+        checkout_attempt_id=attempt.id, quote_id=quote.id, acceptance_message_id=reply.id,
+        linked_by_agent_id=agent_id, accepted_at=reply.created_at,
+    ) for quote in quotes)
+    await db.flush()
 
 
 # ── look-alike candidates ────────────────────────────────────────────────────

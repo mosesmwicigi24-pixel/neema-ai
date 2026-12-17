@@ -483,6 +483,58 @@ async def failed(db, attempt_id, *, why: str, refused: bool) -> None:
         await store().save(db, attempt_id, last_error=why[:500], lease_until=None)
 
 
+async def checkout_attention(db, *, before: tuple[datetime, uuid.UUID] | None, limit: int) -> tuple[list[dict], bool]:
+    """Read checkout attempts without an order ID, excluding active submissions."""
+    from sqlalchemy import case, or_, select, tuple_
+    from app.models.checkout_attempt import CheckoutAttempt
+    from app.models.conversation import Conversation
+    from app.models.person import Person
+
+    attempt = CheckoutAttempt
+    at = now()
+    query = select(
+        attempt.id, attempt.channel, attempt.store_key, attempt.person_id, attempt.state,
+        attempt.tries, attempt.created_at, attempt.updated_at,
+    ).where(
+        attempt.hub_order_id.is_(None),
+        or_(
+            attempt.state.in_((REFUSED, SUPERSEDED, PLACED)),
+            (attempt.state == PENDING)
+            & or_(attempt.lease_until.is_(None), attempt.lease_until <= at)
+            & or_(attempt.last_error.is_not(None), attempt.updated_at <= at - timedelta(seconds=LEASE_S)),
+        ),
+    )
+    if before is not None:
+        query = query.where(tuple_(attempt.created_at, attempt.id) < before)
+    found = (await db.execute(query.order_by(attempt.created_at.desc(), attempt.id.desc()).limit(limit + 1))).all()
+    rows = found[:limit]
+
+    identities = {(row.channel, row.store_key, row.person_id) for row in rows if row.person_id is not None}
+    matched = {}
+    if identities:
+        thread = Conversation
+        handle = case((thread.channel == "whatsapp", thread.wa_id), else_=thread.external_id)
+        threads = select(thread.channel, handle, thread.person_id, thread.id, Person.display_name).join(
+            Person, Person.id == thread.person_id,
+        ).where(
+            tuple_(thread.channel, handle, thread.person_id).in_(identities), Person.merged_into_id.is_(None),
+        )
+        for channel, key, person, conversation, name in (await db.execute(threads)).all():
+            matched.setdefault((channel, key, person), []).append((conversation, name))
+
+    items = []
+    for row in rows:
+        matches = matched.get((row.channel, row.store_key, row.person_id), [])
+        conversation_id, name = matches[0] if len(matches) == 1 else (None, None)
+        items.append({
+            "id": str(row.id), "channel": row.channel, "state": row.state, "tries": row.tries,
+            "created_at": row.created_at, "updated_at": row.updated_at,
+            "conversation_id": str(conversation_id) if conversation_id is not None else None,
+            "name": name,
+        })
+    return items, len(found) > limit
+
+
 async def awaiting_total(db, channel: str, key: str) -> dict | None:
     """The customer's last placed order whose total differed from what they
     accepted and has not been confirmed by them yet."""

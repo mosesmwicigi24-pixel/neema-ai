@@ -967,11 +967,11 @@ async def fetch_customer_summary(wa_id: str, redis=None, *, proven: bool = False
     return summary
 
 
-async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) -> dict | None:
-    """Project only Contact Workspace fields from an exact Hub customer record."""
+async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) -> tuple[str, dict | None]:
+    """Return an outcome and the permitted fields from an exact Hub customer record."""
     base = settings.hub_api_url.rstrip("/")
     if not base or not settings.hub_api_token:
-        return None
+        return "unavailable", None
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
             response = await client.get(f"{base}/api/v1/admin/customers/{customer_id}",
@@ -979,7 +979,7 @@ async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) ->
             response.raise_for_status()
             customer = response.json()["customer"]
         if not isinstance(customer, dict) or customer.get("id") != customer_id:
-            return None
+            return "details_unverified", None
         # The number might have changed since the short-lived by-phone lookup.
         from app.core.phone import same_number
         linked_user = customer.get("user")
@@ -988,10 +988,17 @@ async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) ->
             phones.append(linked_user.get("phone"))
         if not any(same_number(number, found) for number in verified_phones
                    for found in phones if isinstance(found, str)):
-            return None
+            return "details_unverified", None
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in (401, 403):
+            return "access_restricted", None
+        if exc.response.status_code == 404:
+            return "details_unverified", None
+        _log.warning("Hub contact details request failed with status %s", exc.response.status_code)
+        return "unavailable", None
     except (httpx.HTTPError, KeyError, TypeError, ValueError):
-        _log.warning("hub contact details unavailable")
-        return None
+        _log.warning("Hub contact details unavailable")
+        return "unavailable", None
 
     details = {field: customer[field] for field in
                ("customer_number", "first_name", "last_name", "email", "phone", "company")
@@ -1009,7 +1016,7 @@ async def fetch_customer_contact(customer_id: int, verified_phones: set[str]) ->
         addresses.append({field: address[field] for field in fields
                           if isinstance(address.get(field), str) and address[field].strip()}
                          | {"is_default": address.get("is_default") is True})
-    return {**details, "addresses": addresses}
+    return "available", {**details, "addresses": addresses}
 
 
 async def fetch_customer_orders(customer_id: int) -> list[dict] | None:

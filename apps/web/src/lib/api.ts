@@ -525,9 +525,20 @@ export interface CustomerGlance {
     purchases?: {number: string | null; at: string | null; amount: number; currency: string; hub_id?: number | null}[] | null;
 }
 
+export interface CommitmentHistoryItem {
+    id: string;
+    at: string;
+    channel: string;
+    source: "activity" | "reviewed_call";
+    label: string;
+    detail: string;
+}
+
 export const conversationsApi = {
     glance: (id: string, purchases = false) =>
         get<CustomerGlance | null>(`/admin/conversations/${encodeURIComponent(id)}/glance${purchases ? "?purchases=true" : ""}`),
+    commitmentHistory: (id: string, signal: AbortSignal) =>
+        get<{items: CommitmentHistoryItem[]}>(`/admin/conversations/${encodeURIComponent(id)}/commitment-history`, signal),
     /** Resolve a hub deep link (phone and/or order number) to a conversation id. */
     resolve: (key: string, ref?: string) =>
         get<{ conversation_id: string | null }>(
@@ -930,6 +941,17 @@ export interface OrderItem {
     sku?: string;
 }
 
+export interface CheckoutAttentionItem {
+    id: string;
+    channel: string;
+    state: "pending" | "refused" | "superseded" | "placed";
+    tries: number;
+    created_at: string;
+    updated_at: string;
+    conversation_id: string | null;
+    name: string | null;
+}
+
 export const ordersApi = {
     list: (params?: { status?: string; wa_id?: string }) => {
         const q = params
@@ -939,6 +961,9 @@ export const ordersApi = {
         return get<ApiOrder[]>(`/admin/orders${q}`);
     },
     get: (id: string) => get<ApiOrder>(`/admin/orders/${id}`),
+    checkoutAttention: (cursor: string | null, signal: AbortSignal) =>
+        get<{items: CheckoutAttentionItem[]; next_cursor: string | null}>(
+            `/admin/orders/checkout-attention${cursor ? "?cursor=" + encodeURIComponent(cursor) : ""}`, signal),
     updateStatus: (
         id: string,
         status: string,
@@ -1702,6 +1727,13 @@ export interface PaymentEvidence {
     review_state?: "awaiting" | "partial" | "cancelled" | "refunded" | "unavailable" | "receipt_needed";
     balance?: string;
     confirmed_at?: string;
+    hub_checked_at?: string;
+    order_progress?: {
+        checkout_recorded_at?: string;
+        payment_event_status?: "received" | "retrying" | "needs_review" | "applied" | "stale";
+        payment_event_received_at?: string;
+        next_retry_at?: string;
+    };
     person: string;
     conversation_id: string;
     channel: string;

@@ -675,6 +675,30 @@ export function selectedPaymentReport(row: PaymentEvidence, selection: NonNullab
         (!selection.key.startsWith("claim:") || selection.key === "claim:" + report.claim_id));
 }
 
+function PaymentOrderProgress({row}: {row: PaymentEvidence}) {
+    const progress = row.order_progress;
+    if (!progress && !row.hub_checked_at) return null;
+    const status = progress?.payment_event_status;
+    const receivedAt = progress?.payment_event_received_at;
+    const labels = {
+        received: "Received by Neema",
+        retrying: "Waiting for a retry",
+        needs_review: "Needs staff review",
+        applied: "Applied in Neema",
+        stale: "Older update ignored",
+    };
+    return <dl className={s.reviewFacts} aria-label="Order processing">
+        {progress?.checkout_recorded_at && <div><dt>Checkout recorded</dt>
+            <dd><time dateTime={progress.checkout_recorded_at}>{stamp(progress.checkout_recorded_at)}</time></dd></div>}
+        {status && <div><dt>Hub payment update</dt>
+            <dd>{labels[status]}{receivedAt && <> · <time dateTime={receivedAt}>{stamp(receivedAt)}</time></>}</dd></div>}
+        {progress?.next_retry_at && <div><dt>Next retry</dt>
+            <dd><time dateTime={progress.next_retry_at}>{stamp(progress.next_retry_at)}</time></dd></div>}
+        {row.hub_checked_at && <div><dt>Last checked in Hub</dt>
+            <dd><time dateTime={row.hub_checked_at}>{stamp(row.hub_checked_at)}</time></dd></div>}
+    </dl>;
+}
+
 export function PaymentHistory({row, open, review = false}: {row: PaymentEvidence; open: (id: string) => void; review?: boolean}) {
     const paid = !!row.order && !row.review_state;
     const partial = row.review_state === "partial" && !!row.confirmed_amount;
@@ -705,6 +729,7 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
                 {row.confirmed_amount && <p>{amount(row.currency, row.confirmed_amount)} confirmed in Hub</p>}
                 {row.confirmed_at && <time dateTime={row.confirmed_at}>{stamp(row.confirmed_at)}</time>}
             </div>
+            <PaymentOrderProgress row={row}/>
         </>;
     }
     return <>
@@ -714,6 +739,7 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
             {(row.confirmed_amount || (paid && row.amount)) && <span>{amount(row.currency, row.confirmed_amount ?? row.amount)} confirmed in Hub</span>}
             {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
         </div>
+        <PaymentOrderProgress row={row}/>
         {paymentEvents.length > 0 ? <ul className={s.reviewLines} aria-label="Payment events, newest first">
             {paymentEvents.map(event => <li key={event.key} data-confirmed={event.confirmed || undefined}>
                 <div><strong>{event.title}</strong>{event.at && <time dateTime={event.at}>{stamp(event.at)}</time>}
@@ -779,7 +805,8 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
                 <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>
                 <div><dt>Reference</dt><dd>{ref || "Unavailable"}</dd></div>
             </dl>
-            {reviewHref && <label className={s.paymentMatch}>
+            <PaymentOrderProgress row={row}/>
+            {canManage && reviewHref && <label className={s.paymentMatch}>
                 <input type="checkbox" disabled={!reviewHref} checked={!!reviewHref && matchedOrder === reviewHref}
                     onChange={event => setMatchedOrder(event.currentTarget.checked ? reviewHref ?? undefined : undefined)}/>
                 I matched the payment to this order
@@ -803,6 +830,7 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
                 {row.confirmed_amount && <span>{amount(row.currency, row.confirmed_amount)} confirmed in Hub</span>}
                 {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
             </div>
+            <PaymentOrderProgress row={row}/>
             {report?.quote && <blockquote className={s.reviewFacts}>{report.quote}</blockquote>}
         </>}
         {sheet === "mismatch" && <>

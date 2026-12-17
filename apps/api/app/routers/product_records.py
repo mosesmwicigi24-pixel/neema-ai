@@ -21,10 +21,11 @@ import tempfile
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import requires
+from app.core.permissions import permissions_of, requires
 from app.database import get_db
 from app.models.agent import Agent
 from app.models.product_record import (CustomerQuote, SalesCampaign, VideoMatchCandidate, VideoProductLink,
@@ -356,6 +357,30 @@ async def confirm_quote(request: Request, body: dict, db: AsyncSession = Depends
         await db.rollback()
         raise HTTPException(status_code=422, detail=str(exc))
     return pr.quote_dict(q)
+
+
+class AcceptedQuoteLinkRequest(BaseModel):
+    checkout_attempt_id: uuid.UUID
+    acceptance_message_id: uuid.UUID
+    quote_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+
+
+@router.post("/records/quotes/checkout-links")
+async def record_accepted_quote_link(
+    body: AcceptedQuoteLinkRequest, db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(requires("manage_orders")),
+):
+    """A staff member attests that this specific reply accepts the quoted checkout."""
+    if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order access required")
+    try:
+        await reg.link_accepted_checkout(db, attempt_id=body.checkout_attempt_id,
+            message_id=body.acceptance_message_id, quote_ids=body.quote_ids, agent_id=agent.id)
+        await db.commit()
+    except reg.RecordError as exc:
+        await db.rollback()
+        _fail(exc)
+    return {"ok": True}
 
 
 @router.post("/records/quotes/{qid}/withdraw")

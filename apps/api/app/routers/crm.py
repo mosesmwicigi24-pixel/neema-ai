@@ -678,6 +678,23 @@ async def conversation_glance(conv_id: _uuid.UUID, request: Request, db: AsyncSe
     return _glance(profile, purchases=purchases)
 
 
+@router.get("/conversations/{conv_id}/commitment-history")
+async def conversation_commitment_history(
+    conv_id: _uuid.UUID, db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent),
+):
+    """A staff-only history, independent of the general profile endpoint."""
+    from app.core.permissions import permissions_of
+    from app.services.timeline import commitment_history
+
+    permissions = await permissions_of(db, agent)
+    if not {"view_conversations", "view_orders"} <= permissions:
+        raise HTTPException(status_code=403, detail="Inbox and order access required")
+    conversation = await db.get(Conversation, conv_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"items": await commitment_history(db, conversation, include_calls="add_notes" in permissions)}
+
+
 def _glance(profile: dict, *, purchases: bool = False) -> dict:
     history = profile.get("purchase_history") or {}
     reliable = (history.get("source") == "hub" and history.get("status") in {"ok", "none"}
@@ -869,10 +886,12 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
             if (identity.channel == "whatsapp" and is_plausible_phone(number)
                     and await whatsapp_handle_proven(db, number)):
                 verified.add(number)
-        customer_id = _ph.unique_contact_customer(phone_matches, verified)
-        if customer_id:
+        status, customer_id = _ph.contact_customer_match(phone_matches, verified)
+        if customer_id is not None:
             matched_phones = {number for number in verified if customer_id in phone_matches[number]}
-            profile["hub_contact"] = await hub_client.fetch_customer_contact(customer_id, matched_phones)
+            status, contact = await hub_client.fetch_customer_contact(customer_id, matched_phones)
+            profile["hub_contact"] = contact
+        profile["hub_contact_status"] = status
     return profile
 
 
