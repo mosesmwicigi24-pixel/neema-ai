@@ -9,6 +9,10 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        instance: [1, 2, 3]
     steps:
       - name: Inspect DNS and public endpoint connectivity
         shell: bash
@@ -25,3 +29,6 @@ jobs:
               echo "curl exit: $?"
             done
           done
+          set -o pipefail
+          curl -4fsS --max-time 12 https://neema.bethanyhouse.co.ke/api/health | jq -e '.status == "ok" and .version == "18f070f4a72ae78974ce212fd92f9651ce98448e"' >/dev/null || exit 1
+          curl -4fsS --max-time 12 https://neema.bethanyhouse.co.ke/login >/dev/null || exit 1
