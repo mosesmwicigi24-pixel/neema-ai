@@ -7,7 +7,8 @@ sha=${1:?expected release SHA required}
 for attempt in {1..7}; do
   if curl -fsS --max-time 8 https://neema.bethanyhouse.co.ke/api/health |
     jq -e --arg sha "$sha" '.status == "ok" and .version == $sha' > /dev/null &&
-    [[ $(curl -fsS --max-time 8 -o /dev/null -w '%{http_code}' https://neema.bethanyhouse.co.ke/login) == 200 ]]; then
+    login_status=$(curl -fsS --max-time 8 -o /dev/null -w '%{http_code}' https://neema.bethanyhouse.co.ke/login) &&
+    [[ $login_status == 200 ]]; then
     echo "Production is healthy at $sha."
     exit 0
   fi

@@ -52,6 +52,7 @@ else:
                 ('ok', SHA, '200', '0', 0), ('ok', 'b' * 40, '200', '0', 1),
                 ('down', SHA, '200', '0', 1), ('ok', SHA, '302', '0', 1),
                 ('ok', SHA, '404', '22', 1), ('ok', SHA, '000', '28', 1),
+                ('ok', SHA, '200', '28', 1),
                 ('timeout', SHA, '200', '0', 1), ('invalid-json', SHA, '200', '0', 1),
             ]:
                 with self.subTest(status=status, sha=sha, code=code, curl_exit=curl_exit):
