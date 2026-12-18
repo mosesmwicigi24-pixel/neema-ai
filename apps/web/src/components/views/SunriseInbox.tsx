@@ -422,6 +422,7 @@ function paymentLookupError(error: unknown, saving = false) {
     if (state && Object.hasOwn(transactionFeedback, state)) {
         return transactionFeedback[state as PaymentTransactionResults["state"]];
     }
+    if (state === "hub_receipt_lookup_forbidden") return "Hub has not enabled receipt verification for Neema. Ask an administrator to check the integration access.";
     if (status === 403) return "You need order management access to review Hub transactions.";
     if (status === 404) return "This payment report is no longer available. Refresh the Inbox.";
     if (status === 409) return "The report or order changed. Refresh it before saving again.";
@@ -453,7 +454,7 @@ function SaveReceiptCode({row, code, change, refresh}: {
         }
     }}>
         <label>Receipt or transaction code
-            <input type="text" value={code} maxLength={64} autoComplete="off" autoCapitalize="characters"
+            <input type="text" value={code} maxLength={255} autoComplete="off" autoCapitalize="characters"
                 spellCheck={false} disabled={saving}
                 onChange={event => { change(event.currentTarget.value); setFeedback(undefined); }}/>
         </label>
@@ -528,7 +529,7 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh, recei
                     onChange={e => editForm({...form, reference: e.target.value})} disabled={saving}/>
             </label>
             <label>Receipt or transaction code
-                <input type="search" value={form.receipt} maxLength={64} autoComplete="off"
+                <input type="search" value={form.receipt} maxLength={255} autoComplete="off"
                     onChange={e => editForm({...form, receipt: e.target.value})} disabled={saving}/>
             </label>
             <button type="submit" disabled={saving || loading && !changed}><Search size={16} aria-hidden/> Search Hub</button>
@@ -696,6 +697,7 @@ function PaymentRow({row, open, canManage, refresh, inspect, selected, review}: 
                     {partial && row.balance && <strong>Balance {amount(row.currency,row.balance)}</strong>}
                 </div>
             </div>}
+            {!partial && !paid && row.balance && <p>Balance {amount(row.currency, row.balance)}</p>}
             <div className={s.hubState}>Hub status
                 <span data-state={paid ? "paid" : closed ? "closed" : "pending"}><StatusIcon size={13}/>{hubStatus(row)}</span>
                 {row.fulfillment && !closed && <span data-state="shipping"><Truck size={13}/>{row.fulfillment}</span>}

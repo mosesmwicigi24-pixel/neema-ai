@@ -26,11 +26,17 @@ _ORDER_IN_TEXT = re.compile(
 )
 _REPLY_QUOTE = re.compile(r'\[replying to your message: "[^\n]*?"\]\s*', re.IGNORECASE)
 PAYMENT_REFERENCES = ("payment_number", "provider_transaction_id", "provider_reference")
-RECEIPT_CODES = re.compile(r"[A-Z0-9][A-Z0-9/._-]{2,63}", re.ASCII)
+def valid_receipt(value):
+    return 1 <= len(value) <= 255 and all(ch.isprintable() for ch in value)
 DEAD = {"cancelled", "canceled", "void", "voided", "refunded", "failed"}
 
 
 class LookupUnavailable(Exception):
+    pass
+
+
+class LookupForbidden(Exception):
+    """Hub integration credential lacks lookup access."""
     pass
 
 
@@ -158,6 +164,7 @@ def receipt_matches(order, receipt):
 def usable_payment(payment):
     try:
         return (payment.get("status") in {"paid", "pending"} and not payment.get("voided_at")
+                and not payment.get("removed_at") and payment.get("approval_status") != "rejected"
                 and not payment.get("refunded_at") and Decimal(str(payment.get("refund_amount") or 0)) == 0)
     except InvalidOperation:
         return False
@@ -296,39 +303,67 @@ async def exact_order(client, phone, reference):
     return detail
 
 
-async def _lookup(phone, reference, receipt):
+async def receipt_lookup(client, phone, receipt, expected_order_id=None):
+    """Ask Hub to check exact receipt ownership, scope and global collisions."""
+    payload = {"phone": phone, "receipt": receipt}
+    if expected_order_id is not None:
+        payload["expected_order_id"] = expected_order_id
+    try:
+        response = await client.post(
+            f"{settings.hub_api_url.rstrip('/')}/api/v1/admin/orders/receipt-lookup",
+            headers=_api_headers(), json=payload,
+        )
+        if response.status_code in (401, 403):
+            raise LookupForbidden
+        response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise LookupUnavailable from exc
+    states = {"receipt_matched", "receipt_unmatched", "receipt_conflict", "shared_phone", "reference_conflict"}
+    if not isinstance(body, dict) or body.get("status") not in states:
+        raise LookupUnavailable
+    return body
+
+
+async def _receipt_result(client, phone, reference, receipt, expected_order_id):
+    body = await receipt_lookup(client, phone, receipt, expected_order_id)
+    state = body["status"]
+    if state != "receipt_matched":
+        return {"state": state, "orders": [], "truncated": False}
+    oid, pid, number = body.get("order_id"), body.get("payment_id"), body.get("order_number")
+    if not order_id(oid) or not order_id(pid) or not isinstance(number, str) or not number.strip():
+        raise LookupUnavailable
+    if expected_order_id is not None and oid != expected_order_id:
+        raise LookupUnavailable
+    detail = await order_detail(client, oid, number)
+    matched = receipt_matches(detail, receipt)
+    if len(matched) != 1 or matched[0].get("id") != pid:
+        raise LookupUnavailable
+    if not viable_order(detail) or not usable_payment(matched[0]):
+        return {"state": "receipt_unmatched", "orders": [], "truncated": False}
+    if reference and not any(reference == reference_key(value) for value in (number, invoice_number(detail))):
+        return {"state": "reference_conflict", "orders": [], "truncated": False}
+    candidate = summary(detail)
+    candidate.update(selectable=True, match="receipt", hub_transaction=payment_status_fields(matched[0]))
+    return {"state": "receipt_matched", "orders": [candidate], "truncated": False, "_payment_id": pid}
+
+
+async def _lookup(phone, reference, receipt, expected_order_id=None):
+    if receipt:
+        async with httpx.AsyncClient(timeout=5, limits=httpx.Limits(max_connections=4)) as client:
+            return await _receipt_result(client, phone, reference, receipt, expected_order_id)
     customer_id, recent, truncated, shared = await _phone_history(phone, allow_masked_echo=True)
     if shared:
         return {"state": "shared_phone", "orders": [], "truncated": False}
     rows = dict(recent)
-    matches = []
-    incomplete = False
-    hub_hint = False
     async with httpx.AsyncClient(timeout=5, limits=httpx.Limits(max_connections=4)) as client:
-        if receipt:
-            hits, incomplete = await _search(client, receipt)
-            projected = await _details(client, hits)
-            for row, detail in zip(hits, projected, strict=True):
-                if isinstance(detail, LookupUnavailable):
-                    incomplete = True
-                    continue
-                if isinstance(detail, BaseException):
-                    raise detail
-                owned = _owns(detail, phone, recent, customer_id)
-                payments = receipt_matches(detail, receipt)
-                hub_hint |= owned and not payments
-                for payment in payments:
-                    matches.append((row["id"], payment, owned and viable_order(detail)))
-                    if owned:
-                        rows[row["id"]] = {**detail, **recent.get(row["id"], {})}
-        elif reference and not any(
+        if reference and not any(
             reference in {reference_key(row["order_number"]), reference_key(invoice_number(row))}
             for row in rows.values()
         ):
             hits, limited = await _search(client, reference)
             truncated |= limited
             older = [hit for hit in hits if hit["id"] not in rows and _owns(hit, phone, recent, customer_id)]
-            # Detail supplies the authoritative invoice identifier for older orders.
             for detail in await _details(client, older):
                 if isinstance(detail, LookupUnavailable):
                     truncated = True
@@ -336,52 +371,27 @@ async def _lookup(phone, reference, receipt):
                     raise detail
                 elif _owns(detail, phone, recent, customer_id):
                     rows[detail["id"]] = detail
-    state = "ok"
-    match_id = None
-    payment_id = None
-    transaction = None
-    if receipt:
-        if incomplete:
-            state = "receipt_unavailable"
-        elif len(matches) > 1 and any(owned for _, _, owned in matches):
-            state = "receipt_conflict"
-        elif matches and matches[0][2] and usable_payment(matches[0][1]):
-            match_id, payment, _ = matches[0]
-            payment_id = payment["id"]
-            transaction = payment_status_fields(payment)
-            state = "receipt_matched"
-        else:
-            state = "receipt_unavailable" if hub_hint else "receipt_unmatched"
     picks = []
     for row in rows.values():
         if reference and not any(reference in reference_key(value)
                                  for value in (row["order_number"], invoice_number(row))):
             continue
-        candidate = summary(row)
-        if receipt:
-            candidate["selectable"] = candidate["id"] == match_id
-            if candidate["selectable"]:
-                candidate["match"] = "receipt"
-                candidate["hub_transaction"] = transaction
-        picks.append(candidate)
-    if match_id and not any(row["selectable"] for row in picks):
-        state = "reference_conflict"
-        payment_id = None
-    picks.sort(key=lambda row: (row["match"] == "receipt", row["at"] or "", row["id"]), reverse=True)
-    return {"state": state, "orders": picks, "truncated": truncated, "_payment_id": payment_id}
+        picks.append(summary(row))
+    picks.sort(key=lambda row: (row["at"] or "", row["id"]), reverse=True)
+    return {"state": "ok", "orders": picks, "truncated": truncated, "_payment_id": None}
 
 
-async def lookup(phone, reference="", receipt=""):
+async def lookup(phone, reference="", receipt="", *, expected_order_id=None):
     if not phone:
         return {"state": "no_phone", "orders": [], "truncated": False}
     if not settings.hub_api_url or not settings.hub_api_token:
         raise LookupUnavailable
     reference, receipt = reference_key(reference), reference_key(receipt)
-    if (reference and not ORDER_CODES.fullmatch(reference)) or (receipt and not RECEIPT_CODES.fullmatch(receipt)):
+    if (reference and not ORDER_CODES.fullmatch(reference)) or (receipt and not valid_receipt(receipt)):
         return {"state": "invalid_reference", "orders": [], "truncated": False}
     try:
         async with asyncio.timeout(12):
-            return await _lookup(phone, reference, receipt)
+            return await _lookup(phone, reference, receipt, expected_order_id)
     except TimeoutError as exc:
         raise LookupUnavailable from exc
 
