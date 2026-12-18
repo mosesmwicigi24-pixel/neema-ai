@@ -4992,10 +4992,6 @@ export function ConversationsView({
                             aria-label={paymentPreview ? (verifiedPaid ? "Paid transaction" : "Payment review") :
                                 actionPreview ? "Staff actions" : "Completed purchases"} tabIndex={0}>
                             {paymentPreview && <div className={sunrise.pendingReview}>
-                                {shownReport && <blockquote className={sunrise.pendingMessage}>
-                                    <strong>{displayName(activeConv.name, activeConv.wa_id)}</strong>
-                                    <p>{shownReport.quote}</p>
-                                </blockquote>}
                                 {verifiedPaid ? <PaidReceipt row={paymentPreview} canManage={canManageOrders}
                                     linkedClaim={shownReport?.linked_by_staff ? shownReport.claim_id : undefined}
                                     refresh={payments.refresh}/> :

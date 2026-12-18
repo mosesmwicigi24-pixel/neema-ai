@@ -325,6 +325,8 @@ def test_two_staff_cannot_overwrite_same_report(env, world):
 
 def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkeypatch):
     from uuid import UUID
+    from fastapi import HTTPException
+    from types import SimpleNamespace
     from app.models.agent import Agent
     from app.models.message import Message
     from app.routers import admin
@@ -346,14 +348,15 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
     unrelated = {**order(), "id": 90, "order_number": "BH-90", "customer_id": 8,
                  "customer_phone": "+256722333444"}
     unrelated["payments"][0].update(id=91, order_id=90, provider_transaction_id="TX-EXACT")
-    flags = {"duplicate": False, "offline": False}
+    flags = {"duplicate": False, "offline": False, "phone_echo": "+2••••3444", "shared": False}
 
     def hub(request):
         route = request.url.path.split("/")[-1]
         assert request.method == "GET"
         if route == "by-phone":
             assert request.url.params["phone"] == phone
-            return httpx.Response(200, json={"phone": phone, "customers": [{"id": 7}],
+            customers = [{"id": 7}, {"id": 8}] if flags["shared"] else [{"id": 7}]
+            return httpx.Response(200, json={"phone": flags["phone_echo"], "customers": customers,
                                             "orders": rows, "orders_truncated": True})
         if route == "orders":
             assert request.url.params["search"] in {"INV-142", "TX-EXACT", "TX-EX", "RCP-123"}
@@ -391,6 +394,14 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             async def lookup(**filters):
                 return await admin.payment_transactions(claim.id, admin.PaymentLookupRequest(**filters), db, agent)
 
+            flags["shared"] = True
+            assert await lookup(receipt="TX-EXACT") == {"state": "shared_phone", "orders": [], "truncated": False}
+            flags["shared"] = False
+            flags["phone_echo"] = "+2••••3445"
+            with pytest.raises(HTTPException) as wrong_echo:
+                await lookup()
+            assert wrong_echo.value.status_code == 503
+            flags["phone_echo"] = "+2••••3444"
             history = await lookup()
             assert history["truncated"]
             assert [r["source"] for r in history["orders"]] == ["web", "whatsapp", "chat_till", "invoice"]
@@ -422,8 +433,12 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             row, = (await review.payment_page(db, None, None, True))["items"]
             assert row["linked_by_staff"] and row["review_state"] == "receipt_needed" and row["hub_id"] == 142
             assert "TX-EXACT" not in str(row)
-            assert not await review.link_claim(db, claim.id, None, agent.id, previous=142, from_picker=True,
-                                               receipt="TX-EX", link_version=row["link_version"])
+            with pytest.raises(HTTPException) as no_receipt:
+                await admin.link_payment_report(claim.id, admin.PaymentLinkRequest(
+                    order_id=None, previous=142, from_picker=True, receipt="TX-EX",
+                    link_version=row["link_version"]), db, agent)
+            assert no_receipt.value.status_code == 409
+            assert no_receipt.value.detail == "receipt_unavailable"
             assert await review.link_claim(db, claim.id, None, agent.id, previous=142, from_picker=True,
                                            receipt="TX-EXACT", link_version=row["link_version"])
             assert not await review.link_claim(db, claim.id, 142, agent.id, previous=142, from_picker=True,
@@ -437,15 +452,30 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             row, = (await review.payment_page(db, None, None, True))["items"]
             assert row["review_state"] == "awaiting" and "order" not in row
             assert row["hub_transaction"]["status"] == "pending"
+            cached = Cache()
+            awaiting, = (await review.payment_page(db, cached, None, True))["items"]
+            assert awaiting["review_state"] == "awaiting"
             older["payments"][0]["status"] = "paid"
             del older["payments"][1]
-            paid, = (await review.payment_page(db, None, None, True))["items"]
+            assert await review.link_claim(db, claim.id, None, agent.id, previous=142, from_picker=True,
+                                           receipt="RCP-123", link_version=awaiting["link_version"])
+            paid, = (await review.payment_page(db, cached, None, True))["items"]
             assert paid["order"] == "BH-142" and paid["reports"][0]["claim_id"] == str(claim.id)
             assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
             assert paid["order_progress"] == {"checkout_recorded_at": completed.isoformat()}
             assert paid["hub_transaction"] == {"status": "paid", "approval": "approved"}
+            older["payment_status"] = "partial"
+            older["payments"][0]["counted_amount"] = "20.00"
+            mirror = SimpleNamespace(hub_order_id=142, hub_order_number="BH-142")
+            await review.invalidate_order(cached, mirror)
+            partial, = (await review.payment_page(db, cached, None, True))["items"]
+            assert partial["review_state"] == "partial" and partial["balance"]
+            assert "order" not in partial
+            older["payment_status"] = "paid"
+            older["payments"][0]["counted_amount"] = older["total_amount"]
             older["payments"][0]["refunded_at"] = older["payments"][0]["approved_at"]
-            row, = (await review.payment_page(db, None, None, True))["items"]
+            await review.invalidate_order(cached, mirror)
+            row, = (await review.payment_page(db, cached, None, True))["items"]
             assert row.get("order") is None
             assert row["hub_transaction"]["status"] == "refunded"
 
