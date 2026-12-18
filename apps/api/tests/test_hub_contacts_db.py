@@ -93,7 +93,7 @@ def test_agent_evidence_drives_queue_matching_permission_and_review(env, world, 
     asyncio.run(run())
 
 
-def test_whatsapp_introduction_queues_before_any_reply(env, world, monkeypatch):
+def test_whatsapp_introduction_queues_before_any_reply(env, world, monkeypatch):  # noqa: F811
     from sqlalchemy import select
 
     from app.services import wa_native
@@ -141,7 +141,7 @@ def test_whatsapp_introduction_queues_before_any_reply(env, world, monkeypatch):
 
 
 @pytest.mark.parametrize("channel", ["messenger", "instagram"])
-def test_private_dm_introduction_without_a_verified_phone_enters_review(env, world, monkeypatch, channel):
+def test_private_dm_introduction_without_a_verified_phone_enters_review(env, world, monkeypatch, channel):  # noqa: F811
     from sqlalchemy import select
 
     from app.routers import meta_webhook
@@ -172,7 +172,7 @@ def test_private_dm_introduction_without_a_verified_phone_enters_review(env, wor
     asyncio.run(run())
 
 
-def test_native_introduction_keeps_unstated_staff_name_out_of_queue(env, world, monkeypatch):
+def test_native_introduction_keeps_unstated_staff_name_out_of_queue(env, world, monkeypatch):  # noqa: F811
     from app.services.messaging import _record_self_introduction
 
     monkeypatch.setattr(hub_contacts.settings, "hub_contact_sync_key", "neema-contact-test-credential-2026")
@@ -191,7 +191,7 @@ def test_native_introduction_keeps_unstated_staff_name_out_of_queue(env, world, 
 
 
 
-def test_whatsapp_account_without_phone_enters_review(env, world, monkeypatch):
+def test_whatsapp_account_without_phone_enters_review(env, world, monkeypatch):  # noqa: F811
     from sqlalchemy import select
 
     from app.services import copilot, wa_native
@@ -217,7 +217,7 @@ def test_whatsapp_account_without_phone_enters_review(env, world, monkeypatch):
     asyncio.run(run())
 
 
-def test_contact_queue_failure_preserves_inbound_message_and_name(env, world, monkeypatch):
+def test_contact_queue_failure_preserves_inbound_message_and_name(env, world, monkeypatch):  # noqa: F811
     from sqlalchemy import select, text
 
     from app.schemas.bridge import MessageDto
