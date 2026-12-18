@@ -348,10 +348,30 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
     unrelated = {**order(), "id": 90, "order_number": "BH-90", "customer_id": 8,
                  "customer_phone": "+256722333444"}
     unrelated["payments"][0].update(id=91, order_id=90, provider_transaction_id="TX-EXACT")
-    flags = {"duplicate": False, "offline": False, "phone_echo": "+2••••3444", "shared": False}
+    flags = {"duplicate": False, "offline": False, "denied": False, "phone_echo": "+2••••3444", "shared": False}
 
     def hub(request):
         route = request.url.path.split("/")[-1]
+        if route == "receipt-lookup":
+            import json
+            payload = json.loads(request.content)
+            assert request.method == "POST" and payload["phone"] == phone
+            code = payload["receipt"]
+            if flags["denied"]:
+                return httpx.Response(403, json={"message": "Forbidden"})
+            if flags["offline"]:
+                raise httpx.ReadTimeout("unavailable")
+            if flags["shared"]:
+                state = "shared_phone"
+            elif flags["duplicate"]:
+                state = "receipt_conflict"
+            elif code not in {"TX-EXACT", "RCP-123"} or (code == "RCP-123" and older["receipt_documents"][0]["status"] != "issued"):
+                state = "receipt_unmatched"
+            elif payload.get("expected_order_id") not in (None, 142):
+                state = "reference_conflict"
+            else:
+                return httpx.Response(200, json={"status": "receipt_matched", "order_id": 142, "order_number": "BH-142", "payment_id": 81})
+            return httpx.Response(200, json={"status": state})
         assert request.method == "GET"
         if route == "by-phone":
             assert request.url.params["phone"] == phone
@@ -362,7 +382,7 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             assert request.url.params["search"] in {"INV-142", "TX-EXACT", "TX-EX", "RCP-123"}
             data = [older, unrelated] if flags["duplicate"] else [older]
             return httpx.Response(200, json={"data": data, "last_page": 1})
-        assert request.url.params["include_receipt_documents"] == "1"
+        assert request.url.params.get("include_receipt_documents") in (None, "1")
         if flags["offline"]:
             raise httpx.ReadTimeout("unavailable")
         return httpx.Response(200, json={"order": {"142": older, "90": unrelated}[route]})
@@ -394,6 +414,12 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             async def lookup(**filters):
                 return await admin.payment_transactions(claim.id, admin.PaymentLookupRequest(**filters), db, agent)
 
+            flags["denied"] = True
+            with pytest.raises(HTTPException) as forbidden:
+                await lookup(receipt="TX-EXACT")
+            assert forbidden.value.status_code == 403
+            assert forbidden.value.detail == "hub_receipt_lookup_forbidden"
+            flags["denied"] = False
             flags["shared"] = True
             assert await lookup(receipt="TX-EXACT") == {"state": "shared_phone", "orders": [], "truncated": False}
             flags["shared"] = False
@@ -406,7 +432,7 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             assert history["truncated"]
             assert [r["source"] for r in history["orders"]] == ["web", "whatsapp", "chat_till", "invoice"]
             assert (await lookup(reference="inv-142"))["orders"][0]["id"] == 142
-            assert (await lookup(receipt="TX-EX"))["state"] == "receipt_unavailable"
+            assert (await lookup(receipt="TX-EX"))["state"] == "receipt_unmatched"
             flags["duplicate"] = True
             result = await lookup(receipt="TX-EXACT")
             assert result["state"] == "receipt_conflict"
@@ -414,19 +440,22 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             assert not any(r["selectable"] for r in result["orders"])
             flags["duplicate"] = False
             flags["offline"] = True
-            assert (await lookup(receipt="TX-EXACT"))["state"] == "receipt_unavailable"
+            with pytest.raises(HTTPException) as offline:
+                await lookup(receipt="TX-EXACT")
+            assert offline.value.status_code == 503
             flags["offline"] = False
             match = await lookup(receipt="tx-exact")
             assert match["state"] == "receipt_matched" and match["orders"][0]["id"] == 142
             assert set(match) == {"state", "orders", "truncated"}
             assert match["orders"][0]["hub_transaction"]["status"] == "pending"
+            assert (await lookup(receipt="tx-exact", reference="INV-14"))["state"] == "reference_conflict"
             mismatch = await lookup(receipt="tx-exact", reference="INV-44")
             assert mismatch["state"] == "reference_conflict"
             assert not any(o["selectable"] for o in mismatch["orders"])
             printed = await lookup(receipt="rcp-123")
             assert printed["state"] == "receipt_matched" and printed["orders"][0]["id"] == 142
             older["receipt_documents"][0]["status"] = "void"
-            assert (await lookup(receipt="RCP-123"))["state"] == "receipt_unavailable"
+            assert (await lookup(receipt="RCP-123"))["state"] == "receipt_unmatched"
             older["receipt_documents"][0]["status"] = "issued"
 
             assert await review.link_claim(db, claim.id, 142, agent.id, from_picker=True, reference="INV-142")
@@ -438,7 +467,7 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
                     order_id=None, previous=142, from_picker=True, receipt="TX-EX",
                     link_version=row["link_version"]), db, agent)
             assert no_receipt.value.status_code == 409
-            assert no_receipt.value.detail == "receipt_unavailable"
+            assert no_receipt.value.detail == "receipt_unmatched"
             assert await review.link_claim(db, claim.id, None, agent.id, previous=142, from_picker=True,
                                            receipt="TX-EXACT", link_version=row["link_version"])
             assert not await review.link_claim(db, claim.id, 142, agent.id, previous=142, from_picker=True,
@@ -464,6 +493,31 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
             assert paid["order_progress"] == {"checkout_recorded_at": completed.isoformat()}
             assert paid["hub_transaction"] == {"status": "paid", "approval": "approved"}
+            # The general order-event cache and the receipt cache can both
+            # contain old Paid evidence when an order is later refunded.
+            mirror_event = await db.get(OrderEvent, "discovery-picker-mirror")
+            mirror_event.hub_payment_status = "paid"
+            await db.commit()
+            fresh = (await review.payment_page(db, cached, None, True))["items"]
+            assert sum(row.get("order") == "BH-142" for row in fresh) == 1
+            assert await cached.get("inbox:approval:v1:142:BH-142")
+            older["status"] = "refunded"
+            older["payments"][0]["refunded_at"] = older["payments"][0]["approved_at"]
+            passive = await review.payment_page(db, cached, None, False)
+            assert not any(row.get("order") == "BH-142" for row in passive["items"])
+            flags["offline"] = True
+            unavailable = await review.payment_page(db, cached, None, True)
+            assert unavailable["incomplete"]
+            assert not any(row.get("order") == "BH-142" for row in unavailable["items"])
+            flags["offline"] = False
+            refunded = await review.payment_page(db, cached, None, True)
+            assert not any(row.get("order") == "BH-142" for row in refunded["items"])
+            older["status"] = "confirmed"
+            older["payments"][0]["refunded_at"] = None
+            restored = (await review.payment_page(db, cached, None, True))["items"]
+            assert sum(row.get("order") == "BH-142" for row in restored) == 1
+            mirror_event.hub_payment_status = "pending"
+            await db.commit()
             older["payment_status"] = "partial"
             older["payments"][0]["counted_amount"] = "20.00"
             mirror = SimpleNamespace(hub_order_id=142, hub_order_number="BH-142")
@@ -573,7 +627,19 @@ def test_numbered_till_claim_uses_the_verified_phone_and_enters_paid(env, world,
     assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
     count = len(requests)
     cached = env.client.get(path, params={"verify": "false"}, headers=headers)
-    assert any(row.get("order") == reference for row in cached.json()["items"]) and len(requests) == count
+    # Passive views do not reuse positive approval evidence that may have
+    # been invalidated by a refund, and must not issue background Hub reads.
+    assert not any(row.get("order") == reference for row in cached.json()["items"])
+    assert len(requests) == count
+
+    # An exact order reference cached before a refund cannot manufacture Paid.
+    till["status"] = "refunded"
+    refunded = env.client.get(path, params={"verify": "true"}, headers=headers)
+    assert refunded.status_code == 200
+    assert not any(row.get("order") == reference for row in refunded.json()["items"])
+    till["status"] = "completed"
+    restored = env.client.get(path, params={"verify": "true"}, headers=headers)
+    assert sum(row.get("order") == reference for row in restored.json()["items"]) == 1
 
     asyncio.run(check_agent())
     pending = env.client.get(path, params={"verify": "true"}, headers=headers).json()["items"]

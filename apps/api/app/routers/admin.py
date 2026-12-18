@@ -602,7 +602,7 @@ async def inbox_payment_review(
 
 class PaymentLookupRequest(BaseModel):
     reference: str = Field(default="", max_length=64)
-    receipt: str = Field(default="", max_length=64)
+    receipt: str = Field(default="", max_length=255)
 
 
 @router.post("/conversations/payment-review/{message_id}/transactions")
@@ -620,6 +620,8 @@ async def payment_transactions(message_id: UUID, body: PaymentLookupRequest,
         phone = await payment_picker.claim_phone(db, claims[0])
         result = await payment_picker.lookup(phone, body.reference, body.receipt)
         payment_picker.prioritize_report_orders(result, claims[0])
+    except payment_picker.LookupForbidden as exc:
+        raise HTTPException(status_code=403, detail="hub_receipt_lookup_forbidden") from exc
     except payment_picker.LookupUnavailable as exc:
         raise HTTPException(status_code=503, detail="Hub transaction lookup unavailable") from exc
     return {key: value for key, value in result.items() if not key.startswith("_")}
@@ -636,13 +638,15 @@ class PaymentLinkRequest(PaymentLookupRequest):
 async def link_payment_report(message_id: UUID, body: PaymentLinkRequest,
                               db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent)):
     from app.services.inbox_payments import link_claim
-    from app.services.payment_picker import LookupBlocked, LookupUnavailable
+    from app.services.payment_picker import LookupBlocked, LookupForbidden, LookupUnavailable
     if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
         raise HTTPException(status_code=403, detail="Order management access required")
     try:
         linked = await link_claim(db, message_id, body.order_id, agent.id, body.previous,
                                   from_picker=body.from_picker, reference=body.reference, receipt=body.receipt,
                                   link_version=body.link_version)
+    except LookupForbidden as exc:
+        raise HTTPException(status_code=403, detail="hub_receipt_lookup_forbidden") from exc
     except LookupUnavailable as exc:
         raise HTTPException(status_code=503, detail="Hub transaction lookup unavailable") from exc
     except LookupBlocked as exc:

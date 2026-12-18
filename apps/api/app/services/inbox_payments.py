@@ -167,11 +167,16 @@ async def invalidate_order(redis, order):
 async def _verify(client, redis, oid, number, verify):
     key = f"inbox:approval:v1:{oid}:{number}"
     review_key = f"inbox:review:v2:{oid}:{number}"
-    if redis is not None:
+    if redis is not None and not verify:
         try:
             hit = await redis.get(key) or await redis.get(review_key)
             if hit:
-                return json.loads(hit), False
+                cached = json.loads(hit)
+                # A prior approval can become invalid after a reversal or refund.
+                # Never emit a Paid row without a fresh authoritative Hub read.
+                if cached and not cached.get("review_state"):
+                    return None, True
+                return cached, False
         except Exception:
             log.warning("Inbox approval cache unavailable")
     if not verify:
@@ -206,7 +211,8 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
         except Exception:
             log.warning("Inbox receipt evidence cache unavailable")
     # A staff save supersedes any Hub evidence read before the new link.
-    if cached and verify and (saved.get("at") or "") > (cached.get("checked_at") or ""):
+    if verify:
+        # A payment may have been reversed after cached evidence was written.
         cached = None
     if cached is None:
         if not verify:
@@ -241,6 +247,10 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
                 log.warning("Could not cache inbox receipt evidence")
     evidence = cached["evidence"]
     state = evidence.get("review_state") if evidence else None
+    # A cached positive can be invalidated by a reversal or refund without a
+    # synchronous cache event. Only a fresh Hub read can establish Paid.
+    if not verify and evidence and not state:
+        return None, True
     matches = cached["codes"].get(picker.fingerprint(saved["receipt"])) == [saved["payment_id"]]
     transaction = cached["transactions"].get(str(saved["payment_id"])) if matches else None
     status = {"hub_transaction": transaction} if transaction else {}
@@ -248,8 +258,12 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
         return {**evidence, **status}, False
     if not matches:
         return {"review_state": "receipt_needed"}, False
-    if saved["payment_id"] in cached["approved"] or state == "awaiting":
-        return {**(evidence or {}), **status} or None, False
+    if evidence and (saved["payment_id"] in cached["approved"] or state == "awaiting"):
+        return {**evidence, **status}, False
+    # Preserve a verified partial balance while the linked payment is unapproved.
+    if evidence and state == "partial":
+        return {**evidence, "review_state": "awaiting", **status}, False
+    # No positive order-level evidence must never be interpreted as Paid.
     return {"review_state": "awaiting", **status}, False
 
 
@@ -285,7 +299,7 @@ async def check_exact_order(client, redis, phone, reference):
 
 async def _exact_checks(client, redis, pairs, verify):
     results = {}
-    if redis is not None:
+    if redis is not None and not verify:
         try:
             for start in range(0, len(pairs), 128):
                 group = pairs[start:start + 128]
@@ -293,7 +307,14 @@ async def _exact_checks(client, redis, pairs, verify):
                 for pair, value in zip(group, values, strict=True):
                     cached = json.loads(value) if value else None
                     if isinstance(cached, dict) and cached.get("state") in {"matched", "missing", "unavailable"}:
-                        results[pair] = cached
+                        evidence = cached.get("evidence")
+                        # A reversal or refund may have happened after a cached
+                        # approval. Only a fresh Hub read can establish Paid.
+                        if (cached.get("state") == "matched" and isinstance(evidence, dict)
+                                and evidence and not evidence.get("review_state")):
+                            results[pair] = {"state": "unavailable"}
+                        else:
+                            results[pair] = cached
         except Exception:
             log.warning("Could not read inbox exact order checks")
     if not verify:
@@ -448,7 +469,7 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
             return False
         person = claims[0]["person"]
         phone = await picker.claim_phone(db, claims[0])
-        result = await picker.lookup(phone, reference, receipt)
+        result = await picker.lookup(phone, reference, receipt, expected_order_id=order_id if receipt else None)
         options = [o for o in result["orders"] if o["selectable"] and (order_id is None or o["id"] == order_id)]
         if result["state"] not in {"ok", "receipt_matched"}:
             raise picker.LookupBlocked(result["state"])

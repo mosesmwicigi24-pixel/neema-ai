@@ -126,9 +126,33 @@ def test_real_read_path_caches_only_reduced_evidence(monkeypatch):
         assert {key: value for key, value in evidence.items() if key != "hub_checked_at"} == {
             "at": AT, "currency": "USD", "amount": "220.00",
         }
-        assert await review._verify(None, Cache(), 42, "BH-42", False) == result
+        assert await review._verify(None, Cache(), 42, "BH-42", False) == (None, True)
         assert await review._verify(None, Cache(), 42, "BH-43", False) == (None, True)
         assert "private" not in str(saved) and "approved_by" not in str(saved)
+
+    asyncio.run(run())
+
+
+def test_cached_order_approval_requires_a_fresh_read_after_refund(monkeypatch):
+    import json
+    import httpx
+
+    class Cache:
+        async def get(self, key):
+            return json.dumps({"at": AT, "currency": "USD", "amount": "220.00"})
+
+        async def set(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(review.settings, "hub_api_url", "https://hub.invalid")
+
+    async def run():
+        assert await review._verify(None, Cache(), 42, "BH-42", False) == (None, True)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"order": {**order(), "status": "refunded"}})
+        )) as client:
+            evidence, unavailable = await review._verify(client, Cache(), 42, "BH-42", True)
+        assert not unavailable and evidence["review_state"] == "refunded"
 
     asyncio.run(run())
 
@@ -185,3 +209,117 @@ def test_unpaid_order_shows_products_without_implying_staff_approval():
         "products": ["1 × Tray"], "fulfillment": "Processing"}
     data["payment_status"] = "cancelled"
     assert review._review_detail(data, 42, "BH-42") == {"review_state": "cancelled"}
+
+
+def test_linked_approved_payment_with_insufficient_order_evidence_is_not_paid(monkeypatch):
+    data = order()
+    data["payments"][0].update(id=81, payment_number="PAY-81", counted_amount="20.00")
+    data["receipt_documents"] = []
+
+    async def detail(*args):
+        return data
+
+    monkeypatch.setattr(review.picker, "order_detail", detail)
+    result, failed = asyncio.run(review._verify_picker(
+        None, None, 42, "BH-42", {"receipt": "PAY-81", "payment_id": 81}, True))
+    assert not failed
+    assert result["review_state"] in {"awaiting", "partial"}
+    assert "at" not in result
+
+
+def test_receipt_payment_recheck_rejects_removed_and_rejected():
+    from app.services.payment_picker import usable_payment
+    base = {"status": "paid", "approval_status": "pending_review"}
+    assert usable_payment(base)
+    assert not usable_payment({**base, "approval_status": "rejected"})
+    assert not usable_payment({**base, "removed_at": AT})
+    assert not usable_payment({**base, "refunded_at": AT})
+
+
+def test_unapproved_link_preserves_verified_partial_balance(monkeypatch):
+    data = order()
+    data["payment_status"] = "partial"
+    data["payments"][0].update(id=81, payment_number="PAY-81", counted_amount="20.00")
+    data["payments"].append({"id": 82, "order_id": 42, "status": "pending", "approval_status": "pending_review", "payment_number": "PENDING-82"})
+    data["receipt_documents"] = []
+
+    async def detail(*args):
+        return data
+
+    monkeypatch.setattr(review.picker, "order_detail", detail)
+    result, failed = asyncio.run(review._verify_picker(
+        None, None, 42, "BH-42", {"receipt": "PENDING-82", "payment_id": 82}, True))
+    assert not failed
+    assert result["review_state"] == "awaiting"
+    assert result["balance"] == "200.00"
+
+
+def test_receipt_codes_allow_internal_spaces_and_punctuation_but_not_controls():
+    from app.services.payment_picker import valid_receipt, reference_key
+    assert valid_receipt(reference_key("  ab 12:#&  "))
+    assert not valid_receipt("A\nB")
+    assert not valid_receipt("A" * 256)
+
+
+def test_receipt_verification_refreshes_cached_approval_after_refund(monkeypatch):
+    import json
+    data = order()
+    data["payment_status"] = "refunded"
+    data["payments"][0].update(id=81, payment_number="PAY-81", refunded_at=AT)
+    data["receipt_documents"] = []
+    class Cache:
+        async def get(self, key):
+            return json.dumps({"checked_at": "2099-01-01", "evidence": {"at": AT}, "codes": {}, "approved": [81], "transactions": {}})
+        async def set(self, *args, **kwargs):
+            pass
+    async def detail(*args):
+        return data
+    monkeypatch.setattr(review.picker, "order_detail", detail)
+    result, failed = asyncio.run(review._verify_picker(None, Cache(), 42, "BH-42", {"receipt": "PAY-81", "payment_id": 81}, True))
+    assert not failed and result["review_state"] == "refunded"
+
+
+def test_cached_receipt_paid_is_not_reused_without_fresh_verification():
+    import json
+    from app.services.payment_picker import fingerprint
+
+    class Cache:
+        def __init__(self, evidence):
+            self.evidence = evidence
+
+        async def get(self, key):
+            return json.dumps({"evidence": self.evidence, "codes": {fingerprint("PAY-81"): [81]},
+                               "approved": [81], "transactions": {}})
+
+    saved = {"receipt": "PAY-81", "payment_id": 81}
+    result, unavailable = asyncio.run(review._verify_picker(None, Cache({"at": AT}), 42, "BH-42", saved, False))
+    assert result is None and unavailable
+
+    # Known pending evidence remains pending and is never promoted to Paid.
+    result, unavailable = asyncio.run(review._verify_picker(None, Cache({"review_state": "awaiting"}), 42, "BH-42", saved, False))
+    assert not unavailable and result["review_state"] == "awaiting"
+
+
+def test_exact_order_cached_paid_never_overrides_fresh_refund(monkeypatch):
+    import json
+
+    pair = ("+254712000111", "BH-42")
+    calls = []
+
+    class Cache:
+        async def mget(self, keys):
+            return [json.dumps({"state": "matched", "hub_id": 42,
+                                "reference": "BH-42", "evidence": {"at": AT}})]
+
+    async def fresh(client, redis, phone, reference):
+        calls.append((phone, reference))
+        return {"state": "matched", "hub_id": 42, "reference": "BH-42",
+                "evidence": {"review_state": "refunded"}}
+
+    monkeypatch.setattr(review, "check_exact_order", fresh)
+    passive = asyncio.run(review._exact_checks(None, Cache(), [pair], False))
+    assert passive[pair] == {"state": "unavailable"}
+    assert not calls
+    active = asyncio.run(review._exact_checks(None, Cache(), [pair], True))
+    assert active[pair]["evidence"]["review_state"] == "refunded"
+    assert calls == [pair]
