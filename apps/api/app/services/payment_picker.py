@@ -13,7 +13,7 @@ from app.core.hub_client import _api_headers, settings
 from app.core.phone import is_plausible_phone, same_number, to_e164
 from app.models.conversation import Conversation
 from app.models.person import Identifier, Identity
-from app.services.purchase_history import OK, _ask, verified_phones
+from app.services.purchase_history import OK, _ask, phone_key, verified_phones
 
 SEARCH_LIMIT = 20
 ORDER_CODES = re.compile(r"[A-Z0-9][A-Z0-9 /._-]{1,63}", re.ASCII)
@@ -32,6 +32,12 @@ DEAD = {"cancelled", "canceled", "void", "voided", "refunded", "failed"}
 
 class LookupUnavailable(Exception):
     pass
+
+
+class LookupBlocked(Exception):
+    def __init__(self, state: str):
+        self.state = state
+        super().__init__(state)
 
 
 def reference_key(value):
@@ -231,14 +237,21 @@ async def _details(client, rows):
                                 return_exceptions=True)
 
 
-async def _phone_history(phone, client=None):
+async def _phone_history(phone, client=None, *, allow_masked_echo=False):
     if client is None:
         status, body, _ = await _ask(phone)
         if status != OK:
             raise LookupUnavailable
     else:
         body = await hub_get(client, "/by-phone", phone=phone)
-    if not body or not same_number(phone, body.get("phone"), proven=True):
+    if not body:
+        raise LookupUnavailable
+    echo = body.get("phone")
+    # Hub masks the echo for this scoped read. Compare the expected rendering of
+    # the exact requested number; never use masked row phones to identify a buyer.
+    canonical = phone_key(phone, proven=True)
+    masked = allow_masked_echo and canonical and echo == f"+{canonical[0]}••••{canonical[-4:]}"
+    if not masked and not same_number(phone, echo, proven=True):
         raise LookupUnavailable
     customers, history = body.get("customers"), body.get("orders")
     if (not isinstance(customers, list) or not all(isinstance(row, dict) and order_id(row.get("id")) for row in customers)
@@ -284,7 +297,7 @@ async def exact_order(client, phone, reference):
 
 
 async def _lookup(phone, reference, receipt):
-    customer_id, recent, truncated, shared = await _phone_history(phone)
+    customer_id, recent, truncated, shared = await _phone_history(phone, allow_masked_echo=True)
     if shared:
         return {"state": "shared_phone", "orders": [], "truncated": False}
     rows = dict(recent)

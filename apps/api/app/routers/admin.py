@@ -636,7 +636,7 @@ class PaymentLinkRequest(PaymentLookupRequest):
 async def link_payment_report(message_id: UUID, body: PaymentLinkRequest,
                               db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent)):
     from app.services.inbox_payments import link_claim
-    from app.services.payment_picker import LookupUnavailable
+    from app.services.payment_picker import LookupBlocked, LookupUnavailable
     if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
         raise HTTPException(status_code=403, detail="Order management access required")
     try:
@@ -645,6 +645,8 @@ async def link_payment_report(message_id: UUID, body: PaymentLinkRequest,
                                   link_version=body.link_version)
     except LookupUnavailable as exc:
         raise HTTPException(status_code=503, detail="Hub transaction lookup unavailable") from exc
+    except LookupBlocked as exc:
+        raise HTTPException(status_code=409, detail=exc.state) from exc
     if not linked:
         raise HTTPException(status_code=409, detail="Report or order changed. Refresh and check the link.")
     return {"ok": True}

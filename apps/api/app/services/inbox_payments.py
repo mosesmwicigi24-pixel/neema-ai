@@ -205,10 +205,14 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
             cached = json.loads(raw) if raw else None
         except Exception:
             log.warning("Inbox receipt evidence cache unavailable")
+    # A staff save supersedes any Hub evidence read before the new link.
+    if cached and verify and (saved.get("at") or "") > (cached.get("checked_at") or ""):
+        cached = None
     if cached is None:
         if not verify:
             return None, False
         try:
+            checked_at = datetime.now(timezone.utc).isoformat()
             order = await picker.order_detail(client, oid, number)
             evidence = _checked_review_detail(order, oid, number)
             codes = {}
@@ -227,7 +231,7 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
                         and picker.usable_payment(payment)):
                     approved.add(pid)
             cached = {"evidence": evidence, "codes": codes, "approved": list(approved),
-                      "transactions": transactions}
+                      "transactions": transactions, "checked_at": checked_at}
         except (picker.LookupUnavailable, ValueError, TypeError, AttributeError, InvalidOperation):
             return None, True
         if redis is not None:
@@ -446,7 +450,11 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
         phone = await picker.claim_phone(db, claims[0])
         result = await picker.lookup(phone, reference, receipt)
         options = [o for o in result["orders"] if o["selectable"] and (order_id is None or o["id"] == order_id)]
-        if len(options) != 1 or (receipt and result["state"] != "receipt_matched"):
+        if result["state"] not in {"ok", "receipt_matched"}:
+            raise picker.LookupBlocked(result["state"])
+        if result["state"] == "receipt_matched" and not options and order_id is not None:
+            raise picker.LookupBlocked("reference_conflict")
+        if len(options) != 1:
             return False
         chosen = options[0]
         order_id = chosen["id"]
@@ -608,8 +616,12 @@ async def payment_page(db, redis, before, verify):
             evidence, missing = await _verify(client, redis, oid, number, verify)
             return oid, (number, cid, str(pid or cid), evidence, missing)
 
-        async def match_receipt(claim, saved):
-            return await _verify_picker(client, redis, claim["hub_id"], claim["reference"], saved, verify)
+        async def match_receipts(batch):
+            results = await asyncio.gather(*(
+                _verify_picker(client, redis, claim["hub_id"], claim["reference"], saved, verify)
+                for claim, saved in batch
+            ))
+            return {claim["claim_id"]: result for (claim, _), result in zip(batch, results, strict=True)}
 
         claim_checks = {}
         receipt_targets = []
@@ -632,16 +644,17 @@ async def payment_page(db, redis, before, verify):
         ordered = sorted(linked, key=lambda k: (k not in targets, -k))
         try:
             async with asyncio.timeout(10):
+                # Verify newly saved receipts first so a slow order-history sweep
+                # cannot leave the report in Pending after a successful save.
+                receipt_targets.sort(key=lambda target: target[1].get("at", ""), reverse=True)
+                claim_checks.update(await match_receipts(receipt_targets[:BATCH]))
                 if exact_pairs:
                     exact_checks = await _exact_checks(client, redis, exact_pairs, verify)
                 for start in range(0, len(ordered), BATCH):
                     batch = ordered[start:start + BATCH]
                     checks.update(await asyncio.gather(*(check(oid) for oid in batch)))
-                for start in range(0, len(receipt_targets), BATCH):
-                    batch = receipt_targets[start:start + BATCH]
-                    answers = await asyncio.gather(*(match_receipt(claim, saved) for claim, saved in batch))
-                    claim_checks.update((claim["claim_id"], result)
-                                        for (claim, _), result in zip(batch, answers, strict=True))
+                for start in range(BATCH, len(receipt_targets), BATCH):
+                    claim_checks.update(await match_receipts(receipt_targets[start:start + BATCH]))
         except TimeoutError:
             log.warning("Hub review time budget reached; remaining evidence unavailable")
             incomplete = True
