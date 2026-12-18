@@ -1,0 +1,59 @@
+name: Temporary verification orchestration check
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Fictional deploy; no production actions'
+  verify-first:
+    if: needs.deploy.result == 'success'
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    outputs:
+      healthy: ${{ steps.probe.outcome == 'success' }}
+    steps:
+      - id: probe
+        continue-on-error: true
+        run: exit 1
+  verify-second:
+    if: always() && needs.deploy.result == 'success' && needs.verify-first.outputs.healthy != 'true'
+    needs: [deploy, verify-first]
+    runs-on: ubuntu-latest
+    outputs:
+      healthy: ${{ steps.probe.outcome == 'success' }}
+    steps:
+      - id: probe
+        continue-on-error: true
+        run: exit 0
+  verify-third:
+    if: always() && needs.deploy.result == 'success' && needs.verify-first.outputs.healthy != 'true' && needs.verify-second.outputs.healthy != 'true'
+    needs: [deploy, verify-first, verify-second]
+    runs-on: ubuntu-latest
+    outputs:
+      healthy: ${{ steps.probe.outcome == 'success' }}
+    steps:
+      - id: probe
+        continue-on-error: true
+        run: exit 0
+  verify-production:
+    if: always()
+    needs: [deploy, verify-first, verify-second, verify-third]
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_RESULT: ${{ needs.deploy.result }}
+      FIRST: ${{ needs.verify-first.outputs.healthy }}
+      SECOND: ${{ needs.verify-second.outputs.healthy }}
+      THIRD: ${{ needs.verify-third.outputs.healthy }}
+      THIRD_RESULT: ${{ needs.verify-third.result }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify outcome and gate semantics
+        run: |
+          [[ "$DEPLOY_RESULT" == success && "$FIRST" == false && "$SECOND" == true && "$THIRD_RESULT" == skipped ]]
+          bash scripts/neema-verification-gate.sh
+          if FIRST= SECOND= THIRD= bash scripts/neema-verification-gate.sh; then exit 1; fi
+          if DEPLOY_RESULT=failure FIRST=true bash scripts/neema-verification-gate.sh; then exit 1; fi

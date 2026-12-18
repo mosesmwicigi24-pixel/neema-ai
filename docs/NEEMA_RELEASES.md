@@ -33,6 +33,17 @@ mobile GitHub Release.
    the local testing workflow. iOS GitHub Releases contain unsigned packages
    for sideloading.
 
+Web verification retries on up to three independent GitHub-hosted runners.
+Each runner must confirm the exact API revision and the public sign-in page in
+the same attempt; an unreachable runner alone does not establish a failed
+deployment. The production release lock remains held until verification ends.
+All unsuccessful, skipped, or missing results fail the final gate. The exact
+cause of prior runner-specific network timeouts remains unverified: this is a
+resilience measure, not a claim that the network issue is fixed. Re-running
+only the failed gate cannot rerun previously completed probe jobs; investigate
+connectivity and verify the current live revision separately. Do not re-run
+the deploy job merely to retry verification, since it signs a new release.
+
 ## Server and GitHub configuration
 
 The **neema-production** GitHub environment uses the owner's account as its
