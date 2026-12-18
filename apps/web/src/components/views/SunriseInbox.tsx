@@ -897,7 +897,7 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
             {ref && <div><dt>Order</dt><dd>{orderHref && !claimId ? <HubOrderLink row={row}/> : ref}</dd></div>}
             {row.amount != null && <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>}
         </dl>}
-        {!(receiptLinked && row.review_state === "awaiting") && <div className={s.reviewHighlight}>
+        {(!(receiptLinked && row.review_state === "awaiting") || Number(row.balance) > 0) && <div className={s.reviewHighlight}>
             <strong>{hubStatus(row)}</strong>
             {row.confirmed_amount && <span>{amount(row.currency, row.confirmed_amount)} confirmed in Hub</span>}
             {row.balance && <span>Balance {amount(row.currency, row.balance)}</span>}
