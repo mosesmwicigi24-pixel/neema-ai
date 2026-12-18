@@ -1,0 +1,27 @@
+name: Temporary Neema network diagnostics
+on:
+  pull_request:
+    paths:
+      - .github/workflows/network-diagnostic.yml
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Inspect DNS and public endpoint connectivity
+        shell: bash
+        run: |
+          set +e
+          echo 'Runner public IPv4:'
+          curl -4sS --max-time 8 https://api.ipify.org; echo
+          echo 'DNS answers:'
+          getent ahosts neema.bethanyhouse.co.ke
+          for ip in -4 -6; do
+            for path in /api/health /login; do
+              echo "Probe ${ip} ${path}"
+              curl "$ip" -sS --max-time 12 -o /dev/null -w 'http=%{http_code} remote=%{remote_ip} connect=%{time_connect} total=%{time_total}\n' "https://neema.bethanyhouse.co.ke${path}"
+              echo "curl exit: $?"
+            done
+          done
