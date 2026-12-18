@@ -602,7 +602,8 @@ async def _store_account_message(db, redis, event: dict, text: str, media_url: s
         await db.rollback()
         return
     from app.services.messaging import _record_self_introduction
-    await _record_self_introduction(db, identity.person_id, text if event.get("type") == "text" else None)
+    if event.get("type") == "text":
+        await _record_self_introduction(db, identity.person_id, text, sync_channel="whatsapp")
     conv.last_message_at = now
     conv.last_message_preview = text[:100]
     await db.commit()
@@ -729,13 +730,13 @@ async def _ingest_guarded(event: dict, redis) -> None:
             Conversation.wa_id == svc._normalize_wa_id(wa_id)))).scalar_one_or_none() is None
         # The one persistence path: conversation upsert, provision_user
         # (name + country), previews, broadcast, video/document escalation.
-        if handoff_message:
-            await svc.upsert_message(db, redis, dto, message_id=row_id, provider_message_id=wamid,
-                                     contact_profile=event.get("contact_profile"))
-        else:
-            await svc.upsert_message(db, redis, dto, message_id=row_id,
-                                     transcript_status="queued" if voice_id else None,
-                                     video_read=video_id is not None, contact_profile=event.get("contact_profile"))
+        await svc.upsert_message(
+            db, redis, dto, message_id=row_id,
+            provider_message_id=wamid if handoff_message else None,
+            transcript_status="queued" if voice_id else None,
+            video_read=video_id is not None, contact_profile=event.get("contact_profile"),
+            verified_text=event.get("type") == "text" and not media,
+        )
         if quoted is not None:
             try:
                 from app.models.message import Message as _Msg
