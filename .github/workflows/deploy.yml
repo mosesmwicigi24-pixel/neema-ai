@@ -17,6 +17,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Keep the production lock until public verification finishes. CI runs do
+  # not contend with each other or with a production release.
+  group: ${{ github.event_name == 'workflow_dispatch' && 'neema-web-production' || format('neema-ci-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   request:
     if: github.event_name == 'workflow_dispatch'
@@ -68,9 +74,6 @@ jobs:
     needs: [request, ci]
     runs-on: ubuntu-latest
     environment: neema-production
-    concurrency:
-      group: neema-web-production
-      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
@@ -118,17 +121,55 @@ jobs:
           git -C live-record -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
             commit -m "Approve Neema release $GITHUB_SHA"
           git -C live-record push origin HEAD:refs/heads/neema-live
-      - name: Verify live Neema
-        timeout-minutes: 8
-        run: |
-          for attempt in {1..21}; do
-            if curl -fsS --max-time 8 https://neema.bethanyhouse.co.ke/api/health |
-              jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .version == $sha' > /dev/null &&
-              curl -fsS --max-time 8 https://neema.bethanyhouse.co.ke/login > /dev/null; then
-              echo "Production is healthy at $GITHUB_SHA."
-              exit 0
-            fi
-            sleep 15
-          done
-          echo "::error::The release was approved but did not become healthy. Inspect the VPS deploy service."
-          exit 1
+  verify-first:
+    if: github.event_name == 'workflow_dispatch' && needs.deploy.result == 'success'
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    outputs:
+      healthy: ${{ steps.probe.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: probe
+        continue-on-error: true
+        timeout-minutes: 4
+        run: bash scripts/neema-verify-live.sh "$GITHUB_SHA"
+
+  verify-second:
+    if: always() && github.event_name == 'workflow_dispatch' && needs.deploy.result == 'success' && needs.verify-first.outputs.healthy != 'true'
+    needs: [deploy, verify-first]
+    runs-on: ubuntu-latest
+    outputs:
+      healthy: ${{ steps.probe.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: probe
+        continue-on-error: true
+        timeout-minutes: 4
+        run: bash scripts/neema-verify-live.sh "$GITHUB_SHA"
+
+  verify-third:
+    if: always() && github.event_name == 'workflow_dispatch' && needs.deploy.result == 'success' && needs.verify-first.outputs.healthy != 'true' && needs.verify-second.outputs.healthy != 'true'
+    needs: [deploy, verify-first, verify-second]
+    runs-on: ubuntu-latest
+    outputs:
+      healthy: ${{ steps.probe.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: probe
+        continue-on-error: true
+        timeout-minutes: 4
+        run: bash scripts/neema-verify-live.sh "$GITHUB_SHA"
+
+  verify-production:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: [deploy, verify-first, verify-second, verify-third]
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_RESULT: ${{ needs.deploy.result }}
+      FIRST: ${{ needs.verify-first.outputs.healthy }}
+      SECOND: ${{ needs.verify-second.outputs.healthy }}
+      THIRD: ${{ needs.verify-third.outputs.healthy }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a successful production verification
+        run: bash scripts/neema-verification-gate.sh
