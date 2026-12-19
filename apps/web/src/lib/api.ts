@@ -524,6 +524,7 @@ export interface CustomerGlance {
     lead_score: number | null;
     collected: {currency: string; amount: number; orders: number}[];
     purchases?: {number: string | null; at: string | null; amount: number; currency: string; hub_id?: number | null}[] | null;
+    purchases_truncated?: boolean;
 }
 
 export interface CommitmentHistoryItem {
@@ -598,6 +599,8 @@ export const conversationsApi = {
         get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null}>(
             `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`),
     summary: () => get<InboxSummary>(`/admin/conversations/summary`),
+    repeatWork: () => get<{count: number; incomplete: boolean}>(`/admin/conversations/repeat-work`),
+    repeatPurchases: (id: string) => get<CustomerGlance | null>(`/admin/conversations/${encodeURIComponent(id)}/repeat-purchases`),
 
     /** The person-scoped journey ledger the Activity Log panel renders. */
     activity: (id: string, level?: "customer" | "technical", workspace = false) => {
@@ -1779,7 +1782,7 @@ export interface PaymentEvidence {
 export interface InboxQuery {
     owner?: "all" | "human" | "yours" | "team" | "waiting";
     queue?: "all" | "needs" | "due" | "attention";
-    tab?: "all" | "returning" | "unread" | "read" | "human" | "yours";
+    tab?: "all" | "returning" | "repeat_work" | "unread" | "read" | "human" | "yours";
     channel?: string;
     mode?: string;
     tag?: string | null;

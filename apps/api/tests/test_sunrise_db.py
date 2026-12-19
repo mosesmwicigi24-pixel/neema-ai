@@ -137,7 +137,7 @@ def test_attention_unread_and_waiting_are_distinct(env, world):
                                  intercept_mode=mode, assigned_agent_id=who)
                     for i, (mode, who) in enumerate([
                         ("human", None), ("human", staff.id), ("human", other),
-                        ("paused", None), ("ai", None), ("human", None), ("ai", None)])]
+                        ("paused", staff.id), ("ai", None), ("human", None), ("ai", None)])]
             db.add_all(rows)
             await db.flush()
             ids = [str(r.id) for r in rows]
@@ -161,6 +161,9 @@ def test_attention_unread_and_waiting_are_distinct(env, world):
 
             counts = await admin.conversations_summary(db, staff)
             assert counts["attention"] == 3 and counts["needs"] == 2 and counts["due"] == 2
+            assert counts["owners"]["yours"] == 2
+            assert await listed(owner="yours") == {ids[1], ids[3]}
+            assert await listed(queue="needs") == {ids[0], ids[1]}
             assert await listed(queue="attention") == {ids[0], ids[1], ids[6]}
             assert await listed(tab="unread") == set(ids[:4])
             assert await listed(owner="waiting") == {ids[0], ids[5]}
@@ -169,11 +172,17 @@ def test_attention_unread_and_waiting_are_distinct(env, world):
             assert await listed(queue="attention", mode="ai") == {ids[6]}
             assert await listed(queue="attention", channel="facebook") == set()
             # Reading a reply clears that reason only. A due task still needs attention.
+            request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
             for r in rows[:2]:
-                r.read_at = now + timedelta(seconds=5)
-            await db.commit()
+                assert (await admin.mark_conversation_read(r.id, request, db, staff))["was_unread"]
             assert await listed(queue="attention") == {ids[1], ids[6]}
-            assert (await admin.conversations_summary(db, staff))["attention"] == 2
+            assert await listed(queue="needs") == set()
+            counts = await admin.conversations_summary(db, staff)
+            assert counts["attention"] == 2 and counts["needs"] == 0
+            from app.services.conversation import release_conversation
+            await release_conversation(db, ids[3], staff)
+            assert await listed(owner="yours") == {ids[1]}
+            assert ids[3] in await listed()
 
     asyncio.run(run())
 
@@ -230,6 +239,104 @@ def test_order_visibility_and_returning_buyers(env, world):
             with pytest.raises(HTTPException) as exc:
                 await admin.get_conversation_activity(str(first.id), db, limited)
             assert exc.value.status_code == 403
+
+    asyncio.run(run())
+
+
+def test_repeat_work_checks_exact_hub_history_and_drops_only_handled_chats(env, world, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from sqlalchemy import text as sql
+    from app.models.person import Identifier
+    from app.services import purchase_history
+    from app.services.conversation import release_conversation
+
+    def order(oid, customer=41, payment="paid"):
+        return {"id": oid, "order_number": f"POS-{oid}", "customer_id": customer,
+                "payment_status": payment, "status": "completed", "total_amount": "1000", "currency_code": "KES"}
+
+    good = "254711000101"
+    shared = "254711000102"
+    one = "254711000103"
+    offline = "254711000104"
+    weak = "254711000105"
+    asked = set()
+
+    async def ask(phone):
+        asked.add(phone)
+        if phone == offline:
+            return purchase_history.UNAVAILABLE, None, "timeout"
+        customers = [{"id": 41}, {"id": 42}] if phone == shared else [{"id": 41}]
+        orders = [order(701), order(701), order(702, payment="partially_paid"), order(703, customer=99)]
+        if phone != one:
+            orders.append(order(704))
+        return purchase_history.OK, {"phone": f"+{phone[0]}••••{phone[-4:]}", "customers": customers,
+                                     "orders": orders, "orders_truncated": False}, ""
+
+    monkeypatch.setattr("app.services.payment_picker._ask", ask)
+
+    async def run():
+        now = datetime.now(timezone.utc)
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
+        async with env.maker() as db:
+            staff = await db.get(Agent, UUID(world["ann"]))
+            limited = await db.get(Agent, UUID(world["ben"]))
+            await db.execute(sql("UPDATE agents SET custom_permissions='[\"view_conversations\"]' WHERE id=:id"),
+                             {"id": limited.id})
+            chats = []
+            for i, phone in enumerate([good, shared, one, offline, weak]):
+                person = Person(display_name="Same display name")
+                db.add(person)
+                await db.flush()
+                chat = Conversation(channel="messenger", external_id=f"repeat-work-{i}", person_id=person.id,
+                                    intercept_mode="human", assigned_agent_id=staff.id)
+                db.add(chat)
+                db.add(Identifier(person_id=person.id, type="phone", value="+" + phone,
+                                  confidence="weak" if phone == weak else "deterministic"))
+                chats.append(chat)
+            await db.flush()
+            for chat in chats:
+                db.add(Message(conversation_id=chat.id, direction="inbound", sender="user",
+                               channel=chat.channel, external_id=chat.external_id, text="Can you help?", created_at=now))
+            await db.commit()
+
+            async def listed():
+                page = await admin.list_conversations(tab="repeat_work", limit=20, db=db, agent=staff, request=request)
+                return {r["id"] for r in page["items"]}
+
+            first = chats[0]
+            for read in (admin.repeat_work_summary(request, db, limited),
+                         admin.repeat_work_purchases(first.id, request, db, limited),
+                         admin.list_conversations(tab="repeat_work", limit=20, db=db, agent=limited, request=request)):
+                with pytest.raises(HTTPException) as denied:
+                    await read
+                assert denied.value.status_code == 403
+            assert not asked
+            assert await listed() == {str(first.id)}
+            assert asked == {good, shared, one, offline}
+            assert await admin.repeat_work_summary(request, db, staff) == {"count": 1, "incomplete": True}
+            history = await admin.repeat_work_purchases(first.id, request, db, staff)
+            assert {r["hub_id"] for r in history["purchases"]} == {701, 704}
+            assert await admin.repeat_work_purchases(chats[1].id, request, db, staff) is None
+            await admin.mark_conversation_read(first.id, request, db, staff)
+            assert await listed() == {str(first.id)}
+
+            def after_customer(direction="outbound", sender="human_agent", media=None, offset=1):
+                db.add(Message(conversation_id=first.id, direction=direction, sender=sender, media_type=media,
+                               channel=first.channel, external_id=first.external_id, text="Follow through",
+                               created_at=now + timedelta(seconds=offset)))
+
+            after_customer(media="note")
+            await db.commit()
+            assert await listed() == {str(first.id)}
+            after_customer(offset=2)
+            await db.commit()
+            assert await listed() == set()
+            after_customer(direction="inbound", sender="user", offset=3)
+            await db.commit()
+            assert await listed() == {str(first.id)}
+            await release_conversation(db, str(first.id), staff)
+            assert await listed() == set()
 
     asyncio.run(run())
 

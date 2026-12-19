@@ -9,10 +9,11 @@ import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { ContactConfirmations, useContactConfirmations } from "./ContactConfirmations";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, purchaseCount, InboxSearch, PhoneInboxIcon, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, InboxSearch, PhoneInboxIcon, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { AssignTeammateSheet, DeliveryDecision, QueueActivitySheet } from "./InboxWorkspaceCards";
 import { threadEvidence } from "@/lib/customerJourney";
+import { isPaymentQueue, paymentQueueRows } from "@/lib/inboxEvidence";
 import sunrise from "./SunriseInbox.module.css";
 import { Avatar } from "@/components/ui/Avatar";
 import {
@@ -49,7 +50,7 @@ import { mergeThread, retireOptimistic } from "@/lib/thread";
 import { commitOlderPage, pagingBoundary, reopenThread } from "@/lib/thread";
 import { LatestRead, ThreadEpochs } from "@/lib/inboxLists";
 import { CallCard } from "@/components/views/CallCard";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationCallButton, ConversationCallHistory, ConversationCallHistoryEntry, invalidateConversationCallHistory, useConversationHasCalls } from "./ConversationCallHistory";
 import type { ApiCall } from "@/lib/api";
 import { VoiceNoteText } from "@/components/ui/VoiceNoteText";
@@ -1161,7 +1162,7 @@ export function ConversationsView({
     orders = [],
     onToast,
     isMobile: phone,
-    refetchConversations,
+    refetchConversations: refreshInbox,
     openConvKey,
     onConsumeOpenConvKey,
     freshLoaded,
@@ -1183,6 +1184,10 @@ export function ConversationsView({
     const [callHistory, setCallHistory] = useState<{ conversationId: string; call: ApiCall | null } | null>(null);
     const callHistoryOpener = useRef<HTMLElement | null>(null);
     const queryClient = useQueryClient();
+    const refetchConversations = useCallback(() => {
+        refreshInbox?.();
+        if (canSeePayments) void queryClient.invalidateQueries({queryKey: ["inbox-repeat-work"]});
+    }, [refreshInbox, canSeePayments, queryClient]);
     const callHistoryOpen = callHistory?.conversationId === activeConvId;
     const openCallHistory = (call: ApiCall | null) => {
         if (!activeConvId) return;
@@ -1218,18 +1223,20 @@ export function ConversationsView({
     const phoneSearch = phone && mobileSearchOpen;
     const [searchAllChannels, setSearchAllChannels] = useState(false);
     const [moreInboxOpen, setMoreInboxOpen] = useState(false);
+    const [contactReviewOpen, setContactReviewOpen] = useState(false);
     const moreInboxButton = useRef<HTMLButtonElement>(null);
     useEffect(() => { if (phoneSearch || selectMode) setMoreInboxOpen(false); }, [phoneSearch, selectMode]);
-    const paymentView = !phoneSearch && canSeePayments && (queue === "pending" || queue === "paid");
+    const paymentQueue = !phoneSearch && canSeePayments && isPaymentQueue(queue) ? queue : null;
+    const paymentView = paymentQueue !== null;
     const opening = useRef(0);
     const [inspecting, setInspecting] = useState(false);
     const desktopPayments = paymentView && !isMobile && !drawer;
     const fullDesk = paymentView && !desktopPayments && !isMobile && !inspecting;
-    const work = !phoneSearch && queue === "attention" ? queue : "all";
-    const readFilter = !phoneSearch && canSeePayments && queue === "returning" ? "returning" : "all";
+    const work = !phoneSearch && queue === "attention" ? "needs" : "all";
+    const readFilter = !phoneSearch && canSeePayments && queue === "returning" ? "repeat_work" : "all";
     const filterOwner = phoneSearch ? "all" : owner;
     useEffect(() => {
-        if (!canSeePayments && ["returning", "paid", "pending"].includes(queue)) setQueue("all");
+        if (!canSeePayments && (queue === "returning" || isPaymentQueue(queue))) setQueue("all");
     }, [canSeePayments, queue]);
     const [searchQ, setSearchQ] = useState<string>("");
     const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -2048,7 +2055,8 @@ export function ConversationsView({
         ) {
             // The customer wrote into the chat that is open on screen: it is
             // being read as it arrives, so it never counts as unread.
-            if (inbox && (event.direction === "inbound" || event.sender === "user" || event.sender === "customer")) {
+            if (inbox && (!isMobile || mobilePanel === "thread") && (!desktopPreviewQueue || fullChatId === activeConvId) &&
+                (event.direction === "inbound" || event.sender === "user" || event.sender === "customer")) {
                 if (readTimer.current) clearTimeout(readTimer.current);
                 const id = activeConvId;
                 readTimer.current = setTimeout(() => inbox.markRead(id), 1200);
@@ -2284,7 +2292,7 @@ export function ConversationsView({
         setConvBusy("intercept");
         try {
             const out = (await conversationsApi.intercept(convId)) as { taken_over_from?: string };
-            refetchConversations?.();
+            refetchConversations();
             if (activeConvId === convId) retryActivity(n => n + 1);
             onToast(out?.taken_over_from
                 ? `You took over from ${out.taken_over_from} — the team has been told`
@@ -2308,7 +2316,7 @@ export function ConversationsView({
         setConvBusy("handover");
         try {
             const out = await conversationsApi.askHandover(convId);
-            refetchConversations?.();
+            refetchConversations();
             onToast(out?.already ? "You've already asked — waiting for their answer"
                                  : "Asked — they'll be told to hand it over or keep it");
             return true;
@@ -2326,7 +2334,7 @@ export function ConversationsView({
         try {
             await (give ? conversationsApi.acceptHandover(convId, requestId)
                         : conversationsApi.declineHandover(convId, requestId));
-            refetchConversations?.();
+            refetchConversations();
             loadMessages(convId, true);
             onToast(give ? "Handed over" : "You're keeping this chat — they've been told");
         } catch (err: any) {
@@ -2341,7 +2349,7 @@ export function ConversationsView({
         setConvBusy("release");
         try {
             await conversationsApi.release(convId);
-            refetchConversations?.();
+            refetchConversations();
             onToast("Conversation released back to Neema");
         } catch {
             onToast("Failed to release", "error");
@@ -2355,7 +2363,7 @@ export function ConversationsView({
         setConvBusy("pause");
         try {
             await conversationsApi.pause(convId);
-            refetchConversations?.();
+            refetchConversations();
             onToast("Paused — Neema holds all replies until you resume");
         } catch (err: any) {
             if (err?.message?.includes("409")) {
@@ -2374,7 +2382,7 @@ export function ConversationsView({
         try {
             await conversationsApi.transfer(conversationId, agentId);
             setTransferModal(undefined);
-            refetchConversations?.();
+            refetchConversations();
             if (activeConvId === conversationId) retryActivity(n => n + 1);
             const agent = agents.find((a) => a.id === agentId);
             onToast(`Transferred to ${agent?.name ?? "agent"}`);
@@ -2494,7 +2502,7 @@ export function ConversationsView({
             const msgs = await conversationsApi.messages(activeConvId, { limit: THREAD_PAGE });
             if (epoch === epochOf(activeConvId))
                 setMessages((m) => ({ ...m, [activeConvId]: mergeThread(m[activeConvId] ?? [], msgs) }));
-            refetchConversations?.();
+            refetchConversations();
         } catch (err: any) {
             setMessages((m) => ({
                 ...m,
@@ -2534,7 +2542,7 @@ export function ConversationsView({
             const msg = await conversationsApi.uploadMedia(activeConvId, voice.file, undefined, { voice: true });
             setMessages((m) => ({ ...m, [activeConvId]: [...(m[activeConvId] ?? []), msg] }));
             voice.reset();
-            refetchConversations?.();
+            refetchConversations();
         } catch (err: any) {
             onToast(`Voice note not sent: ${err?.message?.slice(0, 140) ?? "failed"}`, "error");
         } finally {
@@ -2614,7 +2622,7 @@ export function ConversationsView({
             const msgs = await conversationsApi.messages(activeConvId);
             if (epoch === epochOf(activeConvId))
                 setMessages((m) => ({ ...m, [activeConvId]: msgs }));
-            refetchConversations?.();
+            refetchConversations();
             onToast("Neema's draft approved & sent");
         } catch {
             setMessages((m) => ({
@@ -2652,7 +2660,7 @@ export function ConversationsView({
     const closeConv = async (convId: string) => {
         try {
             await conversationsApi.close(convId);
-            refetchConversations?.();
+            refetchConversations();
             onToast("Conversation closed");
         } catch {
             onToast("Failed to close conversation", "error");
@@ -2799,7 +2807,7 @@ export function ConversationsView({
                     [activeConvId]: [...(m[activeConvId] ?? []), ...sent],
                 }));
                 clearMediaAttachment();
-                refetchConversations?.();
+                refetchConversations();
                 onToast(
                     failed
                         ? `Sent ${sent.length}, ${failed} failed`
@@ -2827,6 +2835,8 @@ export function ConversationsView({
     const summary = inbox?.summary ?? null;
     useEffect(() => { setPanelFacts(undefined); }, [currentAgentId, canSeePayments, activeConv?.id, activeConv?.person_id, profileDrawer]);
     const payments = usePayments(canSeePayments ? currentAgentId : undefined, paymentView);
+    const queuePayments = useMemo(() => paymentQueue ? paymentQueueRows(payments, paymentQueue) : [],
+        [paymentQueue, payments.pending, payments.paid]);
     const evidence = useMemo(() => canSeePayments && activeConv && !payments.error
         ? threadEvidence(payments, activeConv.id, activeConv.person_id) : [],
         [canSeePayments, activeConv, payments.error, payments.pending, payments.paid]);
@@ -2907,17 +2917,14 @@ export function ConversationsView({
                 const convTags: string[] = (c as any).tags ?? [];
                 if (!convTags.includes(tagFilter)) return false;
             }
-            if (readFilter === "returning" && (inbox?.filters.tab !== "returning" || !visibleIds)) return false;
-            // A read event can clear a request for help while a follow-up remains due.
-            if (work === "attention") {
-                if (inbox?.filters.queue !== work || summary?.attention == null) return false;
-                const needsReply = c.unread > 0 && c.intercept_mode === "human" &&
-                    (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId);
-                if (!needsReply && !c.follow_up_due) return false;
+            if (readFilter === "repeat_work" && (inbox?.filters.tab !== readFilter || !visibleIds || c.intercept_mode !== "human")) return false;
+            if (work === "needs") {
+                // Drop the row on a read event before the next server refresh.
+                if (inbox?.filters.queue !== work || !visibleIds || c.unread <= 0 ||
+                    c.intercept_mode !== "human" || (c.assigned_agent_id && c.assigned_agent_id !== currentAgentId)) return false;
             }
-            // "Yours" — held by a human AND that human is me.
             if (filterOwner === "yours" &&
-                !(c.intercept_mode === "human" && c.assigned_agent_id === currentAgentId))
+                !((c.intercept_mode === "human" || c.intercept_mode === "paused") && c.assigned_agent_id === currentAgentId))
                 return false;
             // Paged: the server searched every conversation (names, phone,
             // everything said). Only without it does the browser search itself.
@@ -2944,7 +2951,7 @@ export function ConversationsView({
                   ? new Date(b.created_at).getTime()
                   : 0;
             return bTime - aTime;
-        }), [conversations, visibleIds, channelTab, tagFilter, readFilter, filterOwner, work, inbox?.filters.queue, inbox?.filters.tab, summary, searchQ,
+        }), [conversations, visibleIds, channelTab, tagFilter, readFilter, filterOwner, work, inbox?.filters.queue, inbox?.filters.tab, searchQ,
              currentAgentId, phoneSearch, searchAllChannels]);
 
     // ── Collapse siblings into one row per person ─────────────────────────────
@@ -3058,7 +3065,7 @@ export function ConversationsView({
             if (!failures) exitSelect();
             onToast(failures ? `Couldn’t mark ${failures} chats as read. Try again.` : "Marked as read",
                 failures ? "error" : undefined);
-            refetchConversations?.();
+            refetchConversations();
         } finally {
             setBulkBusy(false);
         }
@@ -3076,7 +3083,7 @@ export function ConversationsView({
         const ok = ids.length - failed;
         setBulkBusy(false);
         exitSelect();
-        refetchConversations?.();
+        refetchConversations();
         if (failed) onToast(`Released ${ok} — ${failed} failed`, "error");
         else onToast(`${ok} conversation${ok === 1 ? "" : "s"} released back to Neema`);
     }, [selectedHeldIds, exitSelect, refetchConversations, onToast]);
@@ -3134,8 +3141,8 @@ export function ConversationsView({
             return;
         }
         if (payments.error || payments.loading) return;
-        if (queue === "pending" && paymentSelection) {
-            const confirmed = payments.paid.find(row => matchesPaymentSelection(row, paymentSelection));
+        if (paymentQueue !== "paid" && paymentSelection) {
+            const confirmed = paymentQueueRows(payments, "paid").find(row => matchesPaymentSelection(row, paymentSelection));
             if (confirmed) {
                 if (channelTab !== "all" && confirmed.channel !== channelTab) setChannelTab("all");
                 if (!paymentMatches(confirmed, "all", paymentSearch)) setPaymentSearch("");
@@ -3144,8 +3151,10 @@ export function ConversationsView({
             }
         }
         const scope = JSON.stringify([queue, channelTab, paymentSearch]);
-        if (previewScope.current === scope) return;
-        const rows = (queue === "paid" ? payments.paid : payments.pending)
+        if (paymentSelection && previewScope.current === scope &&
+            [...queuePayments, ...(paymentQueue === "pending" ? payments.closed : [])].some(row =>
+                paymentMatches(row, channelTab, paymentSearch) && matchesPaymentSelection(row, paymentSelection))) return;
+        const rows = queuePayments
             .filter(row => paymentMatches(row, channelTab, paymentSearch))
             .sort(paymentOrder(queue === "paid" ? "Dispatch first" : "Newest first"));
         if (rows.length) {
@@ -3162,10 +3171,10 @@ export function ConversationsView({
             }
             previewScope.current = "";
         }
-    }, [desktopPayments, payments.error, payments.loading, payments.pending, payments.paid,
-        channelTab, paymentSearch, queue, paymentSelection]);
+    }, [desktopPayments, payments.error, payments.loading, payments.pending, payments.paid, payments.closed,
+        queuePayments, paymentQueue, channelTab, paymentSearch, queue, paymentSelection]);
 
-    const desktopActionQueue = !profileDrawer && work === "attention";
+    const desktopActionQueue = !profileDrawer && work === "needs";
     const desktopRepeatQueue = !profileDrawer && queue === "returning" && canSeePayments;
     const desktopPreviewQueue = desktopActionQueue || desktopRepeatQueue;
     const firstPreviewId = desktopPreviewQueue ? groupedConvs[0]?.rep.id : undefined;
@@ -3198,17 +3207,25 @@ export function ConversationsView({
         setMobileCrmOpen(false);
         setHeadMenu(false);
         setMoreInboxOpen(false);
+        setContactReviewOpen(false);
         setQueue(next === "yours" ? "all" : next);
         setMobilePanel("list");
     };
     const contacts = useContactConfirmations(currentAgentId, canConfirmContacts);
     const confirmations = canConfirmContacts && contacts.data?.enabled ? contacts.data : undefined;
-    const contactReview = queue === "confirm" && !!confirmations && !phoneSearch;
+    const contactReview = contactReviewOpen && !!confirmations && !phoneSearch;
     useEffect(() => {
-        if (queue === "confirm" && (!canConfirmContacts || contacts.data?.enabled === false)) setQueue("all");
-    }, [queue, canConfirmContacts, contacts.data?.enabled]);
-    const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone,
-        contacts: confirmations ? {count: confirmations.items.length, more: confirmations.more} : undefined};
+        if (!canConfirmContacts || contacts.data?.enabled === false) setContactReviewOpen(false);
+    }, [canConfirmContacts, contacts.data?.enabled]);
+    const repeatWork = useQuery({
+        queryKey: ["inbox-repeat-work", currentAgentId],
+        enabled: canSeePayments && !!currentAgentId,
+        queryFn: conversationsApi.repeatWork,
+        refetchInterval: readFilter === "repeat_work" ? 15000 : 60000,
+        retry: false,
+    });
+    const repeat = repeatWork.isError ? undefined : repeatWork.data;
+    const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone, repeat};
     const canAssignConversation = (conversation: Conversation) => {
         const holder = conversation.intercept_mode === "human" ? conversation.assigned_agent_id : null;
         return canHandleConversations && (!holder || holder === currentAgentId || isSuperuser) &&
@@ -3282,10 +3299,13 @@ export function ConversationsView({
     const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments ? "clamp(274px, 18.5vw, 314px)"
         : desktopPreviewQueue ? "clamp(308px, 25.5vw, 392px)"
         : profileDrawer ? LIST_WIDTH : "clamp(318px,24.5vw,418px)";
-    const contactQueuePanel = contactReview && <ContactConfirmations agentId={currentAgentId} open={id => {
-        choose("all");
-        void handleSelectConv(id, false);
-    }}/>;
+    const contactQueuePanel = contactReview && <>
+        <button type="button" className={sunrise.inboxSelect} onClick={() => choose("all")}>Back to inbox</button>
+        <ContactConfirmations agentId={currentAgentId} open={id => {
+            choose("all");
+            void handleSelectConv(id, false);
+        }}/>
+    </>;
     const ConvList = (
         <div
             className={`relative flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
@@ -3318,12 +3338,16 @@ export function ConversationsView({
             </div> : inboxBands}
 
             <InboxHealth inbox={inbox}/>
-            {contactReview ? (isMobile ? contactQueuePanel : null) : paymentView ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} paid={queue === "paid"}
+            {contactReview ? (isMobile ? contactQueuePanel : null) : paymentQueue ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} queue={paymentQueue}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}
                 inspect={profileDrawer ? undefined : row => void openPayment(row.conversation_id, false, row)}
                 compact={!profileDrawer && !fullDesk} selected={paymentSelection} desktopPayments={desktopPayments}/> : <>
             {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
-                "Unread requests for help and due follow-ups"}</div>}
+                "Unread chats that need staff"}</div>}
+            {readFilter === "repeat_work" && (repeat?.incomplete || repeatWork.isError) && <div className={sunrise.caption} role="status">
+                Some Hub purchase history couldn’t be verified.{" "}
+                <button type="button" onClick={() => {void repeatWork.refetch(); inbox?.refresh();}}>Retry</button>
+            </div>}
             {/* Conversation list — paged: the next page of people loads as the
                 list nears its end. */}
             <div
@@ -3336,7 +3360,7 @@ export function ConversationsView({
                     <h2>Find a conversation</h2><p>Search by name in {scopeName.toLowerCase()}.</p>
                 </div>}
                 {phone && !phoneSearch && <div className={sunrise.inboxTitle}>
-                    <h1>{work === "attention" ? "Action queue" : "Inbox"}</h1>
+                    <h1>{work === "needs" ? "Action queue" : "Inbox"}</h1>
                     <span>{scopeName}</span>
                 </div>}
                 {(!phoneSearch || searchQ.trim()) && filteredConvs.length === 0 && !inbox?.pageError && !inbox?.offline && (
@@ -3411,7 +3435,7 @@ export function ConversationsView({
                             pressTimer.current = null;
                         }
                     };
-                    const history = queue === "returning" && canSeePayments && rowOrders > 0;
+                    const history = queue === "returning" && canSeePayments;
                     const action = queue === "attention";
                     const canAssign = canAssignConversation(conv);
                     return (
@@ -3422,8 +3446,9 @@ export function ConversationsView({
                                 if (selectMode) toggleRow(rowKey, rowIndex, e.shiftKey);
                                 else {
                                     setInboxReview(undefined);
-                                    setFullChatId(undefined);
-                                    handleSelectConv(conv.id, !desktopPreviewQueue);
+                                    const openUnread = work === "needs";
+                                    setFullChatId(openUnread ? conv.id : undefined);
+                                    handleSelectConv(conv.id, openUnread || !desktopPreviewQueue);
                                 }
                             }}
                             onPointerDown={startPress}
@@ -3510,7 +3535,7 @@ export function ConversationsView({
                                             )}
                                             {/* Repeat-buyer badge: how many orders this
                                                 customer has completed (paid) before. */}
-                                            {rowOrders > 0 && (
+                                            {rowOrders > 0 && queue !== "returning" && (
                                                 <span
                                                     title={`${rowOrders} completed order${rowOrders > 1 ? "s" : ""}`}
                                                     className="min-w-[16px] h-[16px] px-1 rounded-full text-white text-[10px] font-bold inline-flex items-center justify-center leading-none"
@@ -3590,9 +3615,6 @@ export function ConversationsView({
                                             )}
 
                                         </div>
-                                        {desktopRepeatQueue && rowOrders > 0 && <p className={sunrise.repeatRowCount}>
-                                            {rowOrders} completed {rowOrders === 1 ? "purchase" : "purchases"}
-                                        </p>}
                                         <p
                                             className={`line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
                                             style={{
@@ -3616,7 +3638,7 @@ export function ConversationsView({
                                     setWorkspaceTab("insights");
                                 }
                             }}>
-                                {rowOrders} completed {rowOrders === 1 ? "purchase" : "purchases"}
+                                Purchase history
                             </button>}
                             {action && <>
                                 {canHandleConversations && (conv.intercept_mode === "ai" || (conv.intercept_mode === "human" && conv.assigned_agent_id !== currentAgentId)) &&
@@ -3701,6 +3723,10 @@ export function ConversationsView({
                             setMoreInboxOpen(false);
                             setSelectMode(true);
                         }}><PhoneInboxIcon name="clip"/> Select chats</button>
+                        {confirmations && <button type="button" className={sunrise.inboxSelect} onClick={() => {
+                            choose("all");
+                            setContactReviewOpen(true);
+                        }}><UserRound size={15} aria-hidden/> Confirm contacts</button>}
                         <fieldset>
                             <legend><Tags size={14} aria-hidden/> Tags</legend>
                             {allTags.length ? <div className={sunrise.inboxTags}>
@@ -3734,13 +3760,16 @@ export function ConversationsView({
         setMobileCrmOpen(false);
         closeActivity();
         if (id !== activeConvId) handleSelectConv(id);
-        else setPaymentSelection(undefined);
+        else {
+            if (desktopPreviewQueue && activeConv?.unread) inbox?.markRead(id);
+            setPaymentSelection(undefined);
+        }
         if (desktopPreviewQueue) setFullChatId(id);
         if (at || messageId) setActivitySource({id, at, messageId});
     };
     const latestActivity = ledger?.events.find(event => event.kind !== "flag" && event.level !== "technical");
     const activePayment = paymentView && canSeePayments && !payments.error && paymentSelection && activeConv && paymentSelection.id === activeConv.id &&
-        [...payments.pending, ...payments.paid, ...payments.closed].find(row =>
+        [...queuePayments, ...(paymentQueue === "pending" ? payments.closed : [])].find(row =>
             (!desktopPayments || paymentMatches(row, channelTab, paymentSearch)) && matchesPaymentSelection(row, paymentSelection));
     const paymentPreview = desktopPayments && activePayment ? activePayment : undefined;
     const reviewPayments = paymentPreview && activeConv
@@ -3752,9 +3781,8 @@ export function ConversationsView({
         group.siblings.some(conversation => conversation.id === activeConv.id));
     const desktopRepeat = desktopRepeatQueue && visibleInQueue && activeConv;
     const repeatPreview = desktopRepeat && fullChatId !== activeConv.id;
-    const repeatHistory = usePurchaseHistory(desktopRepeat ? activeConv.id : undefined, currentAgentId);
-    const repeatCount = purchaseCount(repeatHistory.data);
-    const desktopAction = !profileDrawer && work === "attention" && visibleInQueue && activeConv;
+    const repeatHistory = usePurchaseHistory(desktopRepeat ? activeConv.id : undefined, currentAgentId, true);
+    const desktopAction = !profileDrawer && work === "needs" && visibleInQueue && activeConv;
     const currentHandoffOwner = desktopAction && activeConv.assigned_agent_id
         ? activeConv.assigned_agent_id === currentAgentId ? "Assigned to you"
             : activeConv.assigned_agent_name || agents.find(agent => agent.id === activeConv.assigned_agent_id)?.name || "Assigned to a teammate"
@@ -3803,7 +3831,8 @@ export function ConversationsView({
     </>;
     const InboxReviewEl = inboxReview && reviewConversation && (
         inboxReview.kind === "history" ? canSeePayments && <PurchaseHistorySheet key={reviewConversation.id}
-            id={reviewConversation.id} agentId={currentAgentId} subtitle={reviewSubtitle} close={closeInboxReview}/>
+            id={reviewConversation.id} agentId={currentAgentId} repeatWork={queue === "returning"}
+            subtitle={reviewSubtitle} close={closeInboxReview}/>
         : inboxReview.kind === "activity" ? <QueueActivitySheet key={reviewConversation.id} id={reviewConversation.id}
             subtitle={reviewSubtitle} agentId={currentAgentId} canSeeOrders={canSeePayments} close={closeInboxReview}
             openFull={() => { closeInboxReview(); handleSelectConv(reviewConversation.id, false); showActivity(); }}/>
@@ -3845,9 +3874,9 @@ export function ConversationsView({
                 <h3 className="truncate">{displayName(activeConv.name, activeConv.wa_id)}</h3>
                 <small>{CHANNEL_CONFIG[activeConv.channel as Channel]?.label}</small>
                 {paymentPreview && <span data-payment-tag data-paid={verifiedPaid || undefined}>
-                    {verifiedPaid ? "Paid" : "Pending"}
+                    {verifiedPaid ? "Paid" : paymentQueue === "confirm" ? "Confirm" : "Pending"}
                 </span>}
-                {actionPreview && <span data-payment-tag>{activeConv.follow_up_due ? "Follow-up due" : "Needs attention"}</span>}
+                {actionPreview && <span data-payment-tag>Unread</span>}
                 {repeatPreview && <span data-payment-tag>Repeat</span>}
             </div>
         </div>,
@@ -4948,10 +4977,8 @@ export function ConversationsView({
                                 </section>}
                             </div>}
                             {repeatPreview && <div className={sunrise.pendingReview}>
-                                <section className={sunrise.workspaceCard} aria-label="Returning customer">
-                                    <h2>{repeatCount == null ? "Completed purchases" : `${repeatCount} completed ${repeatCount === 1 ? "purchase" : "purchases"}`}</h2>
-                                </section>
-                                <section id="inbox-purchase-history" tabIndex={-1} className={sunrise.workspaceCard} aria-label="Purchase history">
+                                <section id="inbox-purchase-history" tabIndex={-1} className={sunrise.workspaceCard}
+                                    data-repeat-history aria-label="Purchase history">
                                     <h2><Package size={17} aria-hidden/> Purchase history</h2>
                                     <PurchaseHistory history={repeatHistory}/>
                                 </section>
@@ -5603,7 +5630,7 @@ export function ConversationsView({
             await conversationsApi.clearHistory(activeConvId);
             historyCleared(activeConvId);
             setClearConfirm(false);
-            refetchConversations?.();
+            refetchConversations();
             onToast("Chat history cleared");
         } catch (err: any) {
             onToast(

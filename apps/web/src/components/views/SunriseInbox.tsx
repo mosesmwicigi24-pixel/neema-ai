@@ -12,7 +12,7 @@ import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
 import { threadEvidence } from "@/lib/customerJourney";
-import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubOrderHref, hubRecordHref, knownOrderReference } from "@/lib/inboxEvidence";
+import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubOrderHref, hubRecordHref, knownOrderReference, isPaymentQueue, paymentQueueRows, type PaymentQueue } from "@/lib/inboxEvidence";
 import { HubOrderLink } from "./CustomerJourney";
 import s from "./SunriseInbox.module.css";
 
@@ -28,10 +28,10 @@ export function InboxReviewSheet({title, subtitle, close, children}: {
     </Dialog>;
 }
 
-export function PurchaseHistorySheet({id, agentId, subtitle, close}: {
-    id: string; agentId?: string; subtitle: string; close: () => void;
+export function PurchaseHistorySheet({id, agentId, subtitle, close, repeatWork}: {
+    id: string; agentId?: string; subtitle: string; close: () => void; repeatWork?: boolean;
 }) {
-    const history = usePurchaseHistory(id, agentId);
+    const history = usePurchaseHistory(id, agentId, repeatWork);
     return <InboxReviewSheet title="Purchase history" subtitle={subtitle} close={close}>
         <PurchaseHistory history={history}/>
         <div className={s.paymentSheetActions} data-footer><button type="button" onClick={close}>Done</button></div>
@@ -42,11 +42,11 @@ const orderDate = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Africa/Nairobi", day: "numeric", month: "short", year: "numeric",
 });
 
-export function usePurchaseHistory(id?: string, agentId?: string) {
+export function usePurchaseHistory(id?: string, agentId?: string, repeatWork = false) {
     return useQuery({
-        queryKey: ["inbox-purchases", agentId, id],
+        queryKey: ["inbox-purchases", agentId, id, repeatWork],
         enabled: !!id,
-        queryFn: () => conversationsApi.glance(id!, true),
+        queryFn: () => repeatWork ? conversationsApi.repeatPurchases(id!) : conversationsApi.glance(id!, true),
         retry: false,
         gcTime: 0,
     });
@@ -79,13 +79,13 @@ export function PurchaseHistory({history}: {history: PurchaseQuery}) {
     );
     return <>
         {data.collected.map(group => <div className={s.purchaseTotal} key={group.currency}>
-            <div><span>Total paid · {group.currency}</span>
+            <div><span>{data.purchases_truncated ? "Listed paid" : "Total paid"} · {group.currency}</span>
                 <strong>{purchaseAmount(group.currency, group.amount)}</strong>
             </div>
             <span data-payment-tag>{group.orders} paid {group.orders === 1 ? "order" : "orders"}</span>
         </div>)}
         <div className={s.purchaseColumns}><span>Order / date</span><span>Paid amount</span></div>
-        <ul className={s.reviewLines}>{purchases.map((order, index) => {
+        <ul className={`${s.reviewLines} ${s.purchaseRows}`}>{purchases.map((order, index) => {
             const href = hubRecordHref("order", order.hub_id);
             const label = order.number || "Order";
             return <li key={order.hub_id ?? `${label}:${index}`}>
@@ -98,17 +98,18 @@ export function PurchaseHistory({history}: {history: PurchaseQuery}) {
             </li>;
         })}</ul>
         {count != null && purchases.length < count && <p>Showing {purchases.length} of {count} paid orders.</p>}
+        {data.purchases_truncated && <p>Hub returned partial purchase history.</p>}
     </>;
 }
 
 const tabs = [
-    ["all", "Chats", "Chats", "All chats, everyone"],
+    ["all", "ALL", "All chats", "All chats, everyone"],
     ["yours", "Me", "Assigned to me", "Chats assigned to you"],
-    ["returning", "Repeat", "Repeat customers", "Previous Hub buyers · read and unread chats"],
-    ["attention", "Action", "Action needed", "Unread chats that need you and follow-ups due"],
-    ["pending", "Pending", "Pending payment confirmation", "Customer reported payment · awaiting Hub confirmation"],
-    ["paid", "Paid", "Paid", "Payments confirmed in Hub"],
-    ["confirm", "Confirm", "Confirm contacts", "Contacts awaiting verification in Hub"],
+    ["returning", "Repeat", "Repeat customers", "Open chats needing staff action from verified repeat buyers"],
+    ["attention", "Action", "Action needed", "Unread chats that need staff"],
+    ["pending", "Pending", "Pending payment reports", "Payment reports that need a receipt or order match"],
+    ["paid", "Paid", "Paid", "Verified payments with orders still open in Hub"],
+    ["confirm", "Confirm", "Confirm payments", "Matched payments that need Hub approval or clearing"],
 ] as const;
 export type Queue = typeof tabs[number][0];
 export type Owner = "all" | "yours";
@@ -310,27 +311,28 @@ export function PhoneInboxIcon({ name }: {name: string}) {
 
 
 type Payments = ReturnType<typeof usePayments>;
-export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false, scope, contacts}: {
-    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean; phone?: boolean; scope?: string; contacts?: {count: number; more: boolean};
+export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false, scope, repeat}: {
+    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean; phone?: boolean; scope?: string;
+    repeat?: {count: number; incomplete: boolean};
 }) {
-    const count = (rows: PaymentEvidence[]) => new Set(rows.map(r => r.person)).size;
-    const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: summary?.returning, attention: summary?.attention,
-        pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
-        paid: payments.incomplete || payments.loading ? undefined : count(payments.paid), confirm: contacts?.count};
+    const count = (key: PaymentQueue) => payments.error || payments.loading ? undefined : paymentQueueRows(payments, key).length;
+    const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: repeat?.count, attention: summary?.needs,
+        pending: count("pending"), paid: count("paid"), confirm: count("confirm")};
+    const queueTitle = queue === "all" ? "Chats" : tabs.find(([key]) => key === queue)?.[1];
     return <div className={thread ? s.compact : s.mast} data-phone-queues={phone}>
         {!thread && <div className={s.heading}>
-            <h1>{queue === "confirm" ? "Inbox" : scope ? tabs.find(([key]) => key === queue)?.[1] ?? "Inbox" : queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
-            {scope && queue !== "confirm" ? <span>{scope}</span> : summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
+            <h1>{scope ? queueTitle ?? "Inbox" : isPaymentQueue(queue) ? "Payment review" : "Inbox"}</h1>
+            {scope ? <span>{scope}</span> : summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
             {tabs.map(([key,short,label,hint]) => {
-                if (!allowed && (key === "returning" || key === "paid" || key === "pending")) return null;
-                if (key === "confirm" && !contacts) return null;
+                if (!allowed && (key === "returning" || isPaymentQueue(key))) return null;
                 const n = counts[key];
-                const display = n == null ? "–" : n > 999 ? "999+" : (key === "paid" && payments.more || key === "confirm" && contacts?.more) ? n + "+" : n;
+                const partial = isPaymentQueue(key) && (payments.more || payments.incomplete) || key === "returning" && repeat?.incomplete;
+                const display = n == null || (n === 0 && partial) ? "–" : n > 999 ? "999+" : partial ? n + "+" : n;
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
                     title={hint}
-                    aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
+                    aria-label={label + (display === "–" ? ", count unavailable" : ", " + display)}>
                     {short}
                     <span className={s.queueCount}>{display}</span>
                 </button>;
@@ -641,7 +643,7 @@ function amount(currency?: string, value?: string) {
 }
 
 type PaymentProps = {
-    payments: Payments; paid: boolean; search: string; changeSearch: (value:string)=>void;
+    payments: Payments; queue: PaymentQueue; search: string; changeSearch: (value:string)=>void;
     channel: string; open: (id:string, profile?:boolean)=>void; canManage: boolean;
     inspect?: (row: PaymentEvidence) => void;
     selected?: {id: string; key: string};
@@ -990,13 +992,15 @@ export function paymentOrder(sort: string) {
         || (sort === "Oldest first" ? -1 : 1) * (Date.parse(b.at) - Date.parse(a.at));
 }
 
-export function PaymentList({payments, paid, search, changeSearch, channel, open, canManage, inspect, selected, compact, desktopPayments}: PaymentProps) {
+export function PaymentList({payments, queue, search, changeSearch, channel, open, canManage, inspect, selected, compact, desktopPayments}: PaymentProps) {
+    const paid = queue === "paid";
+    const queueName = paid ? "Paid" : queue === "confirm" ? "Confirm" : "Pending";
     const [sort, setSort] = useState(paid ? "Dispatch first" : "Newest first");
     const [reviewed, setReviewed] = useState<{id: string; key: string; initial: "history" | "review"}>();
     const reviewRow = reviewed && [...payments.pending, ...payments.paid, ...payments.closed]
         .find(row => matchesPaymentSelection(row, reviewed));
     const matches = (row: PaymentEvidence) => paymentMatches(row, channel, search);
-    const rows = (paid ? payments.paid : payments.pending).filter(matches)
+    const rows = paymentQueueRows(payments, queue).filter(matches)
         .sort(paymentOrder(sort));
     const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
     const renderRow = (row: PaymentEvidence) => {
@@ -1022,13 +1026,13 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
     return <div className={s.payments} data-paid={paid} data-compact={compact || undefined}
         data-payment-list={desktopPayments || undefined}>
         {!compact && <header className={s.paymentQueueHeading}>
-            <div><h2>{paid ? "Paid queue" : "Pending queue"}</h2>
+            <div><h2>{queueName} queue</h2>
                 <span>{CHANNEL_CONFIG[channel as Channel]?.label ?? "All channels"}</span></div>
-            <p>{paid ? "Payments confirmed in Hub." : "Payment reports awaiting verification in Hub."}</p>
+            <p>{paid ? "Verified payments with orders still open in Hub." : queue === "confirm" ? "Matched payments that need Hub approval or clearing." : "Payment reports that need a receipt or order match."}</p>
         </header>}
         <div className={s.sort}>
             <span aria-live="polite">{payments.error ? "Unavailable" : payments.loading ? "Checking Hub…" :
-                (paid ? "Confirmed in Hub" : "Payment reports") + " · " + rows.length + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
+                (paid ? "Open paid orders" : queue === "confirm" ? "Payments to confirm" : "Payment reports") + " · " + rows.length + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
             <button onClick={()=>setSort(sort === "Dispatch first" ? "Newest first" : sort === "Newest first" ? "Oldest first" : paid ? "Dispatch first" : "Newest first")}>
                 <ArrowDownWideNarrow size={15}/>{sort}
             </button>
@@ -1045,7 +1049,7 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
                 {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}><History size={14} aria-hidden/>Check older Hub orders</button>}
             </div>}
         {!rows.length && !payments.more && !payments.incomplete && !payments.loading && !payments.error &&
-            <p className={s.empty}>No matching {paid ? "payments confirmed in Hub" : "payment claims"}.</p>}
+            <p className={s.empty}>No work in {queueName}.</p>}
         {rows.map(renderRow)}
         {reviewed && reviewRow && <PaymentReview key={reviewed.key} row={reviewRow} initial={reviewed.initial}
             history={reviewed.initial === "review" ? {
@@ -1053,7 +1057,7 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
                 partial: payments.incomplete || payments.more,
             } : undefined}
             open={open} close={() => setReviewed(undefined)} canManage={canManage} refresh={payments.refresh}/>}
-        {!paid && closed.length > 0 && <details className={s.closed}>
+        {queue === "pending" && closed.length > 0 && <details className={s.closed}>
             <summary>Cancelled and refunded reports ({closed.length})</summary>
             {closed.map(renderRow)}
         </details>}

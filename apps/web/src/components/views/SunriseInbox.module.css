@@ -38,6 +38,7 @@
     color:var(--queue-color);background:color-mix(in srgb,var(--queue-color) 12%,var(--paper));
     font-size:11px;white-space:nowrap;
 }
+.tabs button[data-view=all] {--queue-color:var(--amber)}
 .tabs button[data-view=yours] {--queue-color:#176859}
 :global(.dark) .tabs button[data-view=yours] {--queue-color:#98e6d3}
 .tabs button[data-view=returning] {--queue-color:#175ab7}
@@ -55,7 +56,8 @@
 .tabs button[aria-pressed=true] {
     font-weight:800;border-color:currentColor;background:color-mix(in srgb,var(--queue-color) 23%,var(--paper));
 }
-.tabs [data-view=all][aria-pressed=true] {color:#f2fff9;background:#195648;border-color:#195648}
+.tabs [data-view=all][aria-pressed=true] {color:#301b06;background:#ff980a;border-color:#ff980a}
+.tabs [data-view=all][aria-pressed=true]:focus-visible {outline-color:#301b06}
 @container (max-width: 352px) {
     .tabs {flex-wrap:wrap}
     .tabs button {flex:1 1 calc((100% - 12px) / 4);}
@@ -1343,16 +1345,20 @@
     color: var(--muted-ink); font-size: 11px; padding: 0 14px 8px; cursor: pointer;
 }
 
-.repeatRowCount { color: var(--amber); font-size: 11px; font-weight: 700; margin-block: 4px; }
 .purchaseTotal {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 8px; color: var(--ink); font-size: 11px;
+    display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between;
+    gap: 4px 8px; color: var(--ink); font-size: 11px;
 }
 .purchaseTotal > div { min-width: 0; display: grid; gap: 3px; }
 .purchaseTotal > div > span { color: var(--muted-ink); }
-.purchaseTotal strong { font-size: 23px; line-height: 1.25; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.purchaseTotal strong { font-size: 18px; line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .purchaseTotal > span { flex: none; }
 .purchaseLink { font-weight: 750; color: var(--teal); text-decoration: underline; overflow-wrap: anywhere; }
+.purchaseRows li { flex-wrap: wrap; gap: 3px 8px; }
+.purchaseRows li > strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pendingReview [data-repeat-history] { padding: 12px; gap: 9px; }
+.pendingReview [data-repeat-history] h2 { font-size: 16px; }
+.pendingReview [data-repeat-history] .purchaseColumns { display: none; }
 
 .paidStatus, .profileColumn[data-review-workspace] [data-payment-tag][data-paid],
 .profileColumn[data-review-workspace] .pendingHistoryEntry[data-confirmed] [data-payment-tag] {

@@ -274,7 +274,7 @@ async def list_conversations(
     q: str | None = None,
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
-    queue: str = "all", owner: str = "all",
+    queue: str = "all", owner: str = "all", request: Request = None,
 ):
     """The inbox, one page of PEOPLE at a time.
 
@@ -286,7 +286,8 @@ async def list_conversations(
     over a date range and still needs every row) and for any browser holding a
     cached older bundle. The inbox itself no longer asks for it.
     """
-    if (tab or "").lower() == "returning":
+    repeat_work = (tab or "").lower() == "repeat_work"
+    if repeat_work or (tab or "").lower() == "returning":
         if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
             raise HTTPException(status_code=403, detail="Inbox and order access required")
         if limit is None:
@@ -298,11 +299,37 @@ async def list_conversations(
 
     conditions = _inbox_conditions(
         agent_id=agent.id if agent else None,
-        tab=tab, channel=channel, mode=mode, tag=tag, q=q, owner=owner, queue=queue,
+        tab="all" if repeat_work else tab, channel=channel, mode=mode, tag=tag, q=q, owner=owner, queue=queue,
     )
+    if repeat_work:
+        from app.services import repeat_inbox
+        ids, _, _ = await repeat_inbox.find(db, getattr(request.app.state, "redis", None) if request else None)
+        conditions.extend([Conversation.id.in_(ids), *repeat_inbox.needs_staff()])
     keys, nxt = await _inbox_page(db, limit=limit, cursor=cursor, conditions=conditions)
-    ids = await _conversations_for_rows(db, keys, conditions if queue != "all" or owner != "all" else ())
+    ids = await _conversations_for_rows(db, keys, conditions if repeat_work or queue != "all" or owner != "all" else ())
     return {"items": await _conversation_rows(db, conv_ids=ids), "next_cursor": nxt}
+
+
+@router.get("/conversations/repeat-work")
+async def repeat_work_summary(request: Request, db: AsyncSession = Depends(get_db),
+                              agent: Agent = Depends(get_current_agent)):
+    from app.services import repeat_inbox
+    if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order access required")
+    _, count, incomplete = await repeat_inbox.find(db, getattr(request.app.state, "redis", None))
+    return {"count": count, "incomplete": incomplete}
+
+
+@router.get("/conversations/{conv_id}/repeat-purchases")
+async def repeat_work_purchases(conv_id: UUID, request: Request, db: AsyncSession = Depends(get_db),
+                                agent: Agent = Depends(get_current_agent)):
+    from app.services import repeat_inbox
+    if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order access required")
+    conversation = await db.get(Conversation, conv_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return await repeat_inbox.purchase_detail(db, getattr(request.app.state, "redis", None), conversation)
 
 
 @router.get("/reports/recovery")
@@ -1017,11 +1044,12 @@ def _inbox_conditions(*, agent_id, owner="all", queue="all", tab=None, channel=N
 
     if owner not in ("all", "human", "yours", "team", "waiting") or queue not in ("all", "needs", "due", "attention"):
         raise HTTPException(status_code=400, detail="Unknown inbox filter")
-    if owner != "all":
+    if owner == "yours":
+        # A pause keeps the assignment. Release clears it.
+        conds.extend([_PERSON_HELD, Conversation.assigned_agent_id == agent_id])
+    elif owner != "all":
         conds.append(Conversation.intercept_mode == InterceptMode.human)
-        if owner == "yours":
-            conds.append(Conversation.assigned_agent_id == agent_id)
-        elif owner == "team":
+        if owner == "team":
             conds.append(Conversation.assigned_agent_id.is_not(None))
             conds.append(Conversation.assigned_agent_id != agent_id)
         elif owner == "waiting":
