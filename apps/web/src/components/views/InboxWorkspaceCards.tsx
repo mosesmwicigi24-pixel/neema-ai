@@ -63,7 +63,7 @@ export function AssignTeammateSheet({subtitle, agents, canAssign, busy, assign, 
         {agent && canAssign && <p>Automated replies will pause when {agent.name} is assigned.</p>}
         {failed && <p role="alert">Couldn’t assign this conversation. Check the teammate and try again.</p>}
         <div className={s.paymentSheetActions} data-footer>
-            <button type="button" onClick={close} disabled={busy}>{inline ? "Back to handoff" : "Cancel"}</button>
+            <button type="button" onClick={close} disabled={busy}>{inline ? "Back to Action needed" : "Cancel"}</button>
             <button type="button" data-primary disabled={!canAssign || !agent || busy} onClick={async () => {
                 if (!agent) return;
                 setFailed(false);
@@ -99,7 +99,7 @@ export function DeliveryDecision({message, onDraft, cancel, assign, inline}: {
             <p>{draft ?? "Choose a delivery option to preview the reply."}</p>
         </div>
         <div className={s.paymentSheetActions} data-footer>
-            <button type="button" onClick={cancel}>{inline ? "Back to handoff" : "Return to Action"}</button>
+            <button type="button" onClick={cancel}>{inline ? "Back to Action needed" : "Return to Action"}</button>
             {assign && <button type="button" onClick={assign}>Assign to teammate</button>}
             <button type="button" data-primary disabled={!draft} onClick={() => { if (draft) onDraft(draft); }}>
                 Open reply draft
