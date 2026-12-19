@@ -4,6 +4,14 @@ export function closedReport(row: PaymentEvidence) {
     return row.review_state === "cancelled" || row.review_state === "refunded";
 }
 
+export function knownOrderReference(entry: string, reference?: string | null): string | null {
+    const ref = reference?.trim();
+    if (!ref) return null;
+    const order = ref.toUpperCase();
+    const normalized = entry.trim().toUpperCase();
+    return normalized === order || normalized === `RECEIPT-${order}.PDF` ? ref : null;
+}
+
 export function splitEvidence(rows: PaymentEvidence[]) {
     // An order verified for a claim may also occur on a later history page.
     // Keep the first copy with the report links and never count it twice.

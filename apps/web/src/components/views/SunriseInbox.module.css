@@ -1444,9 +1444,6 @@
     font-size: 12px; overflow-wrap: anywhere;
 }
 .pendingHistoryEntry p, .pendingHistoryEntry time { color: var(--muted-ink); }
-.paymentEventHead { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 12px; }
-.paymentQuote { padding: 10px; border-radius: 8px; background: var(--subtle); font-size: 12px; overflow-wrap: anywhere; }
-
 .inbox[data-conversation-queue] .chatList { background: #f7f6f0 !important; }
 .inbox[data-conversation-queue] .row[aria-current=true] {
     background: var(--peach) !important;
@@ -1539,9 +1536,43 @@
 .reviewSheet .transactionPicker { --ink: #233126; --paper: #fffdf7; --line: #dcded0; --amber: #865012; }
 :global(.dark) .reviewSheet .transactionPicker { --ink: #f3faf6; --paper: #19242c; --line: #49605a; --amber: #ffbf60; }
 
-.paymentReviewBody { display: grid; min-width: 0; gap: 12px; }
+.customerPaymentReport, .paymentReviewBody {
+    --review-cream: #fff5e8;
+    --review-orange: #ff980a;
+    --review-edge: #f0cfaa;
+    --review-ink: #8a4004;
+}
+:global(.dark) :is(.customerPaymentReport, .paymentReviewBody) {
+    --review-cream: #382b21;
+    --review-edge: #715132;
+    --review-ink: #ffca85;
+}
+.customerPaymentReport {
+    display: grid; gap: 6px; min-width: 0; padding: 11px 13px; border: 1px solid var(--review-edge);
+    border-inline-start: 3px solid var(--review-orange); border-radius: 9px; background: var(--review-cream);
+    font-size: 12px; overflow-wrap: anywhere;
+}
+.customerPaymentReport header { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }
+.customerPaymentReport h2 { font-size: 13px; font-weight: 800; color: var(--review-ink); }
+.customerPaymentReport time { font-size: 11px; color: var(--muted-ink); }
+.customerPaymentReport .workspaceContextLink { min-height: 28px; color: var(--review-ink); }
+.paymentReviewBody { display: grid; min-width: 0; gap: 10px; }
 .paymentReviewBody .reviewFacts { font-size: 13px; line-height: 1.45; }
-.paymentReviewBody .reviewHighlight { font-size: 13px; }
+.paymentReviewBody .reviewHighlight {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+    padding: 8px 10px; border-radius: 7px; background: var(--review-cream); color: var(--review-ink); font-size: 12px;
+}
+.paymentToolbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.paymentToolbar > :is(button,a) {
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    min-width: 0; min-height: 36px; padding: 4px 3px; border: 1px solid var(--review-edge); border-radius: 7px;
+    background: var(--review-cream); color: var(--review-ink); font-size: 11px; line-height: 1.2;
+    font-weight: 750; text-align: center; text-decoration: none;
+}
+.paymentToolbar svg { flex: 0 0 12px; width: 12px; height: 12px; }
+.paymentToolbar > :is(button,a):hover, .paymentToolbar button[aria-expanded=true] { border-color: var(--review-orange); }
+.paymentToolbar button[aria-expanded=true] { box-shadow: inset 0 -2px var(--review-orange); }
+.paymentReviewBody .linkPanel .linkButton { color: var(--review-ink); font-weight: 750; }
 .paymentReviewActions, .paymentReviewLinks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .paymentReviewActions > :is(button, a), .transactionSource select {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -1551,7 +1582,6 @@
 }
 .paymentReviewActions > a[data-primary] { background: #174b3c; border-color: transparent; color: #fff; }
 .linkedReceipt { display: flex; align-items: center; gap: 6px; color: var(--teal); font-weight: 700; }
-.paymentChecks summary { min-height: 38px; padding: 8px 0; color: var(--teal); font-weight: 650; cursor: pointer; }
 .paymentChecks .reviewFacts > div { flex-wrap: wrap; }
 .paymentChecks .reviewFacts dd { text-align: start; }
 .orderProgress > div { flex-wrap: wrap; gap: 2px 10px; }
@@ -1568,7 +1598,7 @@
 .receiptSave input {
     width: 100%; min-width: 0; background: var(--paper); color: var(--ink); font-size: 16px;
 }
-.receiptSave button { background: #174b3c; border-color: transparent; color: #fff; font-weight: 700; }
+.receiptSave button { background: var(--review-orange); border-color: transparent; color: #301b06; font-weight: 750; }
 .receiptSave button:disabled { background: var(--subtle); border-color: var(--line); color: var(--muted-ink); }
 .receiptSave p { grid-column: 1 / -1; margin: 0; color: var(--muted-ink); }
 .receiptSave [role=alert] { color: var(--amber); }
@@ -1584,6 +1614,7 @@
 @media (max-width: 420px) {
     .receiptSave { grid-template-columns: minmax(0, 1fr); }
     .paymentReviewActions > :is(button, a) { flex: 1 1 auto; }
+    .paymentToolbar > :is(button,a) { min-height: 44px; }
 }
 .transactionStatus { display: block; color:var(--muted-ink); margin:4px 0; }
 
@@ -1604,7 +1635,6 @@
 [data-payment-split] .pendingReview .workspaceCard h2 { font-size: 16px; }
 [data-payment-split] .paymentReviewBody { gap: 9px; }
 [data-payment-split] .paymentReviewBody .reviewFacts { font-size: 12px; }
-[data-payment-split] .paymentEventHead { flex-wrap: wrap; }
 [data-payment-split] .transactionPicker { padding: 10px; gap: 9px; border-radius: 9px; }
 [data-payment-split] .transactionSearch label { align-content: space-between; height: 100%; font-size: 11px; }
 [data-payment-split] .transactionSource select,

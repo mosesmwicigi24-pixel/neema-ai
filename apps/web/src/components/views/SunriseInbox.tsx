@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, BadgeCheck, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
+import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, ArrowUpRight, BadgeCheck, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +11,8 @@ import { countryFlag, countryName, displayName, formatPhone } from "@/lib/utils"
 import type { Inbox } from "@/hooks/useInbox";
 import type { Channel, Conversation } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
-import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubOrderHref, hubRecordHref } from "@/lib/inboxEvidence";
+import { threadEvidence } from "@/lib/customerJourney";
+import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubOrderHref, hubRecordHref, knownOrderReference } from "@/lib/inboxEvidence";
 import { HubOrderLink } from "./CustomerJourney";
 import s from "./SunriseInbox.module.css";
 
@@ -413,7 +414,6 @@ const transactionFeedback: Record<PaymentTransactionResults["state"], string> = 
     receipt_unmatched: "No receipt matched this customer. Check the receipt number or payment transaction code.",
     receipt_unavailable: "Neema couldn’t verify this receipt. Check the printed receipt or transaction in Hub.",
 };
-const blankTransactionSearch = {reference: "", receipt: ""};
 const transactionBatch = 6;
 
 function paymentLookupError(error: unknown, saving = false) {
@@ -431,14 +431,20 @@ function paymentLookupError(error: unknown, saving = false) {
         : "Hub couldn’t complete the lookup. Try again.";
 }
 
-function SaveReceiptCode({row, code, change, refresh}: {
+function SaveReceiptCode({row, code, change, refresh, findOrder}: {
     row: PaymentEvidence; code: string; change: (value: string) => void; refresh: () => void;
+    findOrder: (reference: string) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [feedback, setFeedback] = useState<{text: string; error?: boolean; version?: string | null}>();
+    const orderReference = knownOrderReference(code, row.hub_id ? row.reference : undefined);
     return <form className={s.receiptSave} aria-label="Save receipt" onSubmit={async event => {
         event.preventDefault();
         if (!row.claim_id || !code.trim() || saving) return;
+        if (orderReference) {
+            findOrder(orderReference);
+            return;
+        }
         setSaving(true);
         setFeedback(undefined);
         try {
@@ -458,7 +464,8 @@ function SaveReceiptCode({row, code, change, refresh}: {
                 spellCheck={false} disabled={saving}
                 onChange={event => { change(event.currentTarget.value); setFeedback(undefined); }}/>
         </label>
-        <button type="submit" disabled={!code.trim() || saving}>{saving ? "Saving…" : "Save receipt"}</button>
+        <button type="submit" disabled={!code.trim() || saving}>{saving ? "Saving…" : orderReference ? "Find order" : "Save receipt"}</button>
+        {orderReference && <p>Hub’s order receipt PDF uses this number for the whole order. Use the payment reference in the PDF or an issued payment receipt number to verify this report.</p>}
         {feedback && (feedback.error || feedback.version === row.link_version) &&
             <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
     </form>;
@@ -469,12 +476,12 @@ function HubTransaction({value}: {value?: PaymentEvidence["hub_transaction"]}) {
     return labels.length > 0 ? <span className={s.transactionStatus}>Hub transaction · {labels.join(" · ")}</span> : null;
 }
 
-function TransactionPicker({claim, previous, linkVersion, cancel, refresh, receipt = "", backLabel = "Cancel"}: {
+function TransactionPicker({claim, previous, linkVersion, cancel, refresh, receipt = "", reference = "", knownReference, backLabel = "Cancel"}: {
     claim: string; previous?: number; linkVersion?: string | null; cancel: () => void; refresh: () => void;
-    receipt?: string; backLabel?: string;
+    receipt?: string; reference?: string; knownReference?: string | null; backLabel?: string;
 }) {
-    const [form, editForm] = useState<PaymentTransactionFilters>({...blankTransactionSearch, receipt});
-    const [filters, search] = useState<PaymentTransactionFilters>({...blankTransactionSearch, receipt});
+    const [form, editForm] = useState<PaymentTransactionFilters>({reference, receipt});
+    const [filters, search] = useState<PaymentTransactionFilters>({reference, receipt});
     const [filtersSource, filter] = useState<PaymentSource>("all");
     const [visible, show] = useState(transactionBatch);
     const [selected, select] = useState<number>();
@@ -521,7 +528,14 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh, recei
             event.preventDefault();
             if (saving || loading && !changed) return;
             select(undefined); show(transactionBatch); filter("all"); setLinkError("");
-            if (changed) search({reference: form.reference.trim(), receipt: form.receipt.trim()});
+            const knownOrder = knownOrderReference(form.receipt, knownReference);
+            const reference = form.reference.trim();
+            if (knownOrder && (!reference || reference.toUpperCase() === knownOrder.toUpperCase())) {
+                const orderSearch = {reference: knownOrder, receipt: ""};
+                editForm(orderSearch);
+                if (filters.reference === orderSearch.reference && !filters.receipt) void query.refetch();
+                else search(orderSearch);
+            } else if (changed) search({reference, receipt: form.receipt.trim()});
             else void query.refetch();
         }}>
             <label>Order or invoice number
@@ -591,24 +605,11 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh, recei
     </section>;
 }
 
-function OrderLink({claim, previous, linkVersion, refresh, allowRelink = false, receiptNeeded = false}: {
-    claim: string; previous?: number; linkVersion?: string | null; refresh: () => void; allowRelink?: boolean; receiptNeeded?: boolean;
+function UnlinkReportPanel({claim, previous, linkVersion, refresh, close}: {
+    claim: string; previous?: number; linkVersion?: string | null; refresh: () => void; close: () => void;
 }) {
-    const [editing, edit] = useState(false);
     const [saving, save] = useState(false);
     const [failed, fail] = useState(false);
-    const trigger = useRef<HTMLButtonElement>(null);
-    const unlink = !!previous && !allowRelink;
-    const Icon = unlink ? Unlink : Link2;
-    const close = () => {
-        fail(false);
-        edit(false);
-        requestAnimationFrame(() => trigger.current?.focus());
-    };
-    if (!editing) return <button type="button" ref={trigger} className={s.linkButton} onClick={()=>edit(true)}>
-        <Icon size={14}/>{unlink ? "Unlink report" : receiptNeeded ? "Match receipt" : "Find transaction"}
-    </button>;
-    if (!unlink) return <TransactionPicker claim={claim} previous={previous} linkVersion={linkVersion} cancel={close} refresh={refresh}/>;
     return <div className={s.linkPanel}>
         <p>Remove this report’s link? The Hub order stays unchanged.</p>
         {failed && <p role="alert">Couldn’t remove the link. Refresh and check the order before retrying.</p>}
@@ -627,6 +628,25 @@ function OrderLink({claim, previous, linkVersion, refresh, allowRelink = false, 
         }}>{saving ? "Saving…" : "Confirm unlink"}</button>
         <button type="button" disabled={saving} onClick={close}>Cancel</button>
     </div>;
+}
+
+function OrderLink({claim, previous, linkVersion, refresh, allowRelink = false, receiptNeeded = false}: {
+    claim: string; previous?: number; linkVersion?: string | null; refresh: () => void; allowRelink?: boolean; receiptNeeded?: boolean;
+}) {
+    const [editing, edit] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const unlink = !!previous && !allowRelink;
+    const Icon = unlink ? Unlink : Link2;
+    const close = () => {
+        edit(false);
+        requestAnimationFrame(() => trigger.current?.focus());
+    };
+    if (!editing) return <button type="button" ref={trigger} className={s.linkButton} onClick={() => edit(true)}>
+        <Icon size={14}/>{unlink ? "Unlink report" : receiptNeeded ? "Match receipt" : "Find transaction"}
+    </button>;
+    return unlink
+        ? <UnlinkReportPanel claim={claim} previous={previous} linkVersion={linkVersion} refresh={refresh} close={close}/>
+        : <TransactionPicker claim={claim} previous={previous} linkVersion={linkVersion} cancel={close} refresh={refresh}/>;
 }
 
 function stamp(at: string) {
@@ -815,20 +835,32 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
     </>;
 }
 
-export function PaymentHistoryCard({selected, evidence, partial, open}: {
+export function PaymentHistoryCard({selected, evidence, partial, open, currentReport}: {
     selected: PaymentEvidence;
     evidence: PaymentEvidence[];
     partial: boolean;
     open: (id: string) => void;
+    currentReport?: ReturnType<typeof selectedPaymentReport>;
 }) {
     const key = paymentKey(selected);
+    const pending = !closedReport(selected) && (!selected.order || !!selected.review_state);
+    const reports = paymentReports(selected);
+    const activeReport = currentReport ?? reports[0];
+    const earlierReports = pending && activeReport ? reports.filter(report =>
+        report.claim_id !== activeReport.claim_id || report.at !== activeReport.at) : [];
     const recent = [...new Map(evidence.map(row => [paymentKey(row), row])).values()]
         .filter(row => paymentKey(row) !== key)
         .sort((a, b) => (Date.parse(b.confirmed_at || b.at) || 0) - (Date.parse(a.confirmed_at || a.at) || 0));
     return <section className={s.workspaceCard} aria-label="Payment history">
         <h2>Payment history</h2>
         {partial && <p role="status">Partial history. Check older Hub orders from the queue.</p>}
-        <PaymentHistory row={selected} open={open} review/>
+        {!pending && <PaymentHistory row={selected} open={open} review/>}
+        {earlierReports.map(report => <details key={report.claim_id ?? report.at} className={s.historyDetails}>
+            <summary><span><strong>Customer report</strong><small>{stamp(report.at)}</small></span></summary>
+            <p>{report.quote}</p>
+            <button type="button" className={s.workspaceContextLink} onClick={() => open(report.conversation_id)}>Open report chat</button>
+        </details>)}
+        {pending && !recent.length && !earlierReports.length && <p>No other payment records in this view.</p>}
         {recent.slice(0, 9).map(row => <details key={paymentKey(row)} className={s.historyDetails}>
             <summary>
                 <span><strong>{row.order || row.reference || "Payment report"}</strong>
@@ -866,13 +898,17 @@ export function PaidReceipt({row, canManage, linkedClaim, refresh}: {
     </section>;
 }
 
-export function PaymentReview({row, initial = "review", inline, open, close, canManage, refresh}: {
+export function PaymentReview({row, initial = "review", inline, open, close, canManage, refresh, selectedReport, openReportMessage, history}: {
     row: PaymentEvidence; initial?: "review" | "history"; inline?: boolean; open: (id: string) => void;
     close: () => void; canManage: boolean; refresh: () => void;
+    selectedReport?: ReturnType<typeof selectedPaymentReport>; openReportMessage?: () => void;
+    history?: {evidence: PaymentEvidence[]; partial: boolean};
 }) {
-    const [view, setView] = useState<"history" | "review" | "search">(initial);
+    const [view, setView] = useState<"history" | "review" | "search" | "checks" | "unlink">(initial);
     const [receipt, setReceipt] = useState("");
+    const [lookup, setLookup] = useState<PaymentTransactionFilters>({reference: "", receipt: ""});
     const findButton = useRef<HTMLButtonElement>(null);
+    const unlinkButton = useRef<HTMLButtonElement>(null);
     const paid = !!row.order && !row.review_state;
     const closed = closedReport(row);
     const sheet = paid || closed ? "history" : view;
@@ -880,7 +916,9 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
     const orderHref = hubOrderHref(row);
     const claimId = canManage ? row.claim_id : undefined;
     const receiptLinked = !!row.linked_by_staff && !!row.hub_transaction;
-    const report = paymentReports(row)[0];
+    const report = selectedReport ?? paymentReports(row)[0];
+    const linkedOrder = row.linked_by_staff ? row.hub_id : undefined;
+    const hasChecks = !!(row.order_progress || row.hub_checked_at || row.hub_transaction);
     const subtitle = [row.name || "Customer", CHANNEL_CONFIG[row.channel as Channel]?.label].filter(Boolean).join(" · ");
     const title = sheet === "history" ? "Payment history" : "Review payment";
     const openReport = (id: string) => { close(); open(id); };
@@ -888,6 +926,17 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
         setView("review");
         requestAnimationFrame(() => findButton.current?.focus());
     };
+    const findOrder = (reference?: string) => {
+        const orderReference = reference || knownOrderReference(receipt, row.hub_id ? row.reference : undefined);
+        setLookup({reference: orderReference || "", receipt: orderReference ? "" : receipt.trim()});
+        setView("search");
+    };
+    const reportSummary = sheet !== "history" && report?.quote && <section className={s.customerPaymentReport} aria-label="Customer report">
+        <header><h2>Customer report</h2><time dateTime={report.at}>{stamp(report.at)}</time></header>
+        <blockquote>{report.quote}</blockquote>
+        {!inline || openReportMessage ? <button type="button" className={s.workspaceContextLink}
+            onClick={openReportMessage ?? (() => openReport(report.conversation_id))}>Open report chat</button> : null}
+    </section>;
     const content = sheet === "history" ? <>
         <PaymentHistory row={row} open={openReport}/>
         <div className={s.paymentReviewActions}>
@@ -895,51 +944,64 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
             {!inline && (paid || closed) && <button type="button" onClick={close}>Done</button>}
         </div>
     </> : <div className={s.paymentReviewBody}>
-        {(!inline || sheet !== "search") && (ref || row.amount != null) && <dl className={s.reviewFacts}>
+        {sheet !== "search" && (ref || row.amount != null) && <dl className={s.reviewFacts}>
             {ref && <div><dt>Order</dt><dd>{orderHref && !claimId ? <HubOrderLink row={row}/> : ref}</dd></div>}
             {row.amount != null && <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>}
         </dl>}
-        {(!inline || sheet !== "search") && (!(receiptLinked && row.review_state === "awaiting") || Number(row.balance) > 0) && <div className={s.reviewHighlight}>
+        {sheet !== "search" && (!(receiptLinked && row.review_state === "awaiting") || Number(row.balance) > 0) && <div className={s.reviewHighlight}>
             <strong>{hubStatus(row)}</strong>
             {row.confirmed_amount && <span>{amount(row.currency, row.confirmed_amount)} confirmed in Hub</span>}
             {row.balance && <span>Balance {amount(row.currency, row.balance)}</span>}
             {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
         </div>}
-        {!inline && report?.quote && <blockquote className={s.reviewFacts}>{report.quote}</blockquote>}
-        {sheet === "search" && claimId ? <TransactionPicker claim={claimId}
-            previous={row.linked_by_staff ? row.hub_id : undefined} linkVersion={row.link_version}
-            receipt={receipt} backLabel={receiptLinked ? "Back to review" : "Back to receipt"} cancel={backFromSearch}
-            refresh={() => { setReceipt(""); refresh(); }}/>
-        : claimId && <>
+        {sheet !== "search" && claimId && <>
             {receiptLinked ? <p className={s.linkedReceipt}><BadgeCheck size={15} aria-hidden/> Receipt linked</p>
-                : <SaveReceiptCode key={claimId} row={row} code={receipt} change={setReceipt} refresh={refresh}/>}
-            <div className={s.paymentReviewActions}>
-                {receiptLinked && orderHref && <a data-primary href={orderHref} target="_blank" rel="noopener noreferrer">Open order in Hub</a>}
-                <button type="button" ref={findButton} onClick={() => setView("search")}>
-                    <Search size={15} aria-hidden/> {receiptLinked ? "Find another transaction" : "Find Hub transaction"}
-                </button>
-                {!receiptLinked && orderHref && <a href={orderHref} target="_blank" rel="noopener noreferrer">Open order in Hub</a>}
-            </div>
+                : <SaveReceiptCode key={claimId} row={row} code={receipt} change={setReceipt} refresh={refresh} findOrder={findOrder}/>}
         </>}
-        {sheet === "review" && (row.order_progress || row.hub_checked_at || row.hub_transaction) &&
-            <details className={s.paymentChecks}>
-                <summary>Payment checks</summary>
+        {(claimId || orderHref || hasChecks) && <div className={s.paymentToolbar} role="group" aria-label="Payment actions">
+            {claimId && <button type="button" ref={findButton} aria-label="Find Hub transaction"
+                aria-expanded={sheet === "search"} onClick={() => sheet === "search" ? backFromSearch() : findOrder()}>
+                <Search size={14} aria-hidden/> Find Hub
+            </button>}
+            {orderHref && <a aria-label="Open order in Hub" href={orderHref} target="_blank" rel="noopener noreferrer">
+                <ArrowUpRight size={14} aria-hidden/> Open Hub
+            </a>}
+            {hasChecks && <button type="button" aria-label="Payment checks" aria-expanded={sheet === "checks"}
+                onClick={() => setView(sheet === "checks" ? "review" : "checks")}>
+                <BadgeCheck size={14} aria-hidden/> Checks
+            </button>}
+            {claimId && (linkedOrder ? <button type="button" ref={unlinkButton} aria-label="Unlink report" aria-expanded={sheet === "unlink"}
+                onClick={() => setView(sheet === "unlink" ? "review" : "unlink")}>
+                <Unlink size={14} aria-hidden/> Unlink
+            </button> : row.hub_id && ref && <button type="button" onClick={() => findOrder(ref)}>
+                <Link2 size={14} aria-hidden/> Link report
+            </button>)}
+        </div>}
+        {sheet === "search" && claimId && <TransactionPicker key={JSON.stringify(lookup)} claim={claimId}
+            previous={linkedOrder} linkVersion={row.link_version} reference={lookup.reference}
+            knownReference={row.hub_id ? row.reference : undefined}
+            receipt={lookup.receipt} backLabel={receiptLinked ? "Back to review" : "Back to receipt"} cancel={backFromSearch}
+            refresh={() => { setReceipt(""); refresh(); }}/>}
+        {sheet === "checks" && hasChecks && <section className={s.paymentChecks} aria-label="Hub payment checks">
                 <PaymentOrderProgress row={row}/>
                 <HubTransaction value={row.hub_transaction}/>
-            </details>}
-        {sheet === "review" && (!inline || claimId && row.linked_by_staff && row.hub_id) && <div className={s.paymentReviewLinks}>
-            {!inline && <>
-                <button type="button" onClick={() => setView("history")}>Payment history</button>
-                <button type="button" onClick={() => openReport(row.conversation_id)}>Open chat</button>
-            </>}
-            {claimId && row.linked_by_staff && row.hub_id &&
-                <OrderLink claim={claimId} previous={row.hub_id} linkVersion={row.link_version} refresh={refresh}/>}
+        </section>}
+        {sheet === "unlink" && claimId && linkedOrder && <UnlinkReportPanel claim={claimId} previous={linkedOrder}
+            linkVersion={row.link_version} refresh={refresh} close={() => {
+                setView("review");
+                requestAnimationFrame(() => unlinkButton.current?.focus());
+            }}/>}
+        {sheet === "review" && !inline && !history && <div className={s.paymentReviewLinks}>
+            <button type="button" onClick={() => setView("history")}>Payment history</button>
+            {!report?.quote && <button type="button" onClick={() => openReport(row.conversation_id)}>Open chat</button>}
         </div>}
     </div>;
 
-    return inline ? <section className={s.workspaceCard} aria-label="Selected payment review" data-payment-card>
+    return inline ? <>{reportSummary}<section className={s.workspaceCard} aria-label="Selected payment review" data-payment-card>
         <h2>{title}</h2>{content}
-    </section> : <InboxReviewSheet title={title} subtitle={subtitle} close={close}>{content}</InboxReviewSheet>;
+    </section></> : <InboxReviewSheet title={title} subtitle={subtitle} close={close}>{reportSummary}{content}
+        {history && sheet !== "history" && <PaymentHistoryCard selected={row} currentReport={report} open={openReport} {...history}/>}
+    </InboxReviewSheet>;
 }
 
 export function paymentOrder(sort: string) {
@@ -1006,6 +1068,10 @@ export function PaymentList({payments, paid, search, changeSearch, channel, open
             <p className={s.empty}>No matching {paid ? "payments confirmed in Hub" : "payment claims"}.</p>}
         {rows.map(renderRow)}
         {reviewed && reviewRow && <PaymentReview key={reviewed.key} row={reviewRow} initial={reviewed.initial}
+            history={reviewed.initial === "review" ? {
+                evidence: threadEvidence(payments, reviewRow.conversation_id, reviewRow.person),
+                partial: payments.incomplete || payments.more,
+            } : undefined}
             open={open} close={() => setReviewed(undefined)} canManage={canManage} refresh={payments.refresh}/>}
         {!paid && closed.length > 0 && <details className={s.closed}>
             <summary>Cancelled and refunded reports ({closed.length})</summary>

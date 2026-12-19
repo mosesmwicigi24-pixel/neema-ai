@@ -4999,18 +4999,12 @@ export function ConversationsView({
                                     refresh={payments.refresh}/> :
                                     <PaymentReview key={paymentKey(paymentPreview) + ":" + paymentPreview.hub_id}
                                         row={paymentPreview} inline canManage={canManageOrders} refresh={payments.refresh}
+                                        selectedReport={shownReport}
+                                        openReportMessage={shownReport ? () => void openActivityChat(shownReport.conversation_id, shownReport.at) : undefined}
                                         close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}/>}
                                 <PaymentHistoryCard key={paymentKey(paymentPreview)} selected={paymentPreview} evidence={reviewPayments}
+                                    currentReport={shownReport}
                                     partial={partialEvidence} open={id => void openActivityChat(id, null)}/>
-                                {!verifiedPaid && shownReport && <section className={sunrise.workspaceCard} aria-label="Conversation event">
-                                    <h2>Conversation event</h2>
-                                    <div className={sunrise.paymentEventHead}><strong>Customer message</strong>
-                                        <span data-payment-tag>{CHANNEL_CONFIG[activeConv.channel as Channel]?.label ?? activeConv.channel}</span>
-                                    </div>
-                                    <blockquote className={sunrise.paymentQuote}>{shownReport.quote}</blockquote>
-                                    <button className={sunrise.workspaceContextLink} type="button"
-                                        onClick={() => void openActivityChat(shownReport.conversation_id, shownReport.at)}>Open report chat</button>
-                                </section>}
                             </div>}
                             {actionPreview && <div className={sunrise.pendingReview}>
                                 {inlineAssignment ? assignmentCard : inlineHandoff ? <section className={sunrise.workspaceCard} aria-label="Review handoff">

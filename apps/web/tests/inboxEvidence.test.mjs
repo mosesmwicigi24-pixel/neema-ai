@@ -1,9 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEvidence, hubReceiptHref, hubOrderHref, hubRecordHref } from "../src/lib/inboxEvidence.ts";
+import { splitEvidence, hubReceiptHref, hubOrderHref, hubRecordHref, knownOrderReference } from "../src/lib/inboxEvidence.ts";
 
 const claim = {person:"one", reference:"BH-42", at:"2026-12-08T08:00:00Z"};
 const paid = {person:"one", order:"BH-42", at:"2026-12-08T09:00:00Z"};
+
+test("a known order number or its order receipt filename goes to order lookup", () => {
+    const order = "WA-260001-TEST1";
+    assert.equal(knownOrderReference(" wa-260001-test1 ", order), order);
+    assert.equal(knownOrderReference("Receipt-WA-260001-TEST1.pdf", order), order);
+    assert.equal(knownOrderReference("WA-260001-TEST2", order), null);
+    assert.equal(knownOrderReference("PAYMENT-REF-02", order), null);
+    assert.equal(knownOrderReference(order, undefined), null);
+});
 
 test("only a subsequent staff confirmation of the matching order clears a claim", () => {
     assert.deepEqual(splitEvidence([claim,paid]), {pending:[], paid:[paid]});
