@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { splitEvidence, hubReceiptHref, hubOrderHref, hubRecordHref, knownOrderReference } from "../src/lib/inboxEvidence.ts";
+import { splitEvidence, paymentQueueRows, hubReceiptHref, hubOrderHref, hubRecordHref, knownOrderReference } from "../src/lib/inboxEvidence.ts";
 
 const claim = {person:"one", reference:"BH-42", at:"2026-12-08T08:00:00Z"};
 const paid = {person:"one", order:"BH-42", at:"2026-12-08T09:00:00Z"};
@@ -40,6 +40,20 @@ test("never infer staff confirmation for offline or partial claims from an older
     for (const review_state of ["cancelled","refunded"]) {
         assert.deepEqual(splitEvidence([{...claim, review_state}]), {paid:[],pending:[]});
     }
+});
+
+test("payment work moves from evidence to confirmation to an open paid order", () => {
+    const unmatched = {...claim, claim_id:"missing", review_state:"receipt_needed"};
+    const awaiting = {...claim, claim_id:"awaiting", hub_id:41, review_state:"awaiting"};
+    const partial = {...claim, claim_id:"partial", hub_id:42, review_state:"partial"};
+    const offline = {...claim, claim_id:"offline", hub_id:43, review_state:"unavailable"};
+    const open = {...paid, hub_id:44, fulfillment:"Delivered"};
+    const complete = {...paid, hub_id:45, fulfillment:"Completed"};
+    const lists = splitEvidence([unmatched, awaiting, partial, offline, open, complete]);
+    assert.deepEqual(paymentQueueRows(lists, "pending"), [unmatched, offline]);
+    assert.deepEqual(paymentQueueRows(lists, "confirm"), [awaiting, partial]);
+    assert.deepEqual(paymentQueueRows(lists, "paid"), [open]);
+    assert.deepEqual(lists.paid, [open, complete]);
 });
 
 import { hubStatus, dispatchPriority } from "../src/lib/inboxEvidence.ts";

@@ -34,6 +34,20 @@ export function splitEvidence(rows: PaymentEvidence[]) {
     return {paid, pending};
 }
 
+export type PaymentQueue = "pending" | "confirm" | "paid";
+
+export function isPaymentQueue(queue: string): queue is PaymentQueue {
+    return queue === "pending" || queue === "confirm" || queue === "paid";
+}
+
+export function paymentQueueRows(lists: ReturnType<typeof splitEvidence>, queue: PaymentQueue) {
+    if (queue === "paid") return lists.paid.filter(row => row.fulfillment !== "Completed");
+    return lists.pending.filter(row => {
+        const confirm = !!row.hub_id && (row.review_state === "awaiting" || row.review_state === "partial");
+        return queue === "confirm" ? confirm : !confirm;
+    });
+}
+
 export function hubStatus(row: PaymentEvidence) {
     switch (row.review_state) {
         case "refunded": return "Refunded";
