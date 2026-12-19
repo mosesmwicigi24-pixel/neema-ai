@@ -2,14 +2,14 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMe
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ReelRecordLine } from "./ReelRecordPanel";
-import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Sparkles, StickyNote, Tags, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance, PaymentEvidence } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { ContactConfirmations, useContactConfirmations } from "./ContactConfirmations";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, purchaseCount, InboxSearch, PhoneInboxIcon, OwnerFilters, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, purchaseCount, InboxSearch, PhoneInboxIcon, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { AssignTeammateSheet, DeliveryDecision, QueueActivitySheet } from "./InboxWorkspaceCards";
 import { threadEvidence } from "@/lib/customerJourney";
@@ -1122,8 +1122,7 @@ interface ConversationsViewProps extends SharedViewProps {
     closeMobileSearch?: () => void;
 }
 
-const CHANNEL_TABS: { id: "all" | Channel; label: string; short: string }[] = [
-    { id: "all", label: "All", short: "All" },
+const CHANNEL_TABS: { id: Channel; label: string; short: string }[] = [
     { id: "whatsapp", label: "WhatsApp Business", short: "WA" },
     { id: "facebook", label: "Facebook", short: "FB" },
     { id: "messenger", label: "Messenger", short: "MSG" },
@@ -1138,7 +1137,7 @@ const ROW_ACCENT = "#f59e0b";
 // 340px (1 CSS inch = 96px), so a row's chips sit on one line. Clamped rather
 // than fixed — a narrow laptop keeps the old 340 instead of starving the
 // thread panel, and only roomy screens pay out the full extra inch.
-const LIST_WIDTH = "clamp(340px, 38vw, 436px)";
+const LIST_WIDTH = "clamp(348px, 38.5vw, 444px)";
 // Short channel labels for the conversation-row pill (Figma: WA / FB / IG).
 const CH_SHORT: Record<Channel, string> = {
     whatsapp: "WA",
@@ -1201,9 +1200,6 @@ export function ConversationsView({
     }, [isMobile, mobilePanel, onMobileThreadOpen]);
     const [channelTab, setChannelTab] = useState<"all" | Channel>("all");
     const [tagFilter, setTagFilter] = useState<string>("all");
-    const [interceptFilter, setInterceptFilter] = useState<
-        "all" | "human" | "ai" | "paused"
-    >("all");
     // Bulk selection in the conversation list (see "Bulk selection" below).
     const [selectMode, setSelectMode] = useState(false);
     const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -1222,7 +1218,8 @@ export function ConversationsView({
     const phoneSearch = phone && mobileSearchOpen;
     const [searchAllChannels, setSearchAllChannels] = useState(false);
     const [moreInboxOpen, setMoreInboxOpen] = useState(false);
-    useEffect(() => { if (phoneSearch || !phone) setMoreInboxOpen(false); }, [phoneSearch, phone]);
+    const moreInboxButton = useRef<HTMLButtonElement>(null);
+    useEffect(() => { if (phoneSearch || selectMode) setMoreInboxOpen(false); }, [phoneSearch, selectMode]);
     const paymentView = !phoneSearch && canSeePayments && (queue === "pending" || queue === "paid");
     const opening = useRef(0);
     const [inspecting, setInspecting] = useState(false);
@@ -1276,7 +1273,6 @@ export function ConversationsView({
     // The header's Note button opens the thread note's editor (owner, 2026-11-15).
     const [noteEditSignal, setNoteEditSignal] = useState(0);
     const [noteText, setNoteText] = useState<string>("");
-    const [showFilters, setShowFilters] = useState<boolean>(false);
     // The open chat's "more" menu (hand to a colleague, profile, clear history).
     const [headMenu, setHeadMenu] = useState<boolean>(false);
     const [threadLoading, setThreadLoading] = useState(false);
@@ -2844,10 +2840,7 @@ export function ConversationsView({
                 acc[tab.id] = summary.unread_chats[tab.id] ?? 0;
                 return acc;
             }
-            const unread = conversations.filter((c) => c.unread > 0 && (tab.id === "all" || c.channel === tab.id));
-            acc[tab.id] = tab.id === "all"
-                ? new Set(unread.map((c) => c.person_id || c.id)).size
-                : unread.length;
+            acc[tab.id] = conversations.filter(c => c.unread > 0 && c.channel === tab.id).length;
             return acc;
         },
         {},
@@ -2869,10 +2862,9 @@ export function ConversationsView({
         setInboxFilters?.({
             tab: readFilter, owner: filterOwner, queue: work,
             channel: phoneSearch && searchAllChannels ? "all" : channelTab,
-            mode: phoneSearch ? "all" : interceptFilter,
             tag: phoneSearch || tagFilter === "all" ? null : tagFilter,
         });
-    }, [setInboxFilters, readFilter, filterOwner, work, channelTab, interceptFilter, tagFilter, phoneSearch, searchAllChannels]);
+    }, [setInboxFilters, readFilter, filterOwner, work, channelTab, tagFilter, phoneSearch, searchAllChannels]);
     useEffect(() => {
         if (!setInboxFilters) return;
         const t = window.setTimeout(() => setInboxFilters({ q: searchQ }), 300);
@@ -2915,15 +2907,7 @@ export function ConversationsView({
                 const convTags: string[] = (c as any).tags ?? [];
                 if (!convTags.includes(tagFilter)) return false;
             }
-            if (
-                !phoneSearch && interceptFilter !== "all" &&
-                c.intercept_mode !== interceptFilter
-            )
-                return false;
             if (readFilter === "returning" && (inbox?.filters.tab !== "returning" || !visibleIds)) return false;
-            if (filterOwner !== "all" && c.intercept_mode !== "human") return false;
-            if (filterOwner === "team" && (!c.assigned_agent_id || c.assigned_agent_id === currentAgentId)) return false;
-            if (filterOwner === "waiting" && c.assigned_agent_id) return false;
             // A read event can clear a request for help while a follow-up remains due.
             if (work === "attention") {
                 if (inbox?.filters.queue !== work || summary?.attention == null) return false;
@@ -2960,7 +2944,7 @@ export function ConversationsView({
                   ? new Date(b.created_at).getTime()
                   : 0;
             return bTime - aTime;
-        }), [conversations, visibleIds, channelTab, tagFilter, interceptFilter, readFilter, filterOwner, work, inbox?.filters.queue, inbox?.filters.tab, summary, searchQ,
+        }), [conversations, visibleIds, channelTab, tagFilter, readFilter, filterOwner, work, inbox?.filters.queue, inbox?.filters.tab, summary, searchQ,
              currentAgentId, phoneSearch, searchAllChannels]);
 
     // ── Collapse siblings into one row per person ─────────────────────────────
@@ -3119,7 +3103,7 @@ export function ConversationsView({
     useEffect(() => {
         setSelected(new Set());
         anchorRow.current = null;
-    }, [readFilter, channelTab, searchQ, tagFilter, queue, owner, interceptFilter]);
+    }, [readFilter, channelTab, searchQ, tagFilter, queue, owner]);
 
     // ── Render ────────────────────────────────────────────────────────────────
 
@@ -3201,9 +3185,9 @@ export function ConversationsView({
     const choose = (next: Queue) => {
         opening.current++;
         if (next !== chosenQueue || next === "all") {
-            setOwner(next === "yours" ? "yours" : "all"); setInterceptFilter("all");
-            setTagFilter("all"); setShowFilters(false); setSearchQ(""); setPaymentSearch("");
-            if (!phone) setChannelTab("all");
+            setOwner(next === "yours" ? "yours" : "all");
+            setTagFilter("all"); setSearchQ(""); setPaymentSearch("");
+            if (!phone || next === "all") setChannelTab("all");
             setSelectMode(false); setSelected(new Set());
         }
         setInspecting(false);
@@ -3213,6 +3197,7 @@ export function ConversationsView({
         setWorkspaceTab("profile");
         setMobileCrmOpen(false);
         setHeadMenu(false);
+        setMoreInboxOpen(false);
         setQueue(next === "yours" ? "all" : next);
         setMobilePanel("list");
     };
@@ -3224,7 +3209,6 @@ export function ConversationsView({
     }, [queue, canConfirmContacts, contacts.data?.enabled]);
     const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone,
         contacts: confirmations ? {count: confirmations.items.length, more: confirmations.more} : undefined};
-    const dockChannels = phone;
     const canAssignConversation = (conversation: Conversation) => {
         const holder = conversation.intercept_mode === "human" ? conversation.assigned_agent_id : null;
         return canHandleConversations && (!holder || holder === currentAgentId || isSuperuser) &&
@@ -3236,31 +3220,35 @@ export function ConversationsView({
         closeMobileSearch?.();
     };
     const scopeName = phoneSearch && searchAllChannels || channelTab === "all" ? "All channels" : CHANNEL_CONFIG[channelTab]?.label ?? channelTab;
+    const closeInboxMore = () => {
+        setMoreInboxOpen(false);
+        moreInboxButton.current?.focus();
+    };
     const channelBar = (
         <div className={sunrise.channels} role="group" aria-label="Channels">
-                    {CHANNEL_TABS.map(({id, label, short}) => {
-                        const title = id === "all" ? "All channels" : label;
-                        const name = id === "all" ? title : title + " (" + short + ")";
-                        const unread = paymentView || id === "all" ? 0 : channelCounts[id] ?? 0;
-                        return <button key={id} data-source={id} aria-pressed={channelTab === id} onClick={() => setChannelTab(id)}
-                            title={title} aria-label={unread > 0 ? name + ", " + unread + " unread" : name}>
-                            <span className={sunrise.channelSlot}>{phone && id === "all" ? <PhoneInboxIcon name="grid"/> : <ChannelIcon channel={id}/>}</span>
-                            {short}
-                            {unread > 0 && <small title={unread + " unread"}>{unread > 99 ? "99+" : unread}</small>}
-                        </button>;
-                    })}
-                    {phone ? <button type="button" className={sunrise.phoneDockMore} onClick={() => setMoreInboxOpen(open => !open)}
-                        aria-expanded={moreInboxOpen} aria-label="More inbox options"><PhoneInboxIcon name="more"/></button>
-                    : !isMobile && !paymentView && <button type="button" onClick={() => setShowFilters(v => !v)}
-                        aria-expanded={showFilters} aria-label="More inbox filters" title="More inbox filters">
-                        <MoreHorizontal size={19} aria-hidden/>More
-                    </button>}
-                </div>
+            {CHANNEL_TABS.map(({id, label, short}) => {
+                const unread = paymentView ? 0 : channelCounts[id] ?? 0;
+                return <button key={id} type="button" data-source={id} aria-pressed={channelTab === id}
+                    onClick={() => setChannelTab(channelTab === id ? "all" : id)}
+                    title={label} aria-label={unread > 0 ? `${label}, ${unread} unread` : label}>
+                    <span className={sunrise.channelSlot}><ChannelIcon channel={id}/></span>
+                    {short}
+                    {unread > 0 && <small title={unread + " unread"}>{unread > 99 ? "99+" : unread}</small>}
+                </button>;
+            })}
+            <button type="button" ref={moreInboxButton} className={sunrise.channelMore}
+                onClick={() => setMoreInboxOpen(open => !open)}
+                onKeyDown={event => {
+                    if (event.key === "Escape" && moreInboxOpen) closeInboxMore();
+                }}
+                aria-expanded={moreInboxOpen} aria-label="More inbox options">
+                <MoreHorizontal size={18} aria-hidden/> More
+            </button>
+        </div>
     );
     const inboxBands = (<>
             <SunriseTabs {...tabProps} scope={phone ? undefined : scopeName}/>
             {!contactReview && <div className={sunrise.filters}>
-                {!dockChannels && channelBar}
                 {!paymentView && (selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">
                         <h1 className="text-[11px] font-semibold" style={{ color: "#1c2917", letterSpacing: "-0.01em" }}>
@@ -3287,110 +3275,20 @@ export function ConversationsView({
                                 </button>
                         </div>
                     </div>
-                ) : !phone && (!desktopPreviewQueue || showFilters) ? (
-                    <div key={queue} className={sunrise.toolbar}>
-                        <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner}
-                            onChange={next => {
-                                setOwner(next === "ai" ? "all" : next);
-                                setInterceptFilter(next === "ai" ? "ai" : "all");
-                            }}/>
-                        {(desktopSearchTarget === undefined || isMobile) && <InboxSearch value={searchQ} change={setSearchQ}/>}
-                        <button
-                            onClick={() => setSelectMode(true)}
-                            title="Select several (or press and hold a chat)"
-                            data-tool="select"
-                            aria-label="Select several chats"
-                        >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                                      d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-                            </svg>
-                        </button>
-                        <button
-                            onClick={() => setShowFilters((f) => !f)}
-                            title="More filters"
-                            aria-expanded={showFilters}
-                            data-tool="filter"
-                            aria-label="More filters"
-                        >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M7 12h10M10 18h4" />
-                            </svg>
-                        </button>
-                    </div>
-                ) : null)}
-                {/* Extra filters */}
-                {!paymentView && showFilters && (
-                    <div className="mt-2 mb-2 flex gap-1.5 flex-wrap overflow-y-auto max-h-32">
-                        {phone && <OwnerFilters value={interceptFilter === "ai" ? "ai" : owner} onChange={next => {
-                            setOwner(next === "ai" ? "all" : next); setInterceptFilter(next === "ai" ? "ai" : "all");
-                        }}/>}
-                        {/* Tag filter */}
-                        {allTags.length > 0 && (
-                            <>
-                                <button
-                                    key="all-tags"
-                                    onClick={() => setTagFilter("all")}
-                                    className={`h-6 px-2.5 rounded-md text-xs font-medium transition-colors ${tagFilter === "all" ? "text-white" : "bg-[#e6f3d8] text-[#699a32]"}`}
-                                    style={
-                                        tagFilter === "all"
-                                            ? { backgroundColor: "#589b31" }
-                                            : undefined
-                                    }
-                                >
-                                    All tags
-                                </button>
-                                {allTags.map((tag) => (
-                                    <button
-                                        key={tag}
-                                        onClick={() =>
-                                            setTagFilter(
-                                                tag === tagFilter ? "all" : tag,
-                                            )
-                                        }
-                                        className={`h-6 px-2.5 rounded-md text-xs font-medium transition-colors ${tagFilter === tag ? "text-white" : "bg-[#e6f3d8] text-[#699a32]"}`}
-                                        style={
-                                            tagFilter === tag
-                                                ? { backgroundColor: "#589b31" }
-                                                : undefined
-                                        }
-                                    >
-                                        {tag}
-                                    </button>
-                                ))}
-                                <div className="w-full" />
-                            </>
-                        )}
-                        {(["all", "human", "paused"] as const).map(
-                            (m) => (
-                                <button
-                                    key={m}
-                                    onClick={() => { setOwner("all"); setInterceptFilter(m); }}
-                                    className={`h-6 px-2.5 rounded-md text-xs font-medium capitalize transition-colors ${interceptFilter === m ? "text-white" : "bg-[#e6f3d8] text-[#699a32]"}`}
-                                    style={
-                                        interceptFilter === m
-                                            ? { backgroundColor: "#589b31" }
-                                            : undefined
-                                    }
-                                >
-                                    {m}
-                                </button>
-                            ),
-                        )}
-                    </div>
-                )}
+                ) : !phone && (desktopSearchTarget === undefined || isMobile)
+                    ? <InboxSearch value={searchQ} change={setSearchQ}/> : null)}
             </div>}
     </>);
-    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments ? "clamp(266px, 18vw, 306px)"
-        : desktopPreviewQueue ? "clamp(300px, 25vw, 384px)"
-        : profileDrawer ? LIST_WIDTH : "clamp(310px,24vw,410px)";
+    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments ? "clamp(274px, 18.5vw, 314px)"
+        : desktopPreviewQueue ? "clamp(308px, 25.5vw, 392px)"
+        : profileDrawer ? LIST_WIDTH : "clamp(318px,24.5vw,418px)";
     const contactQueuePanel = contactReview && <ContactConfirmations agentId={currentAgentId} open={id => {
         choose("all");
         void handleSelectConv(id, false);
     }}/>;
     const ConvList = (
         <div
-            className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
+            className={`relative flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
             data-review-workspace={desktopPayments || desktopPreviewQueue || undefined}
             data-payment-workspace={desktopPayments || undefined}
@@ -3790,19 +3688,33 @@ export function ConversationsView({
                 </div>
             )}
             </>}
-            {dockChannels && !contactReview && !phoneSearch && (!phone || !selectMode) && (phone || !paymentView) && <div className={sunrise.channelDock} data-phone-dock={phone}>{channelBar}</div>}
-            {phone && moreInboxOpen && !phoneSearch && !selectMode &&
-                <div className={sunrise.phoneMoreLayer} onKeyDown={e => { if (e.key === "Escape") setMoreInboxOpen(false); }}>
-                    <button type="button" className={sunrise.phoneMoreScrim} aria-label="Dismiss more options" onClick={() => setMoreInboxOpen(false)}/>
-                    <div role="group" aria-label="More inbox options" className={sunrise.phoneMorePanel}>
-                        {!paymentView && <button type="button" onClick={() => {setMoreInboxOpen(false); setSelectMode(true);}}>
-                            <PhoneInboxIcon name="clip"/>Select
-                        </button>}
-                        <button type="button" onClick={() => {setMoreInboxOpen(false); if (paymentView) choose("all"); setShowFilters(v => paymentView || !v);}}>
-                            <PhoneInboxIcon name="filter"/>Filter
-                        </button>
+            {!contactReview && !phoneSearch && !selectMode && <div className={sunrise.channelDock}>{channelBar}</div>}
+            {moreInboxOpen && !phoneSearch && !selectMode && !contactReview &&
+                <div className={sunrise.inboxMoreLayer} onKeyDown={event => {
+                    if (event.key === "Escape") closeInboxMore();
+                }}>
+                    <button type="button" tabIndex={-1} className={sunrise.inboxMoreScrim} aria-label="Dismiss more options"
+                        onClick={closeInboxMore}/>
+                    <div role="group" aria-label="More inbox options" className={sunrise.inboxMorePanel}>
+                        <button type="button" className={sunrise.inboxSelect} onClick={() => {
+                            if (paymentView) choose("all");
+                            setMoreInboxOpen(false);
+                            setSelectMode(true);
+                        }}><PhoneInboxIcon name="clip"/> Select chats</button>
+                        <fieldset>
+                            <legend><Tags size={14} aria-hidden/> Tags</legend>
+                            {allTags.length ? <div className={sunrise.inboxTags}>
+                                {["all", ...allTags].map(tag => <button key={tag} type="button"
+                                    aria-pressed={tagFilter === tag} onClick={() => {
+                                        if (paymentView) choose("all");
+                                        setTagFilter(tagFilter === tag ? "all" : tag);
+                                        closeInboxMore();
+                                    }}>{tag === "all" ? "All tags" : tag}</button>)}
+                            </div> : <p>No tags yet</p>}
+                        </fieldset>
                     </div>
                 </div>}
+
         </div>
     );
 
