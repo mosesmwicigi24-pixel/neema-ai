@@ -29,6 +29,19 @@ export const timeAgo = (iso?: string | null): string => {
     return `${Math.floor(d / 86400)}d ago`;
 };
 
+/** Compact, minute-accurate age for an Inbox row. */
+export function inboxTimeAgo(iso: string, now: number) {
+    const at = Date.parse(iso);
+    if (!Number.isFinite(at) || at <= 0) return "—";
+    const minutes = Math.floor((now - at) / 60_000);
+    if (minutes < 1) return "Just now";
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours >= 24) return `${Math.floor(hours / 24)}d ago`;
+    const remainder = minutes % 60;
+    return remainder ? `${hours}h ${remainder}m ago` : `${hours}h ago`;
+}
+
 /** "Today" / "Yesterday" / "Mon 12 Sep" (+ year when not this year) — the
  *  day headings of the thread and the Calls log. */
 export function dayLabel(iso?: string | null): string {

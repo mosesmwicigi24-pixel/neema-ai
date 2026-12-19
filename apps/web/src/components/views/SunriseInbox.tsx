@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, ArrowDownWideNarrow, ArrowUpRight, BadgeCheck, WifiOff, RefreshCw, Clock3, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, X } from "lucide-react";
+import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, ArrowDownWideNarrow, ArrowUpRight, BadgeCheck, WifiOff, RefreshCw, Clock3, LockKeyhole, Phone, UserRound, LayoutGrid, MessagesSquare, Search, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -137,16 +137,17 @@ function Handler({ conversation, agent, handler = conversation, locked, full }: 
     </span>;
 }
 
-export function CustomerFacts({ conversation, agent, handler = conversation, locked, full, hideCountry, hideFlag, hideHandler }: {
+export function CustomerFacts({ conversation, agent, handler = conversation, locked, full, hideCountry, hideFlag, hideHandler, inboxRow, phone }: {
     conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean;
-    hideCountry?: boolean; hideFlag?: boolean; hideHandler?: boolean;
+    hideCountry?: boolean; hideFlag?: boolean; hideHandler?: boolean; inboxRow?: boolean; phone?: string;
 }) {
     // The CRM starts unstaged leads at New. Pickup is channel-specific.
     const stage = conversation.lead_stage?.trim() || "new";
     return <span className={s.facts}>
         {!hideCountry && <Country iso={conversation.country_iso} fallback={conversation.country} hideFlag={hideFlag}/>}
+        {phone && <span className={s.rowPhone}><Phone size={12} aria-hidden/><bdi dir="ltr">{phone}</bdi></span>}
         <span className={s.stage} data-stage={stage} title={`Lead stage: ${stage}`}>
-            {stage.replace(/_/g, " ")}
+            {inboxRow && stage === "new" ? "New lead" : stage.replace(/_/g, " ")}
         </span>
         {!hideHandler && <Handler conversation={conversation} agent={agent} handler={handler} locked={locked} full={full}/>}
     </span>;

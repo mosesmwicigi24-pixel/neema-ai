@@ -341,6 +341,52 @@ def test_repeat_work_checks_exact_hub_history_and_drops_only_handled_chats(env, 
     asyncio.run(run())
 
 
+def test_inbox_reply_deadline_tracks_the_customers_latest_inbound(env, world, monkeypatch):
+    from app.models.person import Identity
+
+    async def run():
+        now = datetime.now(timezone.utc)
+        inbound = now - timedelta(hours=25)
+        async with env.maker() as db:
+            staff = await db.get(Agent, UUID(world["ann"]))
+            person = Person(display_name="Fixture Customer")
+            db.add(person)
+            await db.flush()
+            chat = Conversation(channel="messenger", external_id="123", person_id=person.id, intercept_mode="human")
+            fb = Conversation(channel="facebook", external_id="124", person_id=person.id)
+            db.add_all([chat, fb, Identity(channel="messenger", external_id="123", person_id=person.id,
+                                          raw_profile={"page_id": "4421"})])
+            await db.flush()
+            for direction, sender, at in [("inbound", "user", inbound), ("outbound", "ai", now - timedelta(minutes=2))]:
+                db.add(Message(channel=chat.channel, external_id=chat.external_id, conversation_id=chat.id,
+                               direction=direction, sender=sender, created_at=at, text="Fixture message"))
+            await db.commit()
+
+            async def listed():
+                page = await admin.list_conversations(limit=25, db=db, agent=staff)
+                return {row["id"]: row for row in page["items"]}
+
+            monkeypatch.setattr(admin.settings, "meta_human_agent_approved", False)
+            rows = await listed()
+            assert datetime.fromisoformat(rows[str(chat.id)]["staff_reply_until"]) == inbound + timedelta(hours=24)
+            assert rows[str(chat.id)]["staff_unanswered"] == 0
+            assert rows[str(fb.id)]["staff_reply_until"] is None
+            monkeypatch.setattr(admin.settings, "meta_human_agent_approved", True)
+            rows = await listed()
+            assert datetime.fromisoformat(rows[str(chat.id)]["staff_reply_until"]) == inbound + timedelta(days=7)
+            link = await admin.conversation_direct_link(str(chat.id), db, staff)
+            assert "asset_id=4421" in link["url"] and "selected_item_id=123" in link["url"]
+            db.add(Message(channel=chat.channel, external_id=chat.external_id, conversation_id=chat.id,
+                           direction="inbound", sender="user", created_at=now - timedelta(minutes=1), text="New question"))
+            await db.commit()
+            request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
+            assert (await admin.mark_conversation_read(chat.id, request, db, staff))["was_unread"]
+            after_read = (await listed())[str(chat.id)]
+            assert after_read["unread"] == 0 and after_read["staff_unanswered"] == 1
+
+    asyncio.run(run())
+
+
 def test_pending_needs_a_real_customer_statement_even_without_a_timeline_event(env, world):
     async def run():
         async with env.maker() as db:

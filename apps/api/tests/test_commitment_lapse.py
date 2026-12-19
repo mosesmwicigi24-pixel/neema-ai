@@ -49,7 +49,8 @@ def test_the_inbox_offers_the_way_there():
     import pathlib
     web = pathlib.Path(__file__).resolve().parents[2] / "web" / "src"
     view = (web / "components" / "views" / "ConversationsView.tsx").read_text()
-    assert "conversationsApi.directLink(activeConv.id)" in view
+    assert "conversationsApi.directLink(id)" in view
+    assert "openOnPlatform(activeConv.id)" in view and "openOnPlatform(sib.id)" in view
     assert "Open the comment on Facebook" in view and "Open in the Page inbox" in view
     assert "/direct-link" in (web / "lib" / "api.ts").read_text()
 

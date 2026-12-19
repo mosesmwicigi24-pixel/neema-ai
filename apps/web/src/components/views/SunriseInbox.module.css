@@ -199,10 +199,9 @@
 .neemaIcon {display:inline-block;flex:none;width:14px;height:14px;border-radius:4px;background:center/cover no-repeat url('/neema-agentic-icon.png')}
 .facts {color:var(--muted-ink);gap:3px 9px;font-size:10px;line-height:1.45;font-weight:550;max-width:100%}
 .identity .facts {grid-column:2}
-.identityMeta,.listIdentity {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 9px;min-width:0}
-.identityMeta .facts,.listIdentity .facts {display:contents}
-.identityMeta .customerName,.listIdentity .name {min-width:0;overflow-wrap:anywhere}
-.listIdentity {flex:1 1 auto}
+.identityMeta {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 9px;min-width:0}
+.identityMeta .facts {display:contents}
+.identityMeta .customerName {min-width:0;overflow-wrap:anywhere}
 .handler,.stage {gap:4px;max-width:100%;flex-wrap:nowrap}
 .handler svg {flex:none}
 .handler[data-mine=true] {color:var(--amber);background:var(--peach);padding:2px 7px;border-radius:7px;font-weight:700}
@@ -271,6 +270,78 @@
     opacity:.65;
     pointer-events:none;
 }
+.row {isolation:isolate;padding:12px 12px 12px 11px;cursor:pointer}
+.row:hover:not([data-current=true]) {background:var(--subtle)!important}
+.openRow {position:absolute;inset:0;z-index:1;width:100%;cursor:pointer}
+.rowLayout {display:flex;align-items:flex-start;gap:10px}
+.rowAvatar {flex:none}
+.rowCheckbox {
+    display:grid;place-items:center;flex:none;margin-top:10px;width:18px;height:18px;
+    border:1px solid var(--line);border-radius:5px;background:var(--paper);
+}
+.rowCheckbox[data-picked=true] {background:var(--teal);color:var(--paper)}
+.rowBody {display:grid;flex:1;min-width:0;gap:4px}
+.rowSummary {display:flex;align-items:flex-start;justify-content:space-between;min-width:0;gap:6px}
+.rowName {
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    color:var(--ink);font-size:12px;font-weight:800;line-height:20px;
+}
+.rowMetrics {
+    display:inline-flex;align-items:center;flex:none;gap:5px;line-height:20px;
+    color:var(--muted-ink);font-size:10px;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+.rowAttention {
+    display:grid;place-items:center;width:21px;height:20px;border-radius:6px;
+    color:var(--amber);background:var(--peach);
+}
+.rowFacts .facts {display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px}
+.rowPhone {display:inline-flex;align-items:center;gap:3px;color:var(--muted-ink);white-space:nowrap}
+.rowFacts .stage {
+    --stage-ink:var(--muted-ink);
+    padding:2px 5px;border-radius:5px;font-size:10px;font-weight:750;
+    color:var(--stage-ink);background:color-mix(in srgb,var(--stage-ink) 11%,var(--paper));
+}
+.rowFacts .stage::before {display:none}
+.rowFacts .stage[data-stage=contacted] {--stage-ink:#1761b6}
+.rowFacts .stage:is([data-stage=qualified],[data-stage=won]) {--stage-ink:var(--teal)}
+.rowFacts .stage[data-stage=proposal] {--stage-ink:#7040a0}
+.rowFacts .stage[data-stage=scheduled i] {--stage-ink:#007382}
+.rowFacts .stage[data-stage=negotiation] {--stage-ink:var(--amber)}
+.rowFacts .stage[data-stage=lost] {--stage-ink:#a42a27}
+:global(.dark) .rowFacts .stage[data-stage=contacted] {--stage-ink:#9bcaff}
+:global(.dark) .rowFacts .stage[data-stage=proposal] {--stage-ink:#d6b6fc}
+:global(.dark) .rowFacts .stage[data-stage=scheduled i] {--stage-ink:#9ce9f2}
+:global(.dark) .rowFacts .stage[data-stage=lost] {--stage-ink:#ffaaa4}
+.rowChannels,.rowTags {display:flex;flex-wrap:wrap;align-items:center;gap:3px 5px}
+.rowChannelGroup {position:relative;z-index:2;display:inline-flex;align-items:stretch;gap:1px}
+.rowChannel,.rowChannelInternal {
+    display:inline-flex;align-items:center;gap:4px;min-height:25px;padding:2px 6px;
+    border-radius:6px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);
+    color:var(--channel-ink,var(--muted-ink));background:color-mix(in srgb,currentColor 7%,var(--paper));
+    font-size:10px;font-weight:750;
+}
+.rowChannel[data-channel=whatsapp] {--channel-ink:#087747}
+.rowChannel[data-channel=facebook] {--channel-ink:#185bb2}
+.rowChannel[data-channel=messenger] {--channel-ink:#543bb2}
+.rowChannel[data-channel=instagram] {--channel-ink:#a51f64}
+:global(.dark) .rowChannel[data-channel=whatsapp] {--channel-ink:#a1ebbc}
+:global(.dark) .rowChannel[data-channel=facebook] {--channel-ink:#9bcaff}
+:global(.dark) .rowChannel[data-channel=messenger] {--channel-ink:#c4b8ff}
+:global(.dark) .rowChannel[data-channel=instagram] {--channel-ink:#ffa7cf}
+.rowChannel:is([data-current=true],:hover),.rowChannelInternal:hover {border-color:currentColor}
+.rowChannel .icon {width:15px;height:15px}
+.rowWindowStatus {color:var(--amber);font-weight:650}
+.rowTags > span {
+    padding:2px 5px;border-radius:5px;background:var(--subtle);color:var(--muted-ink);
+    font-size:10px;font-weight:700;overflow-wrap:anywhere;
+}
+.rowTags [data-complaint=true] {background:var(--peach);color:var(--amber)}
+.rowBody .preview {margin:0;color:var(--muted-ink);line-height:1.45}
+@media (max-width:767px) {
+    .rowChannel,.rowChannelInternal {min-height:30px}
+    .rowMetrics {font-size:11px}
+}
+
 /* Keep the customer details legible over the row's inline selection and hover colors. */
 :global(.dark) .chatList .row:is([data-current=true],:hover) {
     background-color:var(--subtle)!important;
@@ -422,26 +493,6 @@
     .chatList .row + .row::before {
         inset:0 20px auto 69px;height:1px;transform:none;background:var(--line);opacity:.72;
     }
-    .rowSummary {display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:5px}
-    .rowSummary .listIdentity {display:contents}
-    .rowSummary .name {grid-area:1 / 1;font-size:11px;line-height:22px;letter-spacing:-.18px}
-    .rowSummary .rowMetrics {grid-area:1 / 2}
-    .rowSummary .facts {grid-area:2 / 1 / 3 / 3;display:flex;align-items:center;gap:3px 6px}
-    .rowSummary .country {
-        gap:4px;padding:0 5px;border-radius:6px;background:var(--accent-surface);
-        color:var(--amber);font-size:10px;line-height:15px;
-    }
-    .rowSummary .country span {font-size:10px}
-    .rowSummary .stage {padding:2px 5px;border-radius:8px;font-size:10px;font-weight:700;line-height:13px;background:var(--subtle)}
-    .rowSummary .stage::before {width:4px;height:4px}
-    .rowSummary .stage[data-stage=contacted] {color:var(--info-ink);background:var(--info-surface)}
-    .rowSummary .stage:is([data-stage=qualified],[data-stage=won]) {color:var(--positive-ink);background:var(--positive-surface)}
-    .rowSummary .handler {font-size:10px;line-height:15px}
-    .rowSummary .neemaIcon {
-        width:12px;height:12px;border-radius:3px;background-image:url("/inbox/brand.png");
-    }
-    .inbox .preview {font-size:10px;line-height:19px;margin-top:3px}
-
     .inboxDock {
         flex:none;padding:0 12px max(11px, env(safe-area-inset-bottom, 0px));gap:3px;
         background:var(--paper);border-color:var(--line);
@@ -864,8 +915,7 @@
 
 @media (max-width:767px) {
     .inbox .inboxTitle h1 {font-size:22px}
-    .inbox .rowSummary .name {font-size:16px}
-    .inbox .rowSummary .rowMetrics {font-size:11px}
+    .inbox .rowName {font-size:17px}
     .inbox .preview {font-size:13px}
 }
 
@@ -1327,7 +1377,7 @@
 }
 .pendingHistoryEntry p, .pendingHistoryEntry time { color: var(--muted-ink); }
 .inbox[data-conversation-queue] .chatList { background: #f7f6f0 !important; }
-.inbox[data-conversation-queue] .row[aria-current=true] {
+.inbox[data-conversation-queue] .row[data-open=true] {
     background: var(--peach) !important;
     border-left-color: transparent !important;
     box-shadow: inset 0 1px var(--line), inset 0 -1px var(--line);
