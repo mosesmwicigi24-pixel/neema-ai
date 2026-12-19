@@ -466,7 +466,7 @@ function SaveReceiptCode({row, code, change, refresh}: {
 
 function HubTransaction({value}: {value?: PaymentEvidence["hub_transaction"]}) {
     const labels = [value?.status, value?.approval].flatMap(item => item ? [item.replaceAll("_", " ")] : []);
-    return labels.length > 0 ? <p className={s.transactionStatus}>Hub transaction · {labels.join(" · ")}</p> : null;
+    return labels.length > 0 ? <span className={s.transactionStatus}>Hub transaction · {labels.join(" · ")}</span> : null;
 }
 
 function TransactionPicker({claim, previous, linkVersion, cancel, refresh, receipt = "", backLabel = "Cancel"}: {
@@ -555,19 +555,21 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh, recei
                     {displayed.slice(0, visible).map(row => <label key={row.id} data-selected={row.id === selected}>
                         <input name={`payment-order-${claim}`} type="radio" disabled={!row.selectable}
                             checked={row.id === selected} onChange={() => select(row.id)}/>
-                        <span className={s.transactionIdentity}>
-                            <strong>{row.number}</strong>
-                            <span>{sourceNames[row.source]}{row.invoice && ` · ${row.invoice}`}</span>
-                            {row.at && Number.isFinite(Date.parse(row.at)) && <time dateTime={row.at}>{orderDate.format(new Date(row.at))}</time>}
+                                <span className={s.transactionIdentity}>
+                                    <span className={s.transactionLine}>
+                                        <strong>{row.number}</strong>
+                                        <b>{amount(row.currency ?? undefined, row.amount ?? undefined)}</b>
+                                    </span>
+                                    <span className={s.transactionMeta}>
+                                        <span>{sourceNames[row.source]}{row.invoice && ` · ${row.invoice}`}</span>
+                                        {row.at && Number.isFinite(Date.parse(row.at)) && <time dateTime={row.at}>{orderDate.format(new Date(row.at))}</time>}
+                                        {row.match === "receipt" ? <span data-match="receipt">Receipt match</span>
+                                            : !row.selectable && filters.receipt ? <span>Receipt unverified</span>
+                                            : row.status && <span className={s.transactionState}>{row.status.replaceAll("_", " ")}</span>}
+                                    </span>
                             {row.report_reference && <span data-match="report">Order on this report</span>}
                             {row.after_report && <span data-match="later">Order created after this report</span>}
-                        </span>
-                        <span className={s.transactionDetails}>
-                            <strong>{amount(row.currency ?? undefined, row.amount ?? undefined)}</strong>
-                            {row.match === "receipt" ? <><span data-match="receipt">Receipt match</span>
-                                <HubTransaction value={row.hub_transaction}/></>
-                                : !row.selectable && filters.receipt ? <span>Receipt unverified</span>
-                                : row.status && <span>{row.status.replaceAll("_", " ")}</span>}
+                                    {row.match === "receipt" && <HubTransaction value={row.hub_transaction}/>}
                         </span>
                     </label>)}
                     </div>
@@ -756,11 +758,11 @@ function PaymentOrderProgress({row}: {row: PaymentEvidence}) {
         applied: "Applied in Neema",
         stale: "Older update ignored",
     };
-    return <dl className={s.reviewFacts} aria-label="Order processing">
+    return <dl className={`${s.reviewFacts} ${s.orderProgress}`} aria-label="Order processing">
         {progress?.checkout_recorded_at && <div><dt>Checkout recorded</dt>
             <dd><time dateTime={progress.checkout_recorded_at}>{stamp(progress.checkout_recorded_at)}</time></dd></div>}
         {status && <div><dt>Hub payment update</dt>
-            <dd>{labels[status]}{receivedAt && <> · <time dateTime={receivedAt}>{stamp(receivedAt)}</time></>}</dd></div>}
+            <dd>{labels[status]}{receivedAt && <time dateTime={receivedAt}>{stamp(receivedAt)}</time>}</dd></div>}
         {progress?.next_retry_at && <div><dt>Next retry</dt>
             <dd><time dateTime={progress.next_retry_at}>{stamp(progress.next_retry_at)}</time></dd></div>}
         {row.hub_checked_at && <div><dt>Last checked in Hub</dt>
@@ -893,11 +895,11 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
             {!inline && (paid || closed) && <button type="button" onClick={close}>Done</button>}
         </div>
     </> : <div className={s.paymentReviewBody}>
-        {(ref || row.amount != null) && <dl className={s.reviewFacts}>
+        {(!inline || sheet !== "search") && (ref || row.amount != null) && <dl className={s.reviewFacts}>
             {ref && <div><dt>Order</dt><dd>{orderHref && !claimId ? <HubOrderLink row={row}/> : ref}</dd></div>}
             {row.amount != null && <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>}
         </dl>}
-        {(!(receiptLinked && row.review_state === "awaiting") || Number(row.balance) > 0) && <div className={s.reviewHighlight}>
+        {(!inline || sheet !== "search") && (!(receiptLinked && row.review_state === "awaiting") || Number(row.balance) > 0) && <div className={s.reviewHighlight}>
             <strong>{hubStatus(row)}</strong>
             {row.confirmed_amount && <span>{amount(row.currency, row.confirmed_amount)} confirmed in Hub</span>}
             {row.balance && <span>Balance {amount(row.currency, row.balance)}</span>}
@@ -925,7 +927,7 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
                 <PaymentOrderProgress row={row}/>
                 <HubTransaction value={row.hub_transaction}/>
             </details>}
-        {sheet === "review" && <div className={s.paymentReviewLinks}>
+        {sheet === "review" && (!inline || claimId && row.linked_by_staff && row.hub_id) && <div className={s.paymentReviewLinks}>
             {!inline && <>
                 <button type="button" onClick={() => setView("history")}>Payment history</button>
                 <button type="button" onClick={() => openReport(row.conversation_id)}>Open chat</button>

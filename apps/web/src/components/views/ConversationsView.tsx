@@ -3381,7 +3381,8 @@ export function ConversationsView({
                 )}
             </div>}
     </>);
-    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments || desktopPreviewQueue ? "clamp(300px, 25vw, 384px)"
+    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments ? "clamp(266px, 18vw, 306px)"
+        : desktopPreviewQueue ? "clamp(300px, 25vw, 384px)"
         : profileDrawer ? LIST_WIDTH : "clamp(310px,24vw,410px)";
     const contactQueuePanel = contactReview && <ContactConfirmations agentId={currentAgentId} open={id => {
         choose("all");
@@ -3392,6 +3393,7 @@ export function ConversationsView({
             className={`flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
             data-review-workspace={desktopPayments || desktopPreviewQueue || undefined}
+            data-payment-workspace={desktopPayments || undefined}
             data-conversation-queue={desktopPreviewQueue || undefined}
             data-desktop-inbox={!profileDrawer || undefined}
             style={{
@@ -4146,7 +4148,7 @@ export function ConversationsView({
                                 close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}/>
                         </div>}
                         <div className={reviewPreview ? sunrise.threadReviewSplit : "flex flex-col flex-1 min-h-0 relative"}
-                            data-review-split={reviewPreview || undefined}>
+                            data-review-split={reviewPreview || undefined} data-payment-split={!!paymentPreview || undefined}>
                         <div ref={threadScrollRef}
                             onScroll={(e) => {
                                 const el = e.currentTarget;
@@ -4988,7 +4990,7 @@ export function ConversationsView({
                             <div ref={messagesEndRef} />
                         </div>
 
-                        {reviewPreview && <section className={sunrise.threadReviewPane}
+                        {reviewPreview && <section className={sunrise.threadReviewPane} key={paymentPreview ? paymentSelection?.key : undefined}
                             aria-label={paymentPreview ? (verifiedPaid ? "Paid transaction" : "Payment review") :
                                 actionPreview ? "Staff actions" : "Completed purchases"} tabIndex={0}>
                             {paymentPreview && <div className={sunrise.pendingReview}>
@@ -5582,7 +5584,8 @@ export function ConversationsView({
             </div>
             {activeConv && !noChat && !profileDrawer && (
                 <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Contact workspace"
-                    data-review-workspace={desktopPayments || desktopPreviewQueue || undefined}>
+                    data-review-workspace={desktopPayments || desktopPreviewQueue || undefined}
+                    data-payment-workspace={desktopPayments || undefined}>
                     <ContactWorkspaceHeading context="Inbox"/>
                     <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
