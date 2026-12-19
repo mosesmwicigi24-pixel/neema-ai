@@ -102,7 +102,7 @@ export function PurchaseHistory({history}: {history: PurchaseQuery}) {
 }
 
 const tabs = [
-    ["all", "Chats", "Chats", "All chats, everyone"],
+    ["all", "ALL", "All chats", "All chats, everyone"],
     ["yours", "Me", "Assigned to me", "Chats assigned to you"],
     ["returning", "Repeat", "Repeat customers", "Previous Hub buyers · read and unread chats"],
     ["attention", "Action", "Action needed", "Unread chats that need you and follow-ups due"],
@@ -317,9 +317,10 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
     const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: summary?.returning, attention: summary?.attention,
         pending: payments.error || payments.loading || payments.more || payments.incomplete ? undefined : count(payments.pending),
         paid: payments.incomplete || payments.loading ? undefined : count(payments.paid), confirm: contacts?.count};
+    const queueTitle = queue === "all" ? "Chats" : tabs.find(([key]) => key === queue)?.[1];
     return <div className={thread ? s.compact : s.mast} data-phone-queues={phone}>
         {!thread && <div className={s.heading}>
-            <h1>{queue === "confirm" ? "Inbox" : scope ? tabs.find(([key]) => key === queue)?.[1] ?? "Inbox" : queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
+            <h1>{queue === "confirm" ? "Inbox" : scope ? queueTitle ?? "Inbox" : queue === "pending" || queue === "paid" ? "Payment review" : "Inbox"}</h1>
             {scope && queue !== "confirm" ? <span>{scope}</span> : summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
