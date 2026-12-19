@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, UserRoundCheck, ArrowDownWideNarrow, ArrowUpRight, BadgeCheck, WifiOff, RefreshCw, Clock3, Hand, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, Wallet, X } from "lucide-react";
+import { CalendarClock, History, Link2, Unlink, MessageCircle, Package, WalletCards, ReceiptText, ScanSearch, Truck, ArrowDownWideNarrow, ArrowUpRight, BadgeCheck, WifiOff, RefreshCw, Clock3, LockKeyhole, UserRound, LayoutGrid, MessagesSquare, Search, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -102,16 +102,16 @@ export function PurchaseHistory({history}: {history: PurchaseQuery}) {
 }
 
 const tabs = [
-    ["all", "Chats", "Chats", "All chats, everyone", MessagesSquare],
-    ["yours", "Me", "Assigned to me", "Chats assigned to you", UserRoundCheck],
-    ["returning", "Repeat", "Repeat customers", "Previous Hub buyers · read and unread chats", UserRoundCheck],
-    ["attention", "Action", "Action needed", "Unread chats that need you and follow-ups due", Hand],
-    ["pending", "Pending", "Pending payment confirmation", "Customer reported payment · awaiting Hub confirmation", Wallet],
-    ["paid", "Paid", "Paid", "Payments confirmed in Hub", BadgeCheck],
-    ["confirm", "Confirm", "Confirm contacts", "Contacts awaiting verification in Hub", UserRoundCheck],
+    ["all", "Chats", "Chats", "All chats, everyone"],
+    ["yours", "Me", "Assigned to me", "Chats assigned to you"],
+    ["returning", "Repeat", "Repeat customers", "Previous Hub buyers · read and unread chats"],
+    ["attention", "Action", "Action needed", "Unread chats that need you and follow-ups due"],
+    ["pending", "Pending", "Pending payment confirmation", "Customer reported payment · awaiting Hub confirmation"],
+    ["paid", "Paid", "Paid", "Payments confirmed in Hub"],
+    ["confirm", "Confirm", "Confirm contacts", "Contacts awaiting verification in Hub"],
 ] as const;
 export type Queue = typeof tabs[number][0];
-export type Owner = "all" | "yours" | "team" | "waiting";
+export type Owner = "all" | "yours";
 
 function Country({ iso, fallback, hideFlag }: {iso?: string | null; fallback?: string | null; hideFlag?: boolean}) {
     const code = iso?.trim().toUpperCase();
@@ -308,7 +308,6 @@ export function PhoneInboxIcon({ name }: {name: string}) {
         style={{maskImage: `url(/inbox/phone/${name}.svg)`}}/>;
 }
 
-const phoneQueueIcons = {all: "chats", yours: "me", returning: "repeat", attention: "hand", pending: "wallet", paid: "paid", confirm: "repeat"};
 
 type Payments = ReturnType<typeof usePayments>;
 export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false, scope, contacts}: {
@@ -324,7 +323,7 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
             {scope && queue !== "confirm" ? <span>{scope}</span> : summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
-            {tabs.map(([key,short,label,hint,Icon]) => {
+            {tabs.map(([key,short,label,hint]) => {
                 if (!allowed && (key === "returning" || key === "paid" || key === "pending")) return null;
                 if (key === "confirm" && !contacts) return null;
                 const n = counts[key];
@@ -332,30 +331,11 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
                 return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
                     title={hint}
                     aria-label={label + (n == null ? ", count unavailable" : ", " + display)}>
-                    <span className={s.queueCount}><span className={s.queueIcon}>{phone ? <PhoneInboxIcon name={phoneQueueIcons[key]}/> : <Icon aria-hidden="true"/>}</span>{display}</span>
                     {short}
+                    <span className={s.queueCount}>{display}</span>
                 </button>;
             })}
         </nav>
-    </div>;
-}
-
-const handlers = [
-    ["ai","Neema","Handled by Neema"],
-    ["yours","Me","Assigned to me"],
-    ["team","Team","Assigned to another staff member"],
-    ["waiting","Wait","In human mode, awaiting assignment"],
-] as const;
-
-export function OwnerFilters({value, onChange}: {
-    value: Owner | "ai"; onChange:(v:Owner | "ai")=>void;
-}) {
-    return <div role="group" aria-label="Handling the conversation" className={s.owner}>
-        {handlers.map(([key,label,hint])=>
-            <button key={key} data-handler={key} aria-pressed={value===key} onClick={()=>onChange(value===key ? "all" : key)}
-                aria-label={label + " · " + hint} title={hint}>
-                {label}
-            </button>)}
     </div>;
 }
 
