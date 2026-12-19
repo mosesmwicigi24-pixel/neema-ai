@@ -117,8 +117,8 @@ function CallConfirmation({ dialog, name, channel, callback, busy, onConfirm }: 
     </dialog>;
 }
 
-export function ConversationCallButton({ conversation, onError, compact }: {
-    conversation: Conversation; onError: (message: string) => void; compact?: boolean;
+export function ConversationCallButton({ conversation, onError, compact, showUnavailable }: {
+    conversation: Conversation; onError: (message: string) => void; compact?: boolean; showUnavailable?: boolean;
 }) {
     const presence = useCallPresence();
     const dialog = useRef<HTMLDialogElement>(null);
@@ -128,7 +128,10 @@ export function ConversationCallButton({ conversation, onError, compact }: {
     const handle = messenger ? external : whatsapp && isWhatsAppAccountId(external)
         ? external : (conversation.wa_id || external).replace(/^\+/, "");
     if (!presence || !(messenger ? /^\d+$/.test(handle) : whatsapp && (/^\d{7,15}$/.test(handle) || isWhatsAppAccountId(handle)))) {
-        return null;
+        return showUnavailable ? <button type="button" className={s.headerCall} disabled
+            aria-label="Call unavailable for this conversation" title="Calling is unavailable for this conversation">
+            <Phone size={15} aria-hidden/> Call
+        </button> : null;
     }
     const placeCall = async () => {
         if (presence.busy) return;

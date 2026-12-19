@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMe
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ReelRecordLine } from "./ReelRecordPanel";
-import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Play, Sparkles, StickyNote, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance, PaymentEvidence } from "@/lib/api";
 import { withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
@@ -3849,6 +3849,18 @@ export function ConversationsView({
     const desktopDelivery = canHandleConversations && actionPreview &&
         inboxReview?.kind === "delivery" && inboxReview.id === activeConv.id;
     const reviewPreview = !!paymentPreview || !!actionPreview || !!repeatPreview;
+    const queueChatActions = !!actionPreview || (!!paymentPreview && !verifiedPaid);
+    const showPauseShortcut = queueChatActions || (!reviewPreview && (work === "attention" || queue === "pending"));
+    const handlingMode = activeConv?.intercept_mode;
+    const claimLabel = canHandleConversations && handlingMode === "ai" ? "Intercept"
+        : actionPreview && canHandleConversations && handlingMode === "paused" ? "Intercept"
+        : queueChatActions && handlingMode === "human" && !activeConv?.assigned_agent_id && canHandleConversations ? "Pick up"
+        : queueChatActions && convOwnedByOther && canOverride ? "Take over"
+        : null;
+    const reviewHandoff = (id: string) => {
+        setHandoffFailed(false);
+        setInboxReview({id, kind: "handoff"});
+    };
     const hasOlderCalls = useConversationHasCalls(!reviewPreview && !threadCalls.length ? activeConv?.id : undefined);
     const showCallHistoryEntry = threadCalls.length > 0 || hasOlderCalls;
     const openDeliveryDraft = (id: string, text: string) => {
@@ -3985,7 +3997,7 @@ export function ConversationsView({
                             onUseReply={text => { setCallHistory(null); putInComposer(text); }}/>}
                         <div className={callHistoryOpen ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
                         {/* Thread header */}
-                        <div className={sunrise.threadHead} data-phone={phone}>
+                        <div className={sunrise.threadHead} data-phone={phone} data-queue-actions={queueChatActions || undefined}>
                             {(isMobile || (paymentView && !desktopPayments)) && (
                                 <button
                                     onClick={() => {opening.current++; closeActivity(); setInspecting(false); setMobilePanel("list");}}
@@ -4020,10 +4032,12 @@ export function ConversationsView({
                                 locked={convOwnedByOther && !canOverride} compact={phone}
                                 onProfile={profileDrawer ? showProfile : undefined}/>}
                             <div className={sunrise.headerControls}>
-                                {!reviewPreview && <div className={sunrise.headerShortcuts}
+                                {(!reviewPreview || queueChatActions) && <div className={sunrise.headerShortcuts}
                                     data-has-history={phone && showCallHistoryEntry}
-                                    role={phone ? "group" : undefined} aria-label={phone ? "Conversation shortcuts" : undefined}>
-                                    <ConversationCallButton key={activeConv.id} conversation={activeConv} compact={phone} onError={message => onToast(message, "error")}/>
+                                    data-pause-shortcut={showPauseShortcut || undefined}
+                                    role="group" aria-label="Chat actions">
+                                    <ConversationCallButton key={activeConv.id} conversation={activeConv} compact={phone}
+                                        showUnavailable={showPauseShortcut} onError={message => onToast(message, "error")}/>
                                     {phone && showCallHistoryEntry &&
                                         <ConversationCallHistoryEntry calls={threadCalls} compact onOpen={() => openCallHistory(null)}/>}
                                     {canHandleConversations && (
@@ -4031,17 +4045,24 @@ export function ConversationsView({
                                             <StickyNote size={14} aria-hidden/> Note
                                         </Btn>
                                     )}
-                                    {activeConv.intercept_mode === "ai" && canHandleConversations && (
+                                    {claimLabel && (
                                         <Btn small className={sunrise.headerIntercept} disabled={!!convBusy}
-                                            onClick={() => intercept(activeConv.id)} variant="primary">
-                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Hand size={14} aria-hidden/>} Intercept
+                                            onClick={() => actionPreview ? reviewHandoff(activeConv.id) : intercept(activeConv.id)} variant="primary">
+                                            {convBusy === "intercept" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Hand size={14} aria-hidden/>} {claimLabel}
                                         </Btn>
                                     )}
-                                    {activeConv.intercept_mode === "human" && (isOwner || adminHere) && (
+                                    {activeConv.intercept_mode === "human" && !claimLabel && (isOwner || adminHere) && (
                                         <Btn small className={sunrise.headerRelease} disabled={!!convBusy}
                                             onClick={() => release(activeConv.id)} variant="secondary">
                                             {convBusy === "release" ? <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <CornerUpLeft size={14} aria-hidden/>} Release
                                         </Btn>
+                                    )}
+                                    {showPauseShortcut && canActOnThisConv && (
+                                        <button type="button" className={sunrise.headerPause} disabled={!!convBusy}
+                                            title={handlingMode === "paused" ? "Resume automated replies" : "Pause automated replies"}
+                                            onClick={() => handlingMode === "paused" ? release(activeConv.id) : pauseConv(activeConv.id)}>
+                                            {handlingMode === "paused" ? <><Play size={14} aria-hidden/> Resume</> : <><Pause size={14} aria-hidden/> Pause</>}
+                                        </button>
                                     )}
                                 </div>}
                                 <div className={sunrise.headerMore}>
@@ -4054,7 +4075,7 @@ export function ConversationsView({
                                     {headMenu && <>
                                         <div className="fixed inset-0 z-30" onClick={() => setHeadMenu(false)} />
                                             <div className={sunrise.threadMenu} aria-label="Conversation actions">
-                                                {reviewPreview && <button type="button" onClick={() => {
+                                                {reviewPreview && canCompose && <button type="button" onClick={() => {
                                                     setHeadMenu(false);
                                                     void openActivityChat(activeConv.id, null);
                                                 }}><MessageCircle size={15} aria-hidden/> Open chat</button>}
@@ -4083,25 +4104,26 @@ export function ConversationsView({
                                                 {profileDrawer && <button onClick={() => {
                                                     setHeadMenu(false); showProfile();
                                                 }}><UserRound size={15} aria-hidden/> Profile</button>}
-                                                {canActOnThisConv && activeConv.intercept_mode !== "paused" && <button disabled={!!convBusy} onClick={() => {
+                                                {!showPauseShortcut && canActOnThisConv && activeConv.intercept_mode !== "paused" && <button disabled={!!convBusy} onClick={() => {
                                                     setHeadMenu(false); pauseConv(activeConv.id);
                                                 }}><Pause size={15} aria-hidden/> Pause</button>}
-                                                {canActOnThisConv && activeConv.intercept_mode === "paused" && <button disabled={!!convBusy} onClick={() => {
+                                                {!showPauseShortcut && canActOnThisConv && activeConv.intercept_mode === "paused" && <button disabled={!!convBusy} onClick={() => {
                                                     setHeadMenu(false); release(activeConv.id);
                                                 }}>▶ Resume</button>}
-                                                {activeConv.intercept_mode === "human" && !activeConv.assigned_agent_id && canHandleConversations && <button disabled={!!convBusy} onClick={() => {
+                                                {!queueChatActions && activeConv.intercept_mode === "human" && !activeConv.assigned_agent_id && canHandleConversations && <button disabled={!!convBusy} onClick={() => {
                                                     setHeadMenu(false); intercept(activeConv.id);
                                                 }}><Hand size={15} aria-hidden/> Pick up</button>}
-                                                {convOwnedByOther && canOverride && <button disabled={!!convBusy} onClick={() => {
+                                                {!queueChatActions && convOwnedByOther && canOverride && <button disabled={!!convBusy} onClick={() => {
                                                     setHeadMenu(false); intercept(activeConv.id);
                                                 }}><Hand size={15} aria-hidden/> Take over</button>}
-                                                {canActOnThisConv && (
+                                                {canActOnThisConv && (!actionPreview || !canAssignConversation(activeConv) ||
+                                                    inlineAssignment || inlineHandoff || desktopDelivery) && (
                                                     <button
                                                             onClick={() => { setHeadMenu(false); setTransferModal(activeConv.id); }}>
                                                         <UsersRound size={15} aria-hidden/> Hand to a colleague
                                                     </button>
                                                 )}
-                                                {canHandleConversations && <button onClick={() => {
+                                                {reviewPreview && !queueChatActions && canHandleConversations && <button onClick={() => {
                                                     setHeadMenu(false); setNoteEditSignal((n) => n + 1);
                                                 }}><StickyNote size={15} aria-hidden/> Add internal note</button>}
                                                 <button onClick={() => {
@@ -4990,7 +5012,7 @@ export function ConversationsView({
 
                         {reviewPreview && <section className={sunrise.threadReviewPane}
                             aria-label={paymentPreview ? (verifiedPaid ? "Paid transaction" : "Payment review") :
-                                actionPreview ? "Staff actions" : "Completed purchases"} tabIndex={0}>
+                                actionPreview ? "Action needed" : "Completed purchases"} tabIndex={0}>
                             {paymentPreview && <div className={sunrise.pendingReview}>
                                 {verifiedPaid ? <PaidReceipt row={paymentPreview} canManage={canManageOrders}
                                     linkedClaim={shownReport?.linked_by_staff ? shownReport.claim_id : undefined}
@@ -5020,22 +5042,19 @@ export function ConversationsView({
                                         cancel={() => setInboxReview(undefined)}
                                         onDraft={text => openDeliveryDraft(activeConv.id, text)}
                                         assign={canAssignConversation(activeConv) ? () => setTransferModal(activeConv.id) : undefined}/>
-                                </section> : <section className={sunrise.workspaceCard} aria-label="Review staff handoff">
-                                    <h2>Staff handoff</h2>
+                                </section> : <section className={sunrise.workspaceCard} aria-labelledby="inbox-action-needed">
+                                    <h2 id="inbox-action-needed">Action needed</h2>
                                     <dl className={sunrise.staffFacts}>
                                         <div><dt>Current assignment</dt><dd>{currentHandoffOwner}</dd></div>
                                         <div><dt>Automation</dt><dd>{activeConv.intercept_mode === "ai" ? "Neema is handling replies." : "Automated replies are paused."}</dd></div>
                                     </dl>
-                                    <div className={sunrise.paymentSheetActions}>
-                                        {canHandleConversations && activeConv.assigned_agent_id !== currentAgentId &&
-                                            <button type="button" data-primary onClick={() => {
-                                                setHandoffFailed(false);
-                                                setInboxReview({id: activeConv.id, kind: "handoff"});
-                                            }}>Review handoff</button>}
-                                        {canHandleConversations && <button type="button"
+                                    <div className={`${sunrise.paymentSheetActions} ${sunrise.actionNeededButtons}`}>
+                                        {canHandleConversations && <button type="button" data-primary
                                             onClick={() => setInboxReview({id: activeConv.id, kind: "delivery"})}>Review delivery request</button>}
                                         {canAssignConversation(activeConv) && <button type="button"
                                             onClick={() => setTransferModal(activeConv.id)}>Assign to teammate</button>}
+                                        {canHandleConversations && convOwnedByOther && !canOverride &&
+                                            <button type="button" onClick={() => reviewHandoff(activeConv.id)}>Request handoff</button>}
                                     </div>
                                 </section>}
                             </div>}
