@@ -299,6 +299,7 @@ export function usePayments(agent: string | undefined, open: boolean) {
     const lists = useMemo(() => splitEvidence((current?.items ?? []).filter(r => r.order || r.quote?.trim())), [current]);
     const closed = useMemo(() => (current?.items ?? []).filter(closedReport), [current]);
     return {...lists, closed, incomplete: current?.incomplete ?? true, loading: !current || current.loading,
+        ready: !!current && !current.error,
         unchecked:current?.unchecked, error: current?.error, more: !!current?.before,
         moreOrders: () => { if (current?.before && !current.loading) void read(current); },
         refresh: () => void read()};
@@ -311,13 +312,26 @@ export function PhoneInboxIcon({ name }: {name: string}) {
 
 
 type Payments = ReturnType<typeof usePayments>;
-export function SunriseTabs({queue, choose, payments, allowed, summary, thread = false, phone = false, scope, repeat}: {
-    queue: Queue; choose:(q:Queue)=>void; payments: Payments; allowed:boolean; summary: InboxSummary|null; thread?:boolean; phone?: boolean; scope?: string;
-    repeat?: {count: number; incomplete: boolean};
-}) {
-    const count = (key: PaymentQueue) => payments.error || payments.loading ? undefined : paymentQueueRows(payments, key).length;
+export function visibleInboxTabs(payments: Payments, allowed: boolean, summary: InboxSummary | null,
+                                 repeat?: {count: number; incomplete: boolean}) {
+    // Retain the last count while refreshing. Partial results cannot prove that a queue is empty.
+    const count = (key: PaymentQueue) => payments.ready ? paymentQueueRows(payments, key).length : undefined;
     const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: repeat?.count, attention: summary?.needs,
         pending: count("pending"), paid: count("paid"), confirm: count("confirm")};
+    return tabs.flatMap(([key, short, label, hint]) => {
+        if (!allowed && (key === "returning" || isPaymentQueue(key))) return [];
+        const n = counts[key];
+        const partial = isPaymentQueue(key) && (payments.more || payments.incomplete) || key === "returning" && repeat?.incomplete;
+        if (key !== "all" && n === 0 && !partial) return [];
+        const display = n == null || (n === 0 && partial) ? "–" : n > 999 ? "999+" : partial ? n + "+" : n;
+        return [{key, short, label, hint, display}];
+    });
+}
+
+export function SunriseTabs({queue, choose, badges, summary, thread = false, phone = false, scope}: {
+    queue: Queue; choose:(q:Queue)=>void; badges: ReturnType<typeof visibleInboxTabs>;
+    summary: InboxSummary|null; thread?:boolean; phone?: boolean; scope?: string;
+}) {
     const queueTitle = queue === "all" ? "Chats" : tabs.find(([key]) => key === queue)?.[1];
     return <div className={thread ? s.compact : s.mast} data-phone-queues={phone}>
         {!thread && <div className={s.heading}>
@@ -325,18 +339,13 @@ export function SunriseTabs({queue, choose, payments, allowed, summary, thread =
             {scope ? <span>{scope}</span> : summary && <span title="Human-held conversations across all channels">{summary.human} live</span>}
         </div>}
         <nav className={s.tabs} aria-label="Inbox views">
-            {tabs.map(([key,short,label,hint]) => {
-                if (!allowed && (key === "returning" || isPaymentQueue(key))) return null;
-                const n = counts[key];
-                const partial = isPaymentQueue(key) && (payments.more || payments.incomplete) || key === "returning" && repeat?.incomplete;
-                const display = n == null || (n === 0 && partial) ? "–" : n > 999 ? "999+" : partial ? n + "+" : n;
-                return <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
+            {badges.map(({key, short, label, hint, display}) =>
+                <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
                     title={hint}
                     aria-label={label + (display === "–" ? ", count unavailable" : ", " + display)}>
                     {short}
                     <span className={s.queueCount}>{display}</span>
-                </button>;
-            })}
+                </button>)}
         </nav>
     </div>;
 }

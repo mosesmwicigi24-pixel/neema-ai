@@ -27,13 +27,14 @@
 .mast h1 {font-size:11px;line-height:1.2;font-weight:700;letter-spacing:-.6px;margin:10px 6px;color:var(--ink)}
 .compact {padding:6px 10px; border-bottom:1px solid var(--line)}
 .tabs,.channels {display:flex;align-items:stretch}
-.tabs {gap:4px;padding:0}
+.tabs {gap:4px;padding:0;flex-wrap:wrap}
 .tabs button,.channels button {
     flex:1;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;gap:4px;
     color:var(--muted-ink);font-size:10px;font-weight:650;min-height:36px;line-height:1.25;
 }
 .tabs button {
     --queue-color:var(--teal);
+    flex-basis:44px;
     flex-direction:column;gap:3px;min-height:44px;border:1px solid transparent;border-radius:8px;
     color:var(--queue-color);background:color-mix(in srgb,var(--queue-color) 12%,var(--paper));
     font-size:11px;white-space:nowrap;
@@ -59,8 +60,8 @@
 .tabs [data-view=all][aria-pressed=true] {color:#301b06;background:#ff980a;border-color:#ff980a}
 .tabs [data-view=all][aria-pressed=true]:focus-visible {outline-color:#301b06}
 @container (max-width: 352px) {
-    .tabs {flex-wrap:wrap}
-    .tabs button {flex:1 1 calc((100% - 12px) / 4);}
+    .tabs {gap:3px}
+    .tabs:has(> button:nth-child(7)) button {flex-basis:calc((100% - 9px) / 4)}
 }
 .channels [aria-pressed=true]::after {
     content:"";position:absolute;bottom:0;height:2px;width:33%;border-radius:3px 3px 0 0;pointer-events:none;
@@ -1128,7 +1129,7 @@
 .inbox[data-desktop-inbox] .mast .heading { min-height: 55px; }
 .inbox[data-desktop-inbox] .mast h1 { font-size: 23px; }
 .inbox[data-desktop-inbox] .channels button { min-height: 43px; }
-.profileColumn { width: clamp(320px,29vw,470px); }
+.profileColumn { width: clamp(312px, 28vw, 458px); }
 .workspaceCard {
     display: grid;
     min-width: 0;
@@ -1281,8 +1282,8 @@
 .pendingFacts dt { font-size: 11px; color: var(--muted-ink); }
 .pendingFacts dd { font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
 .pendingReview .paymentSheetActions > :is(button, a) { font-size: 12px; min-height: 34px; }
-.profileColumn[data-review-workspace] { width: clamp(316px, 31.25vw, 480px); }
-.profileColumn[data-payment-workspace] { width: clamp(278px, 22vw, 364px); }
+.profileColumn[data-review-workspace] { width: clamp(308px, 30.25vw, 468px); }
+.profileColumn[data-payment-workspace] { width: clamp(270px, 21vw, 352px); }
 .profileColumn[data-payment-workspace] > header { gap: 6px; padding-inline: 12px; }
 .profileColumn[data-payment-workspace] > header h2 { font-size: 14px; }
 .profileColumn[data-payment-workspace] [aria-label="Customer workspace views"] button { white-space: nowrap; }

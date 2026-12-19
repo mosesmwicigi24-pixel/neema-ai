@@ -9,7 +9,7 @@ import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { ContactConfirmations, useContactConfirmations } from "./ContactConfirmations";
-import { SunriseTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, InboxSearch, PhoneInboxIcon, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { SunriseTabs, visibleInboxTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, InboxSearch, PhoneInboxIcon, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { AssignTeammateSheet, DeliveryDecision, QueueActivitySheet } from "./InboxWorkspaceCards";
 import { threadEvidence } from "@/lib/customerJourney";
@@ -1138,7 +1138,7 @@ const ROW_ACCENT = "#f59e0b";
 // 340px (1 CSS inch = 96px), so a row's chips sit on one line. Clamped rather
 // than fixed — a narrow laptop keeps the old 340 instead of starving the
 // thread panel, and only roomy screens pay out the full extra inch.
-const LIST_WIDTH = "clamp(348px, 38.5vw, 444px)";
+const LIST_WIDTH = "clamp(356px, 39.5vw, 456px)";
 // Short channel labels for the conversation-row pill (Figma: WA / FB / IG).
 const CH_SHORT: Record<Channel, string> = {
     whatsapp: "WA",
@@ -2835,6 +2835,19 @@ export function ConversationsView({
     const summary = inbox?.summary ?? null;
     useEffect(() => { setPanelFacts(undefined); }, [currentAgentId, canSeePayments, activeConv?.id, activeConv?.person_id, profileDrawer]);
     const payments = usePayments(canSeePayments ? currentAgentId : undefined, paymentView);
+    const repeatWork = useQuery({
+        queryKey: ["inbox-repeat-work", currentAgentId],
+        enabled: canSeePayments && !!currentAgentId,
+        queryFn: conversationsApi.repeatWork,
+        refetchInterval: readFilter === "repeat_work" ? 15000 : 60000,
+        retry: false,
+    });
+    const repeat = repeatWork.isError ? undefined : repeatWork.data;
+    const badges = visibleInboxTabs(payments, canSeePayments, summary, repeat);
+    const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
+    const currentQueueHidden = !badges.some(badge => badge.key === chosenQueue);
+    const confirmedPayment = desktopPayments && paymentQueue !== "paid" && !payments.loading && paymentSelection
+        ? paymentQueueRows(payments, "paid").find(row => matchesPaymentSelection(row, paymentSelection)) : undefined;
     const queuePayments = useMemo(() => paymentQueue ? paymentQueueRows(payments, paymentQueue) : [],
         [paymentQueue, payments.pending, payments.paid]);
     const evidence = useMemo(() => canSeePayments && activeConv && !payments.error
@@ -3141,15 +3154,13 @@ export function ConversationsView({
             return;
         }
         if (payments.error || payments.loading) return;
-        if (paymentQueue !== "paid" && paymentSelection) {
-            const confirmed = paymentQueueRows(payments, "paid").find(row => matchesPaymentSelection(row, paymentSelection));
-            if (confirmed) {
-                if (channelTab !== "all" && confirmed.channel !== channelTab) setChannelTab("all");
-                if (!paymentMatches(confirmed, "all", paymentSearch)) setPaymentSearch("");
-                setQueue("paid");
-                return;
-            }
+        if (confirmedPayment) {
+            if (channelTab !== "all" && confirmedPayment.channel !== channelTab) setChannelTab("all");
+            if (!paymentMatches(confirmedPayment, "all", paymentSearch)) setPaymentSearch("");
+            setQueue("paid");
+            return;
         }
+        if (currentQueueHidden) return;
         const scope = JSON.stringify([queue, channelTab, paymentSearch]);
         if (paymentSelection && previewScope.current === scope &&
             [...queuePayments, ...(paymentQueue === "pending" ? payments.closed : [])].some(row =>
@@ -3171,7 +3182,7 @@ export function ConversationsView({
             }
             previewScope.current = "";
         }
-    }, [desktopPayments, payments.error, payments.loading, payments.pending, payments.paid, payments.closed,
+    }, [desktopPayments, payments.error, payments.loading, payments.closed, confirmedPayment, currentQueueHidden,
         queuePayments, paymentQueue, channelTab, paymentSearch, queue, paymentSelection]);
 
     const desktopActionQueue = !profileDrawer && work === "needs";
@@ -3190,8 +3201,7 @@ export function ConversationsView({
         }
     }, [firstPreviewId, activeInPreviewQueue, selectMode, fullChatId, activeConvId]);
 
-    const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
-    const choose = (next: Queue) => {
+    const choose = useCallback((next: Queue, keepOpenChat = false) => {
         opening.current++;
         if (next !== chosenQueue || next === "all") {
             setOwner(next === "yours" ? "yours" : "all");
@@ -3209,23 +3219,18 @@ export function ConversationsView({
         setMoreInboxOpen(false);
         setContactReviewOpen(false);
         setQueue(next === "yours" ? "all" : next);
-        setMobilePanel("list");
-    };
+        if (!keepOpenChat) setMobilePanel("list");
+    }, [chosenQueue, phone]);
+    useEffect(() => {
+        if (currentQueueHidden && !phoneSearch && !confirmedPayment) choose("all", true);
+    }, [currentQueueHidden, phoneSearch, confirmedPayment, choose]);
     const contacts = useContactConfirmations(currentAgentId, canConfirmContacts);
     const confirmations = canConfirmContacts && contacts.data?.enabled ? contacts.data : undefined;
     const contactReview = contactReviewOpen && !!confirmations && !phoneSearch;
     useEffect(() => {
         if (!canConfirmContacts || contacts.data?.enabled === false) setContactReviewOpen(false);
     }, [canConfirmContacts, contacts.data?.enabled]);
-    const repeatWork = useQuery({
-        queryKey: ["inbox-repeat-work", currentAgentId],
-        enabled: canSeePayments && !!currentAgentId,
-        queryFn: conversationsApi.repeatWork,
-        refetchInterval: readFilter === "repeat_work" ? 15000 : 60000,
-        retry: false,
-    });
-    const repeat = repeatWork.isError ? undefined : repeatWork.data;
-    const tabProps = {queue: chosenQueue, choose, payments, allowed: canSeePayments, summary, phone, repeat};
+    const tabProps = {queue: chosenQueue, choose, badges, summary, phone};
     const canAssignConversation = (conversation: Conversation) => {
         const holder = conversation.intercept_mode === "human" ? conversation.assigned_agent_id : null;
         return canHandleConversations && (!holder || holder === currentAgentId || isSuperuser) &&
@@ -3296,9 +3301,9 @@ export function ConversationsView({
                     ? <InboxSearch value={searchQ} change={setSearchQ}/> : null)}
             </div>}
     </>);
-    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments ? "clamp(274px, 18.5vw, 314px)"
-        : desktopPreviewQueue ? "clamp(308px, 25.5vw, 392px)"
-        : profileDrawer ? LIST_WIDTH : "clamp(318px,24.5vw,418px)";
+    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments ? "clamp(284px, 19.5vw, 326px)"
+        : desktopPreviewQueue ? "clamp(318px, 26.5vw, 404px)"
+        : profileDrawer ? LIST_WIDTH : "clamp(328px, 25.5vw, 430px)";
     const contactQueuePanel = contactReview && <>
         <button type="button" className={sunrise.inboxSelect} onClick={() => choose("all")}>Back to inbox</button>
         <ContactConfirmations agentId={currentAgentId} open={id => {
