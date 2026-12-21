@@ -671,10 +671,10 @@ export const conversationsApi = {
         get<{ draft: string | null }>(
             `/admin/conversations/${id}/latest-draft`,
         ),
-    generateDraft: (id: string) =>
-        post<{ draft: string }>(
-            `/admin/conversations/${id}/generate-draft`,
-            {},
+    generateDraft: (id: string, keyPoints?: string, signal?: AbortSignal) =>
+        req<{ draft: string }>(
+            "POST", `/admin/conversations/${encodeURIComponent(id)}/generate-draft`,
+            keyPoints === undefined ? {} : { key_points: keyPoints }, signal,
         ),
     addNote: (id: string, text: string) =>
         post<Message>(`/admin/conversations/${id}/note`, { text }),

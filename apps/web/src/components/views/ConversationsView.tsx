@@ -61,6 +61,7 @@ import { FlagCard } from "@/components/ui/FlagCard";
 import { ThreadNoteDock } from "@/components/ui/ThreadNoteDock";
 import { useVoiceRecorder, voiceSupported, VoiceBar } from "@/components/views/composer/VoiceRecorder";
 import { AttachMenu, ToolsMenu, useEnterSends, insertAtCursor, type AttachKind } from "@/components/views/composer/ComposerMenus";
+import { DraftFromKeyPoints } from "@/components/views/composer/DraftFromKeyPoints";
 
 // ── NoChatPane ────────────────────────────────────────────────────────────────
 // "Open chat" / "Message" for a caller who has only ever CALLED: there is no
@@ -5247,8 +5248,7 @@ export function ConversationsView({
                                             </div>
                                         </div>
                                     )}
-                                    {/* The composer row: attach · Neema · [text + emoji] · mic/send.
-                                        Secondary tools open on demand (owner, 2026-11-09). */}
+                                    {/* The composer row keeps both drafting options beside the reply field. */}
                                     <div className="relative flex gap-1.5 sm:gap-2 items-end">
                                         <input
                                             ref={fileInputRef}
@@ -5277,6 +5277,15 @@ export function ConversationsView({
                                                     enterSends={enterSends}
                                                     onEnterSends={setEnterSends}
                                                 />
+                                                {activeConv.channel !== "sms" && window24?.mode !== "closed" && (
+                                                    <DraftFromKeyPoints
+                                                        key={activeConvId}
+                                                        conversationId={activeConvId}
+                                                        hasReply={!!replyText.trim()}
+                                                        onOpen={() => { setAttachOpen(false); setToolsOpen(false); setEmojiOpen(false); }}
+                                                        onUse={putInComposer}
+                                                    />
+                                                )}
                                             </>
                                         )}
                                         {voice.state !== "idle" ? (
