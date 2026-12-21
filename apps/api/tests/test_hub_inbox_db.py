@@ -408,6 +408,38 @@ def test_a_duplicate_event_is_acknowledged_and_does_nothing_twice(rig):
     assert len(rig.wa.sent) == 1 and len(_inbox(rig)) == 1
 
 
+@pytest.mark.parametrize("binding_matches", [True, False])
+def test_quotation_receipt_uses_bound_recipient(rig, monkeypatch, binding_matches):
+    from app.services import hub_events
+
+    person_id = uuid.uuid4()
+    _sql(rig, "INSERT INTO persons (id, display_name, state, created_at, updated_at) "
+         "VALUES (:id, 'Fictional Client', '{}', now(), now())", id=person_id)
+    _sql(rig, "UPDATE conversations SET person_id = :person WHERE id = :conversation",
+         person=person_id, conversation=rig.conv_id)
+    monkeypatch.setattr(rig.settings, "hub_api_url", "https://hub.example")
+    receipt = "https://hub.example/order/fictional-order"
+
+    async def no_phone_fallback(*args):
+        pytest.fail("A quotation receipt must never select a recipient by phone alone")
+
+    monkeypatch.setattr(hub_events, "_conversation_for_phone", no_phone_fallback)
+    event = _paid(1, invoice_number="INV-2026-0001", receipt_number="RCP-2026-0001",
+                  public_url=receipt, quotation_conversation_id=str(rig.conv_id),
+                  quotation_person_id=str(person_id if binding_matches else uuid.uuid4()))
+    status, body = _post(rig, event)
+    assert status == 200 and body["recorded"]
+    if binding_matches:
+        assert _inbox(rig)["evt-paid-1"][2] == "sent"
+        [(recipient, message)] = rig.wa.sent
+        assert recipient == WA and "Your receipt: https://neema.example/api/o/" in message
+        assert any(json.loads(value)["target"] == receipt for key, value in rig.redis.kv.items()
+                   if key.startswith("waref:"))
+    else:
+        assert _inbox(rig)["evt-paid-1"][2] == "human"
+        assert rig.wa.sent == []
+
+
 def test_the_hub_and_mpesa_both_reporting_one_payment_thank_once(rig):
     _order(rig, 1, "WA-1")
     _post(rig, _paid(1))
@@ -606,8 +638,8 @@ def test_outside_the_window_the_approved_template_carries_the_tracking_and_the_l
     assert rig.wa.sent == []                                   # no free-form message outside 24h
     (to, name, params), = rig.wa.templates
     assert to == WA and name == "order_update" and params[0] == "Joy" and params[1] == "WA-1"
-    assert params[2] == ("shipped and on its way to you. Tracking: DHL 4471002. "
-                         "Follow your order: https://neema.example/api/r/AB12C1")
+    shipped = "shipped and on its way to you. Please reply when it arrives."
+    assert params[2] == f"{shipped} Tracking: DHL 4471002. Follow your order: https://neema.example/api/r/AB12C1"
     assert _inbox(rig)["evt-ship-1"][:3] == ("done", "applied", "sent")
     (_t, wamid, meta), = _outbound(rig)
     assert wamid.startswith("wamid.TPL") and meta["template"]["template"] == "order_update"
@@ -615,8 +647,7 @@ def test_outside_the_window_the_approved_template_carries_the_tracking_and_the_l
     # and without tracking: the link, and no tracking words
     _order(rig, 2, "WA-2")
     _post(rig, _shipped(2))
-    assert rig.wa.templates[1][2][2] == ("shipped and on its way to you. "
-                                         "Follow your order: https://neema.example/api/r/AB12C2")
+    assert rig.wa.templates[1][2][2] == f"{shipped} Follow your order: https://neema.example/api/r/AB12C2"
 
 
 def test_outside_the_window_with_no_template_a_person_is_asked(rig):

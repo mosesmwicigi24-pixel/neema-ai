@@ -264,12 +264,13 @@ async def process(db, redis, eid: str) -> dict:
                         notify_detail={"why": "stale" if effect == "stale" else "state only"})
             return {"id": eid, "state": DONE, "effect": effect, "notify": "none"}
 
-        # the thread the ORDER was placed on comes first: the hub's event often
-        # carries no phone at all (customer_phone was null on every event a
-        # test hub sent for a chat order), and a Messenger order has no phone
-        # thread to find. The phone is the fallback, for orders Neema did not place.
-        conv = await _conversation_of_order(db, event) \
-            or await he._conversation_for_phone(db, event.get("customer_phone") or "")
+        # A managed quotation carries a specific recipient binding. If it
+        # no longer matches, let staff handle the receipt instead of guessing.
+        if "quotation_conversation_id" in event or "quotation_person_id" in event:
+            conv = await he.quotation_conversation(db, event)
+        else:
+            conv = await _conversation_of_order(db, event) \
+                or await he._conversation_for_phone(db, event.get("customer_phone") or "")
 
         # a payment a person must match is said once, on the thread when there is one
         staff = ((detail.get("settled") or {}).get("staff") or "")

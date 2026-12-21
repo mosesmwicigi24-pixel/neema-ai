@@ -148,6 +148,26 @@ def tracking_words(event: dict) -> str:
     return out[:300]
 
 
+async def quotation_conversation(db, event: dict):
+    """Resolve an issued quotation's recipient from its Hub binding."""
+    from uuid import UUID
+
+    from app.models.conversation import Conversation
+    from app.services.messaging import _normalize_wa_id
+
+    try:
+        conversation_id = UUID(event["quotation_conversation_id"])
+        person_id = UUID(event["quotation_person_id"])
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+    conversation = await db.get(Conversation, conversation_id)
+    phone = _normalize_wa_id(event.get("customer_phone") or "")
+    if (conversation and conversation.channel == "whatsapp" and conversation.person_id == person_id
+            and phone and conversation.wa_id == phone):
+        return conversation
+    return None
+
+
 async def _conversation_for_phone(db, phone: str):
     """Newest conversation for this phone's PERSON (any channel) — WhatsApp
     match first (wa_id == E.164 digits), then the identity spine.
@@ -1074,23 +1094,10 @@ async def handle_event(db, redis, event: dict) -> dict:
                     return {"handled": False, "reason": "duplicate"}
             except Exception:
                 pass
-        phone = event.get("customer_phone") or ""
-        conv = None
-        if event.get("quotation_conversation_id"):
-            from uuid import UUID
-            from app.services.messaging import _normalize_wa_id
-            from app.models.conversation import Conversation
-            try:
-                conv_id = UUID(event["quotation_conversation_id"])
-                person_id = UUID(event["quotation_person_id"])
-                candidate = await db.get(Conversation, conv_id)
-                if (candidate and candidate.channel == "whatsapp" and candidate.person_id == person_id
-                        and candidate.wa_id == _normalize_wa_id(phone)):
-                    conv = candidate
-            except (KeyError, TypeError, ValueError, AttributeError):
-                pass
+        if "quotation_conversation_id" in event or "quotation_person_id" in event:
+            conv = await quotation_conversation(db, event)
         else:
-            conv = await _conversation_for_phone(db, phone)
+            conv = await _conversation_for_phone(db, event.get("customer_phone") or "")
         if etype == "order.paid":
             # the exact order, then ITS deal — before any thank-you
             settled = await settle_paid(db, event, applied["match"], applied["order"])
