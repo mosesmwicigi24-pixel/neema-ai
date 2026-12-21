@@ -3842,6 +3842,10 @@ async def schedule_reply(redis, wa_id: str, text: str, dedup_id: str | None,
     if _intent.wants_a_person(text):        # THE PERSON DOOR (owner, 2026-11-07): no model turn
         await _handle_person_request(redis, "whatsapp", wa_id, text)
         return True
+    if settings.hub_quotation_intake_enabled and inbound_ids:
+        from app.services import quotation_intake
+        if quotation_intake.is_new_request(text):
+            return await quotation_intake.route_whatsapp(redis, wa_id, text, inbound_ids)
     if media is None and await closer_gate(redis, "whatsapp", wa_id, text):
         return False
     if redis is not None and dedup_id:

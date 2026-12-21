@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Avatar } from "@/components/ui/Avatar";
-import { apiErrorInfo, conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence,
+import { apiErrorInfo, conversationsApi, type CustomerGlance, type InboxSummary, type PaymentEvidence, type PendingQuotation,
     type PaymentTransaction, type PaymentTransactionFilters, type PaymentTransactionResults } from "@/lib/api";
 import { CHANNEL_CONFIG } from "@/lib/channels";
 import { countryFlag, countryName, displayName, formatPhone } from "@/lib/utils";
@@ -107,7 +107,7 @@ const tabs = [
     ["yours", "Me", "Assigned to me", "Chats assigned to you"],
     ["returning", "Repeat", "Repeat customers", "Open chats needing staff action from verified repeat buyers"],
     ["attention", "Action", "Action needed", "Unread chats that need staff"],
-    ["pending", "Pending", "Pending payment reports", "Payment reports that need a receipt or order match"],
+    ["pending", "Pending", "Pending work", "Urgent quotation requests and unmatched payment reports"],
     ["paid", "Paid", "Paid", "Verified payments with orders still open in Hub"],
     ["confirm", "Confirm", "Confirm payments", "Matched payments that need Hub approval or clearing"],
 ] as const;
@@ -313,15 +313,16 @@ export function PhoneInboxIcon({ name }: {name: string}) {
 
 type Payments = ReturnType<typeof usePayments>;
 export function visibleInboxTabs(payments: Payments, allowed: boolean, summary: InboxSummary | null,
-                                 repeat?: {count: number; incomplete: boolean}) {
+                                 repeat?: {count: number; incomplete: boolean}, quotationCount = 0) {
     // Retain the last count while refreshing. Partial results cannot prove that a queue is empty.
     const count = (key: PaymentQueue) => payments.ready ? paymentQueueRows(payments, key).length : undefined;
     const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: repeat?.count, attention: summary?.needs,
-        pending: count("pending"), paid: count("paid"), confirm: count("confirm")};
+        pending: quotationCount ? (count("pending") ?? 0) + quotationCount : count("pending"), paid: count("paid"), confirm: count("confirm")};
     return tabs.flatMap(([key, short, label, hint]) => {
         if (!allowed && (key === "returning" || isPaymentQueue(key))) return [];
         const n = counts[key];
-        const partial = isPaymentQueue(key) && (payments.more || payments.incomplete) || key === "returning" && repeat?.incomplete;
+        const partial = isPaymentQueue(key) && (payments.more || payments.incomplete ||
+            (key === "pending" && quotationCount > 0 && !payments.ready)) || key === "returning" && repeat?.incomplete;
         if (key !== "all" && n === 0 && !partial) return [];
         const display = n == null || (n === 0 && partial) ? "–" : n > 999 ? "999+" : partial ? n + "+" : n;
         return [{key, short, label, hint, display}];
@@ -658,6 +659,10 @@ type PaymentProps = {
     selected?: {id: string; key: string};
     compact?: boolean;
     desktopPayments?: boolean;
+    quotations?: {count: number; items: PendingQuotation[]};
+    quotationError?: boolean;
+    refreshQuotations?: () => void;
+    openQuotation?: (id: string) => void;
 };
 
 export function paymentMatches(row: PaymentEvidence, channel: string, search: string) {
@@ -1019,7 +1024,27 @@ export function paymentOrder(sort: string) {
         || (sort === "Oldest first" ? -1 : 1) * (Date.parse(b.at) - Date.parse(a.at));
 }
 
-export function PaymentList({payments, queue, search, changeSearch, channel, open, canManage, inspect, selected, compact, desktopPayments}: PaymentProps) {
+export function PaymentList({payments, queue, search, changeSearch, channel, open, canManage,
+    inspect, selected, compact, desktopPayments, quotations, quotationError, refreshQuotations, openQuotation}: PaymentProps) {
+    const hubQuotations = (process.env.NEXT_PUBLIC_HUB_URL ?? "https://hub.bethanyhouse.co.ke").replace(/\/$/, "") + "/admin/sales/quotations";
+    const term = search.trim().toLowerCase();
+    const quoteRows = queue === "pending" ? (quotations?.items ?? []).filter(quote =>
+        (channel === "all" || quote.channel === channel) &&
+        (!term || quote.name.toLowerCase().includes(term) || quote.request.toLowerCase().includes(term))) : [];
+    const [completing, setCompleting] = useState<string>();
+    const [completionError, setCompletionError] = useState<string>();
+    async function completeQuotation(id: string) {
+        setCompleting(id);
+        setCompletionError(undefined);
+        try {
+            await conversationsApi.completeQuotationReview(id);
+            refreshQuotations?.();
+        } catch {
+            setCompletionError(id);
+        } finally {
+            setCompleting(undefined);
+        }
+    }
     const paid = queue === "paid";
     const queueName = paid ? "Paid" : queue === "confirm" ? "Confirm" : "Pending";
     const [sort, setSort] = useState(paid ? "Dispatch first" : "Newest first");
@@ -1055,8 +1080,31 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
         {!compact && <header className={s.paymentQueueHeading}>
             <div><h2>{queueName} queue</h2>
                 <span>{CHANNEL_CONFIG[channel as Channel]?.label ?? "All channels"}</span></div>
-            <p>{paid ? "Verified payments with orders still open in Hub." : queue === "confirm" ? "Matched payments that need Hub approval or clearing." : "Payment reports that need a receipt or order match."}</p>
+            <p>{paid ? "Verified payments with orders still open in Hub." : queue === "confirm" ? "Matched payments that need Hub approval or clearing." : "Urgent quotations and payment reports that need review."}</p>
         </header>}
+        {queue === "pending" && quotationError && <div role="status" className={s.warning}>
+            <span>Couldn’t load quotation requests.</span>
+            <button type="button" onClick={refreshQuotations}>Retry</button>
+        </div>}
+        {quoteRows.length > 0 && <section className={s.quotationQueue} aria-label="Urgent quotation requests">
+            <h3>Urgent quotation requests</h3>
+            {(quotations?.count ?? 0) > (quotations?.items.length ?? 0) && <p>Showing the oldest 100 requests.</p>}
+            {quoteRows.map(quote => <article className={s.quotationRequest} key={quote.id}>
+                <div><strong>{quote.name}</strong>
+                    <time dateTime={quote.requested_at}>{orderDate.format(new Date(quote.requested_at))}</time>
+                </div>
+                <p>{quote.request}</p>
+                <footer>
+                    <button type="button" onClick={() => openQuotation?.(quote.conversation_id)}>Open chat</button>
+                    <a href={hubQuotations} target="_blank" rel="noreferrer">Hub quotations <ArrowUpRight size={13}/></a>
+                    {canManage && <button type="button" disabled={!!completing}
+                        onClick={() => void completeQuotation(quote.id)}>
+                        {completing === quote.id ? "Completing…" : "Mark reviewed"}
+                    </button>}
+                </footer>
+                {completionError === quote.id && <p role="alert">Couldn’t complete this request. Try again.</p>}
+            </article>)}
+        </section>}
         <div className={s.sort}>
             <span aria-live="polite">{payments.error ? "Unavailable" : payments.loading ? "Checking Hub…" :
                 (paid ? "Open paid orders" : queue === "confirm" ? "Payments to confirm" : "Payment reports") + " · " + rows.length + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
@@ -1076,7 +1124,7 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
                 {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}><History size={14} aria-hidden/>Check older Hub orders</button>}
             </div>}
         {!rows.length && !payments.more && !payments.incomplete && !payments.loading && !payments.error &&
-            <p className={s.empty}>No work in {queueName}.</p>}
+            <p className={s.empty}>{quoteRows.length ? "No unmatched payment reports." : "No work in " + queueName + "."}</p>}
         {rows.map(renderRow)}
         {reviewed && reviewRow && <PaymentReview key={reviewed.key} row={reviewRow} initial={reviewed.initial}
             history={reviewed.initial === "review" ? {

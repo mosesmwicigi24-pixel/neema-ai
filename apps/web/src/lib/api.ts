@@ -127,6 +127,15 @@ async function req<T>(
     return res.json();
 }
 
+export interface PendingQuotation {
+    id: string;
+    conversation_id: string;
+    channel: string;
+    request: string;
+    requested_at: string;
+    name: string;
+}
+
 /** A reel staff registered (services/product_records on the API). */
 export interface ReelProduct {
     id: string;
@@ -600,6 +609,9 @@ export const conversationsApi = {
             `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`),
     summary: () => get<InboxSummary>(`/admin/conversations/summary`),
     repeatWork: () => get<{count: number; incomplete: boolean}>(`/admin/conversations/repeat-work`),
+    pendingQuotations: () => get<{count: number; items: PendingQuotation[]}>(`/admin/conversations/pending-quotations`),
+    completeQuotationReview: (id: string) =>
+        post<{ok: boolean}>(`/admin/conversations/pending-quotations/${encodeURIComponent(id)}/complete`, {}),
     repeatPurchases: (id: string) => get<CustomerGlance | null>(`/admin/conversations/${encodeURIComponent(id)}/repeat-purchases`),
 
     /** The person-scoped journey ledger the Activity Log panel renders. */

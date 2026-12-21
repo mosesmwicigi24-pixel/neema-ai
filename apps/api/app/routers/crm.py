@@ -1290,7 +1290,8 @@ async def list_actions(
     approval, what she's already sent. `status=pending` = planned+needs_approval."""
     from app.models.agent_action import AgentAction
     from app.services.actions import hold_reason
-    q = select(AgentAction).order_by(AgentAction.due_at).limit(200)
+    from app.services.quotation_intake import KIND as QUOTATION_REVIEW
+    q = select(AgentAction).where(AgentAction.kind != QUOTATION_REVIEW).order_by(AgentAction.due_at).limit(200)
     if status == "pending":
         q = q.where(AgentAction.status.in_(("planned", "needs_approval")))
     elif status != "all":

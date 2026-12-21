@@ -320,6 +320,41 @@ async def repeat_work_summary(request: Request, db: AsyncSession = Depends(get_d
     return {"count": count, "incomplete": incomplete}
 
 
+@router.get("/conversations/pending-quotations")
+async def list_pending_quotations(db: AsyncSession = Depends(get_db),
+                                  agent: Agent = Depends(get_current_agent)):
+    from app.services import quotation_intake
+    if not {"view_conversations", "view_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order access required")
+    count, rows = await quotation_intake.pending_requests(db)
+    return {"count": count, "items": [{
+        "id": str(task.id),
+        "conversation_id": str(conversation.id),
+        "channel": conversation.channel,
+        "request": task.draft,
+        "requested_at": task.created_at.isoformat(),
+        "name": person_name or user_name or "Customer",
+    } for task, conversation, person_name, user_name in rows]}
+
+
+@router.post("/conversations/pending-quotations/{task_id}/complete")
+async def complete_pending_quotation(task_id: UUID, db: AsyncSession = Depends(get_db),
+                                     agent: Agent = Depends(get_current_agent)):
+    from app.models.agent_action import AgentAction
+    from app.services import quotation_intake
+    if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and order management access required")
+    task = await db.scalar(select(AgentAction).where(
+        AgentAction.id == task_id, AgentAction.kind == quotation_intake.KIND,
+    ).with_for_update())
+    if task is None:
+        raise HTTPException(status_code=404, detail="Quotation request not found")
+    if task.status == quotation_intake.PENDING:
+        task.status = quotation_intake.DONE
+        await db.commit()
+    return {"ok": True}
+
+
 @router.get("/conversations/{conv_id}/repeat-purchases")
 async def repeat_work_purchases(conv_id: UUID, request: Request, db: AsyncSession = Depends(get_db),
                                 agent: Agent = Depends(get_current_agent)):
@@ -1890,8 +1925,9 @@ async def get_conversation_activity(
         })
 
     # ── Check-ins Neema planned / sent (the initiative engine) ────────────────
+    from app.services.quotation_intake import KIND as QUOTATION_REVIEW
     acts = (await db.execute(
-        select(AgentAction).where(AgentAction.conversation_id.in_(conv_ids))
+        select(AgentAction).where(AgentAction.conversation_id.in_(conv_ids), AgentAction.kind != QUOTATION_REVIEW)
         .order_by(AgentAction.created_at.desc()).limit(40))).scalars().all()
     ACT_LABEL = {"planned": "Follow-up scheduled" if workspace else "Check-in planned", "sent": "Check-in sent",
                  "vetoed": "Check-in vetoed", "needs_approval": "Check-in awaiting approval",
