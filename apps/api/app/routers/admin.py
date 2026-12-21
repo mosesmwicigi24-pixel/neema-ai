@@ -332,6 +332,7 @@ async def list_pending_quotations(db: AsyncSession = Depends(get_db),
         "conversation_id": str(conversation.id),
         "channel": conversation.channel,
         "request": task.draft,
+        "reason": task.reason,
         "requested_at": task.created_at.isoformat(),
         "name": person_name or user_name or "Customer",
     } for task, conversation, person_name, user_name in rows]}

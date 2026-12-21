@@ -132,6 +132,7 @@ export interface PendingQuotation {
     conversation_id: string;
     channel: string;
     request: string;
+    reason: string;
     requested_at: string;
     name: string;
 }

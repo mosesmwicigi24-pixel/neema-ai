@@ -23,28 +23,58 @@ KIND = "quotation_review"
 # select this status. Completing this task never sends a message.
 PENDING = "quotation_pending"
 DONE = "quotation_done"
-REASON = "Formal quotation requested — review in Hub"
-ACKNOWLEDGEMENT = "Thanks for sending the details. Our team will review your quotation request and get back to you shortly."
+REVIEW_META = "quotation_review_id"
+REASONS = {
+    "request": "New quotation requested",
+    "change": "Quotation changes requested",
+    "accept": "Quotation acceptance to verify",
+}
+ACKNOWLEDGEMENTS = {
+    "request": "Thanks for sending the details. Our team will review your quotation request and get back to you shortly.",
+    "change": "Thanks for the update. Our team will review the changes you requested for your quotation.",
+    "accept": "Thank you. Our team will verify which quotation you accepted and follow up about your invoice.",
+}
 _REQUEST = re.compile(
     r"\b(?:send|share|email|prepare|draft|make|create|issue|provide|need|want|get|have|request)\b"
     r"[^.!?\n]{0,60}\b(?:a |the |formal |written )?(?:quotations?|quotes?)\b"
     r"|\b(?:quotations?|quotes?)\s+(?:for|please)\b",
     re.IGNORECASE,
 )
-_EXISTING = re.compile(
-    r"\b(?:my|our|previous|existing|revised|updated|old|this|that)\s+(?:quotations?|quotes?)\b"
-    r"|\b(?:do not|don't|never)\s+(?:send|make|prepare|issue|create)\b[^.!?\n]{0,30}\b(?:quotations?|quotes?)\b"
-    r"|\b(?:quote|quo)-\d+\b|\b(?:resend|revise|update|change|cancel|pay|accept)\b"
-    r"[^.!?\n]{0,40}\b(?:quotations?|quotes?)\b",
+_QUOTE_REFERENCE = r"\b(?:quotations?|quotes?|quo-\d{4}-\d+)\b"
+_CHANGES = re.compile(
+    r"\b(?:add|edit|remove|replace|drop|revise|update|change|amend)\b[^.!?\n]{0,100}" + _QUOTE_REFERENCE
+    + r"|" + _QUOTE_REFERENCE + r"[^.!?\n]{0,50}\b(?:add|edit|remove|replace|drop|revise|update|change|amend)\b",
     re.IGNORECASE,
 )
+_ACCEPTANCE = re.compile(
+    r"\b(?:i|we)\s+(?:accept|confirm|approve|agree to)\s+(?:the |this |your )?" + _QUOTE_REFERENCE
+    + r"|^\s*(?:i |we )?(?:accept|confirm|approve)\s+(?:the |this |your )?" + _QUOTE_REFERENCE,
+    re.IGNORECASE,
+)
+_EXISTING = re.compile(
+    r"\b(?:my|our|previous|existing|revised|updated|old|this|that)\s+(?:quotations?|quotes?)\b"
+    r"|\b(?:quote|quo)-\d+\b|\b(?:resend|cancel|pay)\b[^.!?\n]{0,40}\b(?:quotations?|quotes?)\b",
+    re.IGNORECASE,
+)
+_NEGATED = re.compile(r"\b(?:do not|don't|never|not yet)\s+(?:send|make|prepare|issue|create|add|edit|"
+                      r"remove|replace|revise|update|change|accept|confirm|approve)\b", re.IGNORECASE)
 
 
-def is_new_request(text: str) -> bool:
-    return bool(_REQUEST.search(text) and not _EXISTING.search(text))
+def classify_request(text: str) -> str | None:
+    if _NEGATED.search(text):
+        return None
+    # An acceptance in the same message as a change is still a revision
+    # request. It cannot confirm the total of the previous revision.
+    if _CHANGES.search(text):
+        return "change"
+    if _ACCEPTANCE.search(text):
+        return "accept"
+    if _REQUEST.search(text) and not _EXISTING.search(text):
+        return "request"
+    return None
 
 
-async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str]) -> tuple[str, str | None] | None:
+async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str], review: str = "request") -> tuple[str, str | None] | None:
     """Serialize review creation and reserve at most one acknowledgement."""
     ids = []
     for inbound_id in inbound_ids:
@@ -72,6 +102,8 @@ async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str]) 
     if inbound is None:
         return None
 
+    if (inbound.raw_meta or {}).get(REVIEW_META):
+        return str(conversation.id), None
     dedupe_key = f"quotation:{inbound.id}"
     existing = await db.scalar(select(AgentAction).where(
         AgentAction.conversation_id == conversation.id, AgentAction.kind == KIND,
@@ -87,31 +119,37 @@ async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str]) 
     if pending:
         if text not in (pending.draft or ""):
             pending.draft = ((pending.draft or "") + "\n\n" + text)[-6000:]
+            # If a change is still pending, a later acceptance cannot clear it.
+            if pending.reason != REASONS["change"] or review == "change":
+                pending.reason = REASONS[review]
+        inbound.raw_meta = {**(inbound.raw_meta or {}), REVIEW_META: str(pending.id)}
         await db.commit()
         return str(conversation.id), None
 
     acknowledge = conversation.intercept_mode == InterceptMode.ai
     task = AgentAction(conversation_id=conversation.id, kind=KIND, source="quotation_intake",
-                       reason=REASON, status=PENDING, dedupe_key=dedupe_key,
+                       reason=REASONS[review], status=PENDING, dedupe_key=dedupe_key,
                        due_at=now, draft=text[-6000:])
     db.add(task)
+    await db.flush()
+    inbound.raw_meta = {**(inbound.raw_meta or {}), REVIEW_META: str(task.id)}
     if acknowledge:
         conversation.intercept_mode = InterceptMode.human
         conversation.assigned_agent_id = None
         conversation.intercept_since = now
         db.add(Intercept(conversation_id=conversation.id, action=InterceptAction.escalated,
-                         note=REASON))
+                         note=REASONS[review]))
     conversation_id = str(conversation.id)
     await db.commit()
     return conversation_id, str(task.id) if acknowledge else None
 
 
-async def route_whatsapp(redis, key: str, text: str, inbound_ids: list[str]) -> bool:
+async def route_whatsapp(redis, key: str, text: str, inbound_ids: list[str], review: str) -> bool:
     from app.database import AsyncSessionLocal
     from app.services import intent, messaging, outreach_log
     from app.agent.runtime import _answered_after
     async with AsyncSessionLocal() as db:
-        outcome = await record(db, key, text, inbound_ids)
+        outcome = await record(db, key, text, inbound_ids, review)
         if outcome is None:
             return False
         conversation_id, task_id = outcome
@@ -127,7 +165,7 @@ async def route_whatsapp(redis, key: str, text: str, inbound_ids: list[str]) -> 
                 await redis.publish(f"ws:channel:{conversation_id}", json.dumps({
                     "type": "intercept_changed", "conversationId": conversation_id,
                     "mode": "human", "assignedAgentId": None,
-                    "eventKind": "escalated", "eventReason": REASON,
+                    "eventKind": "escalated", "eventReason": REASONS[review],
                 }))
             except Exception:
                 _log.warning("Quotation review notification failed for task %s", task_id)
@@ -140,12 +178,13 @@ async def route_whatsapp(redis, key: str, text: str, inbound_ids: list[str]) -> 
                     or await _answered_after(db, key, "whatsapp", inbound_ids)):
                 return True
             meta = outreach_log.stamp("quotation_intake", outreach_log.ANSWER, action_id=task_id)
+            acknowledgement = ACKNOWLEDGEMENTS[review]
             try:
-                wamid = await messaging._send_waba(key, ACKNOWLEDGEMENT)
+                wamid = await messaging._send_waba(key, acknowledgement)
             except messaging.SendOutcomeUnknown:
                 wamid, meta["delivery"] = None, {"status": "unknown"}
             await messaging.save_outbound_message(
-                db, redis, key, ACKNOWLEDGEMENT, waba_msg_id=wamid, raw_meta=meta)
+                db, redis, key, acknowledgement, waba_msg_id=wamid, raw_meta=meta)
         except Exception:
             # The staff request is already durable. A provider timeout or a
             # history write failure must never result in another automatic send.

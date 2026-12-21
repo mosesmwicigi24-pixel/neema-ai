@@ -1093,6 +1093,7 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
                 <div><strong>{quote.name}</strong>
                     <time dateTime={quote.requested_at}>{orderDate.format(new Date(quote.requested_at))}</time>
                 </div>
+                <b className={s.quotationReason}>{quote.reason}</b>
                 <p>{quote.request}</p>
                 <footer>
                     <button type="button" onClick={() => openQuotation?.(quote.conversation_id)}>Open chat</button>

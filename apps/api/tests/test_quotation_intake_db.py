@@ -10,14 +10,19 @@ from test_security_db import client, fresh_db, pytestmark, world  # noqa: F401
 
 
 def test_quote_intent_excludes_existing_documents_and_negation():
-    from app.services.quotation_intake import is_new_request
+    from app.services.quotation_intake import classify_request
 
-    assert is_new_request("Make a quote for both gold and silver including cups")
-    assert is_new_request("Send a quotation for the following specifications:\n8 trays\n350 cups")
-    assert not is_new_request("Can you resend my quotation?")
-    assert not is_new_request("Send me a copy of QUO-2026-0042")
-    assert not is_new_request("Do not send a quotation")
-    assert not is_new_request("Send the catalogue PDF please")
+    assert classify_request("Make a quote for both gold and silver including cups")
+    assert classify_request("Send a quotation for the following specifications:\n8 trays\n350 cups")
+    assert not classify_request("Can you resend my quotation?")
+    assert not classify_request("Send me a copy of QUO-2026-0042")
+    assert not classify_request("Do not send a quotation")
+    assert not classify_request("Send the catalogue PDF please")
+    assert classify_request("Please add a kettle to quote QUO-2026-0042") == "change"
+    assert classify_request("I accept QUO-2026-0042") == "accept"
+    assert classify_request("I accept the quote. Remove the gold tray from the quote.") == "change"
+    assert not classify_request("I do not accept QUO-2026-0042")
+    assert not classify_request("Please send the invoice for QUO-2026-0042")
 
 
 @pytest.mark.parametrize("outcome_unknown", [False, True])
@@ -69,12 +74,26 @@ def test_quote_request_is_one_work_item_and_one_acknowledgement(
                 Message.conversation_id == conversation.id,
                 Message.direction == MsgDirection.outbound))).all()
             reply, = outbound
-            assert reply.text == quotation_intake.ACKNOWLEDGEMENT
+            assert reply.text == quotation_intake.ACKNOWLEDGEMENTS["request"]
             assert (reply.raw_meta.get("delivery") == {"status": "unknown"}) == outcome_unknown
+        later = (
+            "Remove the kettle from quotation QUO-2026-0042",
+            "I accept quotation QUO-2026-0042",
+        )
+        inbound_ids = []
+        for text in later:
+            async with sessions() as db:
+                inbound = Message(conversation_id=conversation.id, person_id=person.id,
+                                  wa_id=phone, direction=MsgDirection.inbound,
+                                  sender=MsgSender.user, text=text)
+                db.add(inbound)
+                await db.commit()
+                inbound_ids.append(str(inbound.id))
+            await wa_native._reply_after_debounce(None, phone, None, text, None, inbound_ids[-1])
         await engine.dispose()
-        return str(conversation.id), str(message.id)
+        return str(conversation.id), list(zip((request, *later), (str(message.id), *inbound_ids)))
 
-    conversation_id, message_id = asyncio.run(simulate())
+    conversation_id, requests = asyncio.run(simulate())
     assert send.await_count == 1
 
     def headers(user):
@@ -87,7 +106,8 @@ def test_quote_request_is_one_work_item_and_one_acknowledgement(
     task, = response.json()["items"]
     assert task["conversation_id"] == conversation_id
     assert task["name"] == "Fictional Client"
-    assert task["request"] == request
+    assert task["request"] == "\n\n".join(text for text, _ in requests)
+    assert task["reason"] == quotation_intake.REASONS["change"]
 
     complete = f'{path}/{task["id"]}/complete'
     assert client.post(complete, headers=headers("readonly")).status_code == 403
@@ -95,7 +115,8 @@ def test_quote_request_is_one_work_item_and_one_acknowledgement(
         "/api/admin/actions?status=all", headers=headers("admin")).json()["actions"])
     assert client.post(complete, headers=headers("admin")).status_code == 200
     assert client.post(complete, headers=headers("admin")).status_code == 200
-    assert asyncio.run(runtime.schedule_reply(None, phone, request, None, inbound_ids=[message_id]))
+    for text, message_id in requests:
+        assert asyncio.run(runtime.schedule_reply(None, phone, text, None, inbound_ids=[message_id]))
     assert client.get(path, headers=headers("admin")).json()["count"] == 0
     assert send.await_count == 1
 
@@ -128,7 +149,7 @@ def test_expired_or_paused_chat_does_not_create_quote_work(fresh_db, monkeypatch
                                   direction=MsgDirection.inbound, sender=MsgSender.user, text=request)
                 db.add(message)
                 await db.commit()
-            assert not await quotation_intake.route_whatsapp(None, key, request, [str(message.id)])
+            assert not await quotation_intake.route_whatsapp(None, key, request, [str(message.id)], "request")
         await engine.dispose()
 
     asyncio.run(simulate())

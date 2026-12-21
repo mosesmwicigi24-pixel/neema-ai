@@ -1599,6 +1599,7 @@
     justify-content: space-between;
     gap: 4px 12px;
 }
+.quotationReason {color: var(--amber); font-size: 11px}
 .quotationRequest p {
     font-size: 12px;
     white-space: pre-wrap;

@@ -486,7 +486,7 @@ async def _reply_after_debounce(redis, wa_id: str, token: int | None,
     # A request for a FILE (pdf/brochure/price list) goes to a human — Neema can
     # send product photos herself, but not produce documents.
     from app.services import quotation_intake
-    formal_quote = settings.hub_quotation_intake_enabled and quotation_intake.is_new_request(text or "")
+    formal_quote = settings.hub_quotation_intake_enabled and quotation_intake.classify_request(text or "")
     if media is None and _is_doc_request(text) and not formal_quote:
         await _escalate_doc_request(redis, wa_id, text)
         return
