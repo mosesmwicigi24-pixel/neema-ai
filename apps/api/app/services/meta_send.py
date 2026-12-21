@@ -144,7 +144,7 @@ async def send_meta_carousel(recipient_id: str, elements: list[dict],
             "elements": elements[:10],
         }}},
     }, "send carousel", page_id=page_id)
-    return result.get("message_id")
+    return result.get("message_id") if isinstance(result, dict) else None
 
 
 # ── The public square is link-free (owner rule, absolute) ────────────────────
