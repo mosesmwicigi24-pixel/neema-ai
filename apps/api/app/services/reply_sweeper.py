@@ -19,7 +19,9 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, or_
+
+from app.core.whatsapp_recipient import ACCOUNT_ID_PATTERN
 
 from app.database import AsyncSessionLocal
 from app.models.conversation import Conversation, InterceptMode
@@ -374,6 +376,13 @@ async def sweep_missed_replies(redis, *, min_age_s: int = 90, max_age_h: int = 2
             .where(Message.channel.in_(_SWEPT), _not_a_hold_line())
             .group_by(Message.conversation_id).subquery()
         )
+        # Match the recipient priority below. Account-only WhatsApp messages
+        # already enter the staff inbox through wa_native, without an AI turn.
+        # Filter before LIMIT so they cannot crowd out eligible threads.
+        whatsapp_recipient = func.coalesce(
+            func.nullif(Conversation.wa_id, ""), func.nullif(Message.wa_id, ""),
+            Message.external_id, "",
+        )
         q = (
             select(Message, Conversation)
             .join(latest, and_(Message.conversation_id == latest.c.conversation_id,
@@ -385,6 +394,8 @@ async def sweep_missed_replies(redis, *, min_age_s: int = 90, max_age_h: int = 2
                 Message.created_at < young,
                 Message.created_at > old,
                 Conversation.intercept_mode == InterceptMode.ai,
+                or_(Conversation.channel != "whatsapp",
+                    ~whatsapp_recipient.regexp_match(f"^{ACCOUNT_ID_PATTERN}$")),
             )
             .order_by(Message.created_at.desc()).limit(limit)
         )

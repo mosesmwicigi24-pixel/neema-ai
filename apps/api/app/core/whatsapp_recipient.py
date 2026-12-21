@@ -1,7 +1,8 @@
 """WhatsApp recipient identity without changing case or dropping the country prefix."""
 import re
 
-_ACCOUNT_ID = re.compile(r"[A-Z]{2}\.[A-Za-z0-9]{1,128}")
+ACCOUNT_ID_PATTERN = r"[A-Z]{2}[.][A-Za-z0-9]{1,128}"
+_ACCOUNT_ID = re.compile(ACCOUNT_ID_PATTERN)
 
 
 def account_id(value) -> str | None:
