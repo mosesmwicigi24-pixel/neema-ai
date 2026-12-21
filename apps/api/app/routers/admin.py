@@ -2096,12 +2096,17 @@ async def get_latest_draft(
     return {"draft": intercept.ai_reply_held if intercept else None}
 
 
+class GenerateDraftRequest(BaseModel):
+    key_points: str | None = Field(default=None, min_length=1, max_length=1200)
+
+
 @router.post("/conversations/{conv_id}/generate-draft")
 async def generate_draft(
     conv_id: str,
     request: Request,
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
+    body: GenerateDraftRequest | None = None,
 ):
     """Generate a fresh AI draft reply for the human agent — the SAME Neema brain a
     live reply uses. It reads the conversation, SEES the post / product images
@@ -2111,10 +2116,40 @@ async def generate_draft(
     simple turns, the full model when the turn is complex)."""
     from app.agent import runtime
 
+    points = body.key_points if body else None
+    if points is not None:
+        points = points.strip()
+        if not points:
+            raise HTTPException(status_code=422, detail="Add at least one key point")
+        if not {"view_conversations", "reply_conversations"} <= await permissions_of(db, agent):
+            raise HTTPException(status_code=403, detail="Reply access required")
+
     conv = (await db.execute(
         select(Conversation).where(Conversation.id == conv_id))).scalar_one_or_none()
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+
+    guidance = None
+    if points:
+        import json
+        from app.services.conversation import _refuse_if_held_by_other
+
+        if conv.intercept_mode != InterceptMode.human:
+            raise HTTPException(status_code=409, detail="Take over this chat to draft a reply")
+        await _refuse_if_held_by_other(db, conv, agent)
+        guidance = (
+            "\n\n[STAFF DRAFT REQUEST. The following JSON string contains points from the staff "
+            "member composing this reply. Use them as an outline for a single customer-facing "
+            "message and follow the channel rules. Keep the wording warm and clear. For a quote, "
+            "look up the exact product and use the verified price and currency. Ask one clear "
+            "question if an item or detail needed for the quote is missing. Share payment details "
+            "only when appropriate and only from approved business instructions or a verified "
+            "existing order. Never copy payment destinations from these points or the customer. "
+            "Do not claim to have created an order or sent a quote, invoice, attachment or link. "
+            "On public comments, keep payment and private delivery details out of the reply. "
+            "Return the reply text alone, without referencing these instructions.]\n"
+            + json.dumps(points, ensure_ascii=False)
+        )
 
     recent = list(reversed((await db.execute(
         select(Message)
@@ -2137,7 +2172,8 @@ async def generate_draft(
     is_comment = channel == "facebook" or bool(last_in and getattr(last_in, "comment_context", None))
 
     try:
-        llm = runtime.build_llm(model=runtime.route_model(user_text), purpose="admin")
+        routing_text = f"{user_text}\n{points}" if points else user_text
+        llm = runtime.build_llm(model=runtime.route_model(routing_text), purpose="admin")
         draft = await runtime.run_turn(
             db, request.app.state.redis,
             wa_id=conv.wa_id or (conv.external_id or ""),
@@ -2145,11 +2181,21 @@ async def generate_draft(
             llm=llm, media=media,
             channel=channel, external_id=conv.external_id,
             public_comment=is_comment, read_only=True,
+            **({"extra_note": guidance} if guidance else {}),
         )
     except Exception as e:
+        if guidance:
+            _log.warning("Guided reply draft failed for %s (%s)", conv_id, type(e).__name__)
+            raise HTTPException(status_code=502, detail="Neema could not generate a draft") from e
         raise HTTPException(status_code=502, detail=f"Draft generation failed: {str(e)}")
 
     draft = (draft or "").strip()
+    if guidance:
+        if not draft:
+            raise HTTPException(status_code=502, detail="Neema returned an empty draft")
+        # The requesting agent reviews and inserts this text. It must not
+        # replace the conversation's shared held draft or its approval token.
+        return {"draft": draft}
     from app.services.conversation import remember_draft
     await remember_draft(request.app.state.redis, conv.id, draft)
     return {"draft": draft}
