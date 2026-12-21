@@ -13,12 +13,18 @@ from app.models.message import Message, MsgDirection
 
 _log = logging.getLogger(__name__)
 _NAME = "Bethany House"
+_CONTACT_META_KEY = "welcome_contact"
 _SAVE_NOTE = {
     "en": "Save our contact for product questions or order updates. Call, WhatsApp or text us on either number.",
     "sw": "Hifadhi mawasiliano yetu kwa maswali au taarifa za agizo lako. Tupigie, tutumie WhatsApp au SMS kwa namba yoyote kati ya hizi.",
     "fr": "Enregistrez notre contact pour vos questions ou le suivi de votre commande. Vous pouvez appeler ou nous écrire par WhatsApp ou SMS sur les deux numéros.",
     "pt": "Guarde o nosso contacto para dúvidas sobre produtos ou para acompanhar a sua encomenda. Pode ligar ou escrever por WhatsApp ou SMS para qualquer um dos números.",
 }
+
+
+def not_contact_followup():
+    """The follow-up belongs in chat history but never answers a new enquiry."""
+    return Message.raw_meta[_CONTACT_META_KEY].astext.is_distinct_from("true")
 
 
 async def reserve(db, channel: str, recipient: str) -> bool:
@@ -52,6 +58,7 @@ async def deliver(redis, channel: str, recipient: str, numbers: tuple[str, ...],
     from app.services import customer_state, messaging, meta_send
 
     async def save(text, provider_id=None, meta=None):
+        meta = {**(meta or {}), _CONTACT_META_KEY: True}
         async with AsyncSessionLocal() as db:
             if channel == "whatsapp":
                 await messaging.save_outbound_message(db, redis, recipient, text,

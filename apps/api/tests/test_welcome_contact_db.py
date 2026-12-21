@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from app.agent import runtime
 from app.agent.llm import FakeLLM
 from app.core.config import settings
-from app.models.message import Message, MsgDirection
+from app.models.message import Message, MsgDirection, MsgSender
 from app.services import messaging, meta_send, welcome_contact
 from tests.test_calls_db import env, pytestmark  # noqa: F401
 from tests.test_security_db import fresh_db  # noqa: F401
@@ -155,5 +155,35 @@ def test_ambiguous_card_send_is_recorded_once(env, outgoing, monkeypatch):  # no
                 Message.external_id == recipient, Message.raw_meta["kind"].astext == "contacts"))
             assert card.raw_meta["delivery"]["status"] == "unknown"
             assert card.waba_msg_id is None
+
+    asyncio.run(run())
+
+
+def test_contact_followup_does_not_hide_the_next_customer_message(env, outgoing, monkeypatch):  # noqa: F811
+    from app.services import reply_sweeper
+
+    recipient = "254700000173"
+    question = "Can you send a photo of the cassock?"
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(runtime, "_run_and_send", send)
+    monkeypatch.setattr(reply_sweeper, "AsyncSessionLocal", env.maker)
+
+    async def run():
+        async with env.maker() as db:
+            await messaging.save_outbound_message(db, None, recipient, WELCOME, waba_msg_id="wamid.test.first")
+            welcome = await db.scalar(select(Message).where(Message.external_id == recipient))
+            inbound = Message(conversation_id=welcome.conversation_id, wa_id=recipient, external_id=recipient,
+                              direction=MsgDirection.inbound, sender=MsgSender.user, text=question)
+            db.add(inbound)
+            await db.commit()
+            inbound_id = inbound.id
+
+        await welcome_contact.deliver(None, "whatsapp", recipient, NUMBERS, "Praise God.")
+        assert [body["type"] for _, body in outgoing] == ["text", "contacts"]
+        async with env.maker() as db:
+            assert not await runtime._answered_after(db, recipient, "whatsapp", [inbound_id])
+
+        assert await reply_sweeper.sweep_missed_replies(None, min_age_s=0) == 1
+        send.assert_awaited_once_with(None, recipient, question, None, hold_line=False)
 
     asyncio.run(run())

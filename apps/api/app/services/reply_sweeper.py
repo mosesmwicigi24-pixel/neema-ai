@@ -45,8 +45,11 @@ HOLD_LINE_KIND = "hold_line"
 HOLD_LINE_META = {"v": 1, "kind": HOLD_LINE_KIND}
 
 
-def _not_a_hold_line():
-    return func.coalesce(Message.raw_meta["kind"].astext, "") != HOLD_LINE_KIND
+def _can_count_as_reply():
+    from app.services.welcome_contact import not_contact_followup
+
+    return and_(func.coalesce(Message.raw_meta["kind"].astext, "") != HOLD_LINE_KIND,
+                not_contact_followup())
 
 
 def _answerable_turn(text: str | None, media_type: str | None, media_url: str | None,
@@ -91,7 +94,7 @@ async def _unanswered_dms(since, until, limit: int):
     async with AsyncSessionLocal() as db:
         latest = (
             select(Message.conversation_id, func.max(Message.created_at).label("m"))
-            .where(Message.channel.in_(_META_DM), _not_a_hold_line())
+            .where(Message.channel.in_(_META_DM), _can_count_as_reply())
             .group_by(Message.conversation_id).subquery()
         )
         q = (
@@ -373,7 +376,7 @@ async def sweep_missed_replies(redis, *, min_age_s: int = 90, max_age_h: int = 2
     async with AsyncSessionLocal() as db:
         latest = (
             select(Message.conversation_id, func.max(Message.created_at).label("m"))
-            .where(Message.channel.in_(_SWEPT), _not_a_hold_line())
+            .where(Message.channel.in_(_SWEPT), _can_count_as_reply())
             .group_by(Message.conversation_id).subquery()
         )
         # Match the recipient priority below. Account-only WhatsApp messages
@@ -451,7 +454,7 @@ async def sweep_missed_replies(redis, *, min_age_s: int = 90, max_age_h: int = 2
             where = ((Message.conversation_id == conv.id) if channel == "whatsapp"
                      else and_(Message.channel == channel, Message.external_id == ext))
             still = (await db2.execute(
-                select(Message.direction).where(where, _not_a_hold_line())
+                select(Message.direction).where(where, _can_count_as_reply())
                 .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
             if still != MsgDirection.inbound:
                 continue

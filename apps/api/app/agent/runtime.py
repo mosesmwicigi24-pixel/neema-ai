@@ -998,6 +998,7 @@ async def _answered_after(db: AsyncSession, key: str, channel: str, inbound_ids:
     """True when one of OUR messages (not an internal note) was recorded after
     the earliest of these inbound rows arrived — the overlap case."""
     import uuid as _uuid
+    from app.services.welcome_contact import not_contact_followup
     ids = []
     for i in inbound_ids or []:
         try:
@@ -1015,6 +1016,7 @@ async def _answered_after(db: AsyncSession, key: str, channel: str, inbound_ids:
     last_out = (await db.execute(
         select(sa_func.max(Message.created_at)).where(
             where, Message.direction == MsgDirection.outbound,
+            not_contact_followup(),
             Message.media_type.is_(None) | (Message.media_type != "note")))).scalar()
     return bool(last_out is not None and last_out > first_in)
 
@@ -3524,11 +3526,13 @@ async def _is_echo(db, channel: str, key: str, reply: str,
         return True
     from datetime import datetime, timedelta, timezone
     from app.models.message import Message, MsgDirection
+    from app.services.welcome_contact import not_contact_followup
     where = ((Message.wa_id == key) if channel == "whatsapp" else
              ((Message.channel == channel) & (Message.external_id == key)))
     last = (await db.execute(
         select(Message.text).where(
             where, Message.direction == MsgDirection.outbound,
+            not_contact_followup(),
             Message.media_type.is_(None) | (Message.media_type != "note"),
             Message.created_at > datetime.now(timezone.utc) - timedelta(minutes=window_minutes))
         .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
