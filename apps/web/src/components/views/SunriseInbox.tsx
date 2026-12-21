@@ -1097,7 +1097,10 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
                 <p>{quote.request}</p>
                 <footer>
                     <button type="button" onClick={() => openQuotation?.(quote.conversation_id)}>Open chat</button>
-                    <a href={hubQuotations} target="_blank" rel="noreferrer">Hub quotations <ArrowUpRight size={13}/></a>
+                    <a href={quote.hub_quotation_id ? hubQuotations + "?quotation_id=" + quote.hub_quotation_id : hubQuotations}
+                        target="_blank" rel="noreferrer">
+                        {quote.hub_quotation_id ? "Open Hub quotation" : "Hub quotations"} <ArrowUpRight size={13}/>
+                    </a>
                     {canManage && <button type="button" disabled={!!completing}
                         onClick={() => void completeQuotation(quote.id)}>
                         {completing === quote.id ? "Completing…" : "Mark reviewed"}

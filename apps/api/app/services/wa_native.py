@@ -487,6 +487,9 @@ async def _reply_after_debounce(redis, wa_id: str, token: int | None,
     # send product photos herself, but not produce documents.
     from app.services import quotation_intake
     formal_quote = settings.hub_quotation_intake_enabled and quotation_intake.classify_request(text or "")
+    if settings.hub_quotation_intake_enabled and settings.hub_quotation_automation_enabled and not formal_quote:
+        from app.services import quotation_automation
+        formal_quote = quotation_automation.parse(text or "") is not None
     if media is None and _is_doc_request(text) and not formal_quote:
         await _escalate_doc_request(redis, wa_id, text)
         return

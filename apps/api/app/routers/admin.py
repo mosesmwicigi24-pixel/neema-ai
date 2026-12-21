@@ -331,11 +331,13 @@ async def list_pending_quotations(db: AsyncSession = Depends(get_db),
         "id": str(task.id),
         "conversation_id": str(conversation.id),
         "channel": conversation.channel,
-        "request": task.draft,
+        "request": quote_text,
+        "hub_quotation_id": quote_id,
         "reason": task.reason,
         "requested_at": task.created_at.isoformat(),
         "name": person_name or user_name or "Customer",
-    } for task, conversation, person_name, user_name in rows]}
+    } for task, conversation, person_name, user_name in rows
+       for quote_text, quote_id in [quotation_intake.review_draft(task.draft)]]}
 
 
 @router.post("/conversations/pending-quotations/{task_id}/complete")

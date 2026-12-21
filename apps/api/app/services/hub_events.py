@@ -860,6 +860,14 @@ async def _receipt_link_for(db, redis, event: dict) -> str:
             .order_by(OrderEvent.created_at.desc()).limit(1))).scalar_one_or_none()
         from app.routers.order_link import customer_link
         target = customer_link(row) if row else ""
+        if not target and event.get("receipt_number") and event.get("invoice_number"):
+            from urllib.parse import urlsplit
+            public_url = str(event.get("public_url") or "")
+            expected = urlsplit(settings.hub_api_url)
+            actual = urlsplit(public_url)
+            if ((actual.scheme, actual.netloc) == (expected.scheme, expected.netloc)
+                    and actual.path.startswith("/order/") and not (actual.query or actual.fragment)):
+                target = public_url
         if not target:
             return ""
         base = (settings.media_public_url or "").rstrip("/")
@@ -1066,7 +1074,23 @@ async def handle_event(db, redis, event: dict) -> dict:
                     return {"handled": False, "reason": "duplicate"}
             except Exception:
                 pass
-        conv = await _conversation_for_phone(db, event.get("customer_phone") or "")
+        phone = event.get("customer_phone") or ""
+        conv = None
+        if event.get("quotation_conversation_id"):
+            from uuid import UUID
+            from app.services.messaging import _normalize_wa_id
+            from app.models.conversation import Conversation
+            try:
+                conv_id = UUID(event["quotation_conversation_id"])
+                person_id = UUID(event["quotation_person_id"])
+                candidate = await db.get(Conversation, conv_id)
+                if (candidate and candidate.channel == "whatsapp" and candidate.person_id == person_id
+                        and candidate.wa_id == _normalize_wa_id(phone)):
+                    conv = candidate
+            except (KeyError, TypeError, ValueError, AttributeError):
+                pass
+        else:
+            conv = await _conversation_for_phone(db, phone)
         if etype == "order.paid":
             # the exact order, then ITS deal — before any thank-you
             settled = await settle_paid(db, event, applied["match"], applied["order"])

@@ -159,3 +159,74 @@ def test_expired_or_paused_chat_does_not_create_quote_work(fresh_db, monkeypatch
 
     asyncio.run(simulate())
     send.assert_not_awaited()
+
+
+def test_explicit_hub_quote_revision_and_invoice_use_same_conversation(fresh_db, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.core.config import settings
+    from app.models.conversation import Conversation
+    from app.models.message import Message, MsgDirection, MsgSender
+    from app.models.person import Person
+    from app.services import messaging, quotation_automation, wa_native
+
+    engine = create_async_engine(fresh_db.replace("postgresql+psycopg2", "postgresql+asyncpg"),
+                                 poolclass=NullPool)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr("app.database.AsyncSessionLocal", sessions)
+    monkeypatch.setattr(settings, "hub_quotation_intake_enabled", True)
+    monkeypatch.setattr(settings, "hub_quotation_automation_enabled", True)
+    monkeypatch.setattr(settings, "hub_api_token", "local-test-only")
+    monkeypatch.setattr(settings, "hub_api_url", "https://hub.example.invalid")
+    monkeypatch.setattr(settings, "hub_outlet_id", 34)
+    send = AsyncMock(side_effect=["wamid.quote", "wamid.revision", "wamid.invoice"])
+    monkeypatch.setattr(messaging, "_send_waba", send)
+
+    quote_number = "QUO-2026-0042"
+    order_items = [{"sku": "TRAY-01", "quantity": 2}]
+    results = [
+        {"quotation_id": 40, "quote_number": quote_number, "revision": 1, "status": "sent", "quote_token": "A" * 64},
+        {"quotation_id": 40, "items": order_items, "revision": 1, "status": "sent", "outlet_id": 34, "currency": "KES"},
+        {"quotation_id": 40, "quote_number": quote_number, "revision": 2, "status": "sent", "quote_token": "A" * 64},
+        {"quotation_id": 40, "quote_number": quote_number, "revision": 2, "status": "converted",
+         "invoice_number": "INV-2026-0007", "pay_token": "B" * 64},
+    ]
+    client = AsyncMock(side_effect=results)
+    monkeypatch.setattr(quotation_automation, "_hub", client)
+    phone = "254712000111"
+
+    async def simulate():
+        async with sessions() as db:
+            person = Person(display_name="Fictional")
+            db.add(person)
+            await db.flush()
+            conversation = Conversation(wa_id=phone, person_id=person.id)
+            db.add(conversation)
+            await db.commit()
+        requests = (
+            "Quote 2 x TRAY-01 for collection",
+            f"Add 4 x CUP-03 to quote {quote_number} rev 1",
+            f"I accept {quote_number} rev 2",
+        )
+        for request in requests:
+            async with sessions() as db:
+                inbound = Message(wa_id=phone, conversation_id=conversation.id, person_id=person.id,
+                                  direction=MsgDirection.inbound, sender=MsgSender.user, text=request)
+                db.add(inbound)
+                await db.commit()
+            await wa_native._reply_after_debounce(None, phone, None, request, None, str(inbound.id))
+        await wa_native._reply_after_debounce(None, phone, None, requests[-1], None, str(inbound.id))
+        await engine.dispose()
+        return str(conversation.id), str(person.id)
+
+    conversation_id, person_id = asyncio.run(simulate())
+    calls = [call.args[1:] for call in client.await_args_list]
+    assert len({key for key, _, _ in calls}) == 1
+    assert [operation for _, operation, _ in calls] == ["write", "state", "write", "accept"]
+    assert all(payload["conversation_id"] == conversation_id and payload["person_id"] == person_id
+               for _, _, payload in calls)
+    assert calls[2][2]["items"] == order_items + [{"sku": "CUP-03", "quantity": 4}]
+    assert calls[3][2]["expected_revision"] == 2
+    assert [call.args[0] for call in send.await_args_list] == [phone, phone, phone]
+    assert "INV-2026-0007" in send.await_args_list[-1].args[1]
