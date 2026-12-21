@@ -127,7 +127,7 @@ async def send_meta_media(recipient_id: str, media_type: str, media_url: str,
 
 
 async def send_meta_carousel(recipient_id: str, elements: list[dict],
-                             page_id: str | None = None) -> None:
+                             page_id: str | None = None) -> str | None:
     """Send a horizontal carousel of product cards (photo + title + subtitle + a
     'View' button) via the Send API generic template — the NATIVE Messenger /
     Instagram equivalent of the web-chat product cards. Up to 10 cards.
@@ -137,13 +137,14 @@ async def send_meta_carousel(recipient_id: str, elements: list[dict],
     from app.core.media_urls import sign_for_meta
     elements = [({**el, "image_url": sign_for_meta(el["image_url"])}
                  if el.get("image_url") else el) for el in elements]
-    await _graph_post("me/messages", {
+    result = await _graph_post("me/messages", {
         "recipient": {"id": recipient_id},
         "message": {"attachment": {"type": "template", "payload": {
             "template_type": "generic",
             "elements": elements[:10],
         }}},
     }, "send carousel", page_id=page_id)
+    return result.get("message_id")
 
 
 # ── The public square is link-free (owner rule, absolute) ────────────────────

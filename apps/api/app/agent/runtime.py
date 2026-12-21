@@ -1825,7 +1825,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                    turn_facts: dict | None = None,
                    extra_note: str | None = None,
                    inbound_ids: list[str] | None = None,
-                   meta_page_id: str | None = None) -> str:
+                   meta_page_id: str | None = None,
+                   welcome_contact_card: bool = False) -> str:
     """Run one agent turn and return the reply text (does NOT send it).
 
     `inbound_ids` are the stored rows this turn answers (the WhatsApp debounce
@@ -2003,6 +2004,10 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # 2026-10-21: cache WRITES were over half of a $24 day). The reply gate
     # still counts these as known facts (`extra_known`).
     turn_notes: list[str] = []
+    if welcome_contact_card:
+        turn_notes.append("For the first welcome, answer the customer warmly and keep it brief. "
+                          "Neema's sender handles the separate official contact card. "
+                          "Leave the automatic phone-number notice out of the welcome.")
     if not public_comment and not read_only and not scribe_only and key:
         from app.services import hub_contacts
         try:
@@ -3081,9 +3086,12 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                                    for _m in turn_messages)
             reply = strip_numbers_line(reply, every_mention=_first_reply)
             if _first_reply and reply.strip():
-                _line = official_numbers_line(swahili=looks_swahili(user_text or ""))
-                if _line:
-                    reply = reply.rstrip() + "\n\n" + _line
+                if welcome_contact_card and turn_facts is not None:
+                    turn_facts["welcome_contact_card"] = True
+                else:
+                    _line = official_numbers_line(swahili=looks_swahili(user_text or ""))
+                    if _line:
+                        reply = reply.rstrip() + "\n\n" + _line
         except Exception as exc:
             _log.info("official-numbers line skipped for %s: %s", key, exc)
     if reply and not read_only and not scribe_only and not public_comment \
@@ -3532,6 +3540,18 @@ async def _is_echo(db, channel: str, key: str, reply: str,
 FOLLOW_UP_DELAY_S = 1.5
 
 
+def _welcome_numbers(channel: str, recipient: str) -> tuple[str, ...]:
+    from app.agent.voice import official_contact_numbers
+    from app.core.whatsapp_recipient import recipient_phone
+
+    if not settings.official_numbers_by_code or channel not in ("whatsapp", "messenger"):
+        return ()
+    if channel == "whatsapp" and not recipient_phone(recipient):
+        return ()
+    numbers = official_contact_numbers()
+    return numbers if len(numbers) == 2 else ()
+
+
 # ── ONE TURN AT A TIME PER CONVERSATION (audit, 2026-11-05) ──────────────────
 # Nothing serialised turns on one thread: a burst landing while the previous
 # turn was still composing started a second, concurrent turn, and the missed-
@@ -3628,11 +3648,12 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
             # is never "light" work, whatever the caption says.
             model = settings.tier2_model if media else route_model(text)
             facts: dict = {}                 # this turn's tool results, for the scribe
+            welcome_numbers = _welcome_numbers("whatsapp", wa_id)
             async with AsyncSessionLocal() as db:
                 reply = await run_turn(db, redis, wa_id, text,
                                        build_llm(model=model, purpose="whatsapp"), media=media,
                                        deferred=deferred, turn_facts=facts,
-                                       inbound_ids=inbound_ids)
+                                       inbound_ids=inbound_ids, welcome_contact_card=bool(welcome_numbers))
                 if not (reply or "").strip():
                     if facts.get("unowned_hold"):
                         # A hold nobody was told about is a MISS, not a
@@ -3672,9 +3693,14 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
             reply_meta = {"delivery": {"status": "unknown", "error": unknown}} if unknown else {}
             if quote:
                 reply_meta[quote_followup.QUOTE_META] = quote
+            welcome = bool(welcome_numbers and wamid and facts.get("welcome_contact_card"))
             async with AsyncSessionLocal() as db2:
-                await svc.save_outbound_message(
-                    db2, redis, wa_id, reply, waba_msg_id=wamid, raw_meta=reply_meta or None)
+                welcome_reserved = await svc.save_outbound_message(
+                    db2, redis, wa_id, reply, waba_msg_id=wamid, raw_meta=reply_meta or None,
+                    **({"reserve_welcome_card": True} if welcome else {}))
+            if welcome and welcome_reserved and await _still_ai("whatsapp", wa_id):
+                from app.services import welcome_contact
+                await welcome_contact.deliver(redis, "whatsapp", wa_id, welcome_numbers, text)
             if quote:
                 # the price exactly as issued, kept for good (services/product_records)
                 from app.services.record_registry import record_sent_quote
@@ -4107,12 +4133,14 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 pass
             model = settings.tier2_model if media else route_model(text)
             facts: dict = {}                 # this turn's tool results, for the scribe
+            welcome_numbers = _welcome_numbers(channel, external_id)
             async with AsyncSessionLocal() as db:
                 reply = await run_turn(db, redis, wa_id=external_id, user_text=text,
                                        llm=build_llm(model=model, purpose=channel),
                                        channel=channel, external_id=external_id,
                                        media=media, deferred=deferred, turn_facts=facts,
                                        inbound_ids=inbound_ids,
+                                       welcome_contact_card=bool(welcome_numbers),
                                        **({"meta_page_id": page_id or settings.meta_page_id}
                                           if channel == "messenger" else {}))
                 reply_meta = {}
@@ -4153,9 +4181,14 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 reply_meta[quote_followup.QUOTE_META] = quote
             if unknown:
                 reply_meta.update({"delivery": {"status": "unknown", "error": unknown}})
+            welcome = bool(welcome_numbers and not unknown and facts.get("welcome_contact_card"))
             async with AsyncSessionLocal() as db2:
-                await svc.save_outbound_channel_message(
-                    db2, redis, channel, external_id, reply, raw_meta=reply_meta or None)
+                welcome_reserved = await svc.save_outbound_channel_message(
+                    db2, redis, channel, external_id, reply, raw_meta=reply_meta or None,
+                    **({"reserve_welcome_card": True} if welcome else {}))
+            if welcome and welcome_reserved and await _still_ai(channel, external_id):
+                from app.services import welcome_contact
+                await welcome_contact.deliver(redis, channel, external_id, welcome_numbers, text, page_id=page_id)
             if quote:
                 from app.services.record_registry import record_sent_quote
                 await record_sent_quote(f"{channel}:{external_id}", quote)
