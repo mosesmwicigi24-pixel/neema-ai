@@ -148,6 +148,26 @@ def tracking_words(event: dict) -> str:
     return out[:300]
 
 
+async def quotation_conversation(db, event: dict):
+    """Resolve an issued quotation's recipient from its Hub binding."""
+    from uuid import UUID
+
+    from app.models.conversation import Conversation
+    from app.services.messaging import _normalize_wa_id
+
+    try:
+        conversation_id = UUID(event["quotation_conversation_id"])
+        person_id = UUID(event["quotation_person_id"])
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+    conversation = await db.get(Conversation, conversation_id)
+    phone = _normalize_wa_id(event.get("customer_phone") or "")
+    if (conversation and conversation.channel == "whatsapp" and conversation.person_id == person_id
+            and phone and conversation.wa_id == phone):
+        return conversation
+    return None
+
+
 async def _conversation_for_phone(db, phone: str):
     """Newest conversation for this phone's PERSON (any channel) — WhatsApp
     match first (wa_id == E.164 digits), then the identity spine.
@@ -860,6 +880,14 @@ async def _receipt_link_for(db, redis, event: dict) -> str:
             .order_by(OrderEvent.created_at.desc()).limit(1))).scalar_one_or_none()
         from app.routers.order_link import customer_link
         target = customer_link(row) if row else ""
+        if not target and event.get("receipt_number") and event.get("invoice_number"):
+            from urllib.parse import urlsplit
+            public_url = str(event.get("public_url") or "")
+            expected = urlsplit(settings.hub_api_url)
+            actual = urlsplit(public_url)
+            if ((actual.scheme, actual.netloc) == (expected.scheme, expected.netloc)
+                    and actual.path.startswith("/order/") and not (actual.query or actual.fragment)):
+                target = public_url
         if not target:
             return ""
         base = (settings.media_public_url or "").rstrip("/")
@@ -1066,7 +1094,10 @@ async def handle_event(db, redis, event: dict) -> dict:
                     return {"handled": False, "reason": "duplicate"}
             except Exception:
                 pass
-        conv = await _conversation_for_phone(db, event.get("customer_phone") or "")
+        if "quotation_conversation_id" in event or "quotation_person_id" in event:
+            conv = await quotation_conversation(db, event)
+        else:
+            conv = await _conversation_for_phone(db, event.get("customer_phone") or "")
         if etype == "order.paid":
             # the exact order, then ITS deal — before any thank-you
             settled = await settle_paid(db, event, applied["match"], applied["order"])

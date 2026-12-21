@@ -133,6 +133,7 @@ export interface PendingQuotation {
     channel: string;
     request: string;
     reason: string;
+    hub_quotation_id?: number | null;
     requested_at: string;
     name: string;
 }

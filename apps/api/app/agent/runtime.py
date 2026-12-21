@@ -3844,8 +3844,18 @@ async def schedule_reply(redis, wa_id: str, text: str, dedup_id: str | None,
         return True
     if settings.hub_quotation_intake_enabled and inbound_ids:
         from app.services import quotation_intake
-        if review := quotation_intake.classify_request(text):
-            return await quotation_intake.route_whatsapp(redis, wa_id, text, inbound_ids, review)
+        review = quotation_intake.classify_request(text)
+        hub_id, attempted_delivery = None, False
+        if settings.hub_quotation_automation_enabled:
+            from app.services import quotation_automation
+            if command := quotation_automation.parse(text):
+                review = {"create": "request", "accept": "accept"}.get(command.operation, "change")
+                handled, hub_id, attempted_delivery = await quotation_automation.try_handle(redis, wa_id, command, inbound_ids)
+                if handled:
+                    return True
+        if review:
+            return await quotation_intake.route_whatsapp(
+                redis, wa_id, text, inbound_ids, review, hub_id, not attempted_delivery)
     if media is None and await closer_gate(redis, "whatsapp", wa_id, text):
         return False
     if redis is not None and dedup_id:

@@ -74,7 +74,23 @@ def classify_request(text: str) -> str | None:
     return None
 
 
-async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str], review: str = "request") -> tuple[str, str | None] | None:
+def review_draft(value: str | None) -> tuple[str, int | None]:
+    try:
+        draft = json.loads(value or "")
+    except (TypeError, ValueError):
+        draft = None
+    if isinstance(draft, dict) and isinstance(draft.get("request"), str):
+        quote_id = draft.get("hub_quotation_id")
+        return draft["request"], quote_id if type(quote_id) is int and quote_id > 0 else None
+    return value or "", None
+
+
+def _review_text(text: str, hub_id: int | None) -> str:
+    return json.dumps({"request": text, "hub_quotation_id": hub_id}, ensure_ascii=False) if hub_id else text
+
+
+async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str], review: str = "request",
+                 hub_id: int | None = None, allow_acknowledgement: bool = True) -> tuple[str, str | None] | None:
     """Serialize review creation and reserve at most one acknowledgement."""
     ids = []
     for inbound_id in inbound_ids:
@@ -117,8 +133,9 @@ async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str], 
         AgentAction.status == PENDING,
     ).order_by(AgentAction.created_at.desc()).limit(1).with_for_update())
     if pending:
-        if text not in (pending.draft or ""):
-            pending.draft = ((pending.draft or "") + "\n\n" + text)[-6000:]
+        old_text, old_id = review_draft(pending.draft)
+        if text not in old_text:
+            pending.draft = _review_text((old_text + "\n\n" + text)[-6000:], hub_id or old_id)
             # If a change is still pending, a later acceptance cannot clear it.
             if pending.reason != REASONS["change"] or review == "change":
                 pending.reason = REASONS[review]
@@ -129,7 +146,7 @@ async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str], 
     acknowledge = conversation.intercept_mode == InterceptMode.ai
     task = AgentAction(conversation_id=conversation.id, kind=KIND, source="quotation_intake",
                        reason=REASONS[review], status=PENDING, dedupe_key=dedupe_key,
-                       due_at=now, draft=text[-6000:])
+                       due_at=now, draft=_review_text(text[-6000:], hub_id))
     db.add(task)
     await db.flush()
     inbound.raw_meta = {**(inbound.raw_meta or {}), REVIEW_META: str(task.id)}
@@ -141,15 +158,16 @@ async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str], 
                          note=REASONS[review]))
     conversation_id = str(conversation.id)
     await db.commit()
-    return conversation_id, str(task.id) if acknowledge else None
+    return conversation_id, str(task.id) if acknowledge and allow_acknowledgement else None
 
 
-async def route_whatsapp(redis, key: str, text: str, inbound_ids: list[str], review: str) -> bool:
+async def route_whatsapp(redis, key: str, text: str, inbound_ids: list[str], review: str,
+                         hub_id: int | None = None, allow_acknowledgement: bool = True) -> bool:
     from app.database import AsyncSessionLocal
     from app.services import intent, messaging, outreach_log
     from app.agent.runtime import _answered_after
     async with AsyncSessionLocal() as db:
-        outcome = await record(db, key, text, inbound_ids, review)
+        outcome = await record(db, key, text, inbound_ids, review, hub_id, allow_acknowledgement)
         if outcome is None:
             return False
         conversation_id, task_id = outcome
