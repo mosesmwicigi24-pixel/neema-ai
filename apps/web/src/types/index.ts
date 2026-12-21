@@ -41,11 +41,13 @@ export interface Conversation {
     last_message_preview: string;
     last_message: string;
     last_message_at: string;
+    staff_reply_until?: string | null;
     assigned_agent_id: string | null;
     assigned_agent_name?: string | null;
     /** An open "please hand this chat over" ask (services/handover.py). */
     handover_request?: HandoverRequest | null;
     unread: number;
+    staff_unanswered?: number;
     unread_count: number;
     contact_name: string | null;
     contact_phone: string;

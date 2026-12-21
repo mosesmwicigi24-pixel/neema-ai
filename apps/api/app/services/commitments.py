@@ -298,14 +298,16 @@ def lapse_hours(channel: str | None = None) -> int:
 
 
 def direct_link(channel: str | None, external_id: str | None, *, permalink: str = "",
-                comment_id: str = "") -> str:
+                comment_id: str = "", page_id: str | None = None) -> str:
     """Where a colleague can answer this customer DIRECTLY on the platform
     once our own reply window has closed: the comment itself on Facebook, the
     post on Instagram, the Page inbox thread on Messenger. "" for WhatsApp
     (outside the window only an approved template may be sent) and whenever
     there is nothing to point at."""
     ch = (channel or "").lower()
-    page = str(getattr(settings, "meta_page_id", "") or "").strip()
+    from urllib.parse import urlencode
+
+    page = str(page_id or getattr(settings, "meta_page_id", "") or "").strip()
     if ch == "facebook":
         link = (permalink or "").strip()
         cid = str(comment_id or "").rsplit("_", 1)[-1]
@@ -314,12 +316,11 @@ def direct_link(channel: str | None, external_id: str | None, *, permalink: str 
         return link
     if ch == "instagram" and (permalink or "").strip():
         return permalink.strip()
-    if ch in ("messenger", "instagram") and page:
-        base = f"https://business.facebook.com/latest/inbox/all?asset_id={page}"
+    if ch in ("messenger", "instagram") and page.isascii() and page.isdigit():
+        query = {"asset_id": page}
         if ch == "messenger" and external_id:
-            return (base + f"&mailbox_id={page}&selected_item_id={external_id}"
-                    "&thread_type=FB_MESSAGE")
-        return base
+            query.update(mailbox_id=page, selected_item_id=external_id, thread_type="FB_MESSAGE")
+        return "https://business.facebook.com/latest/inbox/all?" + urlencode(query)
     return ""
 
 
@@ -327,6 +328,8 @@ async def link_for(db, conv) -> str:
     """direct_link for a conversation, read from its newest comment."""
     permalink = comment_id = ""
     ch = getattr(conv, "channel", None) or "whatsapp"
+    external_id = getattr(conv, "external_id", None)
+    page_id = None
     if ch in ("facebook", "instagram"):
         try:
             from sqlalchemy import select
@@ -341,8 +344,15 @@ async def link_for(db, conv) -> str:
                 comment_id = str(getattr(m, "waba_msg_id", "") or "")
         except Exception:
             _log.info("direct link: newest comment unreadable", exc_info=True)
-    return direct_link(ch, getattr(conv, "external_id", None), permalink=permalink,
-                       comment_id=comment_id)
+    if ch in ("messenger", "instagram") and external_id and not permalink:
+        from sqlalchemy import select
+        from app.models.person import Identity
+
+        page_id = await db.scalar(select(Identity.raw_profile["page_id"].astext).where(
+            Identity.channel == ch, Identity.external_id == external_id,
+            Identity.person_id == getattr(conv, "person_id", None),
+        ))
+    return direct_link(ch, external_id, permalink=permalink, comment_id=comment_id, page_id=page_id)
 
 
 async def _last_inbound_at(db, conv) -> datetime | None:

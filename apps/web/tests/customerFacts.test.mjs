@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chatNumber, handlingLabel, withLeadStage } from "../src/lib/customerFacts.ts";
+import { inboxTimeAgo } from "../src/lib/utils.ts";
+
+test("Inbox timestamps show elapsed hours and the remaining minutes", () => {
+    const now = Date.parse("2026-12-19T10:00:00Z");
+    assert.equal(inboxTimeAgo("2026-12-19T08:10:00Z", now), "1h 50m ago");
+    assert.equal(inboxTimeAgo("2026-12-19T09:30:00Z", now), "30m ago");
+    assert.equal(inboxTimeAgo("2026-12-19T10:00:00Z", now), "Just now");
+    assert.equal(inboxTimeAgo("invalid", now), "—");
+});
 
 test("only the signed-in holder of a human conversation gets You", () => {
     const c = { intercept_mode:"human", assigned_agent_id:"a", assigned_agent_name:"Mary Jane" };

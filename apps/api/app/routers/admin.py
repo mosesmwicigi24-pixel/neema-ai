@@ -1166,6 +1166,7 @@ async def _conversation_rows(
     """The inbox row shape. One code path, so a single conversation fetched by
     id — or one page of them — can never drift from the same conversation
     inside the full list."""
+    from datetime import timedelta
     from sqlalchemy import and_, case, literal
 
     q = select(Conversation)
@@ -1304,7 +1305,8 @@ async def _conversation_rows(
     unread_q = (
         select(
             Message.conversation_id,
-            func.count().label("unread"),
+            func.count().filter(_after_seen(last_outbound_sub.c.last_out_at)).label("unread"),
+            func.count().filter(Conversation.intercept_mode == InterceptMode.human).label("staff_unanswered"),
         )
         .outerjoin(
             last_outbound_sub,
@@ -1314,12 +1316,27 @@ async def _conversation_rows(
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(_PERSON_HELD)
         .where(Message.direction == "inbound")
-        .where(_after_seen(last_outbound_sub.c.last_out_at))
+        .where(last_outbound_sub.c.last_out_at.is_(None) | (Message.created_at > last_outbound_sub.c.last_out_at))
         .group_by(Message.conversation_id)
     )
     unread_map: dict[str, int] = {}
+    staff_unanswered: dict[str, int] = {}
     for row in (await db.execute(unread_q)).all():
         unread_map[str(row.conversation_id)] = row.unread
+        staff_unanswered[str(row.conversation_id)] = row.staff_unanswered
+
+    # Use the customer's last inbound message, not the last outbound reply or
+    # internal note. One query for the page keeps row rendering independent of Meta.
+    meta_ids = [c.id for c in conversations if c.channel in ("messenger", "instagram")]
+    staff_reply_until = {}
+    if meta_ids:
+        from app.services.conversation import HUMAN_AGENT_DAYS, WINDOW_HOURS
+
+        window = timedelta(days=HUMAN_AGENT_DAYS) if settings.meta_human_agent_approved else timedelta(hours=WINDOW_HOURS)
+        latest_inbound = await db.execute(select(Message.conversation_id, func.max(Message.created_at))
+            .where(Message.conversation_id.in_(meta_ids), Message.direction == "inbound")
+            .group_by(Message.conversation_id))
+        staff_reply_until = {cid: (at + window).isoformat() for cid, at in latest_inbound if at}
 
     # ── Completed (paid) orders per customer — the repeat-buyer badge ─────────
     # Counted the same dual way memory reads history: by person when the row
@@ -1392,6 +1409,7 @@ async def _conversation_rows(
                                     ),
             "last_message":         preview_map.get(str(c.id), (c.last_message_preview or "", None))[0],
             "last_message_preview": preview_map.get(str(c.id), (c.last_message_preview or "", None))[0],
+            "staff_reply_until":   staff_reply_until.get(c.id),
             "status":               c.status,
             "created_at":           c.created_at.isoformat() if c.created_at else None,
             "updated_at":           c.updated_at.isoformat() if c.updated_at else None,
@@ -1403,6 +1421,7 @@ async def _conversation_rows(
             "country":              country_map[str(c.id)][2],
             "channel":              getattr(c, "channel", "whatsapp") or "whatsapp",
             "unread":               unread_map.get(str(c.id), 0),
+            "staff_unanswered":     staff_unanswered.get(str(c.id), 0),
             "orders_count":         max(person_orders.get(getattr(c, "person_id", None), 0),
                                         wa_orders.get(c.wa_id, 0) if c.wa_id else 0),
             "lead_stage":           _stage_for(c),

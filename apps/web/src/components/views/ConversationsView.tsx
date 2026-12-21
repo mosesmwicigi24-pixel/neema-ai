@@ -2,9 +2,9 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMe
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ReelRecordLine } from "./ReelRecordPanel";
-import { Activity, ArrowUpRight, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Sparkles, StickyNote, Tags, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, Check, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Sparkles, StickyNote, Tags, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance, PaymentEvidence } from "@/lib/api";
-import { withLeadStage } from "@/lib/customerFacts";
+import { chatNumber, withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
@@ -24,7 +24,7 @@ import { Btn } from "@/components/ui/Btn";
 import { Modal } from "@/components/ui/Modal";
 import { TextareaField, InputField } from "@/components/ui/FormFields";
 import { Toggle } from "@/components/ui/Layout";
-import { timeAgo, formatPhone, displayName, dayLabel, dayKey, clockTime } from "@/lib/utils";
+import { timeAgo, inboxTimeAgo, formatPhone, displayName, dayLabel, dayKey, clockTime } from "@/lib/utils";
 import { formatWa } from "@/lib/waText";
 import { CHANNEL_CONFIG, ALL_CHANNELS } from "@/lib/channels";
 import { conversationsApi, mapConversation, profileApi, whatsappApi, type ApiActivityEvent, type WorkspaceHold, type WorkspaceQuote, type PostIdentity } from "@/lib/api";
@@ -1182,6 +1182,16 @@ export function ConversationsView({
     const isMobile = phone || singlePane;
     const drawer = useMaxWidth(1199);
     const [activeConvId, setActiveConvId] = useState<string>("");
+    const [inboxNow, setInboxNow] = useState(() => Date.now());
+    useEffect(() => {
+        const tick = () => { if (!document.hidden) setInboxNow(Date.now()); };
+        const timer = window.setInterval(tick, 30000);
+        document.addEventListener("visibilitychange", tick);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", tick);
+        };
+    }, []);
     const [callHistory, setCallHistory] = useState<{ conversationId: string; call: ApiCall | null } | null>(null);
     const callHistoryOpener = useRef<HTMLElement | null>(null);
     const queryClient = useQueryClient();
@@ -3008,7 +3018,6 @@ export function ConversationsView({
             return {
                 rep,
                 siblings: sibs,
-                unread: sibs.reduce((n, s) => n + (s.unread || 0), 0),
                 lastAt: sibs.reduce<string | null>(
                     (m, s) => (s.last_message_at && (!m || s.last_message_at > m) ? s.last_message_at : m),
                     null,
@@ -3250,6 +3259,26 @@ export function ConversationsView({
         closeMobileSearch?.();
     };
     const scopeName = phoneSearch && searchAllChannels || channelTab === "all" ? "All channels" : CHANNEL_CONFIG[channelTab]?.label ?? channelTab;
+    const openOnPlatform = async (id: string) => {
+        // Opening before the lookup keeps the link tied to the staff member's click.
+        const tab = window.open("", "_blank");
+        if (!tab) {
+            onToast("Allow pop-ups to open this conversation on its platform.", "error");
+            return;
+        }
+        tab.opener = null;
+        try {
+            const {url} = await conversationsApi.directLink(id);
+            if (url && new URL(url).protocol === "https:") {
+                tab.location.href = url;
+                return;
+            }
+            onToast("There is no saved platform link for this conversation.", "error");
+        } catch {
+            onToast("Couldn’t open the platform link. Try again.", "error");
+        }
+        tab.close();
+    };
     const closeInboxMore = () => {
         setMoreInboxOpen(false);
         moreInboxButton.current?.focus();
@@ -3410,28 +3439,33 @@ export function ConversationsView({
                         group.siblings.find((s) => s.id === activeConvId) ?? group.rep;
                     const conv = activeSib;
                     const isActive = group.siblings.some((s) => s.id === activeConvId);
-                    const hasUnread = group.unread > 0;
-                    const multi = group.siblings.length > 1;
-                    const rowName = displayName(conv.name, conv.wa_id);
-                    // Human pickup on ANY of this person's channels shows on the
-                    // row — not only when the human-handled sibling is the open one.
-                    const humanSib = group.siblings.find((s) => s.intercept_mode === "human");
+                    const attentionCount = group.siblings.reduce((count, sibling) =>
+                        count + (sibling.intercept_mode === "human" ? sibling.staff_unanswered ?? sibling.unread : 0), 0);
+                    const number = formatPhone(conv.contact_phone || chatNumber(conv));
+                    const rowName = displayName(conv.name, number);
+                    const repeatedNumber = number && !/\p{L}/u.test(rowName) && rowName.replace(/\D/g, "") === number.replace(/\D/g, "");
+                    const numberUnderName = repeatedNumber ? undefined : number;
+                    const at = conv.last_message_at || group.lastAt;
+                    const dateTitle = at && Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleString() : undefined;
+                    const humanSib = group.siblings.find(sibling => sibling.intercept_mode === "human");
                     const chipConv = conv.intercept_mode === "human" ? conv : humanSib ?? conv;
-                    // What they last said about buying (Stage 3) — only the states
-                    // that change what the team should do next are shown.
-                    const paymentClaim = canSeePayments && group.siblings.some(s => claims.has(s.id));
-                    const followUpDue = group.siblings.some(s => s.follow_up_due);
-                    const rowState = group.siblings.map(s => s.customer_state)
-                        .find((v) => v && CUSTOMER_STATE_WORD[v]) ?? null;
-                    // Completed (paid) orders for the person behind this row —
-                    // siblings of one person carry the same count, so max is it.
-                    const rowOrders = Math.max(
-                        0,
-                        ...group.siblings.map((s) => (s as any).orders_count || 0),
-                    );
+                    const paymentClaim = canSeePayments && group.siblings.some(sibling => claims.has(sibling.id));
+                    const followUpDue = group.siblings.some(sibling => sibling.follow_up_due);
+                    const rowState = group.siblings.map(sibling => sibling.customer_state)
+                        .find(state => state && CUSTOMER_STATE_WORD[state]);
+                    const tagLabels = new Map<string, string>();
+                    for (const label of [
+                        ...(followUpDue ? ["Follow-up due"] : []),
+                        ...(paymentClaim ? ["Payment reported"] : []),
+                        ...(rowState && (!paymentClaim || rowState !== "paid_claim") ? [CUSTOMER_STATE_WORD[rowState]] : []),
+                        ...group.siblings.flatMap(sibling => sibling.tags ?? []),
+                    ]) {
+                        const tag = typeof label === "string" ? label.trim() : "";
+                        const key = tag.toLowerCase();
+                        if (tag && !(followUpDue && key === "follow-up")) tagLabels.set(key, tag);
+                    }
                     const rowKey = group.rep.person_id ?? group.rep.id;
                     const isPicked = selected.has(rowKey);
-                    const heldHere = group.siblings.some((s) => s.intercept_mode === "human");
                     // Press and hold to start selecting — the WhatsApp gesture,
                     // so nobody has to find the toolbar button first.
                     const startPress = () => {
@@ -3454,197 +3488,102 @@ export function ConversationsView({
                     const history = queue === "returning" && canSeePayments;
                     const action = queue === "attention";
                     const canAssign = canAssignConversation(conv);
+                    const openRow = (id: string) => {
+                        setInboxReview(undefined);
+                        const openUnread = work === "needs";
+                        setFullChatId(openUnread ? id : undefined);
+                        handleSelectConv(id, openUnread || !desktopPreviewQueue);
+                    };
                     return (
                         <div key={rowKey} data-action-queue-row={action || undefined}>
-                        <button
-                            onClick={(e) => {
-                                if (longPressed.current) { longPressed.current = false; return; }
-                                if (selectMode) toggleRow(rowKey, rowIndex, e.shiftKey);
-                                else {
-                                    setInboxReview(undefined);
-                                    const openUnread = work === "needs";
-                                    setFullChatId(openUnread ? conv.id : undefined);
-                                    handleSelectConv(conv.id, openUnread || !desktopPreviewQueue);
-                                }
-                            }}
-                            onPointerDown={startPress}
-                            onPointerUp={cancelPress}
-                            onPointerLeave={cancelPress}
-                            onPointerCancel={cancelPress}
-                            onContextMenu={(e) => {
-                                // Right-click is the desktop equivalent of the hold.
-                                if (selectMode) return;
-                                e.preventDefault();
-                                setSelectMode(true);
-                                setSelected(new Set([rowKey]));
-                                anchorRow.current = rowIndex;
-                            }}
-                            className={`w-full text-left p-4 transition-colors relative ${sunrise.row}`} data-current={isActive || isPicked}
-                            aria-current={isActive ? "true" : undefined}
-                            style={{
+                        <div className={`w-full text-left transition-colors relative ${sunrise.row}`} data-current={isActive || isPicked}
+                            data-open={isActive || undefined} style={{
                                 backgroundColor: isPicked ? "#eef6e5" : isActive ? "#fdf6e9" : "transparent",
                                 borderLeft: `3px solid ${isPicked ? "#589b31" : isActive ? ROW_ACCENT : "transparent"}`,
-                                // Off-screen rows skip layout + paint entirely —
-                                // scrolling only ever renders the visible slice.
                                 contentVisibility: "auto",
-                                containIntrinsicSize: "auto 74px",
+                                containIntrinsicSize: "auto 104px",
                                 userSelect: selectMode ? "none" : undefined,
-                            } as React.CSSProperties}
-                            onMouseEnter={(e) => {
-                                if (!isActive && !isPicked) (e.currentTarget as HTMLElement).style.backgroundColor = "#fbfaf6";
-                            }}
-                            onMouseLeave={(e) => {
-                                if (!isActive && !isPicked) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent";
-                            }}
-                        >
-                            <div className="flex items-start gap-3">
-                                {selectMode && (
-                                    <span
-                                        title={heldHere ? undefined : "Already with Neema — nothing to release"}
-                                        className="flex-shrink-0 mt-3 w-[18px] h-[18px] rounded-md border flex items-center justify-center transition-all"
-                                        style={{
-                                            borderColor: isPicked ? "#589b31" : "#cfdac6",
-                                            backgroundColor: isPicked ? "#589b31" : "#fff",
-                                            transform: isPicked ? "scale(1)" : "scale(0.92)",
-                                            // A row Neema already handles stays selectable but
-                                            // reads as a no-op, so the count never surprises.
-                                            opacity: heldHere ? 1 : 0.45,
-                                        }}
-                                    >
-                                        {isPicked && (
-                                            <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                            </svg>
-                                        )}
-                                    </span>
-                                )}
-                                <div className="relative flex-shrink-0">
-                                    <Avatar
-                                        name={rowName}
-                                        customerKey={conv.person_id || conv.id}
-                                        src={conv.avatar_url}
-                                        size={phone ? 41 : 40}
-                                    />
-                                    <span className={sunrise.overlay}><ChannelIcon channel={conv.channel}/></span>
+                            }}>
+                            <button type="button" className={sunrise.openRow}
+                                aria-label={selectMode ? `Select ${rowName}` : `Open chat with ${rowName}${attentionCount ? ", needs staff attention" : ""}`}
+                                title={dateTitle}
+                                aria-current={isActive ? "true" : undefined}
+                                aria-pressed={selectMode ? isPicked : undefined}
+                                onClick={event => {
+                                    if (longPressed.current) { longPressed.current = false; return; }
+                                    if (selectMode) toggleRow(rowKey, rowIndex, event.shiftKey);
+                                    else openRow(conv.id);
+                                }}
+                                onPointerDown={startPress}
+                                onPointerUp={cancelPress}
+                                onPointerLeave={cancelPress}
+                                onPointerCancel={cancelPress}
+                                onContextMenu={event => {
+                                    if (selectMode) return;
+                                    event.preventDefault();
+                                    setSelectMode(true);
+                                    setSelected(new Set([rowKey]));
+                                    anchorRow.current = rowIndex;
+                                }}/>
+                            <div className={sunrise.rowLayout}>
+                                {selectMode && <span aria-hidden="true" className={sunrise.rowCheckbox} data-picked={isPicked}>
+                                    {isPicked && <Check size={13}/>}
+                                </span>}
+                                <div className={sunrise.rowAvatar}>
+                                    <Avatar name={rowName} customerKey={conv.person_id || conv.id}
+                                        src={conv.avatar_url} size={phone ? 41 : 40}/>
                                 </div>
-                                <div className="flex-1 min-w-0">
-                                    <div className={`flex items-center justify-between mb-0.5 ${sunrise.rowSummary}`}>
-                                        <div className={sunrise.listIdentity}>
-                                        <span
-                                            className={sunrise.name}
-                                            style={{
-                                                fontWeight: hasUnread ? 750 : 600,
-                                                color: "#1c2917",
-                                            }}
-                                        >
-                                            {rowName}
-                                        </span>
-                                        <CustomerFacts conversation={identities.get(conv.id) ?? conv} handler={chipConv} agent={currentAgentId}/>
-                                        </div>
-                                        <span className={`flex items-center gap-1.5 flex-shrink-0 ml-2 ${sunrise.rowMetrics}`}>
-                                            {hasUnread && (
-                                                <span aria-label={group.unread+" unread messages"} className="min-w-[18px] h-[18px] px-1 text-white text-[10px] font-bold rounded-full flex items-center justify-center" style={{ backgroundColor: "#007b60" }}>
-                                                    {group.unread > 99
-                                                        ? "99+"
-                                                        : group.unread}
-                                                </span>
-                                            )}
-                                            {/* Repeat-buyer badge: how many orders this
-                                                customer has completed (paid) before. */}
-                                            {rowOrders > 0 && queue !== "returning" && (
-                                                <span
-                                                    title={`${rowOrders} completed order${rowOrders > 1 ? "s" : ""}`}
-                                                    className="min-w-[16px] h-[16px] px-1 rounded-full text-white text-[10px] font-bold inline-flex items-center justify-center leading-none"
-                                                    style={{
-                                                        background: "linear-gradient(135deg, #f59e0b, #d97706)",
-                                                        boxShadow: "0 1px 2px rgba(217,119,6,.35)",
-                                                    }}
-                                                >
-                                                    {rowOrders > 99 ? "99+" : rowOrders}
-                                                </span>
-                                            )}
-                                            <span
-                                                className={sunrise.time} data-unread={hasUnread}
-                                            >
-                                                {group.lastAt
-                                                    ? timeAgo(group.lastAt)
-                                                    : ""}
-                                            </span>
+                                <div className={sunrise.rowBody}>
+                                    <div className={sunrise.rowSummary}>
+                                        <strong className={sunrise.rowName} title={rowName}>{rowName}</strong>
+                                        <span className={sunrise.rowMetrics}>
+                                            {attentionCount > 0 && <span className={sunrise.rowAttention}
+                                                title={`${attentionCount} ${attentionCount === 1 ? "message needs" : "messages need"} a staff reply`}
+                                                aria-label="Needs staff attention">
+                                                <Hand size={14} aria-hidden/>
+                                            </span>}
+                                            {at && <time className={sunrise.time} dateTime={at} title={dateTitle}>
+                                                {inboxTimeAgo(at, inboxNow)}
+                                            </time>}
                                         </span>
                                     </div>
-                                    {/* Keep the full preview width below the customer details. */}
-                                    <div className="flex flex-col gap-0.5">
-                                        <div className="flex items-center gap-1 flex-wrap">
-                                            {/* Channel chips — one per linked channel for
-                                                this person. Click loads THAT channel's
-                                                thread. The open one is filled; the rest are
-                                                tinted. A lone channel is just a pill. */}
-                                            {multi && group.siblings.map((sib) => {
-                                                const scfg = CHANNEL_CONFIG[sib.channel as Channel];
-                                                if (!scfg) return null;
-                                                const open = sib.id === activeConvId;
-                                                const chipUnread = (sib.unread || 0) > 0;
-                                                return (
-                                                    <span
-                                                        key={sib.id}
-                                                        role={multi ? "button" : undefined}
-                                                        onClick={
-                                                            multi
-                                                                ? (e) => {
-                                                                      e.stopPropagation();
-                                                                      handleSelectConv(sib.id);
-                                                                  }
-                                                                : undefined
-                                                        }
-                                                        title={multi ? `Open ${sib.channel}` : undefined}
-                                                        className="text-[10px] font-bold px-1.5 h-[16px] rounded border flex items-center leading-none relative"
-                                                        style={{
-                                                            // Matches the channel-tab palette:
-                                                            // filled brand colour when open, a soft
-                                                            // tint of the same hue otherwise.
-                                                            backgroundColor: open ? scfg.color : scfg.color + "14",
-                                                            borderColor: open ? scfg.color : scfg.color + "33",
-                                                            color: open ? "#fff" : scfg.color,
-                                                            cursor: multi ? "pointer" : "default",
-                                                        }}
-                                                    >
-                                                        {CH_SHORT[sib.channel as Channel]}
-                                                        {multi && chipUnread && !open && (
-                                                            <span
-                                                                className="absolute -top-1 -right-1 w-1.5 h-1.5 rounded-full"
-                                                                style={{ backgroundColor: "#589b31" }}
-                                                            />
-                                                        )}
-                                                    </span>
-                                                );
-                                            })}
-                                            {followUpDue && <span className={sunrise.due}>Follow-up due</span>}
-                                            {paymentClaim && <span className={sunrise.claim}>Payment reported</span>}
-                                            {rowState && (!paymentClaim || rowState !== "paid_claim") && (
-                                                <span
-                                                    className="text-[10px] font-semibold px-1.5 h-[16px] rounded border flex items-center leading-none"
-                                                    title={`They said: ${CUSTOMER_STATE_WORD[rowState]}`}
-                                                    style={{ backgroundColor: "#fff7ed", borderColor: "#fdba74", color: "#9a3412" }}
-                                                >
-                                                    {CUSTOMER_STATE_WORD[rowState]}
-                                                </span>
-                                            )}
-
-                                        </div>
-                                        <p
-                                            className={`line-clamp-2 break-words ${sunrise.preview}`} data-unread={hasUnread}
-                                            style={{
-                                                color: hasUnread ? "var(--ink)" : "var(--muted-ink)",
-                                                fontWeight: hasUnread ? 500 : 400,
-                                            }}
-                                        >
-                                            {conv.last_message ??
-                                                "No messages yet"}
-                                        </p>
+                                    <div className={sunrise.rowFacts}>
+                                        <CustomerFacts conversation={identities.get(conv.id) ?? conv}
+                                            handler={chipConv} agent={currentAgentId} inboxRow phone={numberUnderName}/>
                                     </div>
+                                    <div className={sunrise.rowChannels}>
+                                        {group.siblings.map(sib => {
+                                            const channel = CHANNEL_CONFIG[sib.channel];
+                                            if (!channel) return null;
+                                            const expired = !!sib.staff_reply_until && Date.parse(sib.staff_reply_until) <= inboxNow;
+                                            const native = sib.channel === "facebook" || expired;
+                                            const chip = <><ChannelIcon channel={sib.channel}/><span>{CH_SHORT[sib.channel]}</span>
+                                                {expired && <span className={sunrise.rowWindowStatus}>Reply window closed</span>}
+                                                {native && <ArrowUpRight size={12} aria-hidden/>}</>;
+                                            if (selectMode) return <span key={sib.id} className={sunrise.rowChannel} data-channel={sib.channel}>{chip}</span>;
+                                            return <span key={sib.id} className={sunrise.rowChannelGroup}>
+                                                <button className={sunrise.rowChannel} type="button" data-channel={sib.channel}
+                                                    data-current={!native && sib.id === activeConvId || undefined}
+                                                    aria-label={native ? `Open ${channel.label} on its platform${expired ? ", reply window closed" : ""}`
+                                                        : `Open ${channel.label} chat in Neema`}
+                                                    onClick={() => native ? void openOnPlatform(sib.id) : openRow(sib.id)}>
+                                                    {chip}
+                                                </button>
+                                                {native && sib.id !== conv.id && <button type="button" className={sunrise.rowChannelInternal}
+                                                    aria-label={`Open ${channel.label} chat in Neema`} title="Open chat in Neema"
+                                                    onClick={() => openRow(sib.id)}><MessageCircle size={13} aria-hidden/></button>}
+                                            </span>;
+                                        })}
+                                    </div>
+                                    <p className={`line-clamp-2 break-words ${sunrise.preview}`}>
+                                        {conv.last_message || "No messages yet"}
+                                    </p>
+                                    {tagLabels.size > 0 && <div className={sunrise.rowTags}>
+                                        {[...tagLabels].map(([key, label]) => <span key={key} data-complaint={key === "complaint" || undefined}>{label}</span>)}
+                                    </div>}
                                 </div>
                             </div>
-                        </button>
+                        </div>
                         {!phoneSearch && !selectMode && (history && !desktopRepeatQueue || action && !desktopActionQueue) && <div className={sunrise.queueRowActions}>
                             {history && <button type="button" onClick={() => {
                                 if (profileDrawer) setInboxReview({id: conv.id, kind: "history"});
@@ -4019,19 +3958,9 @@ export function ConversationsView({
                                                 }}><MessageCircle size={15} aria-hidden/> Open chat</button>}
                                                 {activeConv.channel !== "whatsapp" && (
                                                     <button
-                                                            onClick={async () => {
+                                                            onClick={() => {
                                                                 setHeadMenu(false);
-                                                                // Opened before the request so a popup blocker lets it through.
-                                                                const tab = window.open("", "_blank");
-                                                                if (tab) tab.opener = null;
-                                                                try {
-                                                                    const { url } = await conversationsApi.directLink(activeConv.id);
-                                                                    if (url && tab) tab.location.href = url;
-                                                                    else { tab?.close(); window.alert("There is no direct link for this conversation."); }
-                                                                } catch {
-                                                                    tab?.close();
-                                                                    window.alert("Could not open it on the platform. Please try again.");
-                                                                }
+                                                                void openOnPlatform(activeConv.id);
                                                             }}>
                                                         <ArrowUpRight size={15} aria-hidden/>
                                                         {activeConv.channel === "facebook" ? "Open the comment on Facebook"

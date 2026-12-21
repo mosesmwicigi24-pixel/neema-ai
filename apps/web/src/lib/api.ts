@@ -431,6 +431,7 @@ export interface ApiConversation {
     intercept_since: string | null;
     last_message_at: string | null;
     last_message_preview: string | null;
+    staff_reply_until?: string | null;
     status: "open" | "closed";
     created_at: string;
     updated_at: string;
@@ -440,6 +441,7 @@ export interface ApiConversation {
     orders_count?: number;
     channel?: string;
     unread?: number;
+    staff_unanswered?: number;
     country?: string | null;
     country_iso?: string;
     flag_url?: string;
@@ -1842,10 +1844,12 @@ export function mapConversation(c: ApiConversation): Conversation {
         last_message_preview: c.last_message_preview ?? "",
         last_message: c.last_message_preview ?? "",
         last_message_at: c.last_message_at ?? c.created_at,
+        staff_reply_until: c.staff_reply_until ?? null,
         assigned_agent_id: c.assigned_agent_id,
         assigned_agent_name: c.assigned_agent_name ?? null,
         handover_request: c.handover_request ?? null,
         unread: c.unread ?? 0,
+        staff_unanswered: c.staff_unanswered,
         unread_count: c.unread ?? 0,
         country_iso: c.country_iso,
         country:     c.country     ?? null,
