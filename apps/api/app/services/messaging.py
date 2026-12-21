@@ -338,6 +338,22 @@ async def _send_waba(wa_id: str, text: str, context_wamid: str | None = None) ->
     return _wamid_of(resp)
 
 
+async def send_whatsapp_contact(wa_id: str, contact: dict) -> str:
+    url = (f"https://graph.facebook.com/{settings.waba_api_version}"
+           f"/{settings.waba_phone_number_id}/messages")
+    response = await _post_graph(url, {
+        "messaging_product": "whatsapp", **recipient_field(wa_id),
+        "type": "contacts", "contacts": [contact],
+    })
+    if response.status_code >= 500:
+        raise SendOutcomeUnknown(f"WhatsApp contacts HTTP {response.status_code}")
+    if not response.is_success:
+        raise WhatsAppSendError(response)
+    if wamid := _wamid_of(response):
+        return wamid
+    raise SendOutcomeUnknown("WhatsApp contacts response omitted the message ID")
+
+
 async def _send_waba_product_card(wa_id: str, *, image_url: str | None, title: str,
                                   body: str, url: str | None, button: str = "View") -> str | None:
     """Send a WhatsApp PRODUCT CARD — the visual equivalent of the web-chat card:
@@ -1154,7 +1170,8 @@ async def _maybe_push_order_to_hub(db: AsyncSession, redis, body, event_id: str)
 
 async def save_outbound_message(db, redis, wa_id: str, text: str,
                                 waba_msg_id: str | None = None,
-                                raw_meta: dict | None = None) -> None:
+                                raw_meta: dict | None = None, *,
+                                reserve_welcome_card: bool = False) -> bool:
     """Persist an AI outbound message + broadcast it (used by the Tier 2 agent,
     which sends its own reply rather than going through the Tier 1 outbound gate).
     Pass the wamid `_send_waba` returned so a customer's reply-quote of this
@@ -1178,6 +1195,7 @@ async def save_outbound_message(db, redis, wa_id: str, text: str,
         conv.person_id = await resolve_person_id_for_wa_id(db, wa_id, source="whatsapp_agent")
     if conv.channel is None:
         conv.channel = "whatsapp"
+    reserved = await _reserve_welcome_card(db, "whatsapp", wa_id) if reserve_welcome_card and waba_msg_id else False
     db.add(Message(
         wa_id=None if account else wa_id, external_id=wa_id,
         conversation_id=conv.id, person_id=conv.person_id, channel="whatsapp",
@@ -1192,13 +1210,27 @@ async def save_outbound_message(db, redis, wa_id: str, text: str,
         })
     except Exception:
         pass
+    return reserved
+
+
+async def _reserve_welcome_card(db, channel: str, external_id: str) -> bool:
+    from app.services import welcome_contact
+
+    try:
+        # Keep recording the accepted welcome if the optional card step fails.
+        async with db.begin_nested():
+            return await welcome_contact.reserve(db, channel, external_id)
+    except Exception as exc:
+        logging.warning("%s welcome card reservation failed (%s)", channel, type(exc).__name__)
+        return False
 
 
 async def save_outbound_channel_message(db, redis, channel: str, external_id: str, text: str,
                                         reply_to_comment_id: str | None = None,
                                         raw_meta: dict | None = None, *,
                                         provider_reply_id: str | None = None,
-                                        page_id: str | None = None) -> None:
+                                        page_id: str | None = None,
+                                        reserve_welcome_card: bool = False) -> bool:
     """Persist an AI outbound reply for a non-WhatsApp channel (Messenger/IG/FB) and
     broadcast it, so it shows in the unified inbox. Keyed on (channel, external_id).
     Pass reply_to_comment_id for a PUBLIC comment reply so the inbox can thread it
@@ -1210,6 +1242,7 @@ async def save_outbound_channel_message(db, redis, channel: str, external_id: st
         from app.services.facebook_reply_edits import initial_text
         text = await initial_text(db, redis, page_id, reply_to_comment_id, provider_reply_id, text)
         context["page_id"] = page_id
+    reserved = await _reserve_welcome_card(db, channel, external_id) if reserve_welcome_card else False
     db.add(Message(
         channel=channel, external_id=external_id, wa_id=None,
         person_id=conv.person_id, conversation_id=conv.id,
@@ -1228,6 +1261,7 @@ async def save_outbound_channel_message(db, redis, channel: str, external_id: st
         })
     except Exception:
         pass
+    return reserved
 
 
 async def _relay_order_confirmation(db, redis, wa_id, *, order_number, currency, total, pay_url) -> None:

@@ -264,6 +264,11 @@ def _official() -> list[tuple[str, str]]:
     return [(display, number) for number, display in out.items()]
 
 
+def official_contact_numbers() -> tuple[str, ...]:
+    """The official contact list in international format for a contact card."""
+    return tuple(number for _, number in _official())
+
+
 def _numbers_in(text: str) -> set[str]:
     from app.agent.policy import phone_numbers
     from app.core.phone import to_e164
