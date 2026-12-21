@@ -170,8 +170,8 @@ async def provision_user(
     return user
 
 
-async def _record_self_introduction(db, person_id, text: str | None) -> None:
-    """Record a name the customer gives for themselves in `text`. Never raises."""
+async def _record_self_introduction(db, person_id, text: str | None, *, sync_channel: str | None = None) -> None:
+    """Record the introduction. Pass sync_channel only for stored, private inbound text."""
     try:
         from app.services import names as _names
         stated = _names.self_introduction(text)
@@ -180,6 +180,10 @@ async def _record_self_introduction(db, person_id, text: str | None) -> None:
         from app.models.person import Person as _P
         person = await db.get(_P, person_id)
         await _names.record(db, person, stated, by="stated")
+        if sync_channel:
+            from app.services import hub_contacts
+            await hub_contacts.capture(db, person_id, channel=sync_channel, stated_name=stated,
+                                       words=(text,), require_current_words=True)
     except Exception:
         logging.getLogger("neema.names").warning("self-introduction not recorded", exc_info=False)
 
@@ -702,10 +706,12 @@ async def catalog_items(db: AsyncSession, redis) -> list[dict]:
 async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
                          transcript_status: str | None = None,
                          provider_message_id: str | None = None,
-                         video_read: bool = False, contact_profile: dict | None = None) -> list:
+                         video_read: bool = False, contact_profile: dict | None = None,
+                         verified_text: bool = False) -> list:
     """`message_id` / `transcript_status` are set only by in-process callers
     (wa_native, for a voice note it will transcribe in the background) — never
-    from a request body."""
+    from a request body. `verified_text` marks native customer-authored text
+    eligible for contact reconciliation after the inbound message is saved."""
     # Normalise wa_id so inbound and outbound messages always resolve to the
     # same Conversation row regardless of whether the '+' prefix is present.
     body.wa_id = _normalize_wa_id(body.wa_id)
@@ -735,14 +741,6 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
         conv.person_id = user.person_id
     if conv.channel is None:
         conv.channel = "whatsapp"
-    # "My name is Peter" / "I'm Bishop Daniel" — the customer's own word on
-    # who they are, recorded the moment they say it (services/names).
-    if body.direction == "inbound" and body.text and user.person_id is not None:
-        meta = getattr(body, "raw_meta", None) or {}
-        # Contact cards can name a different person.
-        stated_name_text = None if meta.get("kind") == "contacts" else body.text
-        await _record_self_introduction(db, user.person_id, stated_name_text)
-
     sender    = MsgSender.user       if body.direction == "inbound" else MsgSender.ai
     direction = MsgDirection.inbound if body.direction == "inbound" else MsgDirection.outbound
 
@@ -805,6 +803,13 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
         except Exception:
             pass
     db.add(msg)
+
+    # Include this inbound row in the phone evidence, including for a first message.
+    if direction == MsgDirection.inbound and body.text and user.person_id is not None:
+        meta = getattr(body, "raw_meta", None) or {}
+        if meta.get("kind") != "contacts":
+            await _record_self_introduction(db, user.person_id, body.text,
+                                            sync_channel="whatsapp" if verified_text else None)
 
     # ── Selective auto-escalation for inbound media ───────────────────────────
     # Voice notes are transcribed in-process (services/voice_notes) and answered

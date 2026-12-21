@@ -2749,7 +2749,7 @@ async def _capture_customer(args: dict, ctx: ToolContext) -> dict:
     prof = await _save_profile_fields(ctx.db, user.person_id,
                                       args.get("role"), args.get("organization"))
     from app.services import hub_contacts
-    await hub_contacts.capture_from_agent(ctx.db, user.person_id, channel=ctx.channel, stated_name=args.get("name") or "",
+    await hub_contacts.capture(ctx.db, user.person_id, channel=ctx.channel, stated_name=args.get("name") or "",
                                words=ctx.customer_words, public=ctx.public_comment)
     await ctx.db.commit()
     out = {"ok": True, "name": user.name, "location": user.location}
@@ -2989,7 +2989,7 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
                 out.update({"phone": e164, "phone_verified": False,
                             "phone_note": "Saved for verification. Continue on this channel until verified."})
                 from app.services import hub_contacts
-                await hub_contacts.capture_from_agent(ctx.db, ident.person_id, channel=ctx.channel, stated_name=name,
+                await hub_contacts.capture(ctx.db, ident.person_id, channel=ctx.channel, stated_name=name,
                                            words=ctx.customer_words, public=ctx.public_comment)
                 await ctx.db.commit()
                 if _change:
@@ -3038,7 +3038,7 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
                                      or getattr(phone_record, "confidence", None) == "deterministic")
 
     from app.services import hub_contacts
-    await hub_contacts.capture_from_agent(ctx.db, ident.person_id, channel=ctx.channel, stated_name=name,
+    await hub_contacts.capture(ctx.db, ident.person_id, channel=ctx.channel, stated_name=name,
                                words=ctx.customer_words, public=ctx.public_comment)
     await ctx.db.commit()
     if _change:

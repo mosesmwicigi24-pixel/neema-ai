@@ -320,6 +320,7 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
             text = voice_notes.strip_tokens(_event_text(message))
             from app.services import video_notes as _video_tokens
             text = _video_tokens.strip_tokens(text)
+            authored_text = text if (message.get("text") or "").strip() else ""
             media_type, media_url = _event_media(message)
             # A sticker is a reaction, not a photo: the thumbs-up is "👍", and
             # no image is loaded, described or priced from it.
@@ -399,11 +400,6 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                     _log.warning("ad referral capture failed (%s): %s", channel, exc)
 
             conv = await get_or_create_conversation(db, channel, sender, person_id=ident.person_id)
-            # "My name is Peter": their own word on their name (services/names).
-            if text:
-                from app.services.messaging import _record_self_introduction
-                await _record_self_introduction(db, ident.person_id, text)
-
             # A voice note is transcribed in the background (services/
             # voice_notes) — the row carries its outcome from `queued` on.
             row_id = uuid.uuid4()
@@ -420,6 +416,10 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                 transcript_status="queued" if is_voice else None,
                 created_at=row_at,
             ))
+            if text:
+                from app.services.messaging import _record_self_introduction
+                sync_channel = channel if mid and text == authored_text else None
+                await _record_self_introduction(db, ident.person_id, text, sync_channel=sync_channel)
             from app.services import inbound_health
             await inbound_health.stamp(redis, channel)          # a customer message arrived
             if is_voice:

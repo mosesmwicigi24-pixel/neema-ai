@@ -54,7 +54,8 @@ async def _verified_numbers(db, person_id) -> list[str]:
 
 
 async def observe(db, person_id, *, channel: str, stated_name: str = "",
-                  words: tuple = (), public: bool = False, retry: bool = False):
+                  words: tuple = (), public: bool = False, retry: bool = False,
+                  require_current_words: bool = False):
     """Persist the candidate with the profile edit. A platform name alone cannot sync."""
     if not enabled() or public or channel not in PRIVATE_CHANNELS or not person_id:
         return
@@ -71,7 +72,7 @@ async def observe(db, person_id, *, channel: str, stated_name: str = "",
     said = _fold(stated_name)
     current_words = " " + " ".join(_fold(str(word)) for word in words) + " "
     supported = said and _fold(name) == said and f" {said} " in current_words
-    if not (known or supported):
+    if not supported and (require_current_words or not known):
         return
     phones = await _verified_numbers(db, person.id)
     phone = phones[0] if len(phones) == 1 else None
@@ -82,7 +83,7 @@ async def observe(db, person_id, *, channel: str, stated_name: str = "",
          confirmation=None, confirmed_by=None, attempts=0, next_attempt=_now().isoformat())
 
 
-async def capture_from_agent(db, person_id, **evidence) -> None:
+async def capture(db, person_id, **evidence) -> None:
     if not enabled():
         return
     try:
