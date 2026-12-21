@@ -1573,3 +1573,50 @@
 .historyDetails > summary > span:first-child { display: grid; flex: 1; gap: 2px; min-width: 0; }
 .historyDetails > summary small { color: var(--muted-ink); font-variant-numeric: tabular-nums; }
 .historyDetails > summary [data-payment-tag] { white-space: normal; }
+
+.quotationQueue {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+}
+.quotationQueue h3 {
+    color: var(--amber);
+    font-size: 13px;
+    font-weight: 750;
+}
+.quotationRequest {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--peach);
+}
+.quotationRequest > div, .quotationRequest footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+.quotationReason {color: var(--amber); font-size: 11px}
+.quotationRequest p {
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 12rem;
+    overflow-y: auto;
+}
+.quotationRequest time {
+    color: var(--muted-ink);
+    font-size: 11px;
+}
+.quotationRequest :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    color: var(--teal);
+    font-size: 12px;
+    font-weight: 700;
+}
+.quotationRequest :is(a, button):hover {text-decoration: underline}

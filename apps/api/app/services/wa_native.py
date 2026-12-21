@@ -485,7 +485,9 @@ async def _reply_after_debounce(redis, wa_id: str, token: int | None,
 
     # A request for a FILE (pdf/brochure/price list) goes to a human — Neema can
     # send product photos herself, but not produce documents.
-    if media is None and _is_doc_request(text):
+    from app.services import quotation_intake
+    formal_quote = settings.hub_quotation_intake_enabled and quotation_intake.classify_request(text or "")
+    if media is None and _is_doc_request(text) and not formal_quote:
         await _escalate_doc_request(redis, wa_id, text)
         return
 
@@ -495,7 +497,7 @@ async def _reply_after_debounce(redis, wa_id: str, token: int | None,
         async with AsyncSessionLocal() as db:
             conv = (await db.execute(select(Conversation).where(
                 Conversation.wa_id == wa_id))).scalar_one_or_none()
-            if conv is not None and conv.intercept_mode != InterceptMode.ai:
+            if conv is not None and conv.intercept_mode != InterceptMode.ai and not formal_quote:
                 _log.info("native: %s is %s — not replying", wa_id,
                           conv.intercept_mode.value)
                 # Copilot: draft a suggestion for the human + keep capturing

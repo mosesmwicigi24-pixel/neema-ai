@@ -2844,7 +2844,14 @@ export function ConversationsView({
         retry: false,
     });
     const repeat = repeatWork.isError ? undefined : repeatWork.data;
-    const badges = visibleInboxTabs(payments, canSeePayments, summary, repeat);
+    const pendingQuotations = useQuery({
+        queryKey: ["inbox-pending-quotations", currentAgentId],
+        enabled: canSeePayments && !!currentAgentId,
+        queryFn: conversationsApi.pendingQuotations,
+        refetchInterval: queue === "pending" ? 10000 : 30000,
+        retry: false,
+    });
+    const badges = visibleInboxTabs(payments, canSeePayments, summary, repeat, pendingQuotations.data?.count);
     const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
     const currentQueueHidden = !badges.some(badge => badge.key === chosenQueue);
     const confirmedPayment = desktopPayments && paymentQueue !== "paid" && !payments.loading && paymentSelection
@@ -3347,7 +3354,10 @@ export function ConversationsView({
             {contactReview ? (isMobile ? contactQueuePanel : null) : paymentQueue ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} queue={paymentQueue}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}
                 inspect={profileDrawer ? undefined : row => void openPayment(row.conversation_id, false, row)}
-                compact={!profileDrawer && !fullDesk} selected={paymentSelection} desktopPayments={desktopPayments}/> : <>
+                compact={!profileDrawer && !fullDesk} selected={paymentSelection} desktopPayments={desktopPayments}
+                quotations={pendingQuotations.data} quotationError={pendingQuotations.isError}
+                refreshQuotations={() => void pendingQuotations.refetch()}
+                openQuotation={id => { choose("all", true); void openPayment(id); }}/> : <>
             {work !== "all" && <div className={sunrise.caption}>{summary?.[work] == null ? "Waiting for inbox data…" :
                 "Unread chats that need staff"}</div>}
             {readFilter === "repeat_work" && (repeat?.incomplete || repeatWork.isError) && <div className={sunrise.caption} role="status">
