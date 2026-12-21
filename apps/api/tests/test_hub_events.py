@@ -67,7 +67,11 @@ def test_briefs_are_specific():
     assert "ORD-9" in b and "KES 12,000" in b
     s = he.brief_for({"type": "order.shipped", "order_number": "ORD-9",
                       "tracking": "DHL123"})
-    assert "DHL123" in s
+    assert "DHL123" in s and "reply when it arrives" in s
+    completed = {"type": "order.delivered", "order_number": "ORD-9", "status": "completed"}
+    assert "marked ORD-9 complete" in he.brief_for(completed)
+    assert "reply once they have received it" in he.brief_for(completed)
+    assert "shows as DELIVERED" in he.brief_for({**completed, "fulfillment_status": "delivered"})
     assert he.brief_for({"type": "bogus"}) is None
 
 
@@ -136,6 +140,10 @@ def test_outside_window_uses_template_or_human(monkeypatch):
     monkeypatch.setattr(svc, "send_wa_template", fake_tmpl, raising=False)
     monkeypatch.setattr(svc, "save_outbound_message", fake_save)
 
+    async def destination(db, conversation, event):
+        return "12 Fixture Road, Fixture City"
+
+    monkeypatch.setattr(he, "_shipment_destination", destination)
     monkeypatch.setattr(settings, "wa_event_template", "order_update", raising=False)
     out = asyncio.run(he._celebrate(None, r, conv,
                                     {"id": "e5", "type": "order.shipped",
@@ -149,6 +157,16 @@ def test_outside_window_uses_template_or_human(monkeypatch):
     assert "shipped" in tsent[0][3][2]
     # Template sends carry a wamid too — stamped so the row is reply-quotable.
     assert tsent[1][0] == "save" and tsent[1][2] == "wamid.TPL1"
+    assert "12 Fixture Road, Fixture City" in tsent[0][3][2]
+    assert "reply when it arrives" in tsent[0][3][2]
+    tsent.clear()
+    out = asyncio.run(he._celebrate(None, r, conv,
+                                    {"id": "e5-completed", "type": "order.delivered",
+                                     "status": "completed", "order_number": "ORD-2"}))
+    assert out["sent"] == "template"
+    assert "marked complete" in tsent[0][3][2]
+    assert "reply once you have received it" in tsent[0][3][2]
+    assert "delivered" not in tsent[0][3][2]
 
     # No template configured → dashboard notification, never a policy breach.
     monkeypatch.setattr(settings, "wa_event_template", "", raising=False)
@@ -156,6 +174,37 @@ def test_outside_window_uses_template_or_human(monkeypatch):
                                      {"id": "e6", "type": "order.shipped"}))
     assert out2["sent"] == "notified_human"
     assert any(p[1]["type"] == "hub_event" for p in r.published)
+
+
+def test_shipping_address_requires_the_exact_order_and_recipient(monkeypatch):
+    from app.services import payment_picker
+
+    phone = "12025550163"
+    row = types.SimpleNamespace(hub_order_id=19, hub_order_number="ORD-19",
+                                hub_push_status="pushed", wa_id=phone)
+    event = {"type": "order.shipped", "hub_order_id": 19, "order_number": "ORD-19",
+             "customer_phone": "+" + phone}
+    conv = types.SimpleNamespace(channel="whatsapp", wa_id=phone)
+    order = {"status": "shipped", "shipping_address_line1": "12 Fixture Road",
+             "shipping_city": "Fixture City", "billing_address_line1": "Billing only"}
+
+    async def rows(db, ev):
+        return [row]
+
+    async def detail(client, oid, number):
+        assert (oid, number) == (19, "ORD-19")
+        return order
+
+    monkeypatch.setattr(he, "_order_rows", rows)
+    monkeypatch.setattr(payment_picker, "order_detail", detail)
+    monkeypatch.setattr(settings, "hub_api_url", "http://127.0.0.1")
+    monkeypatch.setattr(settings, "hub_api_token", "local-test")
+
+    assert asyncio.run(he._shipment_destination(object(), conv, event)) == "12 Fixture Road, Fixture City"
+    other = types.SimpleNamespace(channel="whatsapp", wa_id="12025550173")
+    assert asyncio.run(he._shipment_destination(object(), other, event)) == ""
+    order["shipping_address_line1"] = None
+    assert asyncio.run(he._shipment_destination(object(), conv, event)) == ""
 
 
 def test_quiet_hours_defers_and_drains(monkeypatch):

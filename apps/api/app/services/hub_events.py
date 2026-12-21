@@ -59,7 +59,7 @@ _EVENT_BRIEF = {
         "good news in one warm line.",
     "order.shipped":
         "Their order {order} has just been SHIPPED{tracking}. Tell them it's on the "
-        "way and how to follow it.{follow}",
+        "way and how to follow it. Ask them to reply when it arrives.{follow}",
     "order.delivered":
         "Their order {order} shows as DELIVERED. Send warm aftercare: hope it serves "
         "them beautifully, we're here for adjustments, and — gently, once — that "
@@ -91,7 +91,19 @@ def next_morning_utc(now: datetime | None = None) -> datetime:
     return morning - timedelta(hours=3)
 
 
+def _completed_without_delivery(event: dict) -> bool:
+    # Hub reports both Completed and Delivered as order.delivered. Completion
+    # alone can also close a collection or an order updated by staff.
+    return (event.get("type") == "order.delivered"
+            and event.get("status") == "completed"
+            and event.get("fulfillment_status") != "delivered")
+
+
 def brief_for(event: dict) -> str | None:
+    if _completed_without_delivery(event):
+        order = event.get("order_number") or "their order"
+        return (f"Hub has marked {order} complete. Thank the customer and ask them to "
+                "reply once they have received it. Do not claim it was shipped or delivered.")
     tmpl = _EVENT_BRIEF.get(event.get("type") or "")
     if not tmpl:
         return None
@@ -284,7 +296,7 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
     # The tailor's call-back: six days after delivery, ask how it fits. Planned
     # here (whatever send mode the delivery news itself takes) and executed by
     # the initiative scheduler with its own window/quiet-hour rules.
-    if event.get("type") == "order.delivered":
+    if event.get("type") == "order.delivered" and not _completed_without_delivery(event):
         try:
             await _plan_fit_check(db, redis, conv, event)
         except Exception:
@@ -339,6 +351,7 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
     # ACCOUNT_UPDATE) on 2026-04-27 — every send carrying it answers error 100,
     # so these order updates were silently failing. HUMAN_AGENT (7 days) is for
     # a real person only, so a person is asked below.
+    destination = await _shipment_destination(db, conv, event) if event.get("type") == "order.shipped" else ""
     if in_window:
         text = await _compose_announcement(db, redis, conv, brief)
         if not text:
@@ -367,6 +380,8 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
                                  f"the rules ({', '.join(_issues['hard'])}) — please send it yourself. ({brief})", conv)
             return {"handled": True, "sent": "notified_human", "customer_told": False,
                     "reason": "rules:" + ",".join(_issues["hard"])}
+        if destination:
+            text += f"\n\nShipping address: {destination}"
         if durable:
             # THE ROW IS WRITTEN BEFORE THE SEND (second review, 2026-11-30): a
             # crash after Meta accepts the message used to leave nothing — the
@@ -429,9 +444,13 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
         status_word = {
             "order.paid": "payment received — thank you! Production begins",
             "order.production_started": "in production at our workshop",
-            "order.shipped": "shipped and on its way to you",
+            "order.shipped": "shipped and on its way to you. Please reply when it arrives",
             "order.delivered": "delivered — we hope it serves you beautifully",
         }.get(event.get("type") or "", "updated")
+        if _completed_without_delivery(event):
+            status_word = "marked complete. Please reply once you have received it"
+        if destination:
+            status_word += f". Shipping address: {destination}"
         if receipt:
             status_word += f". Receipt: {receipt}"
         if event.get("type") == "order.shipped":
@@ -603,7 +622,8 @@ async def apply_order_state(db, event: dict) -> dict:
         return out                       # which order is it? nothing is written on a guess
     when = occurred_at(event)
     now = datetime.now(timezone.utc)
-    own_dim, own_val = _IMPLIES.get(event.get("type") or "", (None, None))
+    completion_only = _completed_without_delivery(event)
+    own_dim, own_val = ("status", "completed") if completion_only else _IMPLIES.get(event.get("type") or "", (None, None))
     changed = False
     # was this order already known to be paid before this event? (the hub
     # reports a staff-recorded payment only as the state riding another event)
@@ -652,7 +672,7 @@ async def apply_order_state(db, event: dict) -> dict:
         out["mirrored"] = False
         return out
     if not out["stale"] and (
-            event.get("type") == "order.delivered"
+            (event.get("type") == "order.delivered" and not completion_only)
             or str(event.get("fulfillment_status") or "").lower() == "delivered"):
         from app.models.order_event import OrderEvent
         conds = []
@@ -868,6 +888,43 @@ async def _order_link_for(db, event: dict) -> str:
         return customer_link(row) or ""
     except Exception:
         return ""
+
+
+async def _shipment_destination(db, conv, event: dict) -> str:
+    """Read only the shipping address on the exact order for this recipient."""
+    from httpx import AsyncClient
+
+    from app.core.phone import same_number
+    from app.services import payment_picker as picker
+
+    oid, number = event.get("hub_order_id"), event.get("order_number")
+    if db is None or not picker.order_id(oid) or not number or not settings.hub_api_url or not settings.hub_api_token:
+        return ""
+    match, row = match_order(await _order_rows(db, event), event)
+    if match != "exact" or row.hub_order_number != number:
+        return ""
+    if not same_number(row.wa_id, event.get("customer_phone"), proven=True):
+        return ""
+    if conv.channel == "whatsapp":
+        if not same_number(conv.wa_id, row.wa_id, proven=True):
+            return ""
+    elif not row.person_id or row.person_id != conv.person_id:
+        return ""
+    try:
+        async with AsyncClient(timeout=4) as client:
+            order = await picker.order_detail(client, oid, number)
+    except picker.LookupUnavailable:
+        _log.warning("Could not verify shipping address for order %s", oid)
+        return ""
+    if order.get("status") in {"cancelled", "canceled", "refunded"} or order.get("delivery_type") in {"pickup", "collection"}:
+        return ""
+    line = order.get("shipping_address_line1")
+    if not isinstance(line, str) or not line.strip():
+        return ""
+    fields = ("shipping_address_line1", "shipping_address_line2", "shipping_city",
+              "shipping_state", "shipping_postal_code", "shipping_country_code")
+    parts = [" ".join(order[field].split()) for field in fields if isinstance(order.get(field), str)]
+    return ", ".join(dict.fromkeys(part for part in parts if part))[:240]
 
 
 async def staff_note(db, redis, conv, text: str, *, title: str = "⚠️ Hub event needs a person") -> None:

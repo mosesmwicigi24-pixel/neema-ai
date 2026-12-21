@@ -424,7 +424,7 @@ function paymentLookupError(error: unknown, saving = false) {
 
 function SaveReceiptCode({row, code, change, refresh, findOrder}: {
     row: PaymentEvidence; code: string; change: (value: string) => void; refresh: () => void;
-    findOrder: (reference: string) => void;
+    findOrder?: (reference: string) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [feedback, setFeedback] = useState<{text: string; error?: boolean; version?: string | null}>();
@@ -433,7 +433,7 @@ function SaveReceiptCode({row, code, change, refresh, findOrder}: {
         event.preventDefault();
         if (!row.claim_id || !code.trim() || saving) return;
         if (orderReference) {
-            findOrder(orderReference);
+            findOrder?.(orderReference);
             return;
         }
         setSaving(true);
@@ -455,7 +455,7 @@ function SaveReceiptCode({row, code, change, refresh, findOrder}: {
                 spellCheck={false} disabled={saving}
                 onChange={event => { change(event.currentTarget.value); setFeedback(undefined); }}/>
         </label>
-        <button type="submit" disabled={!code.trim() || saving}>{saving ? "Saving…" : orderReference ? "Find order" : "Save receipt"}</button>
+        <button type="submit" disabled={!code.trim() || saving || (!!orderReference && !findOrder)}>{saving ? "Saving…" : orderReference && findOrder ? "Find order" : "Save receipt"}</button>
         {orderReference && <p>Hub’s order receipt PDF uses this number for the whole order. Use the payment reference in the PDF or an issued payment receipt number to verify this report.</p>}
         {feedback && (feedback.error || feedback.version === row.link_version) &&
             <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
@@ -713,7 +713,7 @@ function PaymentRow({row, open, canManage, refresh, inspect, selected, review}: 
             {!partial && !paid && row.balance && <p>Balance {amount(row.currency, row.balance)}</p>}
             <div className={s.hubState}>Hub status
                 <span data-state={paid ? "paid" : closed ? "closed" : "pending"}><StatusIcon size={13}/>{hubStatus(row)}</span>
-                {row.fulfillment && !closed && <span data-state="shipping"><Truck size={13}/>{row.fulfillment}</span>}
+                {row.fulfillment && !closed && <span data-state="shipping"><Truck size={13}/>Fulfillment · {row.fulfillment}</span>}
             </div>
         </div>
         <div className={s.hubActions}>
@@ -826,12 +826,25 @@ export function PaymentHistory({row, open, review = false}: {row: PaymentEvidenc
     </>;
 }
 
-export function PaymentHistoryCard({selected, evidence, partial, open, currentReport}: {
+function LinkPaidReport({report, order, refresh}: {
+    report: PaymentEvidence; order: PaymentEvidence; refresh: () => void;
+}) {
+    const [code, setCode] = useState("");
+    return <>
+        <p>Link a verified receipt to {order.order}.</p>
+        <SaveReceiptCode row={{...report, reference: order.order, hub_id: order.hub_id}}
+            code={code} change={setCode} refresh={refresh}/>
+    </>;
+}
+
+export function PaymentHistoryCard({selected, evidence, partial, open, currentReport, canManage, refresh}: {
     selected: PaymentEvidence;
     evidence: PaymentEvidence[];
     partial: boolean;
     open: (id: string) => void;
     currentReport?: ReturnType<typeof selectedPaymentReport>;
+    canManage: boolean;
+    refresh: () => void;
 }) {
     const key = paymentKey(selected);
     const pending = !closedReport(selected) && (!selected.order || !!selected.review_state);
@@ -859,6 +872,10 @@ export function PaymentHistoryCard({selected, evidence, partial, open, currentRe
                 <span data-payment-tag>{hubStatus(row)}</span>
             </summary>
             <PaymentHistory row={row} open={open}/>
+            {canManage && selected.order && selected.hub_id && !selected.review_state &&
+                row.claim_id && !row.hub_id && row.person === selected.person &&
+                row.suggestions?.some(order => order.id === selected.hub_id && order.number === selected.order) &&
+                <LinkPaidReport report={row} order={selected} refresh={refresh}/>}
         </details>)}
         {recent.length > 9 && <p>Showing 10 of {recent.length + 1} available payment records.</p>}
     </section>;
@@ -991,7 +1008,8 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
     return inline ? <>{reportSummary}<section className={s.workspaceCard} aria-label="Selected payment review" data-payment-card>
         <h2>{title}</h2>{content}
     </section></> : <InboxReviewSheet title={title} subtitle={subtitle} close={close}>{reportSummary}{content}
-        {history && sheet !== "history" && <PaymentHistoryCard selected={row} currentReport={report} open={openReport} {...history}/>}
+        {history && sheet !== "history" && <PaymentHistoryCard selected={row} currentReport={report} open={openReport}
+            canManage={canManage} refresh={refresh} {...history}/>}
     </InboxReviewSheet>;
 }
 
@@ -1024,7 +1042,7 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
                 <ChannelIcon channel={row.channel}/>
                 <span><strong>{name}</strong><b>{hubStatus(row)}</b>
                     {quote && <span className={s.pendingQuote}>{quote}</span>}
-                    {paid && row.fulfillment && <span className={s.pendingQuote}>{row.fulfillment}</span>}
+                    {paid && row.fulfillment && <span className={s.pendingQuote}>Fulfillment · {row.fulfillment}</span>}
                 </span>
             </button>;
         }
