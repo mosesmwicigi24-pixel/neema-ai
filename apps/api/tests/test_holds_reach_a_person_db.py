@@ -505,3 +505,68 @@ def test_an_ordinary_held_chat_is_still_released(thirty):
     _msg(rig, cid, inbound=True, at=_ago(minutes=40), text="How much is the purple stole?")
     assert _release_tick(rig) == 1
     assert _state(rig, cid)[0] == "ai"
+
+
+def test_account_only_whatsapp_does_not_take_the_reply_sweep_slot(rig, monkeypatch):
+    from app.agent import runtime
+    from app.models.message import Message, MsgDirection
+    from app.services import reply_sweeper
+    from app.services.channel import get_or_create_conversation
+
+    async def run():
+        async with rig.maker() as db:
+            phone = await get_or_create_conversation(db, "whatsapp", WA)
+            account = await get_or_create_conversation(db, "whatsapp", "US.FictionalSweep")
+            assert account.wa_id is None
+            db.add_all([
+                Message(conversation_id=phone.id, channel="whatsapp", wa_id=WA,
+                        external_id=WA, direction=MsgDirection.inbound,
+                        text="What is the price of the cassock?", created_at=_ago(minutes=10)),
+                Message(conversation_id=account.id, channel="whatsapp",
+                        external_id=account.external_id, direction=MsgDirection.inbound,
+                        text="Can you check the delivery date?", created_at=_ago(minutes=5)),
+            ])
+            await db.commit()
+
+        async def send(redis, wa_id, text, media, *, hold_line):
+            assert not hold_line
+            attempts.append(wa_id)
+            return True
+
+        monkeypatch.setattr(runtime, "_run_and_send", send)
+        monkeypatch.setattr(reply_sweeper, "AsyncSessionLocal", rig.maker)
+        assert await reply_sweeper.sweep_missed_replies(rig.redis, limit=1) == 1
+
+    attempts = []
+    asyncio.run(run())
+    assert attempts == [WA]
+
+
+@pytest.mark.parametrize("account", ["US.FictionalReply", "US.FictionalReply" + "A" * 35])
+def test_outbound_whatsapp_account_reply_uses_existing_conversation(rig, account):
+    from app.models.conversation import Conversation
+    from app.models.message import Message
+    from app.services.channel import get_or_create_conversation
+    from app.services.identity import resolve_or_create_person
+    from app.services.messaging import save_outbound_message
+
+    async def run():
+        async with rig.maker() as db:
+            identity = await resolve_or_create_person(db, "whatsapp", account)
+            conv = await get_or_create_conversation(db, "whatsapp", account, person_id=identity.person_id)
+            conv_id, person_id = conv.id, conv.person_id
+            await db.commit()
+        async with rig.maker() as db:
+            await save_outbound_message(db, rig.redis, account, "The cassock is ready.",
+                                        waba_msg_id="wamid.synthetic.account.reply")
+        async with rig.maker() as db:
+            chat = (await db.execute(sa.select(Conversation).where(
+                Conversation.channel == "whatsapp", Conversation.external_id == account,
+            ))).scalar_one()
+            reply = (await db.execute(sa.select(Message).where(Message.conversation_id == conv_id))).scalar_one()
+            assert chat.id == conv_id and chat.wa_id is None
+            assert reply.external_id == account and reply.wa_id is None
+            assert reply.person_id == person_id
+            assert reply.waba_msg_id == "wamid.synthetic.account.reply"
+
+    asyncio.run(run())

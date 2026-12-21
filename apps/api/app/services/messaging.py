@@ -20,7 +20,7 @@ from app.models.user import User
 from app.models.order_event import OrderEvent
 from app.models.customer_history import CustomerHistory
 from app.core.config import settings
-from app.core.whatsapp_recipient import recipient_field
+from app.core.whatsapp_recipient import account_id, recipient_field
 
 
 # ── Shared timestamp helpers ──────────────────────────────
@@ -1161,20 +1161,26 @@ async def save_outbound_message(db, redis, wa_id: str, text: str,
     message can resolve back to the row. `raw_meta` says what the row IS when
     it is not an ordinary reply (the hold line)."""
     wa_id = _normalize_wa_id(wa_id)
-    conv = (await db.execute(
-        select(Conversation).where(Conversation.wa_id == wa_id)
-    )).scalar_one_or_none()
-    if conv is None:
-        conv = Conversation(wa_id=wa_id)
-        db.add(conv)
-        await db.flush()
+    account = account_id(wa_id)
+    if account:
+        from app.services.channel import get_or_create_conversation
+        conv = await get_or_create_conversation(db, "whatsapp", account)
+    else:
+        conv = (await db.execute(
+            select(Conversation).where(Conversation.wa_id == wa_id)
+        )).scalar_one_or_none()
+        if conv is None:
+            conv = Conversation(wa_id=wa_id)
+            db.add(conv)
+            await db.flush()
     if conv.person_id is None:
         from app.services.identity import resolve_person_id_for_wa_id
         conv.person_id = await resolve_person_id_for_wa_id(db, wa_id, source="whatsapp_agent")
     if conv.channel is None:
         conv.channel = "whatsapp"
     db.add(Message(
-        wa_id=wa_id, conversation_id=conv.id, person_id=conv.person_id, channel="whatsapp",
+        wa_id=None if account else wa_id, external_id=wa_id,
+        conversation_id=conv.id, person_id=conv.person_id, channel="whatsapp",
         direction=MsgDirection.outbound, sender=MsgSender.ai, text=text,
         waba_msg_id=waba_msg_id, raw_meta=raw_meta,
     ))
