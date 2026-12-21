@@ -6,7 +6,12 @@ from unittest.mock import AsyncMock
 import pytest
 import sqlalchemy as sa
 
-from test_security_db import client, fresh_db, pytestmark, world  # noqa: F401
+import test_security_db
+
+pytestmark = test_security_db.pytestmark
+client = test_security_db.client
+fresh_db = test_security_db.fresh_db
+world = test_security_db.world
 
 
 def test_quote_intent_excludes_existing_documents_and_negation():
