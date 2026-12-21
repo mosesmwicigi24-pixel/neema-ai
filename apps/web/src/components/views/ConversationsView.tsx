@@ -4950,6 +4950,7 @@ export function ConversationsView({
                                         close={() => setPaymentSelection(undefined)} open={id => void openPayment(id)}/>}
                                 <PaymentHistoryCard key={paymentKey(paymentPreview)} selected={paymentPreview} evidence={reviewPayments}
                                     currentReport={shownReport}
+                                    canManage={canManageOrders} refresh={payments.refresh}
                                     partial={partialEvidence} open={id => void openActivityChat(id, null)}/>
                             </div>}
                             {actionPreview && <div className={sunrise.pendingReview}>
