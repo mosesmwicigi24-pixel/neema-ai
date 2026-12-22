@@ -84,15 +84,19 @@
 }
 .layout[data-split=true] .workspace {grid-column:2}
 .layout[data-split=true] .history {grid-row:span 2}
+@container calls-console (width < 1020px) {
+    .layout[data-split=true] .workspace {width:100%}
+}
 @container calls-console (min-width:1020px) {
     .layout[data-split=true] {height:100%;min-height:0}
     .layout[data-split=true] {
-        grid-template-columns:minmax(250px,26fr) minmax(0,46fr) minmax(290px,28fr);
+        grid-template-columns:minmax(250px,26fr) minmax(0,46fr) auto;
     }
     .layout[data-split=true] :is(.history,.detailColumn,.workspace) {
         grid-row:1;height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;
     }
-    .layout[data-split=true] .workspace {grid-column:3}
+    .layout[data-split=true] .detailColumn {border-inline-end:0}
+    .layout[data-split=true] .workspace {grid-column:3;overflow:hidden}
 }
 .history,.detailColumn {min-width:0}
 .detailColumn {scroll-margin-top:12px}
@@ -329,41 +333,10 @@
     color:var(--calls-accent);background:var(--calls-accent-fill);font-size:10px;font-weight:750;
 }
 .overviewCount[data-clear=true] {color:var(--calls-positive);background:var(--calls-positive-fill)}
-.workspace {display:flex;flex-direction:column;min-width:0;color:var(--calls-ink);background:var(--calls-card)}
-.workspaceProfile {display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden;background:transparent!important}
 .workspace > .empty {margin:14px}
-.workspaceProfile [data-customer-workspace-latest] {
-    display:block;border:0;margin:2px 14px 9px;padding:7px 9px;text-align:left;
-    border-radius:7px;color:var(--calls-sub);background:var(--calls-active);font-size:11px;
-}
-.workspaceProfile [data-customer-workspace-latest] strong {display:inline;margin-right:8px;color:var(--calls-ink)}
-.workspaceProfile [data-customer-workspace-actions] {
-    margin:0 14px 8px;border:1px solid var(--calls-line);border-radius:9px;background:var(--calls-bg);
-}
-.workspaceProfile [data-customer-workspace-actions][open] > summary {border-bottom:1px solid var(--calls-line)}
-.workspaceProfile [data-customer-workspace-actions] > summary {cursor:pointer;padding:10px;font-size:11px;font-weight:750}
 .workspaceActivity {padding:14px}
-.customer > .workspace {max-height: min(620px, 75dvh); overflow: hidden}
+.customer > .workspace {width:100%;max-height:min(620px,75dvh);overflow:hidden}
 .customer > .workspace > header {display:none}
-.workspaceProfile [data-lead-pipeline] {
-    align-items:flex-start;overflow-x:auto;padding:2px 4px 9px;
-}
-.workspaceProfile [data-lead-pipeline] > div {min-width:4px;margin-top:13px}
-.workspaceProfile [data-lead-pipeline] > button {display:grid;justify-items:center;min-width:40px;padding:2px}
-.workspaceProfile [data-lead-pipeline] > button > span:last-child {position:static;transform:none;margin-top:4px}
-:global(.dark) .workspaceProfile [data-workspace-content] h3 {color:var(--calls-ink)}
-:global(.dark) .workspaceProfile [data-stage-state]:not([data-stage-state=active]) > span:first-child {
-    background:var(--calls-bg)!important;
-}
-:global(.dark) .workspaceProfile [data-stage-state=future] > span:last-child {
-    color:var(--calls-sub)!important;
-}
-:global(.dark) .workspaceProfile [data-profile-quick-stats] div {color:var(--calls-ink)!important;border-color:var(--calls-line)!important}
-:global(.dark) .workspaceProfile [data-permission-tone=ok] {color:var(--calls-positive)!important}
-:global(.dark) .workspaceProfile [data-permission-tone=wait] {color:var(--calls-accent)!important}
-:global(.dark) .workspaceProfile [data-permission-tone=bad] {color:var(--calls-danger)!important}
-:global(.dark) .workspaceProfile [data-permission-tone=info] {color:var(--calls-sub)!important}
-:global(.dark) .workspaceProfile [data-contact-channel-label] {color:var(--calls-ink)!important}
 .layout[data-split=true] .notes,.layout[data-split=true] .recording > p,.layout[data-split=true] .timelineSteps li {font-size:12px}
 :global(.dark) .returnedGlyph {filter:brightness(1.8) saturate(.8)}
 
@@ -384,9 +357,8 @@
 
 .screen[data-customer-history=true] {display:flex;overflow:hidden}
 .screen .layout[hidden] {display:none}
-.customerHistoryLink,.workspaceHistoryLink {
+.customerHistoryLink {
     display:flex;align-items:center;gap:7px;min-height:40px;text-align:left;
     color:var(--calls-ink);font-size:12px;font-weight:750;
 }
 .customerHistoryLink {margin-top:5px}
-.workspaceHistoryLink {margin:0 14px 4px;min-height:32px}
