@@ -28,7 +28,7 @@ Module._resolveFilename = function(request, parent, ...rest) {
 };
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const { PaymentReview } = require('./src/components/views/SunriseInbox.tsx');
+const { PaymentList, PaymentReview, SunriseTabs, visibleInboxTabs } = require('./src/components/views/SunriseInbox.tsx');
 function render(balance) {
     return renderToStaticMarkup(React.createElement(PaymentReview, {
         row: { claim_id: 'fictional-claim', conversation_id: 'fictional-conversation', name: 'Test Customer',
@@ -51,4 +51,29 @@ test('linked pending payment keeps the highlight hidden when balance is missing 
     for (const value of [undefined, '0', '0.00']) {
         assert.doesNotMatch(render(value), /reviewHighlight/);
     }
+});
+
+const emptyPayments = { ready: true, pending: [], paid: [], closed: [], refresh() {} };
+
+test('desktop keeps an empty Paid queue selected with a confirmed zero count', () => {
+    const badges = visibleInboxTabs(emptyPayments, true, null, undefined, 0, true);
+    const html = renderToStaticMarkup(React.createElement(SunriseTabs, {
+        queue: 'paid', badges, scope: 'All channels', choose() {}
+    }));
+    assert.match(html, /data-view="paid" aria-pressed="true"[^>]*aria-label="Paid, 0"/);
+    assert.ok(!visibleInboxTabs(emptyPayments, false, null, undefined, 0, true).some(tab => tab.key === 'paid'));
+});
+
+function renderPaid(payments) {
+    return renderToStaticMarkup(React.createElement(PaymentList, {
+        queue: 'paid', payments, channel: 'all', search: '', desktopPayments: true, compact: true
+    }));
+}
+
+test('an empty Paid queue distinguishes verification, partial results and complete results', () => {
+    const checking = renderPaid({ ...emptyPayments, refreshing: true });
+    assert.match(checking, /Checking Hub/);
+    assert.doesNotMatch(checking, /No open paid orders/);
+    assert.match(renderPaid({ ...emptyPayments, incomplete: true }), /No open paid orders found yet/);
+    assert.match(renderPaid(emptyPayments), /No open paid orders<\/strong>/);
 });

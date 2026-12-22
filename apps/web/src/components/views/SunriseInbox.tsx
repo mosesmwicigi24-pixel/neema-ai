@@ -257,43 +257,58 @@ interface PaymentPage {
     unchecked?: number | null;
     before: number | null;
     error?: boolean;
-    loading?: boolean;
+    refreshing?: boolean;
 }
 
 export function usePayments(agent: string | undefined, open: boolean) {
     const [data, set] = useState<PaymentPage>();
-    const sequence = useRef(0);
-    const busy = useRef(false);
+    const request = useRef<AbortController | null>(null);
+    const loadedAgent = useRef<string | undefined>(undefined);
     const read = useCallback(async (previous?: PaymentPage) => {
         if (!agent) return;
-        const request = ++sequence.current;
-        busy.current = true;
-        set(old => old && {...old, loading:true});
+        request.current?.abort();
+        const controller = new AbortController();
+        request.current = controller;
+        const {signal} = controller;
+        set(old => old?.agent === agent ? {...old, refreshing:true} : undefined);
         try {
-            const page = await conversationsApi.paymentReview(open, previous?.before ?? undefined);
-            if (request !== sequence.current) return;
+            // Cache-only reads can show waiting reports before Hub verifies the queue.
+            // The server requires a live check before emitting a Paid order.
+            if (open && !previous && loadedAgent.current !== agent) {
+                const snapshot = await conversationsApi.paymentReview(false, undefined, signal);
+                if (signal.aborted) return;
+                loadedAgent.current = agent;
+                set({...snapshot, agent, refreshing:true});
+            }
+            const page = await conversationsApi.paymentReview(open, previous?.before ?? undefined, signal);
+            if (signal.aborted) return;
+            loadedAgent.current = agent;
             set({agent, items:[...(previous?.items ?? []), ...page.items], before:page.before,
                 unchecked:page.unchecked, incomplete:page.incomplete || !!previous?.incomplete});
         } catch {
             // Do not display a stale approval after a failure or an access change.
-            if (request === sequence.current) set({agent, items:[], before:null, incomplete:true, error:true});
+            if (!signal.aborted) {
+                loadedAgent.current = undefined;
+                set({agent, items:[], before:null, incomplete:true, error:true});
+            }
         } finally {
-            if (request === sequence.current) busy.current = false;
+            if (request.current === controller) request.current = null;
         }
     }, [agent, open]);
 
     useEffect(() => {
-        if (!agent) { set(undefined); return; }
+        if (!agent) { loadedAgent.current = undefined; set(undefined); return; }
         void read();
         // Never crawl the entire Hub on a poll. Older pages are staff initiated.
         const refresh = () => {
-            if (!document.hidden && !busy.current) void read();
+            if (!document.hidden && !request.current) void read();
         };
         const timer = window.setInterval(refresh, open ? 30000 : 180000);
         document.addEventListener("visibilitychange", refresh);
         window.addEventListener("online", refresh);
         return () => {
-            sequence.current++;
+            request.current?.abort();
+            request.current = null;
             window.clearInterval(timer);
             document.removeEventListener("visibilitychange", refresh);
             window.removeEventListener("online", refresh);
@@ -301,12 +316,13 @@ export function usePayments(agent: string | undefined, open: boolean) {
     }, [agent, read]);
 
     const current = data?.agent === agent ? data : undefined;
-    const lists = useMemo(() => splitEvidence((current?.items ?? []).filter(r => r.order || r.quote?.trim())), [current]);
-    const closed = useMemo(() => (current?.items ?? []).filter(closedReport), [current]);
-    return {...lists, closed, incomplete: current?.incomplete ?? true, loading: !current || current.loading,
+    const items = current?.items;
+    const lists = useMemo(() => splitEvidence((items ?? []).filter(r => r.order || r.quote?.trim())), [items]);
+    const closed = useMemo(() => (items ?? []).filter(closedReport), [items]);
+    return {...lists, closed, incomplete: current?.incomplete ?? true, loading: !current, refreshing: !!current?.refreshing,
         ready: !!current && !current.error,
         unchecked:current?.unchecked, error: current?.error, more: !!current?.before,
-        moreOrders: () => { if (current?.before && !current.loading) void read(current); },
+        moreOrders: () => { if (current?.before && !request.current) void read(current); },
         refresh: () => void read()};
 }
 
@@ -318,7 +334,7 @@ export function PhoneInboxIcon({ name }: {name: string}) {
 
 type Payments = ReturnType<typeof usePayments>;
 export function visibleInboxTabs(payments: Payments, allowed: boolean, summary: InboxSummary | null,
-                                 repeat?: {count: number; incomplete: boolean}, quotationCount = 0) {
+                                 repeat?: {count: number; incomplete: boolean}, quotationCount = 0, keepPaymentQueues = false) {
     // Retain the last count while refreshing. Partial results cannot prove that a queue is empty.
     const count = (key: PaymentQueue) => payments.ready ? paymentQueueRows(payments, key).length : undefined;
     const counts = {all: summary?.total, yours: summary?.owners?.yours ?? summary?.yours, returning: repeat?.count, attention: summary?.needs,
@@ -328,7 +344,7 @@ export function visibleInboxTabs(payments: Payments, allowed: boolean, summary: 
         const n = counts[key];
         const partial = isPaymentQueue(key) && (payments.more || payments.incomplete ||
             (key === "pending" && quotationCount > 0 && !payments.ready)) || key === "returning" && repeat?.incomplete;
-        if (key !== "all" && n === 0 && !partial) return [];
+        if (key !== "all" && n === 0 && !partial && !(keepPaymentQueues && isPaymentQueue(key))) return [];
         const display = n == null || (n === 0 && partial) ? "–" : n > 999 ? "999+" : partial ? n + "+" : n;
         return [{key, short, label, hint, display}];
     });
@@ -1060,6 +1076,11 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
     const rows = paymentQueueRows(payments, queue).filter(matches)
         .sort(paymentOrder(sort));
     const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+    const checking = payments.loading || payments.refreshing;
+    const partial = payments.incomplete || payments.more;
+    const queueDescription = paid ? "Open paid orders" : queue === "confirm" ? "Payments to confirm" : "Payment reports";
+    const emptyTitle = paid ? "No open paid orders" : queue === "confirm" ? "No payments to confirm" : "No payment reports";
+    const emptyMessage = term || channel !== "all" ? "No matches in this view" : emptyTitle + (partial ? " found yet" : "");
     const renderRow = (row: PaymentEvidence) => {
         const key = paymentKey(row);
         if (desktopPayments && inspect) {
@@ -1115,25 +1136,33 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
             </article>)}
         </section>}
         <div className={s.sort}>
-            <span aria-live="polite">{payments.error ? "Unavailable" : payments.loading ? "Checking Hub…" :
-                (paid ? "Open paid orders" : queue === "confirm" ? "Payments to confirm" : "Payment reports") + " · " + rows.length + (payments.incomplete || payments.more ? " · Partial list" : "")}</span>
+            <span aria-live="polite" className={s.queueStatus}>
+                <strong>{queueDescription}{payments.ready && " · " + rows.length}</strong>
+                {(payments.error || checking || partial) && <span>
+                    {checking ? "Checking Hub…" : payments.error ? "Unavailable" : "Partial list"}
+                </span>}
+            </span>
             <button onClick={()=>setSort(sort === "Dispatch first" ? "Newest first" : sort === "Newest first" ? "Oldest first" : paid ? "Dispatch first" : "Newest first")}>
                 <ArrowDownWideNarrow size={15}/>{sort}
             </button>
             {!compact && <InboxSearch payments value={search} change={changeSearch}/>}
         </div>
-        {(payments.more || (!payments.loading && (payments.incomplete || payments.error))) &&
+        {(payments.more || (!checking && (payments.incomplete || payments.error))) &&
             <div role="status" className={s.warning}>
-                {!payments.loading && (payments.incomplete || payments.error) && <>
+                {!checking && (payments.incomplete || payments.error) && <>
                     <span>{payments.error ? "Couldn’t load payment records." : payments.unchecked
                         ? payments.unchecked + (payments.unchecked === 1 ? " Hub order still to check" : " Hub orders still to check")
                         : "Some orders couldn’t be verified."}</span>
                     <button onClick={payments.refresh}>{payments.unchecked ? "Refresh" : "Retry"}</button>
                 </>}
-                {payments.more && <button disabled={payments.loading} onClick={payments.moreOrders}><History size={14} aria-hidden/>Check older Hub orders</button>}
+                {payments.more && <button disabled={checking} onClick={payments.moreOrders}><History size={14} aria-hidden/>Check older Hub orders</button>}
             </div>}
-        {!rows.length && !payments.more && !payments.incomplete && !payments.loading && !payments.error &&
-            <p className={s.empty}>{quoteRows.length ? "No unmatched payment reports." : "No work in " + queueName + "."}</p>}
+        {!rows.length && !payments.error && (desktopPayments || (!partial && !checking)) &&
+            <div className={desktopPayments ? s.paymentQueueEmpty : s.empty} role="status">
+                {desktopPayments && <ReceiptText size={20} aria-hidden/>}
+                <strong>{checking ? "Checking payment records…" : emptyMessage}</strong>
+                {desktopPayments && !checking && (term || channel !== "all") && <p>Try another channel or search term.</p>}
+            </div>}
         {rows.map(renderRow)}
         {reviewed && reviewRow && <PaymentReview key={reviewed.key} row={reviewRow} initial={reviewed.initial}
             history={reviewed.initial === "review" ? {
