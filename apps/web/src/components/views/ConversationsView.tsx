@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMe
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ReelRecordLine } from "./ReelRecordPanel";
-import { Activity, ArrowUpRight, Check, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, Sparkles, StickyNote, Tags, UserRound, UsersRound } from "lucide-react";
+import { Activity, ArrowUpRight, Check, CornerUpLeft, Hand, MessageCircle, MoreHorizontal, Package, Pause, ReceiptText, Sparkles, StickyNote, Tags, UserRound, UsersRound } from "lucide-react";
 import type { CustomerGlance, PaymentEvidence } from "@/lib/api";
 import { chatNumber, withLeadStage } from "@/lib/customerFacts";
 import { useMaxWidth } from "@/hooks/useIsMobile";
@@ -1792,6 +1792,7 @@ export function ConversationsView({
         // box (never sent). Re-opening the thread already on screen keeps its
         // loaded pages and the scroll where they are.
         const land = (id: string) => {
+            if (desktopPayments) choose("all", true);
             setInspecting(true);
             opening.current++;
             closeActivity();
@@ -2861,17 +2862,17 @@ export function ConversationsView({
         refetchInterval: queue === "pending" ? 10000 : 30000,
         retry: false,
     });
-    const badges = visibleInboxTabs(payments, canSeePayments, summary, repeat, pendingQuotations.data?.count);
+    const badges = visibleInboxTabs(payments, canSeePayments, summary, repeat, pendingQuotations.data?.count, !profileDrawer);
     const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
     const currentQueueHidden = !badges.some(badge => badge.key === chosenQueue);
-    const confirmedPayment = desktopPayments && paymentQueue !== "paid" && !payments.loading && paymentSelection
+    const confirmedPayment = desktopPayments && paymentQueue !== "paid" && !payments.loading && !payments.refreshing && paymentSelection
         ? paymentQueueRows(payments, "paid").find(row => matchesPaymentSelection(row, paymentSelection)) : undefined;
     const queuePayments = useMemo(() => paymentQueue ? paymentQueueRows(payments, paymentQueue) : [],
         [paymentQueue, payments.pending, payments.paid]);
     const evidence = useMemo(() => canSeePayments && activeConv && !payments.error
         ? threadEvidence(payments, activeConv.id, activeConv.person_id) : [],
         [canSeePayments, activeConv, payments.error, payments.pending, payments.paid]);
-    const partialEvidence = !!(payments.incomplete || payments.more || payments.loading);
+    const partialEvidence = !!(payments.incomplete || payments.more || payments.loading || payments.refreshing);
     const claims = useMemo(() => new Set(payments.pending.map(p=>p.conversation_id)), [payments.pending]);
     const channelCounts = useMemo(() => CHANNEL_TABS.reduce<Record<string, number>>(
         (acc, tab) => {
@@ -3165,10 +3166,18 @@ export function ConversationsView({
     const previewPayment = useRef(openPayment);
     previewPayment.current = openPayment;
     const previewScope = useRef("");
+    const autoPreview = useRef<object | null>(null);
     useEffect(() => {
         if (!desktopPayments) {
             previewScope.current = "";
+            autoPreview.current = null;
             return;
+        }
+        const scope = JSON.stringify([queue, channelTab, paymentSearch]);
+        if (previewScope.current !== scope) {
+            if (previewScope.current) opening.current++;
+            previewScope.current = scope;
+            autoPreview.current = null;
         }
         if (payments.error || payments.loading) return;
         if (confirmedPayment) {
@@ -3178,26 +3187,21 @@ export function ConversationsView({
             return;
         }
         if (currentQueueHidden) return;
-        const scope = JSON.stringify([queue, channelTab, paymentSearch]);
-        if (paymentSelection && previewScope.current === scope &&
+        if (paymentSelection &&
             [...queuePayments, ...(paymentQueue === "pending" ? payments.closed : [])].some(row =>
                 paymentMatches(row, channelTab, paymentSearch) && matchesPaymentSelection(row, paymentSelection))) return;
         const rows = queuePayments
             .filter(row => paymentMatches(row, channelTab, paymentSearch))
             .sort(paymentOrder(queue === "paid" ? "Dispatch first" : "Newest first"));
-        if (rows.length) {
-            previewScope.current = scope;
-            if (!paymentSelection || !rows.some(row => matchesPaymentSelection(row, paymentSelection))) {
-                const first = rows[0];
-                void previewPayment.current(first.conversation_id, false, first);
-            }
-        } else {
-            if (previewScope.current) {
-                opening.current++;
-                setPaymentSelection(undefined);
-                setActiveConvId("");
-            }
-            previewScope.current = "";
+        const first = rows[0];
+        if (first && !autoPreview.current) {
+            const attempt = {};
+            autoPreview.current = attempt;
+            void previewPayment.current(first.conversation_id, false, first).finally(() => {
+                if (autoPreview.current === attempt) autoPreview.current = null;
+            });
+        } else if (!first && paymentSelection) {
+            setPaymentSelection(undefined);
         }
     }, [desktopPayments, payments.error, payments.loading, payments.closed, confirmedPayment, currentQueueHidden,
         queuePayments, paymentQueue, channelTab, paymentSearch, queue, paymentSelection]);
@@ -3205,8 +3209,9 @@ export function ConversationsView({
     const desktopActionQueue = !profileDrawer && work === "needs";
     const desktopRepeatQueue = !profileDrawer && queue === "returning" && canSeePayments;
     const desktopPreviewQueue = desktopActionQueue || desktopRepeatQueue;
-    const firstPreviewId = desktopPreviewQueue ? groupedConvs[0]?.rep.id : undefined;
-    const activeInPreviewQueue = desktopPreviewQueue &&
+    const desktopQueueWithSelection = desktopPreviewQueue || (!profileDrawer && chosenQueue === "yours");
+    const firstPreviewId = desktopQueueWithSelection ? groupedConvs[0]?.rep.id : undefined;
+    const activeInPreviewQueue = desktopQueueWithSelection &&
         groupedConvs.some(group => group.siblings.some(row => row.id === activeConvId));
     const selectPreview = useRef(handleSelectConv);
     selectPreview.current = handleSelectConv;
@@ -3338,9 +3343,7 @@ export function ConversationsView({
                     ? <InboxSearch value={searchQ} change={setSearchQ}/> : null)}
             </div>}
     </>);
-    const listWidth = fullDesk ? undefined : isMobile ? "100%" : desktopPayments ? "clamp(284px, 19.5vw, 326px)"
-        : desktopPreviewQueue ? "clamp(318px, 26.5vw, 404px)"
-        : profileDrawer ? LIST_WIDTH : "clamp(328px, 25.5vw, 430px)";
+    const listWidth = fullDesk ? undefined : isMobile ? "100%" : profileDrawer ? LIST_WIDTH : "clamp(328px, 25.5vw, 430px)";
     const contactQueuePanel = contactReview && <>
         <button type="button" className={sunrise.inboxSelect} onClick={() => choose("all")}>Back to inbox</button>
         <ContactConfirmations agentId={currentAgentId} open={id => {
@@ -3352,8 +3355,6 @@ export function ConversationsView({
         <div
             className={`relative flex flex-col h-full min-h-0 bg-white ${sunrise.inbox}`}
             data-desk={fullDesk}
-            data-review-workspace={desktopPayments || desktopPreviewQueue || undefined}
-            data-payment-workspace={desktopPayments || undefined}
             data-conversation-queue={desktopPreviewQueue || undefined}
             data-desktop-inbox={!profileDrawer || undefined}
             style={{
@@ -3716,10 +3717,11 @@ export function ConversationsView({
         }
         setMobileCrmOpen(false);
         closeActivity();
+        if (desktopPayments && (!at || id !== activeConvId)) choose("all", true);
         if (id !== activeConvId) handleSelectConv(id);
         else {
             if (desktopPreviewQueue && activeConv?.unread) inbox?.markRead(id);
-            setPaymentSelection(undefined);
+            if (!desktopPayments) setPaymentSelection(undefined);
         }
         if (desktopPreviewQueue) setFullChatId(id);
         if (at || messageId) setActivitySource({id, at, messageId});
@@ -3729,6 +3731,7 @@ export function ConversationsView({
         [...queuePayments, ...(paymentQueue === "pending" ? payments.closed : [])].find(row =>
             (!desktopPayments || paymentMatches(row, channelTab, paymentSearch)) && matchesPaymentSelection(row, paymentSelection));
     const paymentPreview = desktopPayments && activePayment ? activePayment : undefined;
+    const paymentPlaceholder = desktopPayments && !paymentPreview;
     const reviewPayments = paymentPreview && activeConv
         ? [...evidence, ...threadEvidence({pending: payments.closed, paid: []}, activeConv.id, activeConv.person_id)]
         : [];
@@ -3858,6 +3861,14 @@ export function ConversationsView({
                     <NoChatPane key={noChat.waId} waId={noChat.waId} name={noChat.name} prefill={noChat.prefill}
                         onToast={onToast}
                         onBack={() => { setNoChat(null); if (isMobile) setMobilePanel("list"); }} />
+                ) : paymentPlaceholder ? (
+                    <div className={sunrise.paymentWorkspaceEmpty}>
+                        <div>
+                            <ReceiptText size={28} aria-hidden/>
+                            <h2>Payment workspace</h2>
+                            <p>Select a payment to see its conversation and Hub details.</p>
+                        </div>
+                    </div>
                 ) : !activeConv ? (
                     <div className="flex-1 flex items-center justify-center" style={{ color: "#c5d5bc" }}>
                         <div className="text-center">
@@ -5471,12 +5482,11 @@ export function ConversationsView({
                     </>
                 )}
             </div>
-            {activeConv && !noChat && !profileDrawer && (
+            {!noChat && !profileDrawer && (
                 <aside className={`${sunrise.focus} ${sunrise.profileColumn}`} aria-label="Contact workspace"
-                    data-review-workspace={desktopPayments || desktopPreviewQueue || undefined}
-                    data-payment-workspace={desktopPayments || undefined}>
+                    data-review-workspace={!!paymentPreview || desktopPreviewQueue || undefined}>
                     <ContactWorkspaceHeading context="Inbox"/>
-                    <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
+                    {activeConv && !paymentPlaceholder ? <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
                         orders={orders}
                         onToast={onToast}
@@ -5503,7 +5513,7 @@ export function ConversationsView({
                                 ),
                             );
                         }}
-                    />
+                    /> : <p className={sunrise.emptyWorkspaceContact}>Contact details appear when you select a record.</p>}
                 </aside>
             )}
         </div>
