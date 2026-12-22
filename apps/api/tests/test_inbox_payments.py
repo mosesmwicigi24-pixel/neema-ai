@@ -63,6 +63,21 @@ def test_cancelled_partial_or_automated_remainder_cannot_count():
     assert review.approval(data, 42, "BH-42") is None
 
 
+def test_approved_mobile_payment_and_staff_cash_settle_the_same_order():
+    data = order()
+    data["payments"][0].update(id=10, counted_amount="180.00")
+    cash = {"id": 11, "order_id": 42, "status": "paid", "payment_method": "cash",
+            "requires_approval": False, "recorded_by": 8, "paid_at": AT, "counted_amount": "40.00"}
+    data["payments"].append(cash)
+    assert review.approval(data, 42, "BH-42")["amount"] == "220.00"
+    for changed in ({"requires_approval": None}, {"requires_approval": True}, {"paid_at": "2026-12-08"},
+                    {"recorded_by": None}, {"payment_method": "card"}, {"removed_at": AT},
+                    {"approval_status": "rejected"}, {"id": 10}, {"order_id": 43}):
+        data["payments"][1] = {**cash, **changed}
+        assert review.approval(data, 42, "BH-42") is None
+
+
+
 @pytest.mark.parametrize("permissions", [[], ["view_orders"], ["view_conversations"]])
 def test_both_permissions_are_required_before_any_read(monkeypatch, permissions):
     async def effective(*args):

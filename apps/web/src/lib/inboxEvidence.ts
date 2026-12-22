@@ -34,14 +34,16 @@ export function splitEvidence(rows: PaymentEvidence[]) {
     return {paid, pending};
 }
 
-export type PaymentQueue = "pending" | "confirm" | "paid";
+export type PaymentQueue = "pending" | "confirm" | "paid" | "done";
 
 export function isPaymentQueue(queue: string): queue is PaymentQueue {
-    return queue === "pending" || queue === "confirm" || queue === "paid";
+    return queue === "pending" || queue === "confirm" || queue === "paid" || queue === "done";
 }
 
 export function paymentQueueRows(lists: ReturnType<typeof splitEvidence>, queue: PaymentQueue) {
-    if (queue === "paid") return lists.paid.filter(row => row.fulfillment !== "Completed");
+    if (queue === "done" || queue === "paid") {
+        return lists.paid.filter(row => (row.fulfillment === "Completed") === (queue === "done"));
+    }
     return lists.pending.filter(row => {
         const confirm = !!row.hub_id && (row.review_state === "awaiting" || row.review_state === "partial");
         return queue === "confirm" ? confirm : !confirm;
@@ -54,7 +56,7 @@ export function hubStatus(row: PaymentEvidence) {
         case "cancelled": return "Cancelled";
         case "unavailable": return "Check unavailable";
         case "partial": return "Part paid";
-        case "receipt_needed": return "Receipt needed";
+        case "receipt_needed": return row.linked_by_staff ? "Payment verification needed" : "Receipt needed";
         case "awaiting": return "Awaiting confirmation";
         default: return row.order ? "Fully paid" : row.reference ? "Awaiting confirmation" : "Order not linked";
     }

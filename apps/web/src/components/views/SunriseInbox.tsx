@@ -105,7 +105,7 @@ export function PurchaseHistory({history}: {history: PurchaseQuery}) {
 const tabs = [
     ["all", "ALL", "All chats", "All chats, everyone"],
     ["yours", "Me", "Assigned to me", "Chats assigned to you"],
-    ["returning", "Repeat", "Repeat customers", "Open chats needing staff action from verified repeat buyers"],
+    ["returning", "Returning", "Returning", "Repeat customers and completed orders"],
     ["attention", "Action", "Action needed", "Unread chats that need staff"],
     ["pending", "Pending", "Pending work", "Urgent quotation requests and unmatched payment reports"],
     ["paid", "Paid", "Paid", "Verified payments with orders still open in Hub"],
@@ -344,7 +344,7 @@ export function visibleInboxTabs(payments: Payments, allowed: boolean, summary: 
         const n = counts[key];
         const partial = isPaymentQueue(key) && (payments.more || payments.incomplete ||
             (key === "pending" && quotationCount > 0 && !payments.ready)) || key === "returning" && repeat?.incomplete;
-        if (key !== "all" && n === 0 && !partial && !(keepPaymentQueues && isPaymentQueue(key))) return [];
+        if (key !== "all" && key !== "returning" && n === 0 && !partial && !(keepPaymentQueues && isPaymentQueue(key))) return [];
         const display = n == null || (n === 0 && partial) ? "–" : n > 999 ? "999+" : partial ? n + "+" : n;
         return [{key, short, label, hint, display}];
     });
@@ -364,9 +364,9 @@ export function SunriseTabs({queue, choose, badges, summary, thread = false, pho
             {badges.map(({key, short, label, hint, display}) =>
                 <button key={key} data-view={key} aria-pressed={key===queue} onClick={()=>choose(key)}
                     title={hint}
-                    aria-label={label + (display === "–" ? ", count unavailable" : ", " + display)}>
+                    aria-label={key === "returning" ? label : label + (display === "–" ? ", count unavailable" : ", " + display)}>
                     {short}
-                    <span className={s.queueCount}>{display}</span>
+                    {key !== "returning" && <span className={s.queueCount}>{display}</span>}
                 </button>)}
         </nav>
     </div>;
@@ -424,7 +424,7 @@ const transactionFeedback: Record<PaymentTransactionResults["state"], string> = 
     receipt_matched: "One transaction matches the verified phone and receipt.",
     reference_conflict: "The order or invoice number points to a different transaction. Check both numbers.",
     receipt_conflict: "This receipt appears on multiple transactions. Resolve the duplicate in Hub before linking.",
-    receipt_unmatched: "No receipt matched this customer. Check the receipt number or payment transaction code.",
+    receipt_unmatched: "No Hub payment matches that code. If it’s the number printed on the order receipt, use the Order or receipt number field.",
     receipt_unavailable: "Neema couldn’t verify this receipt. Check the printed receipt or transaction in Hub.",
 };
 const transactionBatch = 6;
@@ -440,13 +440,12 @@ function paymentLookupError(error: unknown, saving = false) {
     if (status === 404) return "This payment report is no longer available. Refresh the Inbox.";
     if (status === 409) return "The report or order changed. Refresh it before saving again.";
     return saving && status !== 503
-        ? "Couldn’t save the receipt. Try again."
+        ? "Couldn’t save the link. Try again."
         : "Hub couldn’t complete the lookup. Try again.";
 }
 
-function SaveReceiptCode({row, code, change, refresh, findOrder}: {
+function SaveReceiptCode({row, code, change, refresh}: {
     row: PaymentEvidence; code: string; change: (value: string) => void; refresh: () => void;
-    findOrder?: (reference: string) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [feedback, setFeedback] = useState<{text: string; error?: boolean; version?: string | null}>();
@@ -454,17 +453,14 @@ function SaveReceiptCode({row, code, change, refresh, findOrder}: {
     return <form className={s.receiptSave} aria-label="Save receipt" onSubmit={async event => {
         event.preventDefault();
         if (!row.claim_id || !code.trim() || saving) return;
-        if (orderReference) {
-            findOrder?.(orderReference);
-            return;
-        }
         setSaving(true);
         setFeedback(undefined);
         try {
             await conversationsApi.linkPayment(row.claim_id, row.hub_id ?? null, row.linked_by_staff ? row.hub_id : undefined,
-                {reference: row.hub_id ? row.reference ?? "" : "", receipt: code.trim()}, row.link_version);
+                {reference: orderReference ?? (row.hub_id ? row.reference ?? "" : ""),
+                    receipt: orderReference ? "" : code.trim()}, row.link_version);
             change("");
-            setFeedback({text: "Receipt linked. Checking the payment status…", version: row.link_version});
+            setFeedback({text: orderReference ? "Order linked. Checking its balance…" : "Payment linked. Checking its status…", version: row.link_version});
             refresh();
         } catch (error) {
             setFeedback({text: paymentLookupError(error, true), error: true});
@@ -472,13 +468,13 @@ function SaveReceiptCode({row, code, change, refresh, findOrder}: {
             setSaving(false);
         }
     }}>
-        <label>Receipt or transaction code
+        <label>Order receipt or payment code
             <input type="text" value={code} maxLength={255} autoComplete="off" autoCapitalize="characters"
                 spellCheck={false} disabled={saving}
                 onChange={event => { change(event.currentTarget.value); setFeedback(undefined); }}/>
         </label>
-        <button type="submit" disabled={!code.trim() || saving || (!!orderReference && !findOrder)}>{saving ? "Saving…" : orderReference && findOrder ? "Find order" : "Save receipt"}</button>
-        {orderReference && <p>Hub’s order receipt PDF uses this number for the whole order. Use the payment reference in the PDF or an issued payment receipt number to verify this report.</p>}
+        <button type="submit" disabled={!code.trim() || saving}>{saving ? "Saving…" : orderReference ? "Link order" : "Save code"}</button>
+        {orderReference && <p>This links the order and checks its current balance.</p>}
         {feedback && (feedback.error || feedback.version === row.link_version) &&
             <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
     </form>;
@@ -489,9 +485,9 @@ function HubTransaction({value}: {value?: PaymentEvidence["hub_transaction"]}) {
     return labels.length > 0 ? <span className={s.transactionStatus}>Hub transaction · {labels.join(" · ")}</span> : null;
 }
 
-function TransactionPicker({claim, previous, linkVersion, cancel, refresh, receipt = "", reference = "", knownReference, backLabel = "Cancel"}: {
+function TransactionPicker({claim, previous, linkVersion, cancel, refresh, receipt = "", reference = "", backLabel = "Cancel"}: {
     claim: string; previous?: number; linkVersion?: string | null; cancel: () => void; refresh: () => void;
-    receipt?: string; reference?: string; knownReference?: string | null; backLabel?: string;
+    receipt?: string; reference?: string; backLabel?: string;
 }) {
     const [form, editForm] = useState<PaymentTransactionFilters>({reference, receipt});
     const [filters, search] = useState<PaymentTransactionFilters>({reference, receipt});
@@ -541,21 +537,14 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh, recei
             event.preventDefault();
             if (saving || loading && !changed) return;
             select(undefined); show(transactionBatch); filter("all"); setLinkError("");
-            const knownOrder = knownOrderReference(form.receipt, knownReference);
-            const reference = form.reference.trim();
-            if (knownOrder && (!reference || reference.toUpperCase() === knownOrder.toUpperCase())) {
-                const orderSearch = {reference: knownOrder, receipt: ""};
-                editForm(orderSearch);
-                if (filters.reference === orderSearch.reference && !filters.receipt) void query.refetch();
-                else search(orderSearch);
-            } else if (changed) search({reference, receipt: form.receipt.trim()});
+            if (changed) search({reference: form.reference.trim(), receipt: form.receipt.trim()});
             else void query.refetch();
         }}>
-            <label>Order or invoice number
+            <label>Order or receipt number
                 <input type="search" value={form.reference} maxLength={64} autoComplete="off"
                     onChange={e => editForm({...form, reference: e.target.value})} disabled={saving}/>
             </label>
-            <label>Receipt or transaction code
+            <label>Payment transaction code (optional)
                 <input type="search" value={form.receipt} maxLength={255} autoComplete="off"
                     onChange={e => editForm({...form, receipt: e.target.value})} disabled={saving}/>
             </label>
@@ -563,7 +552,9 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh, recei
         </form>
         {loading ? <p role="status">Checking Hub…</p> : query.isError ?
             <p role="alert">{paymentLookupError(query.error)}</p> : data && <>
-            <p role="status">{changed ? "Search Hub to apply the new details." : transactionFeedback[data.state]}</p>
+            <p role="status">{changed ? "Search Hub to apply the new details."
+                : data.state === "ok" && candidates.some(row => knownOrderReference(filters.reference, row.number))
+                    ? "Hub found the order on this receipt." : transactionFeedback[data.state]}</p>
             {!changed && candidates.length > 0 && <>
                 {hasSourceFilters && <label className={s.transactionSource}>Transaction source
                     <select value={filtersSource} disabled={saving} onChange={event => {
@@ -612,7 +603,7 @@ function TransactionPicker({claim, previous, linkVersion, cancel, refresh, recei
         <div className={s.transactionActions}>
             <button type="button" disabled={saving} onClick={cancel}>{backLabel}</button>
             {chosen && !changed && !query.isError && <button type="button" data-primary disabled={saving || loading} onClick={submit}>
-                {saving ? "Saving…" : chosen.match === "receipt" ? "Save receipt" : "Link order for review"}
+                {saving ? "Saving…" : chosen.match === "receipt" ? "Link payment" : "Link order & check payment"}
             </button>}
         </div>
     </section>;
@@ -857,7 +848,7 @@ function LinkPaidReport({report, order, refresh}: {
 }) {
     const [code, setCode] = useState("");
     return <>
-        <p>Link a verified receipt to {order.order}.</p>
+        <p>Link order {order.order} or a specific payment to this report.</p>
         <SaveReceiptCode row={{...report, reference: order.order, hub_id: order.hub_id}}
             code={code} change={setCode} refresh={refresh}/>
     </>;
@@ -912,10 +903,10 @@ export function PaidReceipt({row, canManage, linkedClaim, refresh}: {
 }) {
     const href = hubOrderHref(row);
     return <section className={s.workspaceCard} aria-label="Selected paid payment" data-payment-card>
-        <span className={s.paidStatus}><BadgeCheck size={14} aria-hidden/> Paid</span>
+        <span className={s.paidStatus}><BadgeCheck size={14} aria-hidden/> {row.fulfillment === "Completed" ? "Done" : "Paid"}</span>
         <h2>Payment confirmed in Hub</h2>
         <dl className={s.pendingFacts}>
-            <div><dt>Order</dt><dd><HubOrderLink row={row}/></dd></div>
+            <div><dt>Order / receipt</dt><dd><HubOrderLink row={row}/></dd></div>
             <div><dt>{row.confirmed_amount ? "Confirmed amount" : "Order total"}</dt>
                 <dd>{amount(row.currency, row.confirmed_amount ?? row.amount)}</dd></div>
             {row.confirmed_at && <div><dt>Confirmed</dt><dd><time dateTime={row.confirmed_at}>{stamp(row.confirmed_at)}</time></dd></div>}
@@ -939,8 +930,6 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
     history?: {evidence: PaymentEvidence[]; partial: boolean};
 }) {
     const [view, setView] = useState<"history" | "review" | "search" | "checks" | "unlink">(initial);
-    const [receipt, setReceipt] = useState("");
-    const [lookup, setLookup] = useState<PaymentTransactionFilters>({reference: "", receipt: ""});
     const findButton = useRef<HTMLButtonElement>(null);
     const unlinkButton = useRef<HTMLButtonElement>(null);
     const paid = !!row.order && !row.review_state;
@@ -960,11 +949,6 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
         setView("review");
         requestAnimationFrame(() => findButton.current?.focus());
     };
-    const findOrder = (reference?: string) => {
-        const orderReference = reference || knownOrderReference(receipt, row.hub_id ? row.reference : undefined);
-        setLookup({reference: orderReference || "", receipt: orderReference ? "" : receipt.trim()});
-        setView("search");
-    };
     const reportSummary = sheet !== "history" && report?.quote && <section className={s.customerPaymentReport} aria-label="Customer report">
         <header><h2>Customer report</h2><time dateTime={report.at}>{stamp(report.at)}</time></header>
         <blockquote>{report.quote}</blockquote>
@@ -979,7 +963,7 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
         </div>
     </> : <div className={s.paymentReviewBody}>
         {sheet !== "search" && (ref || row.amount != null) && <dl className={s.reviewFacts}>
-            {ref && <div><dt>Order</dt><dd>{orderHref && !claimId ? <HubOrderLink row={row}/> : ref}</dd></div>}
+            {ref && <div><dt>Order / receipt</dt><dd>{orderHref && !claimId ? <HubOrderLink row={row}/> : ref}</dd></div>}
             {row.amount != null && <div><dt>Order total</dt><dd>{amount(row.currency, row.amount)}</dd></div>}
         </dl>}
         {sheet !== "search" && (!(receiptLinked && row.review_state === "awaiting") || Number(row.balance) > 0) && <div className={s.reviewHighlight}>
@@ -988,14 +972,13 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
             {row.balance && <span>Balance {amount(row.currency, row.balance)}</span>}
             {row.confirmed_at && <span>{stamp(row.confirmed_at)}</span>}
         </div>}
-        {sheet !== "search" && claimId && <>
-            {receiptLinked ? <p className={s.linkedReceipt}><BadgeCheck size={15} aria-hidden/> Receipt linked</p>
-                : <SaveReceiptCode key={claimId} row={row} code={receipt} change={setReceipt} refresh={refresh} findOrder={findOrder}/>}
-        </>}
-        {(claimId || orderHref || hasChecks) && <div className={s.paymentToolbar} role="group" aria-label="Payment actions">
+        {sheet !== "search" && receiptLinked && <p className={s.linkedReceipt}>
+            <BadgeCheck size={15} aria-hidden/> Payment linked
+        </p>}
+        {sheet !== "search" && (claimId || orderHref || hasChecks) && <div className={s.paymentToolbar} role="group" aria-label="Payment actions">
             {claimId && <button type="button" ref={findButton} aria-label="Find Hub transaction"
-                aria-expanded={sheet === "search"} onClick={() => sheet === "search" ? backFromSearch() : findOrder()}>
-                <Search size={14} aria-hidden/> Find Hub
+                onClick={() => setView("search")}>
+                <Search size={14} aria-hidden/> Find in Hub
             </button>}
             {orderHref && <a aria-label="Open order in Hub" href={orderHref} target="_blank" rel="noopener noreferrer">
                 <ArrowUpRight size={14} aria-hidden/> Open Hub
@@ -1007,15 +990,11 @@ export function PaymentReview({row, initial = "review", inline, open, close, can
             {claimId && (linkedOrder ? <button type="button" ref={unlinkButton} aria-label="Unlink report" aria-expanded={sheet === "unlink"}
                 onClick={() => setView(sheet === "unlink" ? "review" : "unlink")}>
                 <Unlink size={14} aria-hidden/> Unlink
-            </button> : row.hub_id && ref && <button type="button" onClick={() => findOrder(ref)}>
-                <Link2 size={14} aria-hidden/> Link report
-            </button>)}
+            </button> : null)}
         </div>}
-        {sheet === "search" && claimId && <TransactionPicker key={JSON.stringify(lookup)} claim={claimId}
-            previous={linkedOrder} linkVersion={row.link_version} reference={lookup.reference}
-            knownReference={row.hub_id ? row.reference : undefined}
-            receipt={lookup.receipt} backLabel={receiptLinked ? "Back to review" : "Back to receipt"} cancel={backFromSearch}
-            refresh={() => { setReceipt(""); refresh(); }}/>}
+        {sheet === "search" && claimId && <TransactionPicker key={claimId} claim={claimId}
+            previous={linkedOrder} linkVersion={row.link_version} reference={row.hub_id ? row.reference ?? "" : ""}
+            backLabel="Back to review" cancel={backFromSearch} refresh={refresh}/>}
         {sheet === "checks" && hasChecks && <section className={s.paymentChecks} aria-label="Hub payment checks">
                 <PaymentOrderProgress row={row}/>
                 <HubTransaction value={row.hub_transaction}/>
@@ -1067,7 +1046,8 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
         }
     }
     const paid = queue === "paid";
-    const queueName = paid ? "Paid" : queue === "confirm" ? "Confirm" : "Pending";
+    const done = queue === "done";
+    const queueName = done ? "Done" : paid ? "Paid" : queue === "confirm" ? "Confirm" : "Pending";
     const [sort, setSort] = useState(paid ? "Dispatch first" : "Newest first");
     const [reviewed, setReviewed] = useState<{id: string; key: string; initial: "history" | "review"}>();
     const reviewRow = reviewed && [...payments.pending, ...payments.paid, ...payments.closed]
@@ -1078,8 +1058,8 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
     const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
     const checking = payments.loading || payments.refreshing;
     const partial = payments.incomplete || payments.more;
-    const queueDescription = paid ? "Open paid orders" : queue === "confirm" ? "Payments to confirm" : "Payment reports";
-    const emptyTitle = paid ? "No open paid orders" : queue === "confirm" ? "No payments to confirm" : "No payment reports";
+    const queueDescription = done ? "Completed orders" : paid ? "Open paid orders" : queue === "confirm" ? "Payments to confirm" : "Payment reports";
+    const emptyTitle = done ? "No completed orders" : paid ? "No open paid orders" : queue === "confirm" ? "No payments to confirm" : "No payment reports";
     const emptyMessage = term || channel !== "all" ? "No matches in this view" : emptyTitle + (partial ? " found yet" : "");
     const renderRow = (row: PaymentEvidence) => {
         const key = paymentKey(row);
@@ -1088,10 +1068,10 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
             const current = selected && matchesPaymentSelection(row, selected);
             const quote = current ? selectedPaymentReport(row, selected)?.quote : row.quote;
             return <button key={key} type="button" className={s.paymentDeskRow}
-                aria-label={`${paid ? "Payment history" : "Review payment"} for ${name}${row.order ? ` · ${row.order}` : ""}`}
+                aria-label={`${paid || done ? "Payment history" : "Review payment"} for ${name}${row.order ? ` · ${row.order}` : ""}`}
                 aria-current={current ? "true" : undefined} onClick={() => inspect(row)}>
                 <ChannelIcon channel={row.channel}/>
-                <span><strong>{name}</strong><b>{hubStatus(row)}</b>
+                <span><strong>{name}</strong><b>{done ? "Done · Fully paid" : hubStatus(row)}</b>
                     {quote && <span className={s.pendingQuote}>{quote}</span>}
                     {paid && row.fulfillment && <span className={s.pendingQuote}>Fulfillment · {row.fulfillment}</span>}
                 </span>
@@ -1106,7 +1086,7 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
         {!compact && <header className={s.paymentQueueHeading}>
             <div><h2>{queueName} queue</h2>
                 <span>{CHANNEL_CONFIG[channel as Channel]?.label ?? "All channels"}</span></div>
-            <p>{paid ? "Verified payments with orders still open in Hub." : queue === "confirm" ? "Matched payments that need Hub approval or clearing." : "Urgent quotations and payment reports that need review."}</p>
+            <p>{done ? "Paid orders marked completed in Hub." : paid ? "Verified payments with orders still open in Hub." : queue === "confirm" ? "Matched payments that need Hub approval or clearing." : "Urgent quotations and payment reports that need review."}</p>
         </header>}
         {queue === "pending" && quotationError && <div role="status" className={s.warning}>
             <span>Couldn’t load quotation requests.</span>
