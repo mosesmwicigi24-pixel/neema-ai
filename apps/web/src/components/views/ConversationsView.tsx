@@ -4828,9 +4828,6 @@ export function ConversationsView({
                                                             )}
                                                         </div>
                                                     )}
-                                                    {msg.private_reply && privateReplyAnchors.get(msg.private_reply.comment_id) === msg.id && (
-                                                        <PrivateCommentReply reply={msg.private_reply} onOpenThread={openPrivateMessenger} />
-                                                    )}
                                                     <div
                                                         className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "text-[#526b5f] dark:text-slate-300" : "opacity-75 justify-end"}`}
                                                     >
@@ -4860,6 +4857,11 @@ export function ConversationsView({
                                                     </div>
                                                 </div>
                                             </div>
+                                            {msg.private_reply && privateReplyAnchors.get(msg.private_reply.comment_id) === msg.id && (
+                                                <div className={`mt-1.5 flex ${isInbound ? "justify-start" : "justify-end"}`}>
+                                                    <PrivateCommentReply reply={msg.private_reply} onOpenThread={openPrivateMessenger} />
+                                                </div>
+                                            )}
                                         </React.Fragment>
                                     );
                                 };
