@@ -2723,12 +2723,11 @@ async def _capture_customer(args: dict, ctx: ToolContext) -> dict:
     change = None
     location_note = None
     from app.services import profile_guard as _guard
-    _pstate = None
-    if user.person_id is not None:
-        from app.models.person import Person as _PersonG
-        _pg = await ctx.db.get(_PersonG, user.person_id)
-        _pstate = _pg.state if _pg is not None else None
-    if args.get("location") and _guard.confirmed("location", getattr(user, "state", None), _pstate) \
+    person = None
+    if args.get("location") and user.person_id is not None:
+        from app.models.person import Person
+        person = await lock_for_write(ctx.db, await ctx.db.get(Person, user.person_id))
+    if args.get("location") and _guard.confirmed("location", getattr(user, "state", None), person.state if person else None) \
             and args["location"].strip() != (user.location or ""):
         # a colleague confirmed where they are: what the chat suggests is not
         # written over it
@@ -2742,10 +2741,12 @@ async def _capture_customer(args: dict, ctx: ToolContext) -> dict:
         # switches to the Kenyan market, as capture_contact already did for
         # Messenger, so the quote and the next turn agree.
         from app.services import geography as _geo
-        if user.person_id is not None:
-            from app.models.person import Person as _Person
-            _p = await ctx.db.get(_Person, user.person_id)
-            change = await _geo.place(ctx.db, _p, _geo.stated_readings(user.location), user=user)
+        if person is not None:
+            state = dict(person.state or {})
+            state["location"] = user.location[:200]
+            state["contact_details"] = {**(state.get("contact_details") or {}), "location": state["location"]}
+            person.state = state
+            change = await _geo.place(ctx.db, person, _geo.stated_readings(user.location), user=user)
     prof = await _save_profile_fields(ctx.db, user.person_id,
                                       args.get("role"), args.get("organization"))
     from app.services import hub_contacts
@@ -2877,6 +2878,7 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
 
     if location and person is not None:
         # a colleague's confirmed location is marked on the person (routers/crm)
+        person = await lock_for_write(ctx.db, person)
         _pst = getattr(person, "state", None) or {}
         if _guard.confirmed("location", _pst) and location != (_pst.get("location") or ""):
             out["location_note"] = f"Staff confirmed their location as \"{_pst.get('location') or ''}\"; kept."
@@ -2884,9 +2886,9 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
     if location and person is not None:
         from sqlalchemy.orm.attributes import flag_modified
         from app.core.countries import iso_from_text as _iso_txt, name_for_iso, flag_url_for
-        person = await lock_for_write(ctx.db, person)
         state = dict(person.state or {})
         state["location"] = location[:200]
+        state["contact_details"] = {**(state.get("contact_details") or {}), "location": state["location"]}
         loc_iso = _iso_txt(location)
         if loc_iso:
             # Country derived from what THEY said — fills the profile (a later

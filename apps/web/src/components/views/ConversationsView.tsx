@@ -3442,9 +3442,10 @@ export function ConversationsView({
                     const attentionCount = group.siblings.reduce((count, sibling) =>
                         count + (sibling.intercept_mode === "human" ? sibling.staff_unanswered ?? sibling.unread : 0), 0);
                     const number = formatPhone(conv.contact_phone || chatNumber(conv));
+                    const reportedNumber = number ? undefined : formatPhone(conv.reported_phone);
                     const rowName = displayName(conv.name, number);
                     const repeatedNumber = number && !/\p{L}/u.test(rowName) && rowName.replace(/\D/g, "") === number.replace(/\D/g, "");
-                    const numberUnderName = repeatedNumber ? undefined : number;
+                    const numberUnderName = repeatedNumber ? undefined : number || reportedNumber;
                     const at = conv.last_message_at || group.lastAt;
                     const dateTitle = at && Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleString() : undefined;
                     const humanSib = group.siblings.find(sibling => sibling.intercept_mode === "human");
@@ -3549,7 +3550,8 @@ export function ConversationsView({
                                     </div>
                                     <div className={sunrise.rowFacts}>
                                         <CustomerFacts conversation={identities.get(conv.id) ?? conv}
-                                            handler={chipConv} agent={currentAgentId} inboxRow phone={numberUnderName}/>
+                                            handler={chipConv} agent={currentAgentId} inboxRow phone={numberUnderName}
+                                            phoneUnverified={Boolean(reportedNumber)}/>
                                     </div>
                                     <div className={sunrise.rowChannels}>
                                         {group.siblings.map(sib => {

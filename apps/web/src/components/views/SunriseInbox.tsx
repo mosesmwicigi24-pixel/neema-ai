@@ -137,15 +137,19 @@ function Handler({ conversation, agent, handler = conversation, locked, full }: 
     </span>;
 }
 
-export function CustomerFacts({ conversation, agent, handler = conversation, locked, full, hideCountry, hideFlag, hideHandler, inboxRow, phone }: {
+export function CustomerFacts({ conversation, agent, handler = conversation, locked, full, hideCountry, hideFlag, hideHandler, inboxRow, phone, phoneUnverified }: {
     conversation: Conversation; agent?: string; handler?: Conversation; locked?: boolean; full?: boolean;
-    hideCountry?: boolean; hideFlag?: boolean; hideHandler?: boolean; inboxRow?: boolean; phone?: string;
+    hideCountry?: boolean; hideFlag?: boolean; hideHandler?: boolean; inboxRow?: boolean; phone?: string; phoneUnverified?: boolean;
 }) {
     // The CRM starts unstaged leads at New. Pickup is channel-specific.
     const stage = conversation.lead_stage?.trim() || "new";
     return <span className={s.facts}>
         {!hideCountry && <Country iso={conversation.country_iso} fallback={conversation.country} hideFlag={hideFlag}/>}
-        {phone && <span className={s.rowPhone}><Phone size={12} aria-hidden/><bdi dir="ltr">{phone}</bdi></span>}
+        {phone && <span className={s.rowPhone}
+            title={phoneUnverified ? "Shared in chat · Unverified" : undefined}>
+            <Phone size={12} aria-hidden/><bdi dir="ltr">{phone}</bdi>
+            {phoneUnverified && <small className="text-[10px]">Unverified</small>}
+        </span>}
         <span className={s.stage} data-stage={stage} title={`Lead stage: ${stage}`}>
             {inboxRow && stage === "new" ? "New lead" : stage.replace(/_/g, " ")}
         </span>

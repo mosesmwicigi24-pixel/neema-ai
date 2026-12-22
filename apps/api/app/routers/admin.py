@@ -1223,6 +1223,7 @@ async def _conversation_rows(
     from app.core.whatsapp_recipient import recipient_phone
     from app.services.geography import decide, telephone_country
     from app.services.identity import whatsapp_profile_phone
+    from app.services.reported_contact import values as reported_contact_values
 
     def _list_phone(c: Conversation) -> str | None:
         u = user_map.get(c.wa_id)
@@ -1416,6 +1417,9 @@ async def _conversation_rows(
             "name":                 _name_for(c),
             "avatar_url":           conversation_photo(c, identities_by_person.get(c.person_id, ())),
             "contact_phone":        phone_map[c.id],
+            "reported_phone":       reported_contact_values(_pstate(c)).get("phone"),
+            "profile_updated_at":   (p.updated_at.isoformat()
+                                     if (p := person_map.get(c.person_id)) is not None and p.updated_at else None),
             "country_iso":          country_map[str(c.id)][0],
             "flag_url":             country_map[str(c.id)][1],
             "country":              country_map[str(c.id)][2],
