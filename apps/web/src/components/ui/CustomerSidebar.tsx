@@ -325,14 +325,12 @@ function SidebarDetails({pinned, scrollRef, children}: {
 
 interface Props {
     workspace?: {
-        context?: "calls";
         tab: WorkspaceTab;
         select: (tab: WorkspaceTab) => void;
         activity: React.ReactNode;
         latest?: { label: string; at: string | null };
         shortcut?: {label: string; detail?: string | null; tab: WorkspaceTab};
         contextIdentity?: React.ReactNode;
-        afterActions?: React.ReactNode;
         compactProfile?: boolean;
         openPurchases?: () => void;
         hold?: import("@/lib/api").WorkspaceHold | null;
@@ -1415,7 +1413,7 @@ export function CustomerSidebar({
      *  identity shows in all three). */
     const [detail, setDetail] = useState<"loading" | "ready" | "failed">("loading");
     const [saving, setSaving] = useState(false);
-    const [editNotes, setEditNotes] = useState(false);
+    const [editNotes, setEditNotes] = useState<false | "profile" | "call">(false);
     const [noteDraft, setNoteDraft] = useState("");
     const [notesSaving, setNotesSaving] = useState(false);
     const notesBase = useRef("");
@@ -1782,7 +1780,6 @@ export function CustomerSidebar({
         {profile.name_confirmed && <span className="ml-1 text-[10px] text-emerald-600 font-bold">✓</span>}
     </>;
 
-    const callsWorkspace = workspace?.context === "calls";
     const contactWorkspace = !!workspace;
     const commitmentOpen = commitmentContact === conversation.id;
     const workspaceTabs: WorkspaceTab[] = hideActivityTab ? ["profile", "insights"] : ["profile", "insights", "activity"];
@@ -1890,14 +1887,14 @@ export function CustomerSidebar({
     </div>;
     const paidCount = showOrders ? profile.paid_orders : undefined;
     const compactProfile = !!workspace?.compactProfile;
-    const collapsibleProfile = callsWorkspace || compactProfile;
+    const collapsibleProfile = compactProfile;
     const ProfileTools = collapsibleProfile ? "details" : React.Fragment;
-    const notes = <Section title={notesTarget ? "Customer notes" : "Notes"}>
+    const renderNotes = (location: "profile" | "call") => <Section title={location === "call" ? "Customer notes" : "Notes"}>
         {!ready ? (
             <p className="text-xs text-slate-500 dark:text-slate-400" data-profile-wait>
                 {detail === "failed" ? "Retry loading the profile to see notes." : "Loading notes…"}
             </p>
-        ) : editNotes ? (
+        ) : editNotes === location ? (
             <form onSubmit={async (event) => {
                 event.preventDefault();
                 if (saving || notesSaving) return;
@@ -1918,10 +1915,12 @@ export function CustomerSidebar({
                 </div>
             </form>
         ) : (
-            <button type="button" data-contact-note onClick={() => {
-                notesBase.current = profile.notes ?? "";
-                setNoteDraft(notesBase.current);
-                setEditNotes(true);
+            <button type="button" data-contact-note disabled={notesSaving} onClick={() => {
+                if (!editNotes) {
+                    notesBase.current = profile.notes ?? "";
+                    setNoteDraft(notesBase.current);
+                }
+                setEditNotes(location);
             }} className="w-full min-h-10 whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
                 {profile.notes || <span className="text-slate-500 dark:text-slate-400">Add internal notes…</span>}
             </button>
@@ -2231,10 +2230,10 @@ export function CustomerSidebar({
             )}
 
             {!pinSummary && compactProfile && activeTab === "profile" && workspace?.contextIdentity}
-            {notesTarget && createPortal(notes, notesTarget)}
+            {notesTarget && createPortal(renderNotes("call"), notesTarget)}
             {!pinSummary && workspace?.contextIdentity && activeTab !== "profile" ? workspace.contextIdentity :
             (pinSummary && activeTab !== "profile" ? null : <ProfileTools {...(collapsibleProfile ? {
-                "data-customer-workspace-actions": true, hidden: !callsWorkspace && activeTab !== "profile",
+                "data-customer-workspace-actions": true, hidden: activeTab !== "profile",
             } : {})}>
             {collapsibleProfile && <summary>Contact actions and call permissions</summary>}
             {/* Profile hero */}
@@ -2244,7 +2243,7 @@ export function CustomerSidebar({
             >
                 {!pinSummary && identityHeader}
 
-                {!pinSummary && !compactWorkspace && !callsWorkspace && leadScore}
+                {!pinSummary && !compactWorkspace && leadScore}
 
                 {/* Segment badge + buying rhythm — quick read while chatting */}
                 {profile.tier && (
@@ -2506,7 +2505,6 @@ export function CustomerSidebar({
             </div>
 
             </ProfileTools>)}
-            {workspace?.afterActions}
             {!pinSummary && workspace?.contextIdentity && (activeTab === "insights" || (compactProfile && activeTab === "profile")) &&
                 <div className="px-4">{leadScore}</div>}
 
@@ -2521,7 +2519,7 @@ export function CustomerSidebar({
                 className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-stone-200 dark:border-slate-700 text-start text-xs text-[#276754] dark:text-[#9bdfc8]"
                 data-customer-workspace-latest
                 onClick={() => setActiveTab("activity")}>
-                <span><strong className="block">{callsWorkspace ? "Recent activity" : "Latest activity"}</strong>{" "}{workspace.latest.label}</span>
+                <span><strong className="block">Latest activity</strong>{" "}{workspace.latest.label}</span>
                 {workspace.latest.at && <span className="shrink-0">{timeAgo(workspace.latest.at)}</span>}
             </button>}
             {compactWorkspace && <div data-workspace-tabs-anchor aria-hidden/>}
@@ -2870,7 +2868,7 @@ export function CustomerSidebar({
                             </>)}
                         </Section>
 
-                        {notesTarget === undefined && notes}
+                        {renderNotes("profile")}
 
                         <Section
                             title="Cross-channel Identity"
@@ -3190,8 +3188,8 @@ export function CustomerSidebar({
                                     <span>{line.name}</span>
                                     <span className="shrink-0 font-semibold">{line.currency} {line.price}</span>
                                 </div>)}
-                                <button type="button" className="mt-2 min-h-8 font-semibold text-emerald-800 underline dark:text-emerald-300"
-                                    onClick={workspace.openQuote}>View quoted message</button>
+                                {workspace.openQuote && <button type="button" className="mt-2 min-h-8 font-semibold text-emerald-800 underline dark:text-emerald-300"
+                                    onClick={workspace.openQuote}>View quoted message</button>}
                             </div>
                         </Section>}
 

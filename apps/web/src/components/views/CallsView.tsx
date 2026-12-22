@@ -17,8 +17,10 @@ import { callBackHistory } from "@/lib/callHistory";
 import { ConversationCallHistory } from "./ConversationCallHistory";
 import { HistoryIcon } from "./CallHistoryIcon";
 import { CustomerJourney } from "./CustomerJourney";
+import sunrise from "./SunriseInbox.module.css";
 import s from "./CallsView.module.css";
 
+const contactColumnClass = `${s.workspace} ${sunrise.focus} ${sunrise.profileColumn}`;
 const whoOf = (c: ApiCall) => c.name || (c.wa_id ? `+${c.wa_id}` : channelOf(c.channel) === "messenger" ? "Messenger caller" : "Unknown caller");
 /** The customer's handle on the call's channel (wa_id, or the PSID). */
 const handleOf = callBackHandle;
@@ -129,6 +131,9 @@ interface CallsViewProps extends SharedViewProps {
     focusWaId?: string | null;
     onConsumeFocus?: () => void;
     conversations?: readonly Conversation[];
+    orders?: React.ComponentProps<typeof CustomerSidebar>["orders"];
+    viewerId?: string | null;
+    onFactsChange?: () => void;
     canSeeOrders?: boolean;
     canViewHistory?: boolean;
 }
@@ -361,36 +366,41 @@ function CallDetail({ c, returned, onBack, onCallBack, onOpenChat, onOpenHistory
 }
 
 type WorkspaceProps = Pick<React.ComponentProps<typeof CustomerSidebar>,
-    "conversation" | "onToast" | "onOpenIdentity" | "notesTarget">;
+    "conversation" | "onToast" | "onOpenIdentity" | "notesTarget" | "orders" | "onFactsChange">;
 
-function CallsContactWorkspace({ call, canSeeOrders, onOpenConversation, onOpenHistory, onPrefillReply, returned, ...props }: WorkspaceProps & {
-    call: ApiCall; returned: boolean; canSeeOrders: boolean;
+function CallsContactWorkspace({ call, canSeeOrders, canViewHistory, viewerId, onOpenConversation, onPrefillReply, returned, ...props }: WorkspaceProps & {
+    call: ApiCall; returned: boolean; canSeeOrders: boolean; canViewHistory: boolean; viewerId?: string | null;
     onOpenConversation?: (req: OpenChatRequest) => void;
-    onOpenHistory?: (opener: HTMLButtonElement) => void;
     onPrefillReply?: (text: string) => void;
 }) {
     const [tab, select] = useState<WorkspaceTab>("profile");
-    const id = call.conversation_id;
+    const id = canViewHistory ? call.conversation_id : undefined;
     const activity = useQuery({
-        queryKey: ["calls-workspace-activity", id],
-        queryFn: () => conversationsApi.activity(id!, "customer"),
-        enabled: tab === "activity" && !!id,
+        queryKey: ["calls-workspace-activity", viewerId, id, props.conversation.person_id, canSeeOrders],
+        queryFn: () => conversationsApi.activity(id!, "customer", true),
+        enabled: !!id && !!viewerId,
+        refetchInterval: 60000,
         retry: false,
     });
-    const latest = returned ? "Callback answered" : call.status === "missed" ? "Missed call" : callStatus(call).word;
-    return <aside className={s.workspace} aria-label="Contact workspace">
+    const events = activity.data?.events ?? [];
+    const ordersVisible = canSeeOrders && activity.data?.orders_visible === true;
+    const latest = events.find(event => event.kind !== "flag" && event.level !== "technical");
+    const callLabel = returned ? "Callback answered" : call.status === "missed" ? "Missed call" : callStatus(call).word;
+    const hold = activity.data?.hold;
+    return <aside className={contactColumnClass} aria-label="Contact workspace">
         <ContactWorkspaceHeading context="Calls"/>
         <CustomerSidebar {...props} hideHeader hideNeemaTools pinSummary canSeeOrders={canSeeOrders}
-            onPrefillReply={onPrefillReply} className={s.workspaceProfile}
-            workspace={{ context: "calls", tab, select,
-                afterActions: onOpenHistory && <button type="button" className={s.workspaceHistoryLink}
-                    onClick={event => onOpenHistory(event.currentTarget)}><HistoryIcon name="history"/> Call history</button>,
-                latest: { label: `${latest} · ${dayLabel(call.started_at)}`, at: null },
-                activity: id ? <CustomerJourney events={activity.data?.events ?? []} evidence={[]}
-                    ordersAllowed={canSeeOrders} partial={false} paymentError={false}
+            nameClassName={sunrise.profileName} onPrefillReply={onPrefillReply}
+            className="min-h-0 flex flex-1 flex-col overflow-hidden"
+            workspace={{ tab, select,
+                latest: latest ?? { label: callLabel, at: call.started_at },
+                hold: hold && Date.parse(hold.until) > Date.now() ? hold : null,
+                quote: ordersVisible ? activity.data?.quote : null,
+                activity: id && viewerId ? <div className={sunrise.workspaceActivity}><CustomerJourney events={events} evidence={[]}
+                    ordersAllowed={ordersVisible} partial={false} paymentError={false}
                     failed={activity.isError} loading={activity.isFetching} retry={() => void activity.refetch()}
                     close={() => select("profile")} closeLabel="Back to profile"
-                    onOpenChat={conversationId => onOpenConversation?.({ key: "", conversationId })}/>
+                    onOpenChat={conversationId => onOpenConversation?.({ key: "", conversationId })}/></div>
                     : <section className={s.workspaceActivity} aria-label="Call activity">
                         <div className={s.sectionHeading}><h2>Call activity</h2><span>{dayLabel(call.started_at)}</span></div>
                         <Timeline c={call}/>
@@ -405,7 +415,7 @@ function Skeleton() {
 }
 
 export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, onConsumeFocus,
-    conversations, canSeeOrders = false, canViewHistory = false }: CallsViewProps): React.ReactElement {
+    conversations, orders, viewerId, onFactsChange, canSeeOrders = false, canViewHistory = false }: CallsViewProps): React.ReactElement {
     const ws = useWs();
     const callCtx = useCall();
     const [calls, setCalls] = useState<ApiCall[] | null>(null);
@@ -756,14 +766,16 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
         return <CallDetail key={call.call_id} c={call} isMobile={Boolean(isMobile)} returned={returned}
             onBack={() => setSelectedId(null)}
             onCallBack={canCallBack(call) ? () => askCallback(call) : undefined}
-            callBusy={callBusy} onOpenChat={chat} onOpenHistory={isMobile ? linkedHistory : undefined} onUseReply={chat ? (reply) => openChat(call, reply) : undefined}
+            callBusy={callBusy} onOpenChat={chat} onOpenHistory={linkedHistory} onUseReply={chat ? (reply) => openChat(call, reply) : undefined}
             onFollowUpDone={() => markDone(call)} busyDone={busyDone === call.call_id}
             notesRef={selConv ? setNotesTarget : undefined}/>;
     }
 
-    const contactWorkspace = selected && selConv && <CallsContactWorkspace key={selected.call_id} call={selected} returned={returned}
+    const contactWorkspace = selected && selConv && <CallsContactWorkspace
+        key={JSON.stringify([selected.call_id, selConv.person_id, viewerId, canSeeOrders])} call={selected} returned={returned}
         conversation={selConv} onToast={onToast} onOpenIdentity={openIdentity}
-        onOpenConversation={onOpenConversation} onOpenHistory={!isMobile ? linkedHistory : undefined} canSeeOrders={canSeeOrders}
+        onOpenConversation={onOpenConversation} canSeeOrders={canSeeOrders} canViewHistory={canViewHistory}
+        orders={orders} viewerId={viewerId} onFactsChange={onFactsChange}
         notesTarget={notesTarget} onPrefillReply={openChatFor(selected) ? text => void openChat(selected, text) : undefined}/>;
 
     return (
@@ -888,7 +900,7 @@ export function CallsView({ isMobile, onOpenConversation, onToast, focusWaId, on
                     <p className={s.empty}>{shown?.length ? "Select a call to review its details." :
                         "Call details appear here when this filter has a matching call."}</p>
                 </section>}
-                {!isMobile && (!selected || !selConv) && <aside className={s.workspace} aria-label="Contact workspace">
+                {!isMobile && (!selected || !selConv) && <aside className={contactColumnClass} aria-label="Contact workspace">
                     <ContactWorkspaceHeading context="Calls"/>
                     <p className={s.empty}>{selected ? "This call has no linked contact profile." : "Select a call to view its contact."}</p>
                 </aside>}
