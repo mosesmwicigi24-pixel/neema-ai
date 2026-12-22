@@ -31,9 +31,28 @@ def approval(order, oid, number):
     """Only positive evidence from the matching Hub detail can enter Paid."""
     if not isinstance(order, dict) or str(order.get("id")) != str(oid) or not number or order.get("order_number") != number:
         raise ValueError("Unmatched Hub order")
-    if order.get("payment_status") != "paid" or order.get("status") in {"cancelled", "canceled", "void", "voided", "refunded"}:
+    if order.get("payment_status") != "paid" or not picker.viable_order(order):
         return None
     return _confirmed_credit(order, oid, partial=False)
+
+
+def _settlement_time(payment, oid):
+    if (str(payment.get("order_id")) != str(oid) or payment.get("status") != "paid"
+            or not picker.usable_payment(payment)):
+        return None
+    state = payment.get("approval_status")
+    if state == "approved" and payment.get("approved_by"):
+        raw = payment.get("approved_at")
+    elif (payment.get("payment_method") == "cash" and payment.get("requires_approval") is False
+          and picker.order_id(payment.get("recorded_by")) and state in (None, "not_required")):
+        raw = payment.get("paid_at")
+    else:
+        return None
+    try:
+        at = datetime.fromisoformat(raw)
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo is not None else None
 
 
 def _confirmed_credit(order, oid, *, partial):
@@ -43,20 +62,20 @@ def _confirmed_credit(order, oid, *, partial):
     if not settled:
         return None
     times = []
+    seen = set()
     credited = Decimal(0)
     for p in settled:
-        if (str(p.get("order_id")) != str(oid) or p.get("approval_status") != "approved"
-                or not p.get("approved_by") or not p.get("approved_at")
-                or p.get("refunded_at") or Decimal(str(p.get("refund_amount") or 0)) != 0):
+        at = _settlement_time(p, oid)
+        pid = picker.order_id(p.get("id"))
+        if at is None or (pid is not None and pid in seen):
             return None
+        if pid is not None:
+            seen.add(pid)
         # Hub computes counted_amount in the order currency after any FX change.
         credit = Decimal(str(p.get("counted_amount")))
         if not credit.is_finite() or credit <= 0:
             return None
         credited += credit
-        at = datetime.fromisoformat(p["approved_at"])
-        if at.tzinfo is None:
-            raise ValueError("Unzoned approval timestamp")
         times.append(at)
     total = Decimal(str(order.get("total_amount")))
     currency = order.get("currency_code")
@@ -232,9 +251,7 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
                 transactions[str(pid)] = picker.payment_status_fields(payment)
                 for receipt in picker.payment_codes(payment, documents):
                     codes.setdefault(picker.fingerprint(receipt), []).append(pid)
-                if (payment.get("status") == "paid" and payment.get("approval_status") == "approved"
-                        and payment.get("approved_at") and payment.get("approved_by")
-                        and picker.usable_payment(payment)):
+                if _settlement_time(payment, oid):
                     approved.add(pid)
             cached = {"evidence": evidence, "codes": codes, "approved": list(approved),
                       "transactions": transactions, "checked_at": checked_at}
@@ -265,6 +282,22 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
         return {**evidence, "review_state": "awaiting", **status}, False
     # No positive order-level evidence must never be interpreted as Paid.
     return {"review_state": "awaiting", **status}, False
+
+
+async def _verify_saved_order(client, oid, number, phone, verify):
+    if not verify:
+        return None, False
+    try:
+        order = await picker.exact_order(client, phone, number, allow_masked_echo=True)
+        if not order or order["id"] != oid:
+            return None, True
+        evidence = _checked_review_detail(order, oid, number)
+        if evidence and evidence.get("review_state") != "awaiting":
+            return evidence, False
+        # An order link alone identifies the sale, even if clearing is still open.
+        return {**(evidence or _order_fields(order)), "review_state": "receipt_needed"}, False
+    except (picker.LookupUnavailable, ValueError, TypeError, AttributeError, InvalidOperation):
+        return None, True
 
 
 def _exact_key(phone, reference):
@@ -505,6 +538,11 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
     if from_picker:
         if person != claim["person"] or phone != await picker.claim_phone(db, claim):
             return False
+        old = meta.get(_LINK)
+        if (not receipt and current == order_id and isinstance(old, dict)
+                and old.get("picker") is True and old.get("phone_key") == picker.fingerprint(phone)
+                and old.get("receipt") and picker.order_id(old.get("payment_id"))):
+            return True
         meta[_LINK] = {"id": order_id, "number": chosen["number"], "person": person,
                        "by": str(agent_id), "at": datetime.now(timezone.utc).isoformat(),
                        "picker": True, "phone_key": picker.fingerprint(phone),
@@ -637,15 +675,18 @@ async def payment_page(db, redis, before, verify):
             evidence, missing = await _verify(client, redis, oid, number, verify)
             return oid, (number, cid, str(pid or cid), evidence, missing)
 
-        async def match_receipts(batch):
-            results = await asyncio.gather(*(
-                _verify_picker(client, redis, claim["hub_id"], claim["reference"], saved, verify)
-                for claim, saved in batch
-            ))
-            return {claim["claim_id"]: result for (claim, _), result in zip(batch, results, strict=True)}
+        async def check_saved(claim, saved, phone):
+            oid, number = claim["hub_id"], claim["reference"]
+            if saved.get("receipt"):
+                return await _verify_picker(client, redis, oid, number, saved, verify)
+            return await _verify_saved_order(client, oid, number, phone, verify)
+
+        async def check_saved_batch(batch):
+            results = await asyncio.gather(*(check_saved(*target) for target in batch))
+            return {claim["claim_id"]: result for (claim, _, _), result in zip(batch, results, strict=True)}
 
         claim_checks = {}
-        receipt_targets = []
+        saved_targets = []
         for claim in items:
             saved = claim.pop("_picker_link", None)
             if not saved:
@@ -655,9 +696,11 @@ async def payment_page(db, redis, before, verify):
             if not phone or picker.fingerprint(phone) != saved["phone_key"]:
                 claim["review_state"] = "unavailable"
                 continue
-            if saved.get("receipt") and picker.order_id(saved.get("payment_id")):
+            if saved.get("receipt"):
+                if not picker.order_id(saved.get("payment_id")):
+                    continue
                 claim["review_state"] = "awaiting"
-                receipt_targets.append((claim, saved))
+            saved_targets.append((claim, saved, phone))
 
         checks = {}
         exact_checks = {}
@@ -667,15 +710,15 @@ async def payment_page(db, redis, before, verify):
             async with asyncio.timeout(10):
                 # Verify newly saved receipts first so a slow order-history sweep
                 # cannot leave the report in Pending after a successful save.
-                receipt_targets.sort(key=lambda target: target[1].get("at", ""), reverse=True)
-                claim_checks.update(await match_receipts(receipt_targets[:BATCH]))
+                saved_targets.sort(key=lambda target: target[1].get("at", ""), reverse=True)
+                claim_checks.update(await check_saved_batch(saved_targets[:BATCH]))
                 if exact_pairs:
                     exact_checks = await _exact_checks(client, redis, exact_pairs, verify)
                 for start in range(0, len(ordered), BATCH):
                     batch = ordered[start:start + BATCH]
                     checks.update(await asyncio.gather(*(check(oid) for oid in batch)))
-                for start in range(BATCH, len(receipt_targets), BATCH):
-                    claim_checks.update(await match_receipts(receipt_targets[start:start + BATCH]))
+                for start in range(BATCH, len(saved_targets), BATCH):
+                    claim_checks.update(await check_saved_batch(saved_targets[start:start + BATCH]))
         except TimeoutError:
             log.warning("Hub review time budget reached; remaining evidence unavailable")
             incomplete = True
@@ -697,7 +740,7 @@ async def payment_page(db, redis, before, verify):
         if claim.get("picker_linked") or exact.get("state") == "matched":
             result = claim_checks.get(claim["claim_id"])
             if result is None:
-                if claim["review_state"] == "awaiting" and verify:
+                if claim["review_state"] in {"awaiting", "receipt_needed"} and verify:
                     claim["review_state"] = "unavailable"
             else:
                 evidence, missing = result
@@ -714,6 +757,8 @@ async def payment_page(db, redis, before, verify):
                             conversation_id=claim["conversation_id"], person=claim["person"],
                             order=claim["reference"], hub_id=oid, **evidence,
                         ))
+                        if evidence.get("hub_transaction"):
+                            claim["hub_transaction"] = evidence["hub_transaction"]
                         target.setdefault("reports", []).append(claim)
                         continue
                 elif evidence:

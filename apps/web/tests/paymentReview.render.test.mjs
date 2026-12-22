@@ -45,7 +45,7 @@ test('linked pending payment displays its remaining balance and Hub action', () 
     assert.match(html, /700/);
     assert.match(html, /Open order in Hub/);
     assert.match(html, /handoff\/orders\/42/);
-    assert.match(html, /Receipt linked/);
+    assert.match(html, /Payment linked/);
 });
 test('linked pending payment keeps the highlight hidden when balance is missing or zero', () => {
     for (const value of [undefined, '0', '0.00']) {

@@ -50,6 +50,12 @@ def reference_key(value):
     return value.strip().upper() if isinstance(value, str) else ""
 
 
+def order_reference_key(value):
+    reference = reference_key(value)
+    filename = re.fullmatch(r"RECEIPT-([A-Z0-9][A-Z0-9._/-]{1,49})\.PDF", reference, re.ASCII)
+    return filename[1] if filename else reference
+
+
 def order_references(*texts):
     """Keep order numbers from the customer's words, outside quoted messages."""
     return {
@@ -272,14 +278,14 @@ async def _phone_history(phone, client=None, *, allow_masked_echo=False):
     return customer_id, recent, bool(body.get("orders_truncated")), False
 
 
-async def exact_order(client, phone, reference):
+async def exact_order(client, phone, reference, *, allow_masked_echo=False):
     """Read one exact order through the verified, scoped Hub phone history."""
-    reference = reference_key(reference)
+    reference = order_reference_key(reference)
     if not phone or not EXACT_ORDER_CODE.fullmatch(reference):
         return None
     if not settings.hub_api_url or not settings.hub_api_token:
         raise LookupUnavailable
-    customer_id, recent, truncated, shared = await _phone_history(phone, client)
+    customer_id, recent, truncated, shared = await _phone_history(phone, client, allow_masked_echo=allow_masked_echo)
     if shared:
         return None
     matches = [o for o in recent.values() if reference_key(o["order_number"]) == reference]
@@ -386,7 +392,7 @@ async def lookup(phone, reference="", receipt="", *, expected_order_id=None):
         return {"state": "no_phone", "orders": [], "truncated": False}
     if not settings.hub_api_url or not settings.hub_api_token:
         raise LookupUnavailable
-    reference, receipt = reference_key(reference), reference_key(receipt)
+    reference, receipt = order_reference_key(reference), reference_key(receipt)
     if (reference and not ORDER_CODES.fullmatch(reference)) or (receipt and not valid_receipt(receipt)):
         return {"state": "invalid_reference", "orders": [], "truncated": False}
     try:

@@ -110,3 +110,13 @@ test("activity links go only to the exact known Hub record", () => {
         assert.equal(hubRecordHref("order", invalid), null);
     }
 });
+
+
+test("completed orders appear in Done and leave the open Paid queue", () => {
+    const processing = {...paid, hub_id: 50, fulfillment: "Processing"};
+    const completed = {...paid, hub_id: 51, fulfillment: "Completed", reports: [claim]};
+    const evidence = splitEvidence([processing, completed, completed]);
+    assert.deepEqual(paymentQueueRows(evidence, "paid"), [processing]);
+    assert.deepEqual(paymentQueueRows(evidence, "done"), [completed]);
+    assert.deepEqual(paymentQueueRows(evidence, "confirm"), []);
+});

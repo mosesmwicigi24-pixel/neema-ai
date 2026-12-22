@@ -379,7 +379,7 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             return httpx.Response(200, json={"phone": flags["phone_echo"], "customers": customers,
                                             "orders": rows, "orders_truncated": True})
         if route == "orders":
-            assert request.url.params["search"] in {"INV-142", "TX-EXACT", "TX-EX", "RCP-123"}
+            assert request.url.params["search"] in {"BH-142", "INV-142", "TX-EXACT", "TX-EX", "RCP-123"}
             data = [older, unrelated] if flags["duplicate"] else [older]
             return httpx.Response(200, json={"data": data, "last_page": 1})
         assert request.url.params.get("include_receipt_documents") in (None, "1")
@@ -432,6 +432,8 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             assert history["truncated"]
             assert [r["source"] for r in history["orders"]] == ["web", "whatsapp", "chat_till", "invoice"]
             assert (await lookup(reference="inv-142"))["orders"][0]["id"] == 142
+            assert (await lookup(reference="Receipt-bh-142.pdf"))["orders"][0]["id"] == 142
+            assert (await lookup(receipt="BH-142"))["state"] == "receipt_unmatched"
             assert (await lookup(receipt="TX-EX"))["state"] == "receipt_unmatched"
             flags["duplicate"] = True
             result = await lookup(receipt="TX-EXACT")
@@ -462,6 +464,24 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             row, = (await review.payment_page(db, None, None, True))["items"]
             assert row["linked_by_staff"] and row["review_state"] == "receipt_needed" and row["hub_id"] == 142
             assert "TX-EXACT" not in str(row)
+            older["status"] = "completed"
+            cash = {"id": 99, "order_id": 142, "status": "paid", "payment_method": "cash",
+                    "requires_approval": False, "recorded_by": 8, "paid_at": older["payments"][0]["approved_at"],
+                    "counted_amount": older["total_amount"]}
+            older["payments"].append(cash)
+            completed_order, = (await review.payment_page(db, None, None, True))["items"]
+            assert completed_order["order"] == "BH-142" and completed_order["fulfillment"] == "Completed"
+            assert completed_order["reports"][0]["claim_id"] == str(claim.id)
+            assert (await db.get(Message, claim.id)).raw_meta["staff_payment_link"]["payment_id"] is None
+            flags["shared"] = True
+            shared, = (await review.payment_page(db, None, None, True))["items"]
+            assert shared["review_state"] == "unavailable" and not shared.get("order")
+            flags["shared"] = False
+            cash["status"] = "voided"
+            reversed_order, = (await review.payment_page(db, None, None, True))["items"]
+            assert reversed_order["review_state"] == "receipt_needed" and not reversed_order.get("order")
+            older["payments"].pop()
+            older["status"] = "processing"
             with pytest.raises(HTTPException) as no_receipt:
                 await admin.link_payment_report(claim.id, admin.PaymentLinkRequest(
                     order_id=None, previous=142, from_picker=True, receipt="TX-EX",
@@ -493,6 +513,10 @@ def test_picker_cross_source_receipt_and_durable_pending_link(env, world, monkey
             assert datetime.fromisoformat(paid["hub_checked_at"]).tzinfo is not None
             assert paid["order_progress"] == {"checkout_recorded_at": completed.isoformat()}
             assert paid["hub_transaction"] == {"status": "paid", "approval": "approved"}
+            link = paid["reports"][0]["link_version"]
+            assert await review.link_claim(db, claim.id, 142, agent.id, previous=142, from_picker=True,
+                                           reference="Receipt-BH-142.pdf", link_version=link)
+            assert (await db.get(Message, claim.id)).raw_meta["staff_payment_link"]["payment_id"] == 81
             # The general order-event cache and the receipt cache can both
             # contain old Paid evidence when an order is later refunded.
             mirror_event = await db.get(OrderEvent, "discovery-picker-mirror")

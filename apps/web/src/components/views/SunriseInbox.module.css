@@ -42,7 +42,7 @@
 .tabs button[data-view=all] {--queue-color:var(--amber)}
 .tabs button[data-view=yours] {--queue-color:#176859}
 :global(.dark) .tabs button[data-view=yours] {--queue-color:#98e6d3}
-.tabs button[data-view=returning] {--queue-color:#175ab7}
+.tabs button[data-view=returning] {--queue-color:#175ab7;font-size:10px;letter-spacing:-.2px}
 .tabs button[data-view=attention] {--queue-color:#a33331}
 .tabs button[data-view=pending] {--queue-color:#975000;background:var(--peach)}
 .tabs button[data-view=paid] {--queue-color:#007643}
@@ -1684,3 +1684,28 @@
     font-weight: 700;
 }
 .quotationRequest :is(a, button):hover {text-decoration: underline}
+
+
+.returningViews {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin: 8px 12px 4px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--subtle);
+}
+.returningViews button {
+    min-height: 36px;
+    border-radius: 8px;
+    color: var(--ink);
+    font-weight: 650;
+}
+.returningViews button[aria-pressed=true] {
+    background: var(--paper);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+.returningViews button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 1px;
+}

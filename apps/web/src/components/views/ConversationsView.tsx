@@ -1229,6 +1229,7 @@ export function ConversationsView({
 
     const [owner, setOwner] = useState<Owner>("all");
     const [queue, setQueue] = useState<Queue>("all");
+    const [returningView, setReturningView] = useState<"repeat" | "done">("repeat");
     const [paymentSearch, setPaymentSearch] = useState("");
     const [paymentSelection, setPaymentSelection] = useState<{id: string; key: string}>();
     const phoneSearch = phone && mobileSearchOpen;
@@ -1237,14 +1238,16 @@ export function ConversationsView({
     const [contactReviewOpen, setContactReviewOpen] = useState(false);
     const moreInboxButton = useRef<HTMLButtonElement>(null);
     useEffect(() => { if (phoneSearch || selectMode) setMoreInboxOpen(false); }, [phoneSearch, selectMode]);
-    const paymentQueue = !phoneSearch && canSeePayments && isPaymentQueue(queue) ? queue : null;
+    const paymentQueue = !phoneSearch && canSeePayments
+        ? queue === "returning" && returningView === "done" ? "done" : isPaymentQueue(queue) ? queue : null
+        : null;
     const paymentView = paymentQueue !== null;
     const opening = useRef(0);
     const [inspecting, setInspecting] = useState(false);
     const desktopPayments = paymentView && !isMobile && !drawer;
     const fullDesk = paymentView && !desktopPayments && !isMobile && !inspecting;
     const work = !phoneSearch && queue === "attention" ? "needs" : "all";
-    const readFilter = !phoneSearch && canSeePayments && queue === "returning" ? "repeat_work" : "all";
+    const readFilter = !phoneSearch && canSeePayments && queue === "returning" && returningView === "repeat" ? "repeat_work" : "all";
     const filterOwner = phoneSearch ? "all" : owner;
     useEffect(() => {
         if (!canSeePayments && (queue === "returning" || isPaymentQueue(queue))) setQueue("all");
@@ -2865,8 +2868,8 @@ export function ConversationsView({
     const badges = visibleInboxTabs(payments, canSeePayments, summary, repeat, pendingQuotations.data?.count, !profileDrawer);
     const chosenQueue: Queue = queue === "all" && owner === "yours" ? "yours" : queue;
     const currentQueueHidden = !badges.some(badge => badge.key === chosenQueue);
-    const confirmedPayment = desktopPayments && paymentQueue !== "paid" && !payments.loading && !payments.refreshing && paymentSelection
-        ? paymentQueueRows(payments, "paid").find(row => matchesPaymentSelection(row, paymentSelection)) : undefined;
+    const confirmedPayment = desktopPayments && (paymentQueue === "pending" || paymentQueue === "confirm") && !payments.loading && !payments.refreshing && paymentSelection
+        ? payments.paid.find(row => matchesPaymentSelection(row, paymentSelection)) : undefined;
     const queuePayments = useMemo(() => paymentQueue ? paymentQueueRows(payments, paymentQueue) : [],
         [paymentQueue, payments.pending, payments.paid]);
     const evidence = useMemo(() => canSeePayments && activeConv && !payments.error
@@ -3183,7 +3186,12 @@ export function ConversationsView({
         if (confirmedPayment) {
             if (channelTab !== "all" && confirmedPayment.channel !== channelTab) setChannelTab("all");
             if (!paymentMatches(confirmedPayment, "all", paymentSearch)) setPaymentSearch("");
-            setQueue("paid");
+            if (confirmedPayment.fulfillment === "Completed") {
+                setReturningView("done");
+                setQueue("returning");
+            } else {
+                setQueue("paid");
+            }
             return;
         }
         if (currentQueueHidden) return;
@@ -3207,7 +3215,7 @@ export function ConversationsView({
         queuePayments, paymentQueue, channelTab, paymentSearch, queue, paymentSelection]);
 
     const desktopActionQueue = !profileDrawer && work === "needs";
-    const desktopRepeatQueue = !profileDrawer && queue === "returning" && canSeePayments;
+    const desktopRepeatQueue = !profileDrawer && readFilter === "repeat_work";
     const desktopPreviewQueue = desktopActionQueue || desktopRepeatQueue;
     const desktopQueueWithSelection = desktopPreviewQueue || (!profileDrawer && chosenQueue === "yours");
     const firstPreviewId = desktopQueueWithSelection ? groupedConvs[0]?.rep.id : undefined;
@@ -3312,6 +3320,18 @@ export function ConversationsView({
     );
     const inboxBands = (<>
             <SunriseTabs {...tabProps} scope={phone ? undefined : scopeName}/>
+            {!contactReview && queue === "returning" && canSeePayments && <div className={sunrise.returningViews} role="group" aria-label="Returning views">
+                <button type="button" aria-pressed={returningView === "repeat"} onClick={() => {
+                    if (returningView === "repeat") return;
+                    choose("returning");
+                    setReturningView("repeat");
+                }}>Repeat customers</button>
+                <button type="button" aria-pressed={returningView === "done"} onClick={() => {
+                    if (returningView === "done") return;
+                    choose("returning");
+                    setReturningView("done");
+                }}>Done</button>
+            </div>}
             {!contactReview && <div className={sunrise.filters}>
                 {!paymentView && (selectMode ? (
                     <div className="flex items-center justify-between h-9 mb-2">
@@ -3381,7 +3401,7 @@ export function ConversationsView({
             </div> : inboxBands}
 
             <InboxHealth inbox={inbox}/>
-            {contactReview ? (isMobile ? contactQueuePanel : null) : paymentQueue ? <PaymentList canManage={canManageOrders} key={queue} payments={payments} queue={paymentQueue}
+            {contactReview ? (isMobile ? contactQueuePanel : null) : paymentQueue ? <PaymentList canManage={canManageOrders} key={paymentQueue} payments={payments} queue={paymentQueue}
                 search={paymentSearch} changeSearch={setPaymentSearch} channel={channelTab} open={openPayment}
                 inspect={profileDrawer ? undefined : row => void openPayment(row.conversation_id, false, row)}
                 compact={!profileDrawer && !fullDesk} selected={paymentSelection} desktopPayments={desktopPayments}
