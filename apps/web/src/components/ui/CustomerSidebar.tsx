@@ -141,6 +141,7 @@ export interface CustomerProfile {
     hub_contact_status?: HubContactStatus;
     contact_details?: Partial<Record<ContactDetailKey, string | null>>;
     captured_phones?: { number: string; verified: boolean; assumed?: boolean; source?: string | null }[];
+    reported_contact?: { phone?: string; email?: string };
     lead_score: number;
     /** A phone we can actually reach them on, proven (WhatsApp or a
      *  deterministically-captured number) — scores 10, replacing "email known". */
@@ -962,6 +963,7 @@ function EditableField({
     value,
     onChange,
     placeholder,
+    reportedValue,
     type = "text",
     maxLength,
     required,
@@ -971,6 +973,7 @@ function EditableField({
     value: string;
     onChange: (v: string) => Promise<boolean>;
     placeholder?: string;
+    reportedValue?: string;
     type?: string;
     maxLength?: number;
     required?: boolean;
@@ -1045,11 +1048,14 @@ function EditableField({
                     data-contact-field-value
                     className="min-w-0 break-words text-left text-xs leading-5 text-[#16270c] hover:underline dark:text-slate-100"
                 >
-                    {value || (
+                    {value || reportedValue || (
                         <span data-contact-placeholder className="text-slate-500 dark:text-slate-400">
                             {placeholder || "—"}
                         </span>
                     )}
+                    {reportedValue && <span className="block text-[10px] text-slate-600 dark:text-slate-300">
+                        {value && <>{reportedValue} · </>}Shared in chat · Unverified
+                    </span>}
                 </button>
             )}
         </div>
@@ -1510,9 +1516,8 @@ export function CustomerSidebar({
         }
     }, [custId, chParam, who]);
 
-    // Keyed by the CUSTOMER, never by the row's preview: a new message in the
-    // chat used to change `last_message_at`, rebuild this read and blank the
-    // panel to a spinner each time (2026-12-12).
+    // Profile writes can land after the message is shown. Refresh on the
+    // person's revision without discarding the existing profile or edit draft.
     useEffect(() => {
         if (detailFor.current !== who) {
             setProfile(rowProfile(rowRef.current, custId));
@@ -1520,7 +1525,7 @@ export function CustomerSidebar({
         }
         loadProfile();
         return () => profileRead.current?.cancel();
-    }, [loadProfile, who, custId]);
+    }, [loadProfile, who, custId, conversation.profile_updated_at, conversation.contact_phone]);
 
     // ── Merge suggestions — evidence the system already holds ────────────────
     type MergeSug = { merge_with: string; name: string | null; phone: string | null;
@@ -2642,6 +2647,7 @@ export function CustomerSidebar({
                                 maxLength={200}
                                 disabled={saving || !ready}
                                 value={profile.email || ""}
+                                reportedValue={profile.reported_contact?.email}
                                 onChange={(v) => patch({ email: v })}
                                 placeholder="email@example.com"
                                 type="email"
@@ -2652,6 +2658,8 @@ export function CustomerSidebar({
                                 maxLength={30}
                                 disabled={saving || !ready}
                                 value={profile.phone || ""}
+                                reportedValue={formatPhone(profile.reported_contact?.phone ??
+                                    (!profile.phone ? conversation.reported_phone : undefined))}
                                 onChange={(v) => patch({ phone: v })}
                                 placeholder="Add phone number"
                             />

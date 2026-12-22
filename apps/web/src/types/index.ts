@@ -51,6 +51,8 @@ export interface Conversation {
     unread_count: number;
     contact_name: string | null;
     contact_phone: string;
+    reported_phone?: string | null;
+    profile_updated_at?: string | null;
     country?: string | null;
     country_iso?: string | null;
     /** Completed (hub-paid) orders for the customer behind this row. */

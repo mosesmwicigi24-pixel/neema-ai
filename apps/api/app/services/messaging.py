@@ -821,6 +821,10 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
         except Exception:
             pass
     db.add(msg)
+    if direction == MsgDirection.inbound and not media_type:
+        from app.services import reported_contact
+        await reported_contact.record(db, conv.person_id, text=body.text, channel="whatsapp",
+                                      at=datetime.now(timezone.utc), meta=msg.raw_meta)
 
     # ── Selective auto-escalation for inbound media ───────────────────────────
     # Voice notes are transcribed in-process (services/voice_notes) and answered

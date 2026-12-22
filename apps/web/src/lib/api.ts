@@ -414,6 +414,8 @@ const del = <T>(path: string) => req<T>("DELETE", path);
 
 export interface ApiConversation {
     contact_phone?: string | null;
+    reported_phone?: string | null;
+    profile_updated_at?: string | null;
     id: string;
     wa_id: string;
     person_id?: string | null;
@@ -1834,6 +1836,8 @@ export function mapConversation(c: ApiConversation): Conversation {
         name: c.name ?? null,
         contact_name: c.name ?? null,
         contact_phone: c.contact_phone ?? "",
+        reported_phone: c.reported_phone,
+        profile_updated_at: c.profile_updated_at,
         channel: (c.channel ?? "whatsapp") as Channel,
         intercept_mode: c.intercept_mode,
         lead_stage: c.lead_stage ?? null,

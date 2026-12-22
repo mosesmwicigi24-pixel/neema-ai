@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from uuid import UUID
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.models.agent import Agent
 from app.models.message import Message
@@ -18,6 +18,83 @@ from tests import test_calls_db as calls, test_security_db as security
 
 fresh_db, world, env = security.fresh_db, calls.world, calls.env
 pytestmark = calls.pytestmark
+
+
+def test_private_contact_observations_reach_a_profile_without_replying(env, world, monkeypatch):
+    from app.models.conversation import Conversation
+    from app.routers import meta_webhook
+    from app.services import reported_contact
+    from app.services.channel import get_or_create_conversation
+
+    handle = "990000000000002200"
+    legacy_handle = "990000000000002201"
+    number = "+25769000001"
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
+    history_calls = []
+
+    for ambiguous in ("My phone is 0712345678", "My phone is +12025550143 or +12025550159",
+                      "M-Pesa receipt +12025550143", "Call the driver on +12025550143",
+                      "https://wa.me/+12025550143", "My phone is +12025550159000000"):
+        assert reported_contact.extract(ambiguous, channel="messenger") == {}
+    assert reported_contact.extract(f"{number} number yangu", channel="facebook") == {}
+
+    async def hub_history(redis, phones):
+        history_calls.append(phones)
+        return {"status": "none", "orders": []}
+
+    async def no_provider_profile(*args):
+        return {"name": "Fixture Contact"}
+
+    monkeypatch.setattr(meta_webhook, "_dm_profile", no_provider_profile)
+    monkeypatch.setattr(meta_webhook.settings, "meta_agent_reply", False)
+    monkeypatch.setattr(purchase_history, "read", hub_history)
+
+    async def run():
+        async with env.maker() as db:
+            agent = await db.get(Agent, UUID(world["ann"]))
+            person = await identity.resolve_or_create_person(db, "messenger", handle)
+            chat = await get_or_create_conversation(db, "messenger", handle, person_id=person.person_id)
+            before = (await admin._conversation_rows(db, conv_id=chat.id))[0]
+            assert not before["reported_phone"]
+            for mid, content, extra in (
+                ("fixture-forwarded", "My phone is +1 202 555 0143", {"is_forwarded": True}),
+                ("fixture-contact", f"{number} number yangu tafadhali naomba tuongeye", {}),
+                ("fixture-email", "My email is contact@example.invalid", {}),
+            ):
+                payload = {"entry": [{"id": "1001", "messaging": [{
+                    "sender": {"id": handle}, "message": {"mid": mid, "text": content, **extra},
+                }]}]}
+                await meta_webhook._capture_events(db, "messenger", payload)
+                await meta_webhook._capture_events(db, "messenger", payload)
+                if extra:
+                    assert not reported_contact.values((await db.get(Person, person.person_id)).state)
+            row = (await admin._conversation_rows(db, conv_id=chat.id))[0]
+            assert row["profile_updated_at"] != before["profile_updated_at"]
+            assert row["reported_phone"] == number and not row["contact_phone"]
+            profile = await crm.get_customer(handle, request, db, agent, "messenger")
+            assert profile["reported_contact"] == {"phone": number, "email": "contact@example.invalid"}
+            assert profile["phone"] is None and profile["email"] is None
+            assert not any(number.lstrip("+") in [p.lstrip("+") for p in phones] for phones in history_calls)
+            assert not (await db.scalars(select(Identifier).where(Identifier.person_id == person.person_id))).all()
+
+            legacy = await identity.resolve_or_create_person(db, "instagram", legacy_handle)
+            legacy_chat = await get_or_create_conversation(db, "instagram", legacy_handle, person_id=legacy.person_id)
+            public = Conversation(channel="facebook", external_id="fixture-public", person_id=legacy.person_id)
+            db.add(public)
+            await db.flush()
+            for conv, direction, sender, content in (
+                (legacy_chat, "inbound", "user", "My phone is +1 202 555 0159"),
+                (legacy_chat, "outbound", "ai", "My email is sample-shop@example.invalid"),
+                (public, "inbound", "user", "My email is public@example.invalid"),
+            ):
+                db.add(Message(channel=conv.channel, conversation_id=conv.id, person_id=legacy.person_id,
+                               direction=direction, sender=sender, text=content))
+            await db.commit()
+            old = await crm.get_customer(legacy_handle, request, db, agent, "instagram")
+            assert old["reported_contact"] == {"phone": "+12025550159"}
+            assert not reported_contact.values((await db.get(Person, legacy.person_id)).state)
+
+    asyncio.run(run())
 
 
 def test_account_only_contact_details_and_linked_call_history(env, world, monkeypatch):
@@ -62,6 +139,14 @@ def test_account_only_contact_details_and_linked_call_history(env, world, monkey
             assert profile["contact_details"]["city"] == "Kampala Central"
             assert profile["contact_details"]["delivery_location"] == "42 Fixture Street, Entebbe"
             assert profile["contact_details"]["postal_code"] == "001"
+            await crm.update_customer(account, {"location": "Kampala"}, db, agent, "whatsapp")
+            await _capture_contact({"location": "Mombasa"}, ctx)
+            assert (await crm.get_customer(account, request, db, agent, "whatsapp"))["location"] == "Kampala"
+            await crm.update_customer(account, {"location": ""}, db, agent, "whatsapp")
+            await _capture_contact({"location": "Nairobi"}, ctx)
+            profile = await crm.get_customer(account, request, db, agent, "whatsapp")
+            assert profile["location"] == "Nairobi"
+            assert profile["contact_details"]["delivery_location"] == "42 Fixture Street, Entebbe"
 
             db.add(Call(call_id="fixture-related-call", channel="messenger", external_id="7291045",
                         person_id=wa.person_id, direction="inbound", status="completed"))

@@ -665,6 +665,7 @@ async def get_customer(
     profile = await _existing_profile(
         db, request, wa_id, user, channel,
         include_hub_contact={"view_conversations", "view_orders"} <= permissions,
+        include_reported="view_conversations" in permissions,
     )
     if not visible:
         # The inbox profile is also accessible directly and through Insights.
@@ -738,7 +739,7 @@ def _glance(profile: dict, *, purchases: bool = False) -> dict:
     return result
 
 
-async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_contact=False):
+async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_contact=False, include_reported=False):
     # Identity spine: gather every WhatsApp handle for this person so a *merged*
     # customer shows unified local history (two wa_ids collapse into one profile),
     # not just the requested handle's slice.
@@ -871,7 +872,6 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
                                    "location": _par.location}
             except Exception:
                 pass
-        # A number captured in chat is a contact detail, not a channel identity.
     # The open deal (the scribe's record of what is being bought, the hold, the
     # team check) and slice 12's commitment reading — for the snapshot.
     deal, commitment = None, None
@@ -897,6 +897,11 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
                              deal=deal, commitment=commitment, opted_out=opted_out,
                              purchase=purchase, captured_phones=captured_phones,
                              previous_contact=previous_contact)
+    if include_reported:
+        from app.services import reported_contact
+        profile["reported_contact"] = await reported_contact.profile_values(
+            db, user.person_id, person_state, conversations, captured_phones, profile,
+        )
     if include_hub_contact:
         phone_matches = purchase.get("customer_matches") or {}
         verified = {number for p in captured_phones

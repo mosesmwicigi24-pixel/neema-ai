@@ -409,6 +409,12 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
             row_id = uuid.uuid4()
             row_at = datetime.now(timezone.utc)
             is_voice = bool(media_url and media_type == "audio")
+            if message.get("is_forwarded"):
+                raw_meta = {**(raw_meta or {}), "forwarded": True}
+            if not media_type and isinstance(message.get("text"), str):
+                from app.services import reported_contact
+                await reported_contact.record(db, ident.person_id, text=message["text"],
+                                              channel=channel, at=row_at, meta=raw_meta)
             db.add(Message(
                 id=row_id,
                 channel=channel, external_id=sender, wa_id=None,

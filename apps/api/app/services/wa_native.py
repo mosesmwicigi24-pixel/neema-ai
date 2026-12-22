@@ -91,6 +91,9 @@ def parse_events(payload: dict) -> list[dict]:
                     _log.info("wa unhandled message type %r keys=%s errors=%s",
                               mtype, sorted(msg.keys()), msg.get("errors"))
                 meta = d["meta"]
+                context = msg.get("context") or {}
+                if context.get("forwarded") or context.get("frequently_forwarded"):
+                    meta = {**(meta or {}), "forwarded": True}
                 # WhatsApp voicemail: an inbound audio whose id is the call's
                 # WACID. Marked so the dashboard folds it into that call's card.
                 if mtype == "audio" and str(wamid).startswith("wacid."):
@@ -106,7 +109,7 @@ def parse_events(payload: dict) -> list[dict]:
                             # Click-to-WhatsApp-ad attribution rides the message.
                             "referral": msg.get("referral") or None,
                             # WhatsApp reply-quote: the wamid they replied to.
-                            "context_wamid": (msg.get("context") or {}).get("id")})
+                            "context_wamid": context.get("id")})
     return out
 
 
@@ -608,6 +611,9 @@ async def _store_account_message(db, redis, event: dict, text: str, media_url: s
         return
     from app.services.messaging import _record_self_introduction
     await _record_self_introduction(db, identity.person_id, text if event.get("type") == "text" else None)
+    if event.get("type") == "text":
+        from app.services import reported_contact
+        await reported_contact.record(db, identity.person_id, text=text, channel="whatsapp", at=now, meta=meta)
     conv.last_message_at = now
     conv.last_message_preview = text[:100]
     await db.commit()
