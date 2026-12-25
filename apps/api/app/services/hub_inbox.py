@@ -238,6 +238,9 @@ async def process(db, redis, eid: str) -> dict:
                     detail["payment"] = he.payment_outcome(event, applied["order"])
                     if settled.get("staff"):
                         effect = "ambiguous" if settled.get("why") != "not_confirmed_full" else effect
+                if applied["match"] != "ambiguous":
+                    from app.services import purchase_link
+                    await purchase_link.on_hub_staff_payment(db, event)
                 # THE PAYMENT MAY RIDE ANOTHER EVENT. A payment a colleague
                 # records on a chat order reaches Neema only as
                 # `payment_status: paid` on order.production_started — the hub

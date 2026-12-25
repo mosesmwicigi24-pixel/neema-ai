@@ -146,6 +146,8 @@ export interface CustomerProfile {
     /** A phone we can actually reach them on, proven (WhatsApp or a
      *  deterministically-captured number) — scores 10, replacing "email known". */
     phone_verified?: boolean;
+    can_undo_purchase_link?: boolean;
+    purchase_links?: { phone: string; order: string; status: "linked" | "awaiting_whatsapp" | "review"; merge_id?: string | null }[];
     /** Items sitting in their cart right now — the strongest "call them today" signal. */
     cart_items?: number;
     /** The itemised score, computed server-side so the panel matches the ranking. */
@@ -962,6 +964,7 @@ function EditableField({
     onChange,
     placeholder,
     reportedValue,
+    phoneStatus,
     type = "text",
     maxLength,
     required,
@@ -972,6 +975,7 @@ function EditableField({
     onChange: (v: string) => Promise<boolean>;
     placeholder?: string;
     reportedValue?: string;
+    phoneStatus?: string;
     type?: string;
     maxLength?: number;
     required?: boolean;
@@ -1051,6 +1055,7 @@ function EditableField({
                             {placeholder || "—"}
                         </span>
                     )}
+                    {phoneStatus && <span className="block text-[10px] text-slate-600 dark:text-slate-300">{phoneStatus}</span>}
                     {reportedValue && <span className="block text-[10px] text-slate-600 dark:text-slate-300">
                         {value && <>{reportedValue} · </>}Shared in chat · Unverified
                     </span>}
@@ -2652,6 +2657,9 @@ export function CustomerSidebar({
                             />
                             <EditableField
                                 label="Phone"
+                                phoneStatus={profile.phone && !profile.phone_verified &&
+                                    profile.captured_phones?.some(p => p.number === profile.phone && !p.verified && !p.assumed && p.source?.endsWith("_capture"))
+                                    ? "Shared in chat · Unverified" : undefined}
                                 type="tel"
                                 maxLength={30}
                                 disabled={saving || !ready}
@@ -2661,6 +2669,25 @@ export function CustomerSidebar({
                                 onChange={(v) => patch({ phone: v })}
                                 placeholder="Add phone number"
                             />
+                            {profile.purchase_links?.map(link => (
+                                <div key={link.merge_id || link.order} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-2 py-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                                    <div>
+                                        <p className="font-semibold">{link.status === "linked" ? "Linked via purchase" : link.status === "review" ? "Purchase link needs review" : "Purchase confirmed · Awaiting WhatsApp"}</p>
+                                        <p className="break-all">{link.order}{link.phone !== profile.phone && ` · ${formatPhone(link.phone)}`}</p>
+                                    </div>
+                                    {profile.can_undo_purchase_link && link.merge_id && link.status === "linked" && <button type="button"
+                                        className="rounded border border-amber-300 px-2 py-1 font-semibold"
+                                        onClick={async () => {
+                                            try {
+                                                await crmReq("POST", `/admin/customers/${encodeURIComponent(custId)}/unmerge${chParam}`, { merge_id: link.merge_id });
+                                                onToast("Purchase link undone");
+                                                loadProfile();
+                                            } catch {
+                                                onToast("Failed to undo purchase link", "error");
+                                            }
+                                        }}>Undo link</button>}
+                                </div>
+                            ))}
                             <EditableField
                                 label="Country"
                                 maxLength={100}
@@ -2912,7 +2939,7 @@ export function CustomerSidebar({
                             }
                         >
                             <p className="mb-2 text-[11px] text-slate-600 dark:text-slate-300">
-                                Facebook, Messenger and WhatsApp profiles link automatically when the customer completes a verified WhatsApp handoff.
+                                Profiles link after a Hub-confirmed purchase under the customer’s shared WhatsApp number or a verified WhatsApp handoff.
                             </p>
                             {(profile.channels || []).filter(channel => !profile.linked_identities?.some(
                                 identity => identity.channel === channel.channel && identity.external_id === channel.identifier
@@ -2982,10 +3009,10 @@ export function CustomerSidebar({
                                     })}
                                 </div>
                             )}
-                            {!!profile.captured_phones?.length && (
+                            {!!additionalPhones.length && (
                                 <div className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-700">
                                     <h4 className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">Captured numbers</h4>
-                                    {profile.captured_phones.map(phone => <div key={phone.number}
+                                    {additionalPhones.map(phone => <div key={phone.number}
                                         className="mt-1 flex flex-wrap justify-between gap-x-2 text-[11px]">
                                         <span className="tabular-nums">{formatPhone(phone.number)}</span>
                                         <span className="text-slate-500 dark:text-slate-400">

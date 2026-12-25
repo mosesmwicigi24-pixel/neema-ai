@@ -81,13 +81,21 @@ def test_resolve_existing_identity_is_idempotent_and_enriches_name():
     assert db.added == []                    # nothing created
 
 
-def test_resolve_creates_linked_person_and_identity_for_new_handle():
+def test_resolve_creates_linked_person_and_identity_for_new_handle(monkeypatch):
+    from app.services import purchase_link
+    seen = []
+
+    async def reconsider(db, identity):
+        seen.append(identity.external_id)
+
+    monkeypatch.setattr(purchase_link, "on_whatsapp", reconsider)
     db = _FakeDB(existing_identity=None)
 
     got = asyncio.run(idmod.resolve_or_create_person(
         db, "whatsapp", "254799999999", display_name="Bob",
         source="whatsapp_inbound", confidence="deterministic"))
 
+    assert seen == ["254799999999"]
     persons = [o for o in db.added if isinstance(o, Person)]
     idents = [o for o in db.added if isinstance(o, Identity)]
     assert len(persons) == 1 and len(idents) == 1

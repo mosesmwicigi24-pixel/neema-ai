@@ -413,8 +413,13 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                 raw_meta = {**(raw_meta or {}), "forwarded": True}
             if not media_type and isinstance(message.get("text"), str):
                 from app.services import reported_contact
-                await reported_contact.record(db, ident.person_id, text=message["text"],
-                                              channel=channel, at=row_at, meta=raw_meta)
+                reconsidered = await reported_contact.record(db, ident.person_id, text=message["text"],
+                                                            channel=channel, at=row_at, meta=raw_meta)
+                if reconsidered:
+                    # A paid contact may have moved to the WhatsApp person.
+                    # Also reload after a failed savepoint before writing this inbound row.
+                    await db.refresh(ident)
+                    await db.refresh(conv)
             db.add(Message(
                 id=row_id,
                 channel=channel, external_id=sender, wa_id=None,

@@ -13,7 +13,7 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, and_
 from sqlalchemy.exc import IntegrityError
 from app.core.config import settings
 from app.database import get_db
@@ -208,12 +208,12 @@ def _map_local_order(o) -> dict:
         "hub_payment_status": getattr(o, "hub_payment_status", None),
         "hub_public_url": getattr(o, "hub_public_url", None),
         "hub_payment_url": getattr(o, "hub_payment_url", None),
-        "total":          float(o.subtotal or 0),
+        "total":          float(o.hub_total if getattr(o, "hub_total", None) is not None else o.subtotal or 0),
         "subtotal":       float(o.subtotal or 0),
-        "currency_code":  o.currency,
+        "currency_code":  getattr(o, "hub_currency", None) or o.currency,
         "created_at":     o.created_at.isoformat() if o.created_at else None,
         "items":          o.items or [],
-        "source":         "whatsapp",
+        "source":         getattr(o, "channel", None) or "whatsapp",
     }
 
 
@@ -295,9 +295,9 @@ def _build_profile(
         orders_source   = "hub"
     else:
         order_count     = len(orders)
-        total_spent     = sum(float(o.subtotal or 0) for o in orders)
-        avg_order_value = round(total_spent / order_count, 2) if order_count else 0
         order_list      = [_map_local_order(o) for o in orders]
+        total_spent     = sum(o["total"] for o in order_list)
+        avg_order_value = round(total_spent / order_count, 2) if order_count else 0
         order_dates     = [o.created_at for o in orders if getattr(o, "created_at", None)]
         _last           = max(orders, key=lambda o: o.created_at, default=None)
         last_order_at   = _last.created_at.isoformat() if _last else None
@@ -558,6 +558,21 @@ def _country_fields(user, person_state: dict | None, phone: str | None) -> dict:
 # ── Customer profile ──────────────────────────────────────────────────────────
 
 
+async def _purchase_canonical_user(db, user):
+    if user.person_id is None or is_plausible_phone(user.wa_id):
+        return user
+    linked = await db.scalar(select(Person.id).where(
+        Person.merged_into_id == user.person_id,
+        Person.state["purchase_link"]["status"].astext == "linked",
+    ).limit(1))
+    if linked:
+        from app.services.market import users_for_person
+        users = await users_for_person(db, user.person_id)
+        if users and is_plausible_phone(users[0].wa_id):
+            return users[0]
+    return user
+
+
 async def _resolve_customer_user(
     db: AsyncSession, ident: str, channel: str | None = None, *, create: bool = False
 ) -> User | None:
@@ -581,7 +596,7 @@ async def _resolve_customer_user(
         uid = _uuid.UUID(str(ident))
         user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
         if user:
-            return user
+            return await _purchase_canonical_user(db, user)
     except (ValueError, AttributeError, TypeError):
         pass
 
@@ -590,7 +605,7 @@ async def _resolve_customer_user(
     if not channel or channel == "whatsapp":
         user = (await db.execute(select(User).where(User.wa_id == ident))).scalar_one_or_none()
         if user:
-            return user
+            return await _purchase_canonical_user(db, user)
     iq = select(Identity).where(Identity.external_id == ident)
     if channel:
         iq = iq.where(Identity.channel == channel)
@@ -667,13 +682,14 @@ async def get_customer(
         include_hub_contact={"view_conversations", "view_orders"} <= permissions,
         include_reported="view_conversations" in permissions,
     )
+    profile["can_undo_purchase_link"] = visible and "edit_crm" in permissions
     if not visible:
         # The inbox profile is also accessible directly and through Insights.
         for field in ("paid_orders", "paid_spent", "unpaid_orders", "unpaid_spent",
                       "orders_listed", "open_order", "purchase_history", "snapshot",
                       "total_orders", "total_spent", "avg_order_value", "orders",
                       "orders_source", "buying_rhythm", "last_order_at", "lead_score_breakdown",
-                      "cart_items", "suggested_lead_stage"):
+                      "cart_items", "suggested_lead_stage", "purchase_links"):
             profile.pop(field, None)
         profile["orders_visible"] = False
     return profile
@@ -759,11 +775,21 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
     # person_id — without the person match those orders were invisible here.
     order_filter = [OrderEvent.wa_id.in_(wa_ids)]
     if user.person_id is not None:
-        order_filter.append(OrderEvent.person_id == user.person_id)
+        # A phone shared by another person must not pull their attributed order
+        # into this profile. Legacy rows without an owner still use the handle.
+        order_filter = [and_(OrderEvent.person_id.is_(None), OrderEvent.wa_id.in_(wa_ids)),
+                        OrderEvent.person_id == user.person_id]
     orders_result = await db.execute(
         select(OrderEvent).where(or_(*order_filter)).order_by(OrderEvent.created_at.desc())
     )
-    orders = orders_result.scalars().all()
+    orders = []
+    seen_hub_orders = set()
+    for order in orders_result.scalars().all():
+        if order.hub_order_id and order.hub_order_id in seen_hub_orders:
+            continue
+        orders.append(order)
+        if order.hub_order_id:
+            seen_hub_orders.add(order.hub_order_id)
 
     conv_filter = [Conversation.wa_id.in_(wa_ids)]
     if user.person_id is not None:
@@ -803,6 +829,14 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
         if cand and is_plausible_phone(cand) and cand not in hub_candidates:
             hub_candidates.append(cand)
     if user.person_id is not None:
+        active_person = await db.get(Person, user.person_id)
+        pending_link = ((active_person.state or {}).get("purchase_link") or {}) if active_person else {}
+        if (pending_link.get("status") == "awaiting_whatsapp" and not pending_link.get("undone")):
+            from app.services import purchase_link
+            if await purchase_link.pending_link_is_current(db, user.person_id, pending_link):
+                number = pending_link.get("phone")
+                if number and number not in hub_candidates:
+                    hub_candidates.append(number)
         captured_phones = (await db.execute(
             select(Identifier).where(Identifier.person_id == user.person_id,
                                      Identifier.type == "phone")
@@ -850,19 +884,57 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
     person_name = None
     parish_info = None
     previous_contact = {}
+    purchase_links = []
+    prior_profile = {}
+    purchase_sources = []
+    previous_name = None
     if user.person_id is not None:
         # Read from the original owner while the merge is active. Copying
         # address details into the survivor would leave them visible on undo.
         archived = (await db.execute(
-            select(Person.state).where(Person.merged_into_id == user.person_id)
+            select(Person).where(Person.merged_into_id == user.person_id)
             .order_by(Person.merged_at.desc(), Person.id)
         )).scalars()
-        for saved in archived:
+        for previous in archived:
+            saved = previous.state or {}
+            link = saved.get("purchase_link") or {}
+            if link.get("status") == "linked" and not link.get("undone"):
+                purchase_links.append({key: link.get(key) for key in ("phone", "order", "status", "merge_id")})
+                purchase_sources.append(saved)
+                previous_name = previous_name or previous.display_name
+                moved_users = (link.get("moves") or {}).get("users") or []
+                if moved_users:
+                    shims = (await db.scalars(select(User).where(
+                        User.id.in_([_uuid.UUID(key) for key in moved_users]),
+                        User.person_id == user.person_id,
+                    ))).all()
+                    for shim in shims:
+                        for field in ("email", "location"):
+                            if not getattr(user, field) and getattr(shim, field):
+                                previous_contact.setdefault(field, getattr(shim, field))
+                for key, value in ((saved or {}).get("profile") or {}).items():
+                    if value:
+                        prior_profile.setdefault(key, value)
             for key, value in ((saved or {}).get("contact_details") or {}).items():
+                if link.get("status") == "linked" and key == "phone" and to_e164(value) != link.get("phone"):
+                    continue
                 previous_contact.setdefault(key, value)
         _p = await db.get(Person, user.person_id)
         person_state = (_p.state or None) if _p is not None else None
-        person_name = _p.display_name if _p is not None else None
+        person_name = (_p.display_name if _p is not None else None) or previous_name
+        link = (person_state or {}).get("purchase_link") or {}
+        from app.services import purchase_link
+        if (link.get("status") in ("awaiting_whatsapp", "review") and not link.get("undone")
+                and await purchase_link.pending_link_is_current(db, user.person_id, link)):
+            purchase_links.append({key: link.get(key) for key in ("phone", "order", "status", "merge_id")})
+        from app.services import geography as _geo
+        for saved in purchase_sources:
+            person_state, _ = _geo.carry_on_merge(person_state, saved)
+        if prior_profile:
+            person_state = {**(person_state or {}), "profile": {
+                **prior_profile, **((user.state or {}).get("profile") or {}),
+                **((person_state or {}).get("profile") or {}),
+            }}
         if _p is not None and getattr(_p, "parish_id", None):
             try:
                 from app.models.parish import Parish
@@ -897,6 +969,11 @@ async def _existing_profile(db, request, wa_id, user, channel, *, include_hub_co
                              deal=deal, commitment=commitment, opted_out=opted_out,
                              purchase=purchase, captured_phones=captured_phones,
                              previous_contact=previous_contact)
+    profile["purchase_links"] = purchase_links
+    if not profile["phone"]:
+        pending = next((link["phone"] for link in purchase_links if link["status"] == "awaiting_whatsapp"), None)
+        if pending:
+            profile["phone"] = pending
     if include_reported:
         from app.services import reported_contact
         profile["reported_contact"] = await reported_contact.profile_values(
@@ -1950,6 +2027,37 @@ async def unmerge_customer(
     identities + history back to their own person and restore it to the leads
     list. Reversible-by-audit — the inverse of POST /customers/{wa_id}/merge."""
     from app.services.merge import unmerge, latest_active_merge
+
+    if body.get("merge_id"):
+        from app.core.permissions import permissions_of
+        if not {"edit_crm", "view_orders"} <= await permissions_of(db, agent):
+            raise HTTPException(status_code=403, detail="CRM edit and order access required")
+        try:
+            merge_id = _uuid.UUID(str(body["merge_id"]))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid merge id")
+        primary = await _resolve_customer_user(db, wa_id, channel, create=False)
+        audit = await db.get(PersonMerge, merge_id)
+        if (primary is None or audit is None or audit.undone_at is not None
+                or audit.primary_person_id != primary.person_id):
+            raise HTTPException(status_code=404, detail="No active merge for this customer")
+        secondary = await db.get(Person, audit.secondary_person_id)
+        link = (secondary.state or {}).get("purchase_link") if secondary else None
+        if not link or link.get("merge_id") != str(audit.id):
+            raise HTTPException(status_code=404, detail="No active purchase link")
+        from app.services.purchase_link import lock_phone
+        await lock_phone(db, link.get("phone"))
+        audit = await db.get(PersonMerge, merge_id, with_for_update=True, populate_existing=True)
+        secondary = await db.get(Person, audit.secondary_person_id, with_for_update={"key_share": True},
+                                 populate_existing=True)
+        if audit.undone_at is not None or secondary.merged_into_id != primary.person_id:
+            raise HTTPException(status_code=409, detail="Purchase link changed")
+        try:
+            await unmerge(db, audit, undone_by=agent.id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        await db.commit()
+        return {"ok": True, "merge_id": str(audit.id)}
 
     merge_with = (body.get("merge_with") or "").strip()
     if not merge_with or merge_with == wa_id:

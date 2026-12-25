@@ -118,15 +118,18 @@ async def profile_values(db, person_id, state, conversations, captured_phones, p
             if (to_e164(profile[field]) if field == "phone" else profile[field]) != value}
 
 
-async def record(db, person_id, *, text, channel, at, meta=None) -> None:
+async def record(db, person_id, *, text, channel, at, meta=None) -> bool:
     details = extract(text, channel=channel, meta=meta)
     if not person_id or not details:
-        return
+        return False
     try:
         async with db.begin_nested():
+            if "phone" in details and channel in ("messenger", "instagram"):
+                from app.services import purchase_link
+                await purchase_link.lock_phone(db, details["phone"])
             person = await lock_for_write(db, await db.get(Person, person_id))
             if person is None or person.merged_into_id:
-                return
+                return False
             state = person.state or {}
             observations = dict(state.get(KEY) or {})
             recorded_at = at.isoformat()
@@ -138,3 +141,13 @@ async def record(db, person_id, *, text, channel, at, meta=None) -> None:
                 person.state = {**state, KEY: observations}
     except Exception as exc:
         _log.warning("Could not record a contact detail from %s text (%s)", channel, type(exc).__name__)
+
+    if "phone" in details and channel in ("messenger", "instagram"):
+        try:
+            from app.services import purchase_link
+            async with db.begin_nested():
+                await purchase_link.on_contact(db, person_id)
+        except Exception:
+            _log.exception("Could not reconsider purchase-linked contact")
+        return True  # The caller may need to refresh its identity/thread after the merge attempt.
+    return False
