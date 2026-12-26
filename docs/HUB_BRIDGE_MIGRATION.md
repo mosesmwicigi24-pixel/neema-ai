@@ -59,3 +59,7 @@ about a week, the alias is provably quiet — then delete in
 `N8N_API_SECRET` alias from `hub_bridge_secret` in `app/core/config.py`.
 `tests/test_hub_bridge_contract.py` pins today's dual-mount state; update it in
 that same change.
+
+### Read-only customer directory snapshot
+
+Hub may retrieve `GET /api/admin/analytics/customer-directory` using `X-Directory-Key`, configured independently of the analytics and contact-write credentials through `CUSTOMER_DIRECTORY_KEY`. The endpoint is disabled without a key of at least 32 characters. It returns a complete version-1 snapshot (`generated_at`, `count`, `contacts`) of saved phone sources for live people and unlinked durable contact records. Each contact contains a stable source key, nullable person UUID, full canonical phone, optional display name, channels and first/last activity timestamps. It includes phone identifiers, WhatsApp identities and conversations, saved customer profile details, reported phones, production enquiries and checkout buyer phones, independent of message history. It does not expose message text, platform IDs or any payment data, and its presence does not establish verified ownership of a number. Hub treats shared numbers as a directory grouping and preserves existing customer records.
