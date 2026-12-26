@@ -332,7 +332,8 @@ export function usePayments(agent: string | undefined, open: boolean) {
 
     const current = data?.agent === agent ? data : undefined;
     const items = current?.items;
-    const lists = useMemo(() => splitEvidence((items ?? []).filter(r => r.order || r.quote?.trim())), [items]);
+    const lists = useMemo(() => splitEvidence((items ?? []).filter(r =>
+        r.order || r.quote?.trim() || (r.hub_payment_pending && r.hub_id && r.reference))), [items]);
     const closed = useMemo(() => (items ?? []).filter(closedReport), [items]);
     return {...lists, closed, incomplete: current?.incomplete ?? true, loading: !current, refreshing: !!current?.refreshing,
         ready: !!current && !current.error,
@@ -725,7 +726,7 @@ function PaymentRow({row, open, canManage, refresh, inspect, selected, review}: 
                 src={row.avatar_url} size={40}/><ChannelIcon channel={row.channel}/></span>
             <div><strong>{name}</strong>
                 <div className={s.byline}><Country iso={row.country_iso}/>
-                    <time dateTime={reported} title={row.reports?.length || !paid ? "Reported" : "Confirmed"}>
+                    <time dateTime={reported} title={row.reports?.length || row.claim_id ? "Reported" : paid ? "Confirmed" : "Hub checked"}>
                         <CalendarClock size={13} aria-hidden/>{stamp(reported)}
                     </time>
                 </div>

@@ -207,7 +207,9 @@ def test_only_staff_approved_deposits_surface_as_partial_and_never_as_paid():
     assert result["review_state"] == "partial" and result["balance"] == "149.75"
     assert result["confirmed_amount"] == "70.25" and result["methods"] == ["M-Pesa"]
     data["payments"][0].update(approved_by=None)
-    assert review._review_detail(data, 42, "BH-42") is None
+    unclear = review._review_detail(data, 42, "BH-42")
+    assert unclear["review_state"] == "awaiting" and unclear["hub_payment_pending"]
+    assert "confirmed_amount" not in unclear
     with pytest.raises(ValueError):
         review._review_detail({**data, "status": "cancelled"}, 43, "BH-42")
 
@@ -215,9 +217,12 @@ def test_only_staff_approved_deposits_surface_as_partial_and_never_as_paid():
 def test_unpaid_order_shows_products_without_implying_staff_approval():
     data = {**order(), "payment_status": "pending", "status": "processing",
             "items": [{"product_name": "Tray", "quantity": 1}]}
+    # A stale pending order label with an actual recorded payment requires review.
     assert review._review_detail(data, 42, "BH-42") == {
         "review_state": "awaiting", "currency": "USD", "amount": "220.00",
-        "products": ["1 × Tray"], "fulfillment": "Processing"}
+        "products": ["1 × Tray"], "fulfillment": "Processing", "hub_payment_pending": True}
+    data["payments"] = []
+    assert not review._review_detail(data, 42, "BH-42").get("hub_payment_pending")
     data["payment_status"] = "cancelled"
     assert review._review_detail(data, 42, "BH-42") == {"review_state": "cancelled"}
 
@@ -334,3 +339,58 @@ def test_exact_order_cached_paid_never_overrides_fresh_refund(monkeypatch):
     active = asyncio.run(review._exact_checks(None, Cache(), [pair], True))
     assert active[pair]["evidence"]["review_state"] == "refunded"
     assert calls == [pair]
+
+def test_hub_automatic_settlement_is_paid_only_with_explicit_no_approval_and_paid_timestamp():
+    data = order()
+    data["payments"][0].update(requires_approval=False, approval_status=None,
+                               approved_by=None, approved_at=None, paid_at=AT)
+    assert review.approval(data, 42, "BH-42") == {"at": AT, "currency": "USD", "amount": "220.00"}
+    data["payments"][0]["approval_status"] = "not_required"
+    assert review.approval(data, 42, "BH-42")["at"] == AT
+
+
+@pytest.mark.parametrize("changes", [
+    {"requires_approval": True}, {"requires_approval": None}, {"paid_at": None},
+    {"approval_status": "pending_review"}, {"approval_status": "rejected"},
+    {"status": "pending"}, {"order_id": 99}, {"removed_at": AT},
+    {"voided_at": AT}, {"refunded_at": AT}, {"refund_amount": "5.00"},
+    {"counted_amount": "10.00"},
+])
+def test_automatic_settlement_never_bypasses_identity_and_credit_validation(changes):
+    data = order()
+    data["payments"][0].update(requires_approval=False, approval_status=None,
+                               approved_by=None, approved_at=None, paid_at=AT)
+    data["payments"][0].update(changes)
+    assert review.approval(data, 42, "BH-42") is None
+
+
+@pytest.mark.parametrize("state", ["pending_approval", "partial", "deposit", "paid"])
+def test_hub_label_needing_clearing_can_be_visible_without_a_customer_report(state):
+    data = {**order(), "payment_status": state, "payments": []}
+    assert review.approval(data, 42, "BH-42") is None
+    result = review._review_detail(data, 42, "BH-42")
+    assert result["review_state"] == "awaiting" and result["hub_payment_pending"]
+    assert "at" not in result and "confirmed_amount" not in result
+
+
+def test_unpaid_gateway_attempt_does_not_create_hub_approval_work():
+    data = {**order(), "payment_status": "pending"}
+    data["payments"][0].update(status="pending", requires_approval=False,
+                               approval_status=None, approved_by=None, approved_at=None)
+    assert not review._review_detail(data, 42, "BH-42").get("hub_payment_pending")
+    data["payments"][0].update(requires_approval=True, approval_status="pending_review")
+    assert review._review_detail(data, 42, "BH-42")["hub_payment_pending"]
+
+
+def test_automatically_settled_receipt_uses_same_authoritative_evidence(monkeypatch):
+    data = order()
+    data["payments"][0].update(id=81, payment_number="PAY-81", requires_approval=False,
+                               approval_status=None, approved_by=None, approved_at=None, paid_at=AT)
+    data["receipt_documents"] = []
+
+    async def detail(*args):
+        return data
+    monkeypatch.setattr(review.picker, "order_detail", detail)
+    result, failed = asyncio.run(review._verify_picker(
+        None, None, 42, "BH-42", {"receipt": "PAY-81", "payment_id": 81}, True))
+    assert not failed and result["at"] == AT and not result.get("review_state")

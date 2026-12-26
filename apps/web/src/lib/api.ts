@@ -1777,6 +1777,7 @@ export interface PaymentEvidence {
     balance?: string;
     confirmed_at?: string;
     hub_checked_at?: string;
+    hub_payment_pending?: boolean;
     order_progress?: {
         checkout_recorded_at?: string;
         payment_event_status?: "received" | "retrying" | "needs_review" | "applied" | "stale";

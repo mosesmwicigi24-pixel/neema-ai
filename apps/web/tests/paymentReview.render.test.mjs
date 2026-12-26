@@ -93,3 +93,17 @@ test('payment report action is available only on eligible incoming customer word
     assert.equal(renderFlag({...base, meta: {kind: 'form'}}), '');
     assert.match(renderFlag({...base, media_type: 'audio', transcript_status: 'done'}), /Flag payment/);
 });
+
+
+test('Hub-only waiting payment links to its exact order without inventing a customer report', () => {
+    const html = renderToStaticMarkup(React.createElement(PaymentReview, {
+        row: {hub_id: 42, conversation_id: 'fictional', person:'fictional-person',
+            reference:'BH-42', channel:'whatsapp', name:'Fictional customer',
+            review_state:'awaiting', hub_payment_pending:true, amount:'220.00', currency:'USD',
+            at:'2026-12-26T00:00:00Z'},
+        inline:true, canManage:true, open(){},close(){},refresh(){}
+    }));
+    assert.match(html,/Awaiting confirmation/);
+    assert.match(html,/Open order in Hub/);
+    assert.doesNotMatch(html,/Save receipt|Customer report|Find Hub transaction/);
+});

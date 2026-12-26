@@ -110,3 +110,22 @@ test("activity links go only to the exact known Hub record", () => {
         assert.equal(hubRecordHref("order", invalid), null);
     }
 });
+
+
+test('Hub clearing work appears once in Confirm without a customer message', () => {
+    const bare = {hub_id: 31, reference: 'BH-31', person: 'p31', conversation_id: 'c31',
+        hub_payment_pending: true, review_state: 'awaiting', at: '2026-12-26T00:00:00Z'};
+    const claim = {...bare, claim_id: 'claim31', quote: 'I paid.'};
+    const other = {...bare, hub_id: 32, reference: 'BH-32', person: 'p32', conversation_id: 'c32', review_state:'partial'};
+    const rows = splitEvidence([bare, claim, other, other]);
+    assert.deepEqual(paymentQueueRows(rows, 'pending'), []);
+    assert.deepEqual(paymentQueueRows(rows, 'paid'), []);
+    assert.deepEqual(paymentQueueRows(rows, 'confirm'), [claim, other]);
+    // Do not use a different person's payment to erase work, and keep a
+    // missing-receipt report distinct from an actual Hub approval.
+    const unlinked = {...claim, review_state: 'receipt_needed'};
+    const anotherPerson = {...claim, person:'p-else'};
+    const extra = splitEvidence([bare, unlinked, anotherPerson]);
+    assert.deepEqual(paymentQueueRows(extra, 'pending'), [unlinked]);
+    assert.deepEqual(paymentQueueRows(extra, 'confirm'), [bare, anotherPerson]);
+});
