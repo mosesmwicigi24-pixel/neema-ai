@@ -164,6 +164,8 @@ class Settings(BaseSettings):
     # pulls (per-person × per-channel message counts). INERT until set — the
     # endpoint 503s when empty, so it is off by default.
     analytics_api_key: str = ""
+    # Dedicated, read-only Hub contact directory feed.
+    customer_directory_key: str = ""
 
     # ── ManyChat relay (TikTok DMs → routers/manychat.py) ────────────────────
     # Shared secret ManyChat's External Request sends as X-ManyChat-Key. INERT
