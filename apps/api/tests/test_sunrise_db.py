@@ -401,12 +401,22 @@ def test_pending_needs_a_real_customer_statement_even_without_a_timeline_event(e
                 ("I have paid", "user", "inbound", "note", None),
                 ("Can I pay tomorrow?", "user", "inbound", None, None),
                 ("Here is my payment receipt", "user", "inbound", None, None),
+                ("Je viens d'effectuer le paiement pour les deux articles.", "user", "inbound", None, None),
+                ("J'ai envoyé l'argent hier.", "user", "inbound", None, None),
+                ("Je vais effectuer le paiement demain.", "user", "inbound", None, None),
+                ("J'ai envoyé les photos.", "user", "inbound", None, None),
             ]:
                 db.add(Message(conversation_id=chat.id, direction=direction, sender=sender,
                                channel=chat.channel, external_id=chat.external_id, text=body,
                                media_type=kind, media_caption=caption))
             await db.commit()
             claims = await inbox_payments._claims(db)
-            assert sorted(r["quote"] for r in claims) == ["I have paid", "Nimelipa"]
+            assert sorted(r["quote"] for r in claims) == [
+                "I have paid", "J'ai envoyé l'argent hier.",
+                "Je viens d'effectuer le paiement pour les deux articles.", "Nimelipa",
+            ]
             assert all(r["conversation_id"] == str(chat.id) for r in claims)
+            page = await inbox_payments.payment_page(db, None, None, False)
+            assert {row["claim_id"] for row in page["items"]} == {row["claim_id"] for row in claims}
+            assert all(not row.get("hub_id") for row in page["items"])
     asyncio.run(run())

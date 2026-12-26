@@ -345,8 +345,22 @@ _CLAIM = re.compile(
     r"(?:just |already )?paid(?=\s*(?:$|[.!,]|by\b|via\b|for\b|through\b|in\b|"
     r"with\b|the\b|kes\b|ksh\b|usd\b|\d))|"
     r"(?:my |our )?payment (?:is |has been )?(?:done|made|sent|completed|went through)|"
-    r"(?:nime|tume)(?:sha)?(?:lipa|tuma (?:pesa|hela|malipo))|j'ai (?:d[ée]j[àa] )?pay[ée]|"
-    r"paiement effectu[ée]|(?:j[áa] )?paguei|ya pagu[ée]|he pagado)\b"
+    r"(?:nime|tume)(?:sha)?(?:lipa|tuma (?:pesa|hela|malipo))|"
+    r"(?:j[áa] )?paguei|ya pagu[ée]|he pagado)\b"
+)
+
+# A completed transfer can be stated without the verb "payer", especially in
+# French. Require a first-person completed action and a payment-related object.
+_FR_PAYMENT_OBJECT = (
+    r"(?:(?:le|la|un|une|mon|ma|notre|les|mes|nos) |l')?"
+    r"(?:paiement|argent|virement|transfert (?:d'argent|bancaire)|versement|acompte|solde)"
+)
+_FR_CLAIM = re.compile(
+    r"(?:^|[.!\n,;:]\s*)(?:(?:bonjour|bonsoir|oui|merci|hi|hello|yes|done|ok(?:ay)?|good morning|thank you)\s+)?"
+    r"(?:(?:j'ai|nous avons) (?:d[ée]j[àa] |bien |juste )?(?:pay[ée]|"
+    rf"(?:effectu[ée]|fait|r[ée]alis[ée]|envoy[ée]|transf[ée]r[ée]|vers[ée]|r[ée]gl[ée]) {_FR_PAYMENT_OBJECT})|"
+    r"(?:je viens|nous venons) (?:de payer|(?:d'(?:effectuer|envoyer)|de (?:faire|r[ée]aliser|transf[ée]rer|verser|r[ée]gler)) "
+    rf"{_FR_PAYMENT_OBJECT})|paiement effectu[ée])\b"
 )
 
 
@@ -359,6 +373,11 @@ def explicit_payment_claim(text):
                                        r"refunded|example|hypothetically|sijalipa|pas encore)\b", clause)):
             continue
         if _CLAIM.search(clause):
+            return True
+        if _FR_CLAIM.search(clause) and not re.search(
+            r"\b(?:si|pas|jamais|aucun(?:e)?|exemple|[ée]chou[ée]|annul[ée]|rembours[ée])\b",
+            clause,
+        ):
             return True
     return False
 
@@ -388,7 +407,8 @@ async def _claims(db, message_id=None, *, include_picker=False):
             .where(m.sender == "user", m.direction == "inbound",
                    or_(m.media_type.is_(None), m.media_type != "note"),
                    or_(m.person_id.is_(None), m.person_id == c.person_id),
-                   source.op("~*")("paid|payment|sent|transferred|lipa|tuma|pay[ée]|paiement|pagu|pagado")))
+                   source.op("~*")("paid|payment|sent|transferred|lipa|tuma|pay[ée]|paiement|pagu|pagado|"
+                                    "argent|virement|transfert|versement|acompte|solde")))
     if message_id is not None:
         stmt = stmt.where(m.id == message_id)
     claims = {}
