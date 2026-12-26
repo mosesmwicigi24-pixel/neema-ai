@@ -38,6 +38,32 @@ def approval(order, oid, number):
     return _confirmed_credit(order, oid, partial=False)
 
 
+def _settled_at(payment, oid):
+    """Hub's settled-payment rule, with explicit evidence for a staff queue.
+
+    A manual approval needs its approver and timestamp. The Hub may also
+    settle a payment immediately where requires_approval is explicitly false.
+    For those records paid_at is the evidence timestamp, not an absent approver.
+    """
+    if (str(payment.get("order_id")) != str(oid) or payment.get("status") != "paid"
+            or payment.get("voided_at") or payment.get("removed_at")
+            or payment.get("refunded_at") or Decimal(str(payment.get("refund_amount") or 0)) != 0):
+        return None
+    approval_status = payment.get("approval_status")
+    if approval_status == "approved" and payment.get("approved_by"):
+        stamp = payment.get("approved_at")
+    elif payment.get("requires_approval") is False and approval_status in (None, "not_required"):
+        stamp = payment.get("paid_at")
+    else:
+        return None
+    if not isinstance(stamp, str) or not stamp:
+        return None
+    at = datetime.fromisoformat(stamp)
+    if at.tzinfo is None:
+        raise ValueError("Unzoned settlement timestamp")
+    return at
+
+
 def _confirmed_credit(order, oid, *, partial):
     if not isinstance(order.get("payments"), list):
         raise ValueError("Missing Hub evidence")
@@ -47,18 +73,14 @@ def _confirmed_credit(order, oid, *, partial):
     times = []
     credited = Decimal(0)
     for p in settled:
-        if (str(p.get("order_id")) != str(oid) or p.get("approval_status") != "approved"
-                or not p.get("approved_by") or not p.get("approved_at")
-                or p.get("refunded_at") or Decimal(str(p.get("refund_amount") or 0)) != 0):
+        at = _settled_at(p, oid)
+        if at is None:
             return None
         # Hub computes counted_amount in the order currency after any FX change.
         credit = Decimal(str(p.get("counted_amount")))
         if not credit.is_finite() or credit <= 0:
             return None
         credited += credit
-        at = datetime.fromisoformat(p["approved_at"])
-        if at.tzinfo is None:
-            raise ValueError("Unzoned approval timestamp")
         times.append(at)
     total = Decimal(str(order.get("total_amount")))
     currency = order.get("currency_code")
@@ -122,6 +144,17 @@ def _order_fields(order):
     return extra
 
 
+def _has_live_payment_rows(order, oid):
+    # An initiated gateway payment with no proof or approval request is not
+    # evidence that a customer's money arrived.
+    return any(isinstance(payment, dict) and picker.order_id(payment.get("order_id")) == oid
+               and picker.usable_payment(payment)
+               and (payment.get("status") == "paid"
+                    or (payment.get("requires_approval") is True
+                        and payment.get("approval_status") == "pending_review"))
+               for payment in order.get("payments") or [])
+
+
 def _review_detail(order, oid, number):
     # approval validates BOTH identifiers before any state, even a cancellation.
     result = approval(order, oid, number)
@@ -133,13 +166,24 @@ def _review_detail(order, oid, number):
         result = _confirmed_credit(order, oid, partial=True)
     if result:
         result.update(_desk_fields(order))
-    elif order.get("payment_status") in {"pending", "unpaid"}:
-        result = {"review_state": "awaiting", **_order_fields(order)}
-        currency, amount = order.get("currency_code"), order.get("total_amount")
-        if amount is not None and re.fullmatch("[A-Z]{3}", currency or ""):
-            total = Decimal(str(amount))
-            if total.is_finite() and total > 0:
-                result.update(currency=currency, amount=str(total))
+        if result.get("review_state") == "partial":
+            result["hub_payment_pending"] = True
+    else:
+        state = order.get("payment_status")
+        # An exact Hub order explicitly labelled paid, partial or waiting for
+        # approval needs clearing whenever strict settlement evidence is absent.
+        # Keep that work visible without implying any amount has been confirmed.
+        requires_review = state in {"pending_approval", "partial", "partially_paid", "deposit", "paid"}
+        requires_review |= state in {"pending", "unpaid"} and _has_live_payment_rows(order, oid)
+        if state in {"pending", "unpaid"} or requires_review:
+            result = {"review_state": "awaiting", **_order_fields(order)}
+            if requires_review:
+                result["hub_payment_pending"] = True
+            currency, amount = order.get("currency_code"), order.get("total_amount")
+            if amount is not None and re.fullmatch("[A-Z]{3}", currency or ""):
+                total = Decimal(str(amount))
+                if total.is_finite() and total > 0:
+                    result.update(currency=currency, amount=str(total))
     return result
 
 
@@ -234,9 +278,7 @@ async def _verify_picker(client, redis, oid, number, saved, verify):
                 transactions[str(pid)] = picker.payment_status_fields(payment)
                 for receipt in picker.payment_codes(payment, documents):
                     codes.setdefault(picker.fingerprint(receipt), []).append(pid)
-                if (payment.get("status") == "paid" and payment.get("approval_status") == "approved"
-                        and payment.get("approved_at") and payment.get("approved_by")
-                        and picker.usable_payment(payment)):
+                if _settled_at(payment, oid) is not None:
                     approved.add(pid)
             cached = {"evidence": evidence, "codes": codes, "approved": list(approved),
                       "transactions": transactions, "checked_at": checked_at}
@@ -525,9 +567,11 @@ async def _discovery(db, redis):
         for (oid, number), key, hint in zip(group, keys, hints, strict=True):
             if not number:
                 incomplete = True
-            elif hint in ("candidate", b"candidate"):
+            elif hint in ("candidate", b"candidate", "confirm", b"confirm"):
                 candidates.append(oid)
-            elif hint not in ("negative", b"negative"):
+            elif hint not in ("checked_v2", b"checked_v2"):
+                # Old "negative" hints combined ordinary unpaid orders with
+                # automatic payments and approval work; check them once again.
                 incomplete = True
                 if hint not in ("retry", b"retry"):
                     unchecked.append((oid, number, key))
@@ -538,7 +582,7 @@ async def _discover_batch(redis, maker):
     """Only while requested by the staff payment view. No lifecycle events,
     order writes, customer messages or model calls. One lease across workers.
     """
-    if not await redis.get(_REQUESTED) or not await redis.set(_SCAN + ":lease", "1", nx=True, ex=55):
+    if not await redis.get(_REQUESTED) or not await redis.set(_SCAN + ":lease", "1", nx=True, ex=30):
         return
     async with maker() as db:
         _, unchecked, incomplete = await _discovery(db, redis)
@@ -556,10 +600,17 @@ async def _discover_batch(redis, maker):
     async with httpx.AsyncClient(timeout=5, limits=httpx.Limits(max_connections=4)) as client:
         async def check(oid, number, key):
             evidence, missing = await _verify(client, redis, oid, number, True)
-            hint = "retry" if missing else "candidate" if evidence and not evidence.get("review_state") else "negative"
-            # A known candidate continues to be checked at the ordinary
-            # 60-second freshness limit even when the discovery pass expires.
-            await redis.set(key, hint, ex=300 if missing else (7 * 86400 if hint == "candidate" else 6 * 3600))
+            if missing:
+                hint = "retry"
+            elif evidence and not evidence.get("review_state"):
+                hint = "candidate"
+            elif evidence and evidence.get("hub_payment_pending"):
+                hint = "confirm"
+            else:
+                hint = "checked_v2"
+            # Discovery hints select work; they can never grant approval.
+            await redis.set(key, hint, ex=300 if missing else
+                            (7 * 86400 if hint == "candidate" else 6 * 3600))
 
         await asyncio.gather(*(check(*row) for row in batch))
 
@@ -571,7 +622,7 @@ async def discovery_loop(redis):
         if redis is None or not settings.hub_api_token or not settings.hub_api_url:
             continue
         try:
-            await asyncio.wait_for(_discover_batch(redis, AsyncSessionLocal), timeout=45)
+            await asyncio.wait_for(_discover_batch(redis, AsyncSessionLocal), timeout=25)
         except Exception:
             log.warning("Payment discovery unavailable, retrying on the next tick")
 
@@ -716,7 +767,18 @@ async def payment_page(db, redis, before, verify):
         elif evidence:
             claim.update(evidence)
         unresolved.append(claim)
-    rows = unresolved + list(paid.values())
+    represented = {(claim.get("hub_id"), claim.get("reference"), claim.get("person"))
+                   for claim in unresolved if claim.get("review_state") in {"awaiting", "partial"}}
+    hub_confirm = []
+    for oid, (number, cid, person, evidence, missing) in checks.items():
+        if (not missing and evidence and evidence.get("hub_payment_pending")
+                and evidence.get("review_state") in {"awaiting", "partial"}
+                and (oid, number, person) not in represented):
+            row = dict(conversation_id=str(cid), person=person, reference=number, hub_id=oid, **evidence)
+            row.setdefault("at", evidence.get("confirmed_at") or evidence.get("hub_checked_at")
+                           or datetime.now(timezone.utc).isoformat())
+            hub_confirm.append(row)
+    rows = unresolved + hub_confirm + list(paid.values())
     if verify:
         # Numbered reports and receipt matches can resolve outside the initial batch.
         additional_ids = {row["hub_id"] for row in rows if row.get("hub_id")} - wanted

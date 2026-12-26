@@ -12,6 +12,7 @@ from app.models.checkout_attempt import CheckoutAttempt
 from app.models.hub_event import HubEventRecord
 from app.models.order_event import OrderEvent
 from app.models.person import Person
+from app.models.message import Message
 from app.services import inbox_payments as review
 from tests import test_calls_db as calls, test_security_db as security
 from tests.test_inbox_payments import order
@@ -55,6 +56,7 @@ def test_discovery_finds_missing_mirrors_and_requires_fresh_order_evidence(env, 
         data["payments"][0]["order_id"] = oid
         if oid > 3 and oid <= 217:
             data["payment_status"] = "pending"
+            data["payments"] = []
         if oid in refunded:
             data["status"] = "refunded"
         return httpx.Response(200, json={"order": data})
@@ -645,3 +647,80 @@ def test_numbered_till_claim_uses_the_verified_phone_and_enters_paid(env, world,
     pending = env.client.get(path, params={"verify": "true"}, headers=headers).json()["items"]
     assert not any(row.get("order") == reference for row in pending)
     assert any(row.get("claim_id") == claim_id for row in pending)
+
+
+def test_hub_discovery_rechecks_old_negatives_and_surfaces_confirm_without_duplicate_claim(env, world, monkeypatch):
+    cache = Cache()
+    now = datetime.now(timezone.utc)
+    # Four order types and a real order whose older mirror incorrectly says paid.
+    automatic = dict(id=31, order_number="BH-31", total_amount="220.00", currency_code="USD",
+                     payment_status="paid", status="processing",
+                     payments=[dict(id=310, order_id=31, status="paid", counted_amount="220.00",
+                                    requires_approval=False, approval_status=None, paid_at=now.isoformat())])
+    awaiting = dict(id=32, order_number="BH-32", total_amount="220.00", currency_code="USD",
+                    payment_status="pending_approval", status="pending",
+                    payments=[dict(id=320, order_id=32, status="pending", requires_approval=True,
+                                   approval_status="pending_review")])
+    partial = dict(id=33, order_number="BH-33", total_amount="220.00", currency_code="USD",
+                   payment_status="partial", status="processing",
+                   payments=[dict(id=330, order_id=33, status="paid", requires_approval=False,
+                                  approval_status=None, counted_amount="50.00", paid_at=now.isoformat())])
+    unpaid = dict(id=34, order_number="BH-34", total_amount="220.00", currency_code="USD",
+                  payment_status="pending", status="pending", payments=[])
+    contradicted = dict(id=35, order_number="BH-35", total_amount="220.00", currency_code="USD",
+                       payment_status="paid", status="processing", payments=[])
+    hub = {row["id"]: row for row in (automatic, awaiting, partial, unpaid, contradicted)}
+    hits = []
+
+    async def check(client, redis, oid, number, verify):
+        if not verify:
+            return None, True
+        hits.append(oid)
+        return review._checked_review_detail(hub[oid], oid, number), False
+
+    monkeypatch.setattr(review, "_verify", check)
+
+    async def run():
+        async with env.maker() as db:
+            for oid in hub:
+                person = Person(display_name=f"Fictional {oid}")
+                db.add(person)
+                await db.flush()
+                chat = Conversation(channel="messenger", external_id=f"hub-clearing-{oid}", person_id=person.id)
+                db.add(chat)
+                await db.flush()
+                db.add(OrderEvent(id=f"discovery-hub-clearing-{oid}", wa_id="test",
+                                  person_id=person.id, channel="messenger", hub_order_id=oid,
+                                  hub_order_number=f"BH-{oid}", hub_payment_status="paid" if oid==35 else "pending"))
+                if oid==32:
+                    db.add(Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
+                                   direction="inbound", sender="user", text="I have paid for BH-32.", created_at=now))
+            await db.commit()
+            for oid in (31,32,33,34):
+                await cache.set(f"{review._SCAN}:order:{oid}:BH-{oid}", "negative")
+            initial = await review.payment_page(db, cache, None, True)
+            assert initial["incomplete"] and initial["unchecked"] == 4
+            await review._discover_batch(cache, env.maker)
+            page = await review.payment_page(db, cache, None, True)
+            assert not page["incomplete"] and page["unchecked"] is None
+            assert page["before"] is None
+            rows = page["items"]
+            paid_rows = [r for r in rows if r.get("order")]
+            assert [r["hub_id"] for r in paid_rows] == [31]
+            confirm = [r for r in rows if r.get("review_state") in ("awaiting","partial")]
+            assert sorted(r["hub_id"] for r in confirm) == [32,33,35]
+            assert len([r for r in confirm if r.get("claim_id")]) == 1
+            assert next(r for r in confirm if r["hub_id"]==33)["balance"] == "170.00"
+            assert all(r.get("hub_payment_pending") for r in confirm)
+            assert not any(r["hub_id"]==34 for r in rows)
+            assert await cache.get(f"{review._SCAN}:order:31:BH-31") == "candidate"
+            assert await cache.get(f"{review._SCAN}:order:33:BH-33") == "confirm"
+            assert await cache.get(f"{review._SCAN}:order:34:BH-34") == "checked_v2"
+            # A future Hub cancellation drops the approval work; a hint cannot
+            # resurrect it without fresh evidence.
+            hub[33]["status"] = "cancelled"
+            rows = (await review.payment_page(db, cache, None, True))["items"]
+            assert not any(r.get("hub_id")==33 for r in rows)
+            assert (await db.get(OrderEvent,"discovery-hub-clearing-31")).hub_payment_status == "pending"
+            assert not db.dirty and not db.new
+    asyncio.run(run())

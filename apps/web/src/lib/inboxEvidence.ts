@@ -23,11 +23,22 @@ export function splitEvidence(rows: PaymentEvidence[]) {
         seen.add(row.hub_id);
         return true;
     });
+    const confirmKey = (row: PaymentEvidence) =>
+        row.hub_id && row.reference && (row.review_state === "awaiting" || row.review_state === "partial")
+            ? JSON.stringify([row.hub_id, row.person, row.reference]) : null;
+    const reportedConfirm = new Set(rows.filter(row => row.claim_id).map(confirmKey).filter(Boolean));
+    const seenHubConfirm = new Set<string>();
     const pending = rows.filter(claim => {
         if (claim.order || closedReport(claim)) return false;
         // The server checks the full order identity. Never use the order number
         // from a different page to override an unresolved server decision.
         if (claim.claim_id) return true;
+        if (claim.hub_payment_pending) {
+            const key = confirmKey(claim);
+            if (!key || reportedConfirm.has(key) || seenHubConfirm.has(key)) return false;
+            seenHubConfirm.add(key);
+            return !paid.some(p => p.hub_id === claim.hub_id && p.person === claim.person && p.order === claim.reference);
+        }
         return !paid.some(p => p.person === claim.person && p.order === claim.reference
             && Date.parse(p.at) >= Date.parse(claim.at));
     });
