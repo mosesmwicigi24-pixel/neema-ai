@@ -28,7 +28,7 @@ Module._resolveFilename = function(request, parent, ...rest) {
 };
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const { PaymentList, PaymentReview, SunriseTabs, visibleInboxTabs } = require('./src/components/views/SunriseInbox.tsx');
+const { PaymentList, PaymentReview, StaffPaymentReportAction, SunriseTabs, visibleInboxTabs } = require('./src/components/views/SunriseInbox.tsx');
 function render(balance) {
     return renderToStaticMarkup(React.createElement(PaymentReview, {
         row: { claim_id: 'fictional-claim', conversation_id: 'fictional-conversation', name: 'Test Customer',
@@ -76,4 +76,20 @@ test('an empty Paid queue distinguishes verification, partial results and comple
     assert.doesNotMatch(checking, /No open paid orders/);
     assert.match(renderPaid({ ...emptyPayments, incomplete: true }), /No open paid orders found yet/);
     assert.match(renderPaid(emptyPayments), /No open paid orders<\/strong>/);
+});
+
+test('payment report action is available only on eligible incoming customer words', () => {
+    const base = {id: 'fictional-message', direction: 'inbound', sender: 'user', text: 'I paid.'};
+    const renderFlag = (message, canManage = true, busy = null) => renderToStaticMarkup(
+        React.createElement(StaffPaymentReportAction, {message, canManage, busy, mark() {}}));
+    assert.match(renderFlag(base), /Flag payment/);
+    assert.match(renderFlag({...base, staff_payment_report: true}), /Unflag payment/);
+    assert.match(renderFlag(base, true, base.id), /disabled[^>]*.*Saving/);
+    assert.equal(renderFlag(base, false), '');
+    assert.equal(renderFlag({...base, direction: 'outbound', sender: 'ai'}), '');
+    assert.equal(renderFlag({...base, media_type: 'image'}), '');
+    assert.equal(renderFlag({...base, meta: {kind: 'reaction'}}), '');
+    assert.equal(renderFlag({...base, meta: {kind: 'edited'}}), '');
+    assert.equal(renderFlag({...base, meta: {kind: 'form'}}), '');
+    assert.match(renderFlag({...base, media_type: 'audio', transcript_status: 'done'}), /Flag payment/);
 });

@@ -210,7 +210,7 @@ def snapshot_items(items: list) -> list[dict]:
 
 async def scribe_update(db, key: str, channel: str, reply: str,
                         inbound_text: str = "", tools: list | None = None,
-                        *, quote: list[dict] | None = None) -> None:
+                        *, quote: list[dict] | None = None, inbound_ids=None) -> None:
     """File the turn: cart → items/title/stage, promises (Neema's own AND the
     customer's stated timeline) → blocking/next_action + a planned-action row
     the B2 scheduler executes. A reply that PRICED a stock item (from this
@@ -286,7 +286,7 @@ async def scribe_update(db, key: str, channel: str, reply: str,
         # try: a failure here never loses the scribe's work above.
         try:
             await customer_state.after_turn(db, conv, deal, inbound_text=inbound_text, reply=reply,
-                                            reading=reading, llm=customer_state.note_llm())
+                                            reading=reading, llm=customer_state.note_llm(), inbound_ids=inbound_ids)
         except Exception as exc:
             _log.info("customer state skipped for %s: %s", key, exc)
     except Exception as exc:

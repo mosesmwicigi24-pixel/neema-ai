@@ -9,7 +9,7 @@ import { apiErrorInfo, conversationsApi, type CustomerGlance, type InboxSummary,
 import { CHANNEL_CONFIG } from "@/lib/channels";
 import { countryFlag, countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
-import type { Channel, Conversation } from "@/types";
+import type { Channel, Conversation, Message } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
 import { threadEvidence } from "@/lib/customerJourney";
 import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubOrderHref, hubRecordHref, knownOrderReference, isPaymentQueue, paymentQueueRows, type PaymentQueue } from "@/lib/inboxEvidence";
@@ -155,6 +155,21 @@ export function CustomerFacts({ conversation, agent, handler = conversation, loc
         </span>
         {!hideHandler && <Handler conversation={conversation} agent={agent} handler={handler} locked={locked} full={full}/>}
     </span>;
+}
+
+export function StaffPaymentReportAction({message, canManage, busy, mark}: {
+    message: Message; canManage: boolean; busy: string | null; mark: (message: Message) => void;
+}) {
+    if (!canManage || message.direction !== "inbound" || message.sender !== "user" || message.isNote ||
+        (message.meta?.kind && !["plain", "reply", "voicemail"].includes(message.meta.kind))) return null;
+    const hasWords = message.media_type === "audio" ? message.transcript_status === "done" && !!message.text?.trim()
+        : message.media_type ? !!message.media_caption?.trim() : !!message.text?.trim();
+    if (!hasWords) return null;
+    return <button type="button" disabled={busy !== null} onClick={() => mark(message)}
+        title={message.staff_payment_report ? "Remove the staff payment report" : "Send this customer payment report to Pending"}
+        className="text-inherit hover:underline font-medium disabled:opacity-50">
+        {busy === message.id ? "Saving…" : message.staff_payment_report ? "Unflag payment" : "Flag payment"}
+    </button>;
 }
 
 export function ThreadIdentity({ conversation: c, agent, locked, onProfile, compact }: {

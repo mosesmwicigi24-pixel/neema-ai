@@ -2740,7 +2740,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                       read_only=read_only,
                       public_comment=public_comment,
                       said=frozenset(k for k in _said if str(k).startswith("set:")),
-                      customer_words=((user_text,) if (user_text or "").strip() else ()))
+                      customer_words=((user_text,) if (user_text or "").strip() else ()),
+                      inbound_ids=tuple(inbound_ids or ()) if not scribe_only else ())
     if not read_only and not scribe_only and getattr(settings, "media_after_check", False):
         ctx.outbox = []          # photos and cards wait for the reply to pass (audit H2)
     # THE ORDER SO FAR, EVERY TURN (agent/order_sheet, 2026-11-15): the cart
@@ -3741,7 +3742,7 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 from app.services.deals import scribe_update
                 async with AsyncSessionLocal() as db3:
                     await scribe_update(db3, wa_id, "whatsapp", reply, inbound_text=text,
-                                        tools=facts.get("tools"), quote=quote)
+                                        tools=facts.get("tools"), quote=quote, inbound_ids=inbound_ids)
             except Exception:
                 pass
             return True
@@ -4225,7 +4226,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 from app.services.deals import scribe_update
                 async with AsyncSessionLocal() as db3:
                     await scribe_update(db3, external_id, channel, reply, inbound_text=text,
-                                        tools=facts.get("tools"), quote=quote)
+                                        tools=facts.get("tools"), quote=quote, inbound_ids=inbound_ids)
             except Exception:
                 pass
             return True

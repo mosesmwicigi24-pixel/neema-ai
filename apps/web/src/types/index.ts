@@ -136,6 +136,7 @@ export interface Message {
     // WhatsApp won't show businesses — with Meta's type + error. Rendered by
     // lib/messageKinds.ts. Null for plain text / media.
     meta?: MessageMeta | null;
+    staff_payment_report?: boolean;
     // When this message is a reply to an earlier one in the same conversation:
     // the quoted message's id + a snippet + who sent it, so the bubble shows it.
     reply_to?: {

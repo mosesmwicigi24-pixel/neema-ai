@@ -61,6 +61,7 @@ def _shape_messages_into(thread: list, msgs, agent_name_map: dict, private_repli
     """One message row → one thread item (shared by page one and older pages).
     Quoted messages resolve within the same fetched page — an older page's
     quote of a still-older message falls back to its cached text, no join."""
+    from app.services.payment_reports import staff_marked
     _by_id = {str(m.id): m for m in msgs}
     for m in msgs:
         _q = _by_id.get(str(m.reply_to_id)) if getattr(m, "reply_to_id", None) else None
@@ -93,6 +94,7 @@ def _shape_messages_into(thread: list, msgs, agent_name_map: dict, private_repli
             # What a non-plain message IS (location, contact, reaction, call
             # permission, unsupported + Meta's error …) — minus the redacted
             # payload copy, which stays in the database.
+            "staff_payment_report": staff_marked(m),
             "meta": public_meta(getattr(m, "raw_meta", None)),
             "reply_to": ({"id": str(m.reply_to_id), "text": m.reply_to_text,
                           "sender": m.reply_to_sender,
@@ -663,6 +665,25 @@ async def inbox_payment_review(
         if profile:
             visible.append({**row, **{k: profile.get(k) for k in ("channel", "name", "avatar_url", "country_iso")}})
     return {**page, "items": visible}
+
+
+class StaffPaymentReportRequest(BaseModel):
+    marked: bool
+
+
+@router.post("/conversations/payment-review/{message_id}/report")
+async def mark_staff_payment_report(message_id: UUID, body: StaffPaymentReportRequest,
+                                    db: AsyncSession = Depends(get_db),
+                                    agent: Agent = Depends(get_current_agent)):
+    from app.core.permissions import permissions_of
+    from app.services.payment_reports import staff_report
+
+    if not {"view_conversations", "view_orders", "manage_orders"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Order management access required")
+    result = await staff_report(db, message_id, agent.id, marked=body.marked)
+    if result is None:
+        raise HTTPException(status_code=409, detail="Report unavailable or already linked to an order")
+    return {"marked": result}
 
 
 class PaymentLookupRequest(BaseModel):
