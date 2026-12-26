@@ -354,14 +354,16 @@ async def _translate_thread(redis, conv_id: str, ids: list[str], *, private_ids=
                     if contradiction or _marker_suspect(m.text):
                         refused += 1
                         continue
-                    m.translated_text = m.text
-                    m.translated_from = None
+                    en = source
+                    translated_from = None
                 else:
-                    m.translated_text = en
-                    m.translated_from = (str(it.get("lang") or "").strip()[:24]
-                                         or None)
-                    done.append({"id": str(m.id), "text": en,
-                                 "lang": m.translated_from})
+                    translated_from = str(it.get("lang") or "").strip()[:24] or None
+                saved = await db.execute(sql_text("""
+                    UPDATE messages SET translated_text = :translated, translated_from = :lang
+                    WHERE id = :id AND text = :source
+                """), {"id": m.id, "source": source, "translated": en, "lang": translated_from})
+                if saved.rowcount and en != source:
+                    done.append({"id": str(m.id), "text": en, "lang": translated_from})
             if items:
                 await db.commit()
             if refused and not done and redis is not None:

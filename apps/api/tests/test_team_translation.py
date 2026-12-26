@@ -142,14 +142,29 @@ def test_model_output_parsing_survives_fences_and_garbage():
 
 # ── the batched thread worker ────────────────────────────────────────────────
 
-def _worker_world(monkeypatch, *, reply_json, rows):
+def _conditional_translation_update(params, rows):
+    for row in rows:
+        if row.id == params["id"] and row.text == params["source"]:
+            row.translated_text = params["translated"]
+            row.translated_from = params["lang"]
+            return types.SimpleNamespace(rowcount=1)
+    return types.SimpleNamespace(rowcount=0)
+
+
+def _worker_world(monkeypatch, *, reply_json, rows, before_answer=None):
     import app.database as database
     import app.agent.runtime as runtime
     import app.services.messaging as bridge
 
+    class _WorkerDB(_FakeDB):
+        async def execute(self, *a, **k):
+            if a and "UPDATE messages SET translated_text" in str(a[0]):
+                return _conditional_translation_update(a[1], rows)
+            return await super().execute(*a, **k)
+
     class _Sess:
         def __init__(self):
-            self.db = _FakeDB([_Res(many=rows)])
+            self.db = _WorkerDB([_Res(many=rows)])
 
         async def __aenter__(self):
             return self.db
@@ -165,6 +180,8 @@ def _worker_world(monkeypatch, *, reply_json, rows):
 
         async def complete(self, **kw):
             calls.append(kw)
+            if before_answer:
+                before_answer()
             return types.SimpleNamespace(
                 text=reply_json,
                 usage={"input_tokens": 300, "output_tokens": 60,
@@ -361,7 +378,10 @@ def test_the_worker_never_writes_a_marker_onto_foreign_text(monkeypatch):
     class _DB:
         async def __aenter__(self): return self
         async def __aexit__(self, *a): return False
-        async def execute(self, *a, **k): return _Res()
+        async def execute(self, *a, **k):
+            if a and "UPDATE messages SET translated_text" in str(a[0]):
+                return _conditional_translation_update(a[1], [french, name])
+            return _Res()
         async def commit(self): pass
 
     import app.database as database
@@ -407,3 +427,14 @@ def test_the_instruction_forbids_the_empty_string_escape_for_foreign_text():
     from app.services.translate import _SYSTEM
     assert "ONLY when the message is English or Swahili" in _SYSTEM
     assert "never echo the original" in _SYSTEM
+
+def test_an_edit_during_the_existing_translation_call_discards_stale_text(monkeypatch):
+    row = _msg("Каква е цената", mid="edit1")
+    response = json.dumps([{"i": 0, "lang": "Bulgarian", "en": "What is the price"}])
+    def edit():
+        row.text = "Ще платя утре"
+    calls, published = _worker_world(monkeypatch, reply_json=response, rows=[row], before_answer=edit)
+    assert asyncio.run(tx._translate_thread(_Redis(), "conv-edit", ["edit1"])) == 0
+    assert len(calls) == 1
+    assert row.translated_text is None and row.translated_from is None
+    assert not [event for channel, event in published if channel == "conv-edit"]

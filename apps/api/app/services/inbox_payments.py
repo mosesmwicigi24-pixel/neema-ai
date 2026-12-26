@@ -350,22 +350,23 @@ async def _claims(db, message_id=None, *, include_picker=False):
     # reference even when the customer typed only "I paid". Never parse a
     # quoted snippet supplied by a channel, or borrow a neighbouring message.
     parent = aliased(Message)
+    note_report = reports.historical_note_report()
     stmt = (select(m.id, c.id, c.person_id, m.created_at, source, m.raw_meta[_LINK],
-                   parent.raw_meta["reference"].astext, m.raw_meta[reports.EVIDENCE_KEY])
+                   parent.raw_meta["reference"].astext, m.raw_meta[reports.EVIDENCE_KEY],
+                   reports.saved_translation(source), note_report)
             .join_from(m, c, m.conversation_id == c.id)
             .outerjoin(parent, and_(parent.id == m.reply_to_id, parent.conversation_id == c.id,
                                     parent.direction == "outbound", parent.sender != "user",
                                     parent.raw_meta["source"].astext == "hub_events",
                                     or_(parent.person_id.is_(None), parent.person_id == c.person_id)))
-            .where(*reports.eligible_source(source), reports.candidate_filter(source)))
+            .where(*reports.eligible_source(source), reports.candidate_filter(source, note_report)))
     if message_id is not None:
         stmt = stmt.where(m.id == message_id)
     claims = {}
     result = await db.stream(stmt.execution_options(yield_per=256))
-    async for mid, cid, pid, at, text, link, parent_ref, marker in result:
-        grounded = reports.semantic_quote(marker, text)
-        if explicit_payment_claim(text[:500]) or grounded:
-            quote = grounded if grounded and len(text) > 500 else text[:500]
+    async for mid, cid, pid, at, text, link, parent_ref, marker, translation, noted in result:
+        quote = reports.report_quote(text, at, marker, translation, noted)
+        if quote:
             claims[mid] = dict(claim_id=str(mid), conversation_id=str(cid), person=str(pid or cid),
                                _link=link, _parent=parent_ref,
                                at=at.isoformat(), quote=quote, reference=None)
@@ -488,6 +489,15 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
             return False
         meta[_LINK] = {**chosen, "person": claim["person"], "by": str(agent_id),
                        "at": datetime.now(timezone.utc).isoformat()}
+    # Once staff links a report discovered through a cached translation or an
+    # old state note, keep its source-grounded evidence even if that cache or
+    # activity history is later removed. Direct legacy reports need no marker.
+    if order_id is not None and msg.created_at >= reports.REVIEW_START:
+        source = reports.original_words(msg)
+        quote = claim.get("quote")
+        if (source and quote and quote in source and not reports.explicit_payment_claim(source)
+                and not reports.semantic_quote(meta.get(reports.EVIDENCE_KEY), source)):
+            meta[reports.EVIDENCE_KEY] = reports.make_marker(source, quote, "staff_link", agent_id=agent_id)
     msg.raw_meta = meta or None
     await db.commit()
     return True
@@ -587,7 +597,6 @@ async def payment_page(db, redis, before, verify):
         candidates = candidates.where(o.hub_order_id < before)
     ids = list((await db.scalars(candidates)).all())
     items = await _claims(db, include_picker=True) if before is None else []
-    language_review_pending = before is None and await reports.coverage_pending(redis)
     # Check the exact claim orders independently of the history cursor. A late
     # message can refer to an already paid order, even one outside this page.
     targets = {r["hub_id"] for r in items if r.get("hub_id") and not r.get("picker_linked")}
@@ -715,7 +724,6 @@ async def payment_page(db, redis, before, verify):
             linked.update(await _linked(db, additional_ids))
         await _attach_order_progress(db, rows, linked)
     return {"items": rows, "incomplete": incomplete, "unchecked": remaining,
-            "language_review_pending": language_review_pending,
             "before": ids[BATCH - 1] if len(ids) > BATCH else None}
 
 

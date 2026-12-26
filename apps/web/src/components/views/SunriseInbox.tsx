@@ -9,7 +9,7 @@ import { apiErrorInfo, conversationsApi, type CustomerGlance, type InboxSummary,
 import { CHANNEL_CONFIG } from "@/lib/channels";
 import { countryFlag, countryName, displayName, formatPhone } from "@/lib/utils";
 import type { Inbox } from "@/hooks/useInbox";
-import type { Channel, Conversation } from "@/types";
+import type { Channel, Conversation, Message } from "@/types";
 import { chatNumber, handlingLabel } from "@/lib/customerFacts";
 import { threadEvidence } from "@/lib/customerJourney";
 import { splitEvidence, closedReport, hubStatus, dispatchPriority, hubOrderHref, hubRecordHref, knownOrderReference, isPaymentQueue, paymentQueueRows, type PaymentQueue } from "@/lib/inboxEvidence";
@@ -157,6 +157,21 @@ export function CustomerFacts({ conversation, agent, handler = conversation, loc
     </span>;
 }
 
+export function StaffPaymentReportAction({message, canManage, busy, mark}: {
+    message: Message; canManage: boolean; busy: string | null; mark: (message: Message) => void;
+}) {
+    if (!canManage || message.direction !== "inbound" || message.sender !== "user" || message.isNote ||
+        (message.meta?.kind && !["plain", "reply", "voicemail"].includes(message.meta.kind))) return null;
+    const hasWords = message.media_type === "audio" ? message.transcript_status === "done" && !!message.text?.trim()
+        : message.media_type ? !!message.media_caption?.trim() : !!message.text?.trim();
+    if (!hasWords) return null;
+    return <button type="button" disabled={busy !== null} onClick={() => mark(message)}
+        title={message.staff_payment_report ? "Remove the staff payment report" : "Send this customer payment report to Pending"}
+        className="text-inherit hover:underline font-medium disabled:opacity-50">
+        {busy === message.id ? "Saving…" : message.staff_payment_report ? "Unflag payment" : "Flag payment"}
+    </button>;
+}
+
 export function ThreadIdentity({ conversation: c, agent, locked, onProfile, compact }: {
     conversation: Conversation; agent?: string; locked: boolean; onProfile?: () => void; compact?: boolean;
 }) {
@@ -254,7 +269,6 @@ interface PaymentPage {
     agent: string;
     items: PaymentEvidence[];
     incomplete: boolean;
-    language_review_pending?: boolean;
     unchecked?: number | null;
     before: number | null;
     error?: boolean;
@@ -285,8 +299,7 @@ export function usePayments(agent: string | undefined, open: boolean) {
             if (signal.aborted) return;
             loadedAgent.current = agent;
             set({agent, items:[...(previous?.items ?? []), ...page.items], before:page.before,
-                unchecked:page.unchecked, incomplete:page.incomplete || !!previous?.incomplete,
-                language_review_pending: !!page.language_review_pending || !!previous?.language_review_pending});
+                unchecked:page.unchecked, incomplete:page.incomplete || !!previous?.incomplete});
         } catch {
             // Do not display a stale approval after a failure or an access change.
             if (!signal.aborted) {
@@ -322,7 +335,7 @@ export function usePayments(agent: string | undefined, open: boolean) {
     const lists = useMemo(() => splitEvidence((items ?? []).filter(r => r.order || r.quote?.trim())), [items]);
     const closed = useMemo(() => (items ?? []).filter(closedReport), [items]);
     return {...lists, closed, incomplete: current?.incomplete ?? true, loading: !current, refreshing: !!current?.refreshing,
-        ready: !!current && !current.error, reviewingLanguages: !!current?.language_review_pending,
+        ready: !!current && !current.error,
         unchecked:current?.unchecked, error: current?.error, more: !!current?.before,
         moreOrders: () => { if (current?.before && !request.current) void read(current); },
         refresh: () => void read()};
@@ -344,7 +357,7 @@ export function visibleInboxTabs(payments: Payments, allowed: boolean, summary: 
     return tabs.flatMap(([key, short, label, hint]) => {
         if (!allowed && (key === "returning" || isPaymentQueue(key))) return [];
         const n = counts[key];
-        const partial = isPaymentQueue(key) && (payments.more || payments.incomplete || payments.reviewingLanguages ||
+        const partial = isPaymentQueue(key) && (payments.more || payments.incomplete ||
             (key === "pending" && quotationCount > 0 && !payments.ready)) || key === "returning" && repeat?.incomplete;
         if (key !== "all" && n === 0 && !partial && !(keepPaymentQueues && isPaymentQueue(key))) return [];
         const display = n == null || (n === 0 && partial) ? "–" : n > 999 ? "999+" : partial ? n + "+" : n;
@@ -1079,7 +1092,7 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
         .sort(paymentOrder(sort));
     const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
     const checking = payments.loading || payments.refreshing;
-    const partial = payments.incomplete || payments.more || payments.reviewingLanguages;
+    const partial = payments.incomplete || payments.more;
     const queueDescription = paid ? "Open paid orders" : queue === "confirm" ? "Payments to confirm" : "Payment reports";
     const emptyTitle = paid ? "No open paid orders" : queue === "confirm" ? "No payments to confirm" : "No payment reports";
     const emptyMessage = term || channel !== "all" ? "No matches in this view" : emptyTitle + (partial ? " found yet" : "");
@@ -1149,9 +1162,8 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
             </button>
             {!compact && <InboxSearch payments value={search} change={changeSearch}/>}
         </div>
-        {(payments.more || payments.reviewingLanguages || (!checking && (payments.incomplete || payments.error))) &&
+        {(payments.more || (!checking && (payments.incomplete || payments.error))) &&
             <div role="status" className={s.warning}>
-                {payments.reviewingLanguages && <span>Reviewing payment reports across languages.</span>}
                 {!checking && (payments.incomplete || payments.error) && <>
                     <span>{payments.error ? "Couldn’t load payment records." : payments.unchecked
                         ? payments.unchecked + (payments.unchecked === 1 ? " Hub order still to check" : " Hub orders still to check")

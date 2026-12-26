@@ -28,7 +28,7 @@ Module._resolveFilename = function(request, parent, ...rest) {
 };
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const { PaymentList, PaymentReview, SunriseTabs, visibleInboxTabs } = require('./src/components/views/SunriseInbox.tsx');
+const { PaymentList, PaymentReview, StaffPaymentReportAction, SunriseTabs, visibleInboxTabs } = require('./src/components/views/SunriseInbox.tsx');
 function render(balance) {
     return renderToStaticMarkup(React.createElement(PaymentReview, {
         row: { claim_id: 'fictional-claim', conversation_id: 'fictional-conversation', name: 'Test Customer',
@@ -78,14 +78,18 @@ test('an empty Paid queue distinguishes verification, partial results and comple
     assert.match(renderPaid(emptyPayments), /No open paid orders<\/strong>/);
 });
 
-test('unfinished multilingual review keeps zero Pending visible and explains partial coverage', () => {
-    const payments = { ...emptyPayments, reviewingLanguages: true };
-    const badges = visibleInboxTabs(payments, true, null);
-    assert.equal(badges.find(tab => tab.key === 'pending')?.display, '–');
-    const html = renderToStaticMarkup(React.createElement(PaymentList, {
-        queue: 'pending', payments, channel: 'all', search: '', desktopPayments: true, compact: true
-    }));
-    assert.match(html, /Reviewing payment reports across languages/);
-    assert.match(html, /Partial list/);
-    assert.doesNotMatch(html, /Some orders couldn’t be verified/);
+test('payment report action is available only on eligible incoming customer words', () => {
+    const base = {id: 'fictional-message', direction: 'inbound', sender: 'user', text: 'I paid.'};
+    const renderFlag = (message, canManage = true, busy = null) => renderToStaticMarkup(
+        React.createElement(StaffPaymentReportAction, {message, canManage, busy, mark() {}}));
+    assert.match(renderFlag(base), /Flag payment/);
+    assert.match(renderFlag({...base, staff_payment_report: true}), /Unflag payment/);
+    assert.match(renderFlag(base, true, base.id), /disabled[^>]*.*Saving/);
+    assert.equal(renderFlag(base, false), '');
+    assert.equal(renderFlag({...base, direction: 'outbound', sender: 'ai'}), '');
+    assert.equal(renderFlag({...base, media_type: 'image'}), '');
+    assert.equal(renderFlag({...base, meta: {kind: 'reaction'}}), '');
+    assert.equal(renderFlag({...base, meta: {kind: 'edited'}}), '');
+    assert.equal(renderFlag({...base, meta: {kind: 'form'}}), '');
+    assert.match(renderFlag({...base, media_type: 'audio', transcript_status: 'done'}), /Flag payment/);
 });

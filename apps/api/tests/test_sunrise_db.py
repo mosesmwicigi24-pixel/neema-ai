@@ -422,161 +422,176 @@ def test_pending_needs_a_real_customer_statement_even_without_a_timeline_event(e
     asyncio.run(run())
 
 
-def test_multilingual_payment_review_preserves_message_evidence_and_pending(env, world):
-    """The normal payment page sees grounded reports, even without translation or an order."""
+
+def test_integrated_payment_review_historical_and_live(env, world, monkeypatch):
+    from app.agent import tools
     from app.services import payment_reports as review
-    from tests.test_payment_reports import FixtureModel
+    from app.models.agent_activity import AgentActivity
+    from app import database
 
     async def run():
+        cutoff = review.REVIEW_START
+        at = cutoff + timedelta(hours=1)
         async with env.maker() as db:
-            chat = Conversation(channel="messenger", external_id="multilingual-report-test")
-            other = Conversation(channel="whatsapp", wa_id="12025550191")
-            db.add_all([chat, other])
+            chat = Conversation(channel="messenger", external_id="fictional-payment-chat")
+            other = Conversation(channel="messenger", external_id="fictional-other-chat")
+            historic = Conversation(channel="whatsapp", wa_id="12025550195")
+            ambiguous = Conversation(channel="whatsapp", wa_id="12025550196")
+            db.add_all([chat, other, historic, ambiguous])
             await db.flush()
-            positive = "我已经支付了订单款项。"
-            future = "ฉันจะชำระเงินพรุ่งนี้"
-            caption = "لقد دفعت ثمن طلبي بالفعل."
-            transcript = "मैंने अपने ऑर्डर का भुगतान कर दिया है।"
-            edit = "Я уже оплатил заказ."
-            rows = [
-                Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
-                        direction="inbound", sender="user", text=positive,
-                        raw_meta={"staff_payment_link": {"previous": "keep"}, "delivery": {"status": "read"}}),
-                Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
-                        direction="inbound", sender="user", text=future),
-                Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
-                        direction="inbound", sender="user", text="generated image description", media_type="image",
-                        media_caption=caption),
-                Message(conversation_id=other.id, channel=other.channel, external_id=other.wa_id,
-                        direction="inbound", sender="user", text=transcript, media_type="audio", transcript_status="done"),
-                Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
-                        direction="inbound", sender="user", text="I have paid", media_type="image"),
-                Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
-                        direction="outbound", sender="ai", text=positive),
-                Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
-                        direction="inbound", sender="user", text=positive, media_type="note"),
-                Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
-                        direction="inbound", sender="user", text=positive, raw_meta={"kind": "reaction"}),
-                Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
-                        direction="inbound", sender="user", text=edit),
-            ]
-            db.add_all(rows)
+
+            def message(conv, text, created=at, **kwargs):
+                data = dict(conversation_id=conv.id, channel=conv.channel,
+                            external_id=conv.external_id, wa_id=conv.wa_id,
+                            direction="inbound", sender="user", text=text, created_at=created)
+                return Message(**{**data, **kwargs})
+
+            old = message(chat, "我已经付款。", cutoff - timedelta(seconds=1), translated_text="I have paid.")
+            old_direct = message(chat, "I paid.", cutoff - timedelta(seconds=1))
+            translated = message(chat, "ངས་དངུལ་སྤྲད་ཟིན།", cutoff, translated_text="I have paid.")
+            future = message(chat, "ང་སང་ཉིན་སྤྲོད་ཀྱི་ཡིན།", translated_text="I will pay tomorrow.")
+            live = message(chat, "Kua utua e au taku ota.", raw_meta={
+                "staff_payment_link": {"previous": "keep"}, "delivery": {"status": "read"}})
+            other_source = message(other, live.text)
+            media = message(chat, "I have paid.", media_type="image")
+            for generated_kind in ("edited", "reaction", "form", "order"):
+                db.add(message(chat, "I have paid.", raw_meta={"kind": generated_kind}))
+            noted = message(historic, "Maallaqa ajaja kootii kaffaleera.")
+            ambiguous_a = message(ambiguous, "Maallaqa ajaja kootii kaffaleera.")
+            ambiguous_b = message(ambiguous, "Akkam?", at + timedelta(seconds=3))
+            db.add_all([old, old_direct, translated, future, live, other_source, media,
+                        noted, ambiguous_a, ambiguous_b])
+            for conv in (historic, ambiguous):
+                db.add(message(conv, "Thank you. Our team will check.", at + timedelta(seconds=10),
+                               sender="ai", direction="outbound"))
+                db.add(AgentActivity(conversation_id=conv.id, channel=conv.channel,
+                                     contact=conv.wa_id, tool="customer_state", summary="Says they have paid",
+                                     payload={"args": {"said": '"paid_claim"', "source": '"note"'}},
+                                     created_at=at + timedelta(seconds=20)))
             await db.commit()
-            ids = [m.id for m in rows]
-        model = FixtureModel({
-            positive: "report", future: "other", caption: "report",
-            transcript: "report", edit: "report",
-        })
-
-        async def change_while_reading(**kwargs):
-            # The classifier never holds a transaction while the model reads.
-            async with env.maker() as db:
-                row = await db.get(Message, ids[-1])
-                row.text = "Я заплачу завтра."
-                linked = await db.get(Message, ids[0])
-                linked.raw_meta = {**linked.raw_meta, "updated_during_model": True}
-                await db.commit()
-            return await model.complete(**kwargs)
-
-        wrapper = SimpleNamespace(complete=change_while_reading)
-        assert (await review.review_batch(env.maker, lambda: wrapper)).count == 5
-        assert {m["t"] for m in model.inputs} == {positive, future, caption, transcript, edit}
+            ids = [row.id for row in (old, old_direct, translated, future, live, other_source, media,
+                                      noted, ambiguous_a, ambiguous_b)]
+            live_text = live.text
+        expected = {ids[1], ids[2], ids[7]}
         async with env.maker() as db:
-            row = await db.get(Message, ids[0])
-            assert row.raw_meta["staff_payment_link"] == {"previous": "keep"}
-            assert row.raw_meta["delivery"] == {"status": "read"}
-            assert row.raw_meta["updated_during_model"] is True
-            assert row.raw_meta[review.EVIDENCE_KEY]["status"] == "report"
-            edited = await db.get(Message, ids[-1])
-            assert not (edited.raw_meta or {}).get(review.EVIDENCE_KEY)
-            claims = await inbox_payments._claims(db)
-            assert {UUID(r["claim_id"]) for r in claims} == {ids[0], ids[2], ids[3]}
-            page = await inbox_payments.payment_page(db, None, None, False)
-            assert {UUID(r["claim_id"]) for r in page["items"]} == {ids[0], ids[2], ids[3]}
-            assert all(not r.get("hub_id") and not r.get("order") for r in page["items"])
-        replacement = FixtureModel({"Я заплачу завтра.": "other"})
-        assert (await review.review_batch(env.maker, lambda: replacement)).count == 1
-        assert (await review.review_batch(env.maker, lambda: replacement)).count == 0
+            assert {UUID(r["claim_id"]) for r in await inbox_payments._claims(db)} == expected
+
+        monkeypatch.setattr(database, "AsyncSessionLocal", env.maker)
+        async def unavailable(reference, ctx):
+            return {"found": False, "live": False}
+        monkeypatch.setattr(tools, "_check_numbered_order", unavailable)
+        async with env.maker() as db:
+            ctx = tools.ToolContext(db=db, redis=None, wa_id="fictional-payment-chat", channel="messenger",
+                                    inbound_ids=(str(ids[4]), str(ids[5]), str(ids[6])))
+            result = await tools._check_order_status({"order_number": "WA-261224-TEST",
+                                                     "payment_report_quotes": [live_text, "I have paid."]}, ctx)
+            assert result["live"] is False
+        async with env.maker() as db:
+            report = await db.get(Message, ids[4])
+            assert report.raw_meta["staff_payment_link"] == {"previous": "keep"}
+            assert report.raw_meta["delivery"] == {"status": "read"}
+            assert report.raw_meta[review.EVIDENCE_KEY]["origin"] == "order_check"
+            assert {UUID(r["claim_id"]) for r in await inbox_payments._claims(db)} == expected | {ids[4]}
+            assert not (await db.get(Message, ids[5])).raw_meta
+            report.text = "Ka utu ahau āpōpō."
+            await db.commit()
+        async with env.maker() as db:
+            assert {UUID(r["claim_id"]) for r in await inbox_payments._claims(db)} == expected
 
     asyncio.run(run())
 
 
-def test_multilingual_payment_review_retries_incomplete_results_and_uses_direct_words(env, world):
+def test_staff_mark_and_unmark_payment_report(env, world):
     from app.services import payment_reports as review
-    from tests.test_payment_reports import FixtureModel
+    async def run():
+        async with env.maker() as db:
+            conv = Conversation(channel="messenger", external_id="fictional-staff-report")
+            db.add(conv)
+            await db.flush()
+            msg = Message(conversation_id=conv.id, channel=conv.channel, external_id=conv.external_id,
+                          direction="inbound", sender="user", text="Kua utua e au taku ota.")
+            db.add(msg)
+            await db.commit()
+            mid = msg.id
+            agent_id = UUID(world["ann"])
+        async with env.maker() as db:
+            assert await review.staff_report(db, mid, agent_id, marked=True)
+            assert await review.staff_report(db, mid, agent_id, marked=True)
+            assert len(await inbox_payments._claims(db, mid)) == 1
+            msg = await db.get(Message, mid)
+            assert review.staff_marked(msg)
+            assert msg.raw_meta[review.EVIDENCE_KEY]["agent_id"] == str(agent_id)
+            assert await review.staff_report(db, mid, agent_id, marked=False) is False
+            assert await inbox_payments._claims(db, mid) == []
+    asyncio.run(run())
+
+
+def test_existing_customer_state_note_captures_payment_without_another_call(env, world):
+    import json
+    from app.services import customer_state, payment_reports as review
 
     async def run():
-        now = datetime.now(timezone.utc)
+        at = review.REVIEW_START + timedelta(hours=2)
+        source = "Kua utua e au taku ota."
         async with env.maker() as db:
-            chat = Conversation(channel="whatsapp", wa_id="12025550192")
+            chat = Conversation(channel="messenger", external_id="fictional-note-report")
             db.add(chat)
             await db.flush()
-            direct = Message(conversation_id=chat.id, channel=chat.channel, wa_id=chat.wa_id,
-                             direction="inbound", sender="user", text="Ya realicé el pago de mi pedido.")
-            foreign = Message(conversation_id=chat.id, channel=chat.channel, wa_id=chat.wa_id,
-                              direction="inbound", sender="user", text="결제를 이미 완료했습니다.")
-            db.add_all([direct, foreign])
+            msg = Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
+                          direction="inbound", sender="user", text=source, created_at=at)
+            db.add(msg)
             await db.commit()
-            direct_id, foreign_id = direct.id, foreign.id
+            cid, mid = chat.id, msg.id
+        calls_seen = []
 
-        async def broken(**kwargs):
-            return SimpleNamespace(text="[]")
+        class AlreadyUsedModel:
+            async def complete(self, *, system, messages, tools):
+                calls_seen.append((system, messages, tools))
+                return SimpleNamespace(text=json.dumps({"customer_said": "complaint",
+                    "payment_report_quotes": [source, "an invented quote"]}, ensure_ascii=False))
 
-        # The direct statement is listed immediately, without a model call.
         async with env.maker() as db:
-            assert {UUID(r["claim_id"]) for r in await inbox_payments._claims(db)} == {direct_id}
-        batch = await review.review_batch(env.maker, lambda: SimpleNamespace(complete=broken), now=now)
-        assert batch.count == 2 and batch.model_unavailable
+            chat = await db.get(Conversation, cid)
+            # A normal note already runs for a conversation with an open deal.
+            deal = SimpleNamespace(next_action=None, blocking=None)
+            await customer_state.after_turn(db, chat, deal, inbound_text=source, reply="Understood.",
+                                            transcript=[], llm=AlreadyUsedModel(), inbound_ids=[str(mid)])
+        assert len(calls_seen) == 1
+        assert calls_seen[0][2] == []
         async with env.maker() as db:
-            pending = await db.get(Message, foreign_id)
-            assert pending.raw_meta[review.EVIDENCE_KEY]["status"] == "retry"
-            assert {UUID(r["claim_id"]) for r in await inbox_payments._claims(db)} == {direct_id}
-        assert (await review.review_batch(env.maker, lambda: None, now=now)).count == 0
-        assert await review._has_unreviewed(env.maker)
-
-        model = FixtureModel({"결제를 이미 완료했습니다.": "report"})
-        assert (await review.review_batch(env.maker, lambda: model, now=now + review.RETRY_DELAY)).count == 1
-        async with env.maker() as db:
-            assert {UUID(r["claim_id"]) for r in await inbox_payments._claims(db)} == {direct_id, foreign_id}
-        assert not await review._has_unreviewed(env.maker)
+            row = await db.get(Message, mid)
+            assert row.raw_meta[review.EVIDENCE_KEY]["origin"] == "customer_state"
+            assert len(await inbox_payments._claims(db, mid)) == 1
 
     asyncio.run(run())
 
 
-def test_multilingual_history_keyset_reviews_equal_timestamps_without_skipping(env, world, monkeypatch):
+def test_staff_payment_report_endpoint_permission_and_eligibility(env, world):
+    import sqlalchemy as sa
     from app.services import payment_reports as review
 
-    async def run():
-        monkeypatch.setattr(review, "BATCH_SIZE", 2)
-        now = datetime.now(timezone.utc)
+    async def seed():
         async with env.maker() as db:
-            chat = Conversation(channel="whatsapp", wa_id="12025550193")
+            chat = Conversation(channel="messenger", external_id="fictional-authorized-report")
             db.add(chat)
             await db.flush()
-            messages = [
-                Message(conversation_id=chat.id, channel=chat.channel, wa_id=chat.wa_id,
-                        direction="inbound", sender="user", text=text, created_at=at)
-                for text, at in [
-                    ("I have paid.", now),
-                    ("Ya pagué.", now - timedelta(days=2)),
-                    ("Já paguei.", now - timedelta(days=2)),
-                    ("Ke duetse otara.", now - timedelta(days=2)),
-                ]
-            ]
-            db.add_all(messages)
+            msg = Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
+                          direction="inbound", sender="user", text="Kua utua e au taku ota.")
+            outbound = Message(conversation_id=chat.id, channel=chat.channel, external_id=chat.external_id,
+                               direction="outbound", sender="ai", text="I paid.")
+            db.add_all([msg, outbound])
+            await db.execute(sa.text("UPDATE agents SET custom_permissions = CAST(:p AS jsonb) WHERE id = :id"),
+                             {"p": '["view_conversations","view_orders"]', "id": world["ben"]})
             await db.commit()
-            ids = [m.id for m in messages]
-        recent = now - timedelta(days=1)
-        fast = await review.review_batch(env.maker, lambda: None, now=now, since=recent)
-        assert fast.count == 1
-        first = await review.review_batch(env.maker, lambda: None, now=now, before=recent)
-        assert first.count == 2 and first.cursor
-        second = await review.review_batch(env.maker, lambda: None, now=now, before=recent, cursor=first.cursor)
-        assert second.count == 1 and second.cursor
-        assert (await review.review_batch(env.maker, lambda: None, now=now,
-                                          before=recent, cursor=second.cursor)).count == 0
+            return msg.id, outbound.id
+    mid, out = asyncio.run(seed())
+    path = f"/api/admin/conversations/payment-review/{mid}/report"
+    assert env.client.post(path, headers=security._as(world["ben"]), json={"marked": True}).status_code == 403
+    assert env.client.post(path, headers=security._as(world["ann"]), json={"marked": True}).json() == {"marked": True}
+    assert env.client.post(f"/api/admin/conversations/payment-review/{out}/report",
+                           headers=security._as(world["ann"]), json={"marked": True}).status_code == 409
+    assert env.client.post(path, headers=security._as(world["ann"]), json={"marked": False}).json() == {"marked": False}
+    async def verify():
         async with env.maker() as db:
-            assert {UUID(r["claim_id"]) for r in await inbox_payments._claims(db)} == set(ids)
-        assert not await review._has_unreviewed(env.maker)
-
-    asyncio.run(run())
+            assert not review.staff_marked(await db.get(Message, mid))
+    asyncio.run(verify())

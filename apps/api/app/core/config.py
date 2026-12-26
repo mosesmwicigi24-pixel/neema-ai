@@ -628,9 +628,6 @@ class Settings(BaseSettings):
     # normal day on purpose — a breaker, not a target. 0 disables a rung.
     ai_daily_budget_usd: float = 40.0
     ai_daily_stop_usd: float = 60.0
-    # Keep catch-up on old multilingual payment reports below a separate daily
-    # allowance so historical review cannot consume today's customer-reply budget.
-    payment_report_history_daily_usd: float = 3.0
     # Team-facing translations (services/translate): a gray English line under
     # foreign-language messages in the dashboard thread — the customer's AND
     # Neema's mirrored-language replies — plus the reply box's translate-to-

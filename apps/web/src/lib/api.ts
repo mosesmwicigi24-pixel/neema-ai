@@ -456,6 +456,7 @@ export interface ApiConversation {
  * sorted list, distinguished by the `type` field.
  */
 export interface ApiThreadItem {
+    staff_payment_report?: boolean;
     id: string;
     type: "message" | "system_event";
     direction: "inbound" | "outbound";
@@ -516,6 +517,7 @@ function mapThreadItem(raw: ApiThreadItem): Message {
         comment_context: raw.comment_context ?? null,
         private_reply: raw.private_reply ?? null,
         meta:          raw.meta ?? null,
+        staff_payment_report: raw.staff_payment_report === true,
         // The server sends these on every page; dropping them here meant a
         // reload lost every translation and every voice note's state.
         translation:       raw.translation ?? null,
@@ -610,8 +612,10 @@ export const conversationsApi = {
         post<{ok: boolean}>(`/admin/conversations/payment-review/${encodeURIComponent(claim)}/link`,
             {order_id: orderId, previous: previous ?? null, ...(filters && { ...filters, from_picker: true }),
                 ...(linkVersion && {link_version: linkVersion})}),
+    markPaymentReport: (messageId: string, marked: boolean) =>
+        post<{marked: boolean}>(`/admin/conversations/payment-review/${encodeURIComponent(messageId)}/report`, {marked}),
     paymentReview: (verify: boolean, before?: number, signal?: AbortSignal) =>
-        get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null; language_review_pending?: boolean}>(
+        get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null}>(
             `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`, signal),
     summary: () => get<InboxSummary>(`/admin/conversations/summary`),
     repeatWork: () => get<{count: number; incomplete: boolean}>(`/admin/conversations/repeat-work`),
