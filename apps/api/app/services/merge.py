@@ -14,8 +14,9 @@ automatic weak-signal merge.
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import select, update, or_, case, func, cast, Text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.dialects.postgresql import array
 
 from app.models.person import Person, Identity, Identifier, PersonMerge
 from app.models.user import User
@@ -29,6 +30,24 @@ from app.models.customer_history import CustomerHistory
 _WA_MODELS = [User, Conversation, Message, OrderEvent, CustomerHistory]
 
 
+async def _move_social_thread(db, identity, source, target):
+    conditions = (Conversation.channel == identity.channel, Conversation.external_id == identity.external_id)
+    chats = select(Conversation.id).where(*conditions)
+    await db.execute(update(Conversation).where(*conditions, Conversation.person_id == source)
+                     .values(person_id=target))
+    metadata = case(
+        (Message.raw_meta["staff_payment_link"]["person"].astext == str(source),
+         func.jsonb_set(Message.raw_meta, array(["staff_payment_link", "person"], type_=Text),
+                        func.to_jsonb(cast(str(target), Text)))),
+        else_=Message.raw_meta,
+    )
+    await db.execute(update(Message).where(
+        Message.person_id == source,
+        or_((Message.channel == identity.channel) & (Message.external_id == identity.external_id),
+            Message.conversation_id.in_(chats)),
+    ).values(person_id=target, raw_meta=metadata))
+
+
 async def merge_persons(
     db: AsyncSession,
     primary_person_id: uuid.UUID,
@@ -37,6 +56,7 @@ async def merge_persons(
     performed_by: uuid.UUID | None = None,
     primary_wa_id: str | None = None,
     secondary_wa_id: str | None = None,
+    purchase: dict | None = None,
 ) -> PersonMerge:
     """Move every identity on `secondary` onto `primary`, refresh the
     denormalized person_id cache for the moved wa_ids, tombstone the secondary
@@ -78,20 +98,24 @@ async def merge_persons(
     for i in idents:
         if i.channel == "whatsapp":
             continue
-        for model in (Conversation, Message):
-            await db.execute(
-                update(model)
-                .where(model.channel == i.channel,
-                       model.external_id == i.external_id)
-                .values(person_id=primary_person_id)
-            )
+        await _move_social_thread(db, i, secondary_person_id, primary_person_id)
+
+    # Purchase links retain the original profile and its provenance for undo.
+    # Orders and CRM shims are owned by person even when their channel has no wa_id.
+    purchase_moves = {}
+    if purchase is not None:
+        for model in (OrderEvent, User):
+            moved = (await db.execute(update(model).where(
+                model.person_id == secondary_person_id
+            ).values(person_id=primary_person_id).returning(model.id))).scalars().all()
+            purchase_moves[model.__tablename__] = [str(key) for key in moved]
 
     # 3. Carry the secondary's conversation knowledge onto the primary — the
     #    Messenger-side memory (facts, location, lead source) must survive the
     #    merge so WhatsApp turns continue where Messenger left off.
     secondary = await db.get(Person, secondary_person_id)
     primary = await db.get(Person, primary_person_id)
-    if secondary is not None and primary is not None:
+    if purchase is None and secondary is not None and primary is not None:
         from sqlalchemy.orm.attributes import flag_modified
         s, pst = (secondary.state or {}), dict(primary.state or {})
         sf, pf = (s.get("agent_memory") or []), (pst.get("agent_memory") or [])
@@ -149,6 +173,35 @@ async def merge_persons(
     # CRM NOTES (incl. call-transcription summaries) live on the USER rows, and the
     # secondary's user is hidden from the CRM after a merge — carry its notes onto
     # the primary's user so nothing an operator (or a call summary) wrote is lost.
+    if purchase is None:
+        await _carry_notes(db, primary_person_id, secondary_person_id)
+
+    # 4. Tombstone the secondary person (kept, never deleted → reversible).
+    if secondary is not None:
+        secondary.merged_into_id = primary_person_id
+        secondary.merged_at = datetime.now(timezone.utc)
+
+    audit = PersonMerge(
+        primary_person_id=primary_person_id,
+        secondary_person_id=secondary_person_id,
+        moved_identity_ids=moved_identity_ids,
+        moved_identifier_ids=moved_identifier_ids,
+        moved_external_ids=moved_external_ids,
+        primary_wa_id=primary_wa_id,
+        secondary_wa_id=secondary_wa_id,
+        performed_by=performed_by,
+    )
+    db.add(audit)
+    await db.flush()
+    if purchase is not None:
+        secondary.state = {**(secondary.state or {}), "purchase_link": {
+            **purchase, "merge_id": str(audit.id), "moves": purchase_moves,
+        }}
+        await db.flush()
+    return audit
+
+
+async def _carry_notes(db, primary_person_id, secondary_person_id):
     try:
         from app.models.user import User as _User
         sec_users = (await db.execute(select(_User).where(
@@ -170,25 +223,6 @@ async def merge_persons(
     except Exception:
         pass   # notes carry is best-effort — never block the merge
 
-    # 4. Tombstone the secondary person (kept, never deleted → reversible).
-    if secondary is not None:
-        secondary.merged_into_id = primary_person_id
-        secondary.merged_at = datetime.now(timezone.utc)
-
-    # 4. Audit.
-    audit = PersonMerge(
-        primary_person_id=primary_person_id,
-        secondary_person_id=secondary_person_id,
-        moved_identity_ids=moved_identity_ids,
-        moved_identifier_ids=moved_identifier_ids,
-        moved_external_ids=moved_external_ids,
-        primary_wa_id=primary_wa_id,
-        secondary_wa_id=secondary_wa_id,
-        performed_by=performed_by,
-    )
-    db.add(audit)
-    await db.flush()
-    return audit
 
 
 async def unmerge(
@@ -206,6 +240,12 @@ async def unmerge(
 
     ident_ids = [uuid.UUID(x) for x in (audit.moved_identity_ids or [])]
     if ident_ids:
+        moved = (await db.execute(select(Identity).where(Identity.id.in_(ident_ids)))).scalars().all()
+        if any(i.person_id != audit.primary_person_id for i in moved):
+            raise ValueError("A later merge must be undone first")
+        for ident in moved:
+            if ident.channel != "whatsapp":
+                await _move_social_thread(db, ident, audit.primary_person_id, audit.secondary_person_id)
         await db.execute(
             update(Identity)
             .where(Identity.id.in_(ident_ids))
@@ -230,6 +270,28 @@ async def unmerge(
 
     secondary = await db.get(Person, audit.secondary_person_id)
     if secondary is not None:
+        link = (secondary.state or {}).get("purchase_link") or {}
+        if link.get("merge_id") == str(audit.id):
+            moves = link.get("moves") or {}
+            for model in (OrderEvent, User):
+                ids = moves.get(model.__tablename__) or []
+                if model is User:
+                    ids = [uuid.UUID(key) for key in ids]
+                if ids:
+                    await db.execute(update(model).where(
+                        model.id.in_(ids), model.person_id == audit.primary_person_id,
+                    ).values(person_id=audit.secondary_person_id))
+            # Orders placed after linking still belong to their originating
+            # conversation when an operator separates the accounts again.
+            for ident in moved if ident_ids else []:
+                if ident.channel != "whatsapp":
+                    await db.execute(update(OrderEvent).where(
+                        OrderEvent.person_id == audit.primary_person_id,
+                        OrderEvent.channel == ident.channel,
+                        OrderEvent.state["checkout"]["origin_handle"].astext == ident.external_id,
+                    ).values(person_id=audit.secondary_person_id))
+            # A later event must not recreate an explicitly undone purchase link.
+            secondary.state = {**secondary.state, "purchase_link": {**link, "undone": True}}
         secondary.merged_into_id = None
         secondary.merged_at = None
 

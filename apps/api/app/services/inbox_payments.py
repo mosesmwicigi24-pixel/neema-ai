@@ -506,6 +506,9 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
                 detail = await picker.order_detail(client, order_id, chosen["number"])
             if not picker.viable_order(detail):
                 return False
+    if from_picker:
+        from app.services import purchase_link
+        await purchase_link.lock_phone(db, phone)
     msg = await db.scalar(select(Message).where(Message.id == message_id)
                           .with_for_update().execution_options(populate_existing=True))
     if msg is None or not isinstance(msg.raw_meta, (dict, type(None))):
@@ -528,7 +531,10 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
         meta[_LINK] = {"id": order_id, "number": chosen["number"], "person": person,
                        "by": str(agent_id), "at": datetime.now(timezone.utc).isoformat(),
                        "picker": True, "phone_key": picker.fingerprint(phone),
-                       "receipt": receipt or None, "payment_id": payment_id}
+                       "receipt": receipt or None, "payment_id": payment_id,
+                       "purchase_paid": chosen.get("status") in ("paid", "completed", "settled"),
+                       "purchase_seen": {"v": chosen.get("status"), "at": datetime.now(timezone.utc).isoformat(),
+                                         "occurred": False}}
     elif order_id is None and current is not None:
         meta.pop(_LINK, None)
     else:
@@ -538,6 +544,9 @@ async def link_claim(db, message_id, order_id, agent_id, previous=None, *,
         meta[_LINK] = {**chosen, "person": claim["person"], "by": str(agent_id),
                        "at": datetime.now(timezone.utc).isoformat()}
     msg.raw_meta = meta or None
+    if from_picker:
+        from app.services import purchase_link
+        await purchase_link.on_staff_link(db, msg)
     await db.commit()
     return True
 

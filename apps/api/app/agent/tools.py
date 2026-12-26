@@ -1654,8 +1654,10 @@ async def _order_identity(ctx: ToolContext):
     else:
         _users = await users_for_person(ctx.db, ident.person_id)
         u = _users[0] if _users else None
-        if u is not None and u.phone:
-            phone = u.phone.lstrip("+")
+        observed = (((person.state or {}).get("reported_contact") or {}).get("phone") or {}) if person else {}
+        stated = observed.get("value") if observed.get("channel") == ctx.channel else None
+        if (u is not None and u.phone) or stated:
+            phone = (u.phone if u is not None and u.phone else stated).lstrip("+")
             # The phone reached us but never became an Identifier — persist the
             # claim now, so the hub's plain-phone deep link (and every future
             # cross-channel match) can find this person without an order ref.
@@ -1667,7 +1669,7 @@ async def _order_identity(ctx: ToolContext):
             ))).scalars().first()
             if existing is None:
                 ctx.db.add(Identifier(person_id=ident.person_id, type="phone",
-                                      value=f"+{phone}", source="order"))
+                                      value=f"+{phone}", source="order", confidence="self_reported"))
                 await ctx.db.commit()
         if u is not None and u.name and name == "Customer":
             name = _first_name(u.name)
@@ -2010,6 +2012,7 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
             }
     _order_state = {"checkout": {
         "client_request_id": request_id,
+        "origin_handle": str(ctx.wa_id),
         "accepted": {"total": quoted_total, "currency": ctx.currency},
         "buyer": {"name": first_name, "phone": order_wa_id},
         "delivery": delivery or None}}
@@ -2827,7 +2830,7 @@ async def _drop_assumed_readings(db, person_id, e164: str) -> list[str]:
 
 
 async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
-    """Save stated contact details. Cross-channel identity linking requires verification."""
+    """Save stated contact details. An eligible Hub-confirmed purchase can link accounts."""
     from app.services.identity import _select_identity, resolve_or_create_person, WHATSAPP
     from app.services import profile_guard as _guard
     from app.models.person import Person
