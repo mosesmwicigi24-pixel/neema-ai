@@ -161,6 +161,11 @@ def test_cached_order_approval_requires_a_fresh_read_after_refund(monkeypatch):
     "Paid", "I paid for BH-42", "I’ve paid KES 22,000 by M-Pesa. Can you check?",
     "We have already paid", "Hi, I sent the deposit", "Nimeshalipa", "Tumetuma pesa",
     "J’ai déjà payé", "Ya pagué", "Payment made.", "Paid via M-Pesa",
+    "Je viens d'effectuer le paiement pour les deux articles.",
+    "Bonjour, j’ai envoyé l’argent hier.", "Nous avons fait un virement.",
+    "Je viens de payer", "Nous venons de transférer le solde.",
+    "J'ai effectué le paiement par Western Union.", "J'ai effectué un transfert d'argent.",
+    "Hello j'ai déjà payé",
 ])
 def test_explicit_payment_statement(text):
     assert review.explicit_payment_claim(text)
@@ -171,6 +176,12 @@ def test_explicit_payment_statement(text):
     "He has paid", "I sent the design", "My receipt", "Here is my payment screenshot",
     "Paid orders", "I paid nothing", "I said I paid but it failed", "Can I pay by Mpesa?",
     "I paid? No", "Please confirm if I paid", "If I paid, would you send it?", "Sijalipa",
+    "Je vais effectuer le paiement demain.", "Je n’ai pas effectué le paiement.",
+    "Je n'ai pas pu effectuer le paiement des autres articles.",
+    "Pouvez-vous confirmer la réception de l'argent envoyé hier ?",
+    "J'ai envoyé les photos.", "Si j'ai effectué le paiement, est-ce suffisant ?",
+    "J'ai fait un virement mais il a échoué.", "Je viens d'envoyer un devis.",
+    "J'ai fait un transfert de fichiers.",
 ])
 def test_no_guessing_payment(text):
     assert not review.explicit_payment_claim(text)
