@@ -349,6 +349,10 @@ _NOTE_SYSTEM = (
     "in our campaign — never assistance. Being poor, a pastor, or from any country is not evidence of "
     "anything. When in doubt: unclear;\n"
     '"intent_reason": at most twelve plain words of evidence for that reading, else null.\n'
+    '"payment_report_quotes": exact original-language clauses in an array, only from CURRENT incoming '
+    'words explicitly reporting a completed payment for their purchase. Quote verbatim even within '
+    'complaints. Exclude questions, future, negated, failed, reversed, refunded, unrelated or historical '
+    'payments, amounts and receipts alone. Omit otherwise.\n'
     "Interest is not agreement. When unsure, choose none / null. Reply with the JSON object only."
 )
 
@@ -374,6 +378,10 @@ def parse_note(raw: str | None) -> dict | None:
         out["intent"] = intent
         out["intent_reason"] = (" ".join(str(data.get("intent_reason")).split())[:160]
                                 if data.get("intent_reason") else None)
+    from app.services.payment_reports import parse_quotes
+    payment_quotes = parse_quotes(data.get("payment_report_quotes"))
+    if payment_quotes:
+        out["payment_report_quotes"] = payment_quotes
     hu = str(data.get("hold_until") or "").strip()
     if re.match(r"^\d{4}-\d{2}-\d{2}$", hu):
         out["hold_until"] = hu
@@ -388,7 +396,7 @@ async def note(llm, transcript: list[tuple[str, str]], inbound_text: str, reply:
     lines = [f"{'Customer' if r == 'customer' else ('Colleague' if r == 'team' else 'Neema')}: "
              f"{' '.join(t.split())[:300]}" for r, t in transcript[-12:]]
     if inbound_text:
-        lines.append(f"Customer: {' '.join(inbound_text.split())[:400]}")
+        lines.append(f"Current incoming customer message(s): {json.dumps(inbound_text[:400], ensure_ascii=False)}")
     if reply:
         lines.append(f"Neema: {' '.join(reply.split())[:300]}")
     today = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%A %Y-%m-%d")
@@ -586,7 +594,8 @@ def turn_note(deal, person, *, now: datetime | None = None) -> str | None:
 
 
 async def after_turn(db, conv, deal, *, inbound_text: str, reply: str, transcript=None,
-                     llm=None, reading: dict | None = None, now: datetime | None = None) -> dict | None:
+                     llm=None, reading: dict | None = None, now: datetime | None = None,
+                     inbound_ids=None) -> dict | None:
     """The scribe's hook: floor first, then the model's note when the floor
     found nothing and a model is given. Returns what was applied."""
     now = now or datetime.now(timezone.utc)
@@ -608,6 +617,12 @@ async def after_turn(db, conv, deal, *, inbound_text: str, reply: str, transcrip
     if not reading.get("language"):
         reading["language"] = guess_language(inbound_text)
     changed = await apply(db, conv, deal, reading, source=source, inbound_text=inbound_text, now=now)
+    if source == "note" and reading.get("payment_report_quotes"):
+        from app.services.payment_reports import capture_turn_reports
+        await capture_turn_reports(channel=conv.channel,
+                                   contact=conv.wa_id or conv.external_id,
+                                   inbound_ids=inbound_ids, quotes=reading["payment_report_quotes"],
+                                   origin="customer_state")
     # What they want from the conversation as a whole (services/buyer_intent):
     # the model's reading is stored as evidence; it never closes anything.
     if reading.get("intent"):

@@ -82,6 +82,7 @@ class ToolContext:
     # test, an older caller) sends at once, as before.
     outbox: list | None = None
     public_comment: bool = False
+    inbound_ids: tuple = ()
 
 
 def _channel_label(ctx: "ToolContext") -> str:
@@ -292,6 +293,12 @@ TOOLS: list[dict] = [
                        "answering any complaint about an order.",
         "input_schema": {"type": "object", "properties": {
             "order_number": {"type": "string", "description": "The full order number supplied by the customer."},
+            "payment_report_quotes": {"type": "array", "items": {"type": "string"},
+                "description": "Only when the customer explicitly says a payment for their purchase "
+                               "has already been made, quote the exact original-language clause(s) "
+                               "from the current incoming message(s). Never translate or quote "
+                               "history, a question, future promise, failed, reversed or refunded payment, "
+                               "an unrelated transfer, or a receipt/amount alone. Omit otherwise."},
         }},
     },
     {
@@ -2572,6 +2579,12 @@ async def _check_numbered_order(number: str, ctx: ToolContext) -> dict:
 
 async def _check_order_status(args: dict, ctx: ToolContext) -> dict:
     from app.services import payment_picker
+
+    if not ctx.read_only and not ctx.public_comment and args.get("payment_report_quotes"):
+        from app.services.payment_reports import capture_turn_reports
+        await capture_turn_reports(channel=ctx.channel, contact=ctx.wa_id,
+                                   inbound_ids=ctx.inbound_ids, quotes=args["payment_report_quotes"],
+                                   origin="order_check")
 
     numbers = payment_picker.order_references(*ctx.customer_words)
     if len(numbers) > 1:

@@ -9,7 +9,7 @@ import { useMaxWidth } from "@/hooks/useIsMobile";
 import { PrivateCommentReply } from "./PrivateCommentReply";
 import { albumLayout, albumStep, ALBUM_ROW_PX } from "@/lib/albumLayout";
 import { ContactConfirmations, useContactConfirmations } from "./ContactConfirmations";
-import { SunriseTabs, visibleInboxTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, InboxSearch, PhoneInboxIcon, usePayments, type Owner, type Queue } from "./SunriseInbox";
+import { StaffPaymentReportAction, SunriseTabs, visibleInboxTabs, InboxHealth, SalesSummary, ChannelIcon, CustomerFacts, ThreadIdentity, PaymentList, PaymentReview, PaymentHistoryCard, PaidReceipt, paymentKey, paymentMatches, paymentOrder, matchesPaymentSelection, selectedPaymentReport, InboxReviewSheet, PurchaseHistory, PurchaseHistorySheet, usePurchaseHistory, InboxSearch, PhoneInboxIcon, usePayments, type Owner, type Queue } from "./SunriseInbox";
 import { CustomerJourney, ThreadPayments } from "./CustomerJourney";
 import { AssignTeammateSheet, DeliveryDecision, QueueActivitySheet } from "./InboxWorkspaceCards";
 import { threadEvidence } from "@/lib/customerJourney";
@@ -2847,6 +2847,27 @@ export function ConversationsView({
     const summary = inbox?.summary ?? null;
     useEffect(() => { setPanelFacts(undefined); }, [currentAgentId, canSeePayments, activeConv?.id, activeConv?.person_id, profileDrawer]);
     const payments = usePayments(canSeePayments ? currentAgentId : undefined, paymentView);
+    const [markingReport, setMarkingReport] = useState<string | null>(null);
+    const markPaymentReport = async (msg: Message) => {
+        if (!activeConvId || markingReport) return;
+        const conversationId = activeConvId;
+        setMarkingReport(msg.id);
+        try {
+            const result = await conversationsApi.markPaymentReport(msg.id, !msg.staff_payment_report);
+            setMessages(current => ({
+                ...current,
+                [conversationId]: (current[conversationId] ?? []).map(item =>
+                    item.id === msg.id ? {...item, staff_payment_report: result.marked} : item),
+            }));
+            payments.refresh();
+            onToast(result.marked ? "Payment report recorded" :
+                msg.staff_payment_report ? "Staff payment report removed" : "Payment already reported");
+        } catch {
+            onToast("Could not update payment report. If linked, unlink the order first.", "error");
+        } finally {
+            setMarkingReport(null);
+        }
+    };
     const repeatWork = useQuery({
         queryKey: ["inbox-repeat-work", currentAgentId],
         enabled: canSeePayments && !!currentAgentId,
@@ -4854,6 +4875,8 @@ export function ConversationsView({
                                                                 ↩ Reply
                                                             </button>
                                                         )}
+                                                        <StaffPaymentReportAction message={msg} canManage={canSeePayments && canManageOrders}
+                                                            busy={markingReport} mark={message => void markPaymentReport(message)}/>
                                                     </div>
                                                 </div>
                                             </div>
