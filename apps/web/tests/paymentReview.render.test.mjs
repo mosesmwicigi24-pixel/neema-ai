@@ -77,3 +77,15 @@ test('an empty Paid queue distinguishes verification, partial results and comple
     assert.match(renderPaid({ ...emptyPayments, incomplete: true }), /No open paid orders found yet/);
     assert.match(renderPaid(emptyPayments), /No open paid orders<\/strong>/);
 });
+
+test('unfinished multilingual review keeps zero Pending visible and explains partial coverage', () => {
+    const payments = { ...emptyPayments, reviewingLanguages: true };
+    const badges = visibleInboxTabs(payments, true, null);
+    assert.equal(badges.find(tab => tab.key === 'pending')?.display, '–');
+    const html = renderToStaticMarkup(React.createElement(PaymentList, {
+        queue: 'pending', payments, channel: 'all', search: '', desktopPayments: true, compact: true
+    }));
+    assert.match(html, /Reviewing payment reports across languages/);
+    assert.match(html, /Partial list/);
+    assert.doesNotMatch(html, /Some orders couldn’t be verified/);
+});

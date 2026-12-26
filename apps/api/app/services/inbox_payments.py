@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 import httpx
-from sqlalchemy import String, and_, case, cast, func, or_, select, tuple_
+from sqlalchemy import String, and_, cast, func, or_, select, tuple_
 from sqlalchemy.orm import aliased
 
 from app.core.hub_client import _api_headers, settings
@@ -18,6 +18,8 @@ from app.models.hub_event import HubEventRecord
 from app.models.message import Message
 from app.models.order_event import OrderEvent
 from app.services import payment_picker as picker
+from app.services import payment_reports as reports
+from app.services.payment_reports import explicit_payment_claim  # noqa: F401 (existing callers)
 
 log = logging.getLogger(__name__)
 BATCH = 8
@@ -336,52 +338,6 @@ async def _exact_checks(client, redis, pairs, verify):
     return results
 
 
-# This staff queue requires a completed-payment statement. The agent's
-# broader "paid_claim" signal also covers receipts and questions.
-_CLAIM = re.compile(
-    r"(?:^|[.!\n,;:]\s*|^(?:hi|hello|yes|done|ok(?:ay)?|good morning|thank you)\s+)"
-    r"(?:(?:i|we)(?:'ve| have)? (?:already |just |now )?(?:paid|(?:sent|transferred) (?:the |my |our )?"
-    r"(?:payment|deposit|balance|money|cash|full amount|(?:kes|ksh|usd) ?\d+))|"
-    r"(?:just |already )?paid(?=\s*(?:$|[.!,]|by\b|via\b|for\b|through\b|in\b|"
-    r"with\b|the\b|kes\b|ksh\b|usd\b|\d))|"
-    r"(?:my |our )?payment (?:is |has been )?(?:done|made|sent|completed|went through)|"
-    r"(?:nime|tume)(?:sha)?(?:lipa|tuma (?:pesa|hela|malipo))|"
-    r"(?:j[áa] )?paguei|ya pagu[ée]|he pagado)\b"
-)
-
-# A completed transfer can be stated without the verb "payer", especially in
-# French. Require a first-person completed action and a payment-related object.
-_FR_PAYMENT_OBJECT = (
-    r"(?:(?:le|la|un|une|mon|ma|notre|les|mes|nos) |l')?"
-    r"(?:paiement|argent|virement|transfert (?:d'argent|bancaire)|versement|acompte|solde)"
-)
-_FR_CLAIM = re.compile(
-    r"(?:^|[.!\n,;:]\s*)(?:(?:bonjour|bonsoir|oui|merci|hi|hello|yes|done|ok(?:ay)?|good morning|thank you)\s+)?"
-    r"(?:(?:j'ai|nous avons) (?:d[ée]j[àa] |bien |juste )?(?:pay[ée]|"
-    rf"(?:effectu[ée]|fait|r[ée]alis[ée]|envoy[ée]|transf[ée]r[ée]|vers[ée]|r[ée]gl[ée]) {_FR_PAYMENT_OBJECT})|"
-    r"(?:je viens|nous venons) (?:de payer|(?:d'(?:effectuer|envoyer)|de (?:faire|r[ée]aliser|transf[ée]rer|verser|r[ée]gler)) "
-    rf"{_FR_PAYMENT_OBJECT})|paiement effectu[ée])\b"
-)
-
-
-def explicit_payment_claim(text):
-    if not isinstance(text, str):
-        return False
-    normalized = re.sub(r"[^\S\n]+", " ", text.strip().lower().replace("’", "'"))
-    for clause in re.split(r"(?<=[.!?\n])\s*", normalized):
-        if ("?" in clause or re.search(r"\b(?:if|unless|not|never|nothing|haven't|hasn't|failed|reversed|"
-                                       r"refunded|example|hypothetically|sijalipa|pas encore)\b", clause)):
-            continue
-        if _CLAIM.search(clause):
-            return True
-        if _FR_CLAIM.search(clause) and not re.search(
-            r"\b(?:si|pas|jamais|aucun(?:e)?|exemple|[ée]chou[ée]|annul[ée]|rembours[ée])\b",
-            clause,
-        ):
-            return True
-    return False
-
-
 _LINK = "staff_payment_link"
 
 
@@ -389,35 +345,30 @@ async def _claims(db, message_id=None, *, include_picker=False):
     # Source each row directly from the customer's message, even if the
     # optional timeline write failed. Never infer payment from a deal hold.
     m, c = Message, Conversation
-    # Never treat an attachment name, generated image description or receipt
-    # OCR as a declaration. A caption written by the sender can qualify.
-    source = case((or_(m.media_type.is_(None), m.media_type.in_(("", "text"))), m.text),
-                  else_=m.media_caption)
+    source = reports.message_source()
     # A direct reply to an order-specific Hub update carries a trustworthy
     # reference even when the customer typed only "I paid". Never parse a
     # quoted snippet supplied by a channel, or borrow a neighbouring message.
     parent = aliased(Message)
     stmt = (select(m.id, c.id, c.person_id, m.created_at, source, m.raw_meta[_LINK],
-                   parent.raw_meta["reference"].astext)
+                   parent.raw_meta["reference"].astext, m.raw_meta[reports.EVIDENCE_KEY])
             .join_from(m, c, m.conversation_id == c.id)
             .outerjoin(parent, and_(parent.id == m.reply_to_id, parent.conversation_id == c.id,
                                     parent.direction == "outbound", parent.sender != "user",
                                     parent.raw_meta["source"].astext == "hub_events",
                                     or_(parent.person_id.is_(None), parent.person_id == c.person_id)))
-            .where(m.sender == "user", m.direction == "inbound",
-                   or_(m.media_type.is_(None), m.media_type != "note"),
-                   or_(m.person_id.is_(None), m.person_id == c.person_id),
-                   source.op("~*")("paid|payment|sent|transferred|lipa|tuma|pay[ée]|paiement|pagu|pagado|"
-                                    "argent|virement|transfert|versement|acompte|solde")))
+            .where(*reports.eligible_source(source), reports.candidate_filter(source)))
     if message_id is not None:
         stmt = stmt.where(m.id == message_id)
     claims = {}
     result = await db.stream(stmt.execution_options(yield_per=256))
-    async for mid, cid, pid, at, text, link, parent_ref in result:
-        if explicit_payment_claim(text[:500]):
+    async for mid, cid, pid, at, text, link, parent_ref, marker in result:
+        grounded = reports.semantic_quote(marker, text)
+        if explicit_payment_claim(text[:500]) or grounded:
+            quote = grounded if grounded and len(text) > 500 else text[:500]
             claims[mid] = dict(claim_id=str(mid), conversation_id=str(cid), person=str(pid or cid),
                                _link=link, _parent=parent_ref,
-                               at=at.isoformat(), quote=text[:500], reference=None)
+                               at=at.isoformat(), quote=quote, reference=None)
     if not claims:
         return []
     # Restrict suggestions to orders belonging to the verified identity.
@@ -636,6 +587,7 @@ async def payment_page(db, redis, before, verify):
         candidates = candidates.where(o.hub_order_id < before)
     ids = list((await db.scalars(candidates)).all())
     items = await _claims(db, include_picker=True) if before is None else []
+    language_review_pending = before is None and await reports.coverage_pending(redis)
     # Check the exact claim orders independently of the history cursor. A late
     # message can refer to an already paid order, even one outside this page.
     targets = {r["hub_id"] for r in items if r.get("hub_id") and not r.get("picker_linked")}
@@ -763,6 +715,7 @@ async def payment_page(db, redis, before, verify):
             linked.update(await _linked(db, additional_ids))
         await _attach_order_progress(db, rows, linked)
     return {"items": rows, "incomplete": incomplete, "unchecked": remaining,
+            "language_review_pending": language_review_pending,
             "before": ids[BATCH - 1] if len(ids) > BATCH else None}
 
 

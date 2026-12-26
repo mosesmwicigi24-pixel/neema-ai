@@ -611,7 +611,7 @@ export const conversationsApi = {
             {order_id: orderId, previous: previous ?? null, ...(filters && { ...filters, from_picker: true }),
                 ...(linkVersion && {link_version: linkVersion})}),
     paymentReview: (verify: boolean, before?: number, signal?: AbortSignal) =>
-        get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null}>(
+        get<{items: PaymentEvidence[]; incomplete: boolean; unchecked?:number | null; before: number | null; language_review_pending?: boolean}>(
             `/admin/conversations/payment-review?verify=${verify}${before ? "&before=" + before : ""}`, signal),
     summary: () => get<InboxSummary>(`/admin/conversations/summary`),
     repeatWork: () => get<{count: number; incomplete: boolean}>(`/admin/conversations/repeat-work`),

@@ -254,6 +254,7 @@ interface PaymentPage {
     agent: string;
     items: PaymentEvidence[];
     incomplete: boolean;
+    language_review_pending?: boolean;
     unchecked?: number | null;
     before: number | null;
     error?: boolean;
@@ -284,7 +285,8 @@ export function usePayments(agent: string | undefined, open: boolean) {
             if (signal.aborted) return;
             loadedAgent.current = agent;
             set({agent, items:[...(previous?.items ?? []), ...page.items], before:page.before,
-                unchecked:page.unchecked, incomplete:page.incomplete || !!previous?.incomplete});
+                unchecked:page.unchecked, incomplete:page.incomplete || !!previous?.incomplete,
+                language_review_pending: !!page.language_review_pending || !!previous?.language_review_pending});
         } catch {
             // Do not display a stale approval after a failure or an access change.
             if (!signal.aborted) {
@@ -320,7 +322,7 @@ export function usePayments(agent: string | undefined, open: boolean) {
     const lists = useMemo(() => splitEvidence((items ?? []).filter(r => r.order || r.quote?.trim())), [items]);
     const closed = useMemo(() => (items ?? []).filter(closedReport), [items]);
     return {...lists, closed, incomplete: current?.incomplete ?? true, loading: !current, refreshing: !!current?.refreshing,
-        ready: !!current && !current.error,
+        ready: !!current && !current.error, reviewingLanguages: !!current?.language_review_pending,
         unchecked:current?.unchecked, error: current?.error, more: !!current?.before,
         moreOrders: () => { if (current?.before && !request.current) void read(current); },
         refresh: () => void read()};
@@ -342,7 +344,7 @@ export function visibleInboxTabs(payments: Payments, allowed: boolean, summary: 
     return tabs.flatMap(([key, short, label, hint]) => {
         if (!allowed && (key === "returning" || isPaymentQueue(key))) return [];
         const n = counts[key];
-        const partial = isPaymentQueue(key) && (payments.more || payments.incomplete ||
+        const partial = isPaymentQueue(key) && (payments.more || payments.incomplete || payments.reviewingLanguages ||
             (key === "pending" && quotationCount > 0 && !payments.ready)) || key === "returning" && repeat?.incomplete;
         if (key !== "all" && n === 0 && !partial && !(keepPaymentQueues && isPaymentQueue(key))) return [];
         const display = n == null || (n === 0 && partial) ? "–" : n > 999 ? "999+" : partial ? n + "+" : n;
@@ -1077,7 +1079,7 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
         .sort(paymentOrder(sort));
     const closed = payments.closed.filter(matches).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
     const checking = payments.loading || payments.refreshing;
-    const partial = payments.incomplete || payments.more;
+    const partial = payments.incomplete || payments.more || payments.reviewingLanguages;
     const queueDescription = paid ? "Open paid orders" : queue === "confirm" ? "Payments to confirm" : "Payment reports";
     const emptyTitle = paid ? "No open paid orders" : queue === "confirm" ? "No payments to confirm" : "No payment reports";
     const emptyMessage = term || channel !== "all" ? "No matches in this view" : emptyTitle + (partial ? " found yet" : "");
@@ -1147,8 +1149,9 @@ export function PaymentList({payments, queue, search, changeSearch, channel, ope
             </button>
             {!compact && <InboxSearch payments value={search} change={changeSearch}/>}
         </div>
-        {(payments.more || (!checking && (payments.incomplete || payments.error))) &&
+        {(payments.more || payments.reviewingLanguages || (!checking && (payments.incomplete || payments.error))) &&
             <div role="status" className={s.warning}>
+                {payments.reviewingLanguages && <span>Reviewing payment reports across languages.</span>}
                 {!checking && (payments.incomplete || payments.error) && <>
                     <span>{payments.error ? "Couldn’t load payment records." : payments.unchecked
                         ? payments.unchecked + (payments.unchecked === 1 ? " Hub order still to check" : " Hub orders still to check")
