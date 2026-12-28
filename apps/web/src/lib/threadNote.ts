@@ -9,7 +9,7 @@
 // This module reads note rows into that shape. Pure (no React, no "@/"
 // imports) so node --test runs it directly.
 
-export type NoteKind = "brief" | "return" | "unclaimed" | "staff" | "system";
+export type NoteKind = "brief" | "return" | "unclaimed" | "staff" | "system" | "memory";
 
 export interface NoteLike {
     id?: string;
@@ -17,6 +17,7 @@ export interface NoteLike {
     sender?: string;
     agent_name?: string | null;
     created_at?: string | null;
+    meta?: {kind?: string | null} | null;
 }
 
 export interface BriefRow {
@@ -30,6 +31,7 @@ const RETURN_RE = /^\s*↩️?\s*(?:returned to neema|back to neema)/i;
 const UNCLAIMED_RE = /^\s*⏳\s*unclaimed/i;
 
 export function noteKind(n: NoteLike): NoteKind {
+    if (n.meta?.kind === "staff_customer_memory") return "memory";
     const t = n.text ?? "";
     if (BRIEF_RE.test(t)) return "brief";
     if (RETURN_RE.test(t)) return "return";
@@ -43,6 +45,7 @@ export const KIND_ICON: Record<NoteKind, string> = {
     return: "↩",
     unclaimed: "⏳",
     staff: "📝",
+    memory: "🧠",
     system: "ℹ️",
 };
 
@@ -109,6 +112,8 @@ export function oneLine(n: NoteLike, max = 110): string {
             const s = parseBrief(n.text).find((r) => r.label === "Status") ?? parseBrief(n.text)[0];
             return clip(s ? s.text : "Handoff briefing", max);
         }
+        case "memory":
+            return clip(t ? `Neema memory · ${t}` : "Neema memory cleared", max);
         default:
             return clip(t.replace(/^(?:📝|ℹ️|📌)\s*/u, ""), max);
     }

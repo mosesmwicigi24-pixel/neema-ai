@@ -2396,6 +2396,43 @@ async def put_team_note(conv_id: str, body: dict, request: Request,
     return out
 
 
+@router.get("/conversations/{conv_id}/staff-memory")
+async def get_staff_memory(conv_id: str, db: AsyncSession = Depends(get_db),
+                           agent: Agent = Depends(get_current_agent)):
+    from app.services import staff_memory
+    if not {"view_conversations", "add_notes"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and internal notes access required")
+    conv = await _team_note_conv(db, conv_id)
+    return await staff_memory.output(db, await staff_memory.current(db, conv))
+
+
+class StaffMemoryRequest(BaseModel):
+    text: str
+    hold_payment_reminders: bool = False
+    expected_version: str | None
+
+
+@router.put("/conversations/{conv_id}/staff-memory")
+async def put_staff_memory(conv_id: str, body: StaffMemoryRequest,
+                           db: AsyncSession = Depends(get_db), agent: Agent = Depends(get_current_agent)):
+    from app.services import staff_memory
+    if not {"view_conversations", "add_notes"} <= await permissions_of(db, agent):
+        raise HTTPException(status_code=403, detail="Inbox and internal notes access required")
+    text = body.text.strip()
+    if len(text) > staff_memory.MAX_TEXT:
+        raise HTTPException(status_code=422, detail="Customer memory is at most 1000 characters")
+    if body.hold_payment_reminders and not text:
+        raise HTTPException(status_code=422, detail="Describe why payment reminders need to wait")
+    conv = await _team_note_conv(db, conv_id)
+    row, saved = await staff_memory.update(db, conv, agent, text=text, hold=body.hold_payment_reminders,
+                                           expected_version=body.expected_version)
+    result = await staff_memory.output(db, row)
+    if not saved:
+        raise HTTPException(status_code=409, detail={"message": "Customer memory changed. Review the current update.",
+                                                    "current": result})
+    return result
+
+
 @router.post("/conversations/{conv_id}/intercept")
 async def intercept(conv_id: str, request: Request, db: AsyncSession = Depends(get_db),
                     agent: Agent = Depends(get_current_agent)):

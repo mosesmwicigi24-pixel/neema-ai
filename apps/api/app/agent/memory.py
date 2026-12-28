@@ -242,7 +242,7 @@ async def _hub_orders_summary(redis, wa_id: str, limit: int = 3) -> list[str] | 
     return lines
 
 
-async def _purchase_history(db: AsyncSession, redis, wa_id: str, channel: str, store) -> dict | None:
+async def _purchase_history(db: AsyncSession, redis, wa_id: str, channel: str, store, *, staff_update_at=None) -> dict | None:
     """The shop's record of this customer's purchases — read ONLY under a
     number proven to be theirs (services/purchase_history.verified_phones):
     what is said in a reply must be this person's history, not that of
@@ -264,13 +264,19 @@ async def _purchase_history(db: AsyncSession, redis, wa_id: str, channel: str, s
     if not verified:
         return _ph._empty(_ph.UNVERIFIED, "no verified number") if unverified else None
     try:
-        return await asyncio.wait_for(_ph.read(redis, verified), timeout=HUB_ORDERS_WAIT)
+        options = {"min_read_at": staff_update_at} if staff_update_at else {}
+        history = await asyncio.wait_for(_ph.read(redis, verified, **options), timeout=HUB_ORDERS_WAIT)
+        if staff_update_at and history.get("status") == _ph.OK:
+            match, _ = _ph.contact_customer_match(history.get("customer_matches") or {}, set(verified))
+            if match != "matched":
+                return _ph._empty(_ph.UNAVAILABLE, "Hub customer match is incomplete or ambiguous")
+        return history
     except Exception:
         return _ph._empty(_ph.UNAVAILABLE, "the hub did not answer in time")
 
 
 async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User | None = None,
-                               channel: str = "whatsapp") -> str | None:
+                               channel: str = "whatsapp", *, staff_update_at=None) -> str | None:
     """Return a short block combining stored facts + a past-orders summary, or
     None if there's nothing worth telling the model about this customer yet.
 
@@ -311,7 +317,8 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
     # THREE ANSWERS, NEVER TWO (services/purchase_history): the shop's record
     # has purchases, has none, or could not be read. Only the first two say
     # anything about whether this is a returning customer.
-    history = await _purchase_history(db, redis, wa_id, channel, store)
+    options = {"staff_update_at": staff_update_at} if staff_update_at else {}
+    history = await _purchase_history(db, redis, wa_id, channel, store, **options)
     orders = None
     if history is None or history.get("status") in ("unavailable", "unverified"):
         # the hub was not asked, or could not say: Neema's own mirror of the
@@ -350,7 +357,7 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
             parts.append(f"RETURNING CUSTOMER — {len(bought)} paid purchase(s) on the shop's record. "
                          "Greet them like the familiar friend they are (karibu tena), "
                          "never like a stranger.")
-        parts.append("\n".join(_ph.context_lines(history)))
+        parts.append("\n".join(_ph.context_lines(history, include_refunds=bool(staff_update_at))))
         if orders and history.get("status") in ("unavailable", "unverified"):
             parts.append("Orders they placed with you in chat (your own record — whether they were "
                          "paid is not known here):\n" + "\n".join(f"- {o}" for o in orders))

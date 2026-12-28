@@ -85,3 +85,10 @@ test("clip cuts on a word", () => {
     assert.equal(clip("one two three four", 9), "one two…");
     assert.equal(clip("short", 9), "short");
 });
+
+test("staff memory versions are clearly identified in note history", () => {
+    const memo = { sender: "human_agent", agent_name: "Alex", text: "Refund recorded", meta: {kind: "staff_customer_memory"} };
+    assert.equal(noteKind(memo), "memory");
+    assert.equal(oneLine(memo), "Neema memory · Refund recorded");
+    assert.equal(oneLine({...memo, text:""}), "Neema memory cleared");
+});
