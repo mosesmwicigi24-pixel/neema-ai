@@ -317,8 +317,10 @@ async def build_memory_context(db: AsyncSession, redis, wa_id: str, user: User |
     # THREE ANSWERS, NEVER TWO (services/purchase_history): the shop's record
     # has purchases, has none, or could not be read. Only the first two say
     # anything about whether this is a returning customer.
-    options = {"staff_update_at": staff_update_at} if staff_update_at else {}
-    history = await _purchase_history(db, redis, wa_id, channel, store, **options)
+    if staff_update_at is None:
+        history = await _purchase_history(db, redis, wa_id, channel, store)
+    else:
+        history = await _purchase_history(db, redis, wa_id, channel, store, staff_update_at=staff_update_at)
     orders = None
     if history is None or history.get("status") in ("unavailable", "unverified"):
         # the hub was not asked, or could not say: Neema's own mirror of the
