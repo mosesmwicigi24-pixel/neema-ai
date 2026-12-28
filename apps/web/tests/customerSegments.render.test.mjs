@@ -28,7 +28,7 @@ Module._resolveFilename = function(request, parent, ...rest) {
 };
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const { CustomerSegments } = require('./src/components/views/ReportsView.tsx');
+const { CustomerSegments, ReportsView } = require('./src/components/views/ReportsView.tsx');
 const fixture = {
     as_of: '2026-12-28T09:00:00Z', customers: 100,
     countries: [], confirmed_market: 60, inferred_market: 10, unknown_market: 30,
@@ -47,4 +47,16 @@ test('the customer data quality report distinguishes zero counts from absent inf
     assert.match(html, /Profiles sharing a number/);
     assert.match(html, /70%/);
     assert.doesNotMatch(render(undefined), /Customer data quality/);
+});
+
+// The Customers report has an independent aggregate endpoint. The legacy
+// conversation request must never hide its navigation or present false zeros.
+test('customer navigation is available while conversation data is loading', () => {
+    const html = renderToStaticMarkup(React.createElement(ReportsView, {
+        agents: [], orders: [], onToast: () => {}, isMobile: true
+    }));
+    assert.match(html, /<button[^>]*>Customers<\/button>/);
+    assert.match(html, /Loading every conversation for the report/);
+    assert.match(html, /Total Conversations<\/div><div[^>]*>—<\/div>/);
+    assert.doesNotMatch(html, /0 conversations/);
 });
