@@ -400,9 +400,9 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
 
             conv = await get_or_create_conversation(db, channel, sender, person_id=ident.person_id)
             # "My name is Peter": their own word on their name (services/names).
-            if text:
+            if not media_type and not message.get("is_forwarded") and not (raw_meta or {}).get("kind"):
                 from app.services.messaging import _record_self_introduction
-                await _record_self_introduction(db, ident.person_id, text)
+                await _record_self_introduction(db, ident.person_id, message.get("text"))
 
             # A voice note is transcribed in the background (services/
             # voice_notes) — the row carries its outcome from `queued` on.
@@ -413,8 +413,13 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                 raw_meta = {**(raw_meta or {}), "forwarded": True}
             if not media_type and isinstance(message.get("text"), str):
                 from app.services import reported_contact
-                await reported_contact.record(db, ident.person_id, text=message["text"],
-                                              channel=channel, at=row_at, meta=raw_meta)
+                reconsidered = await reported_contact.record(db, ident.person_id, text=message["text"],
+                                                            channel=channel, at=row_at, meta=raw_meta,
+                                                            conversation_id=conv.id)
+                if reconsidered:
+                    # Payment may have moved the thread to its WhatsApp person.
+                    await db.refresh(ident)
+                    await db.refresh(conv)
             db.add(Message(
                 id=row_id,
                 channel=channel, external_id=sender, wa_id=None,

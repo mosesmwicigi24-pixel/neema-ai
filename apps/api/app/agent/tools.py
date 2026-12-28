@@ -1661,8 +1661,10 @@ async def _order_identity(ctx: ToolContext):
     else:
         _users = await users_for_person(ctx.db, ident.person_id)
         u = _users[0] if _users else None
-        if u is not None and u.phone:
-            phone = u.phone.lstrip("+")
+        observed = (((person.state or {}).get("reported_contact") or {}).get("phone") or {}) if person else {}
+        stated = observed.get("value") if observed.get("channel") == ctx.channel else None
+        if (u is not None and u.phone) or stated:
+            phone = (u.phone if u is not None and u.phone else stated).lstrip("+")
             # The phone reached us but never became an Identifier — persist the
             # claim now, so the hub's plain-phone deep link (and every future
             # cross-channel match) can find this person without an order ref.
@@ -1674,7 +1676,7 @@ async def _order_identity(ctx: ToolContext):
             ))).scalars().first()
             if existing is None:
                 ctx.db.add(Identifier(person_id=ident.person_id, type="phone",
-                                      value=f"+{phone}", source="order"))
+                                      value=f"+{phone}", source="order", confidence="self_reported"))
                 await ctx.db.commit()
         if u is not None and u.name and name == "Customer":
             name = _first_name(u.name)
@@ -2017,6 +2019,7 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
             }
     _order_state = {"checkout": {
         "client_request_id": request_id,
+        "origin_handle": str(ctx.wa_id),
         "accepted": {"total": quoted_total, "currency": ctx.currency},
         "buyer": {"name": first_name, "phone": order_wa_id},
         "delivery": delivery or None}}
@@ -2840,7 +2843,7 @@ async def _drop_assumed_readings(db, person_id, e164: str) -> list[str]:
 
 
 async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
-    """Save stated contact details. Cross-channel identity linking requires verification."""
+    """Save stated contact details. An eligible Hub-confirmed purchase can link accounts."""
     from app.services.identity import _select_identity, resolve_or_create_person, WHATSAPP
     from app.services import profile_guard as _guard
     from app.models.person import Person
@@ -2958,6 +2961,8 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
         region_from_words = (iso_from_text(location)
                              or iso_from_text((person.state or {}).get("location") if person else None)
                              or iso_from_text(_user.location if _user else None))   # panel-edited location
+        from app.services.reported_contact import country_evidence
+        region_from_words = country_evidence(person.state if person else None) or region_from_words
         region_from_wa = await _whatsapp_region(ctx, ident.person_id)
         region = region_from_words or region_from_wa or "KE"
         e164 = await to_e164_with_proof(ctx.db, phone, region)
@@ -2995,6 +3000,14 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
                 ctx.db, ident.person_id, "phone", e164, source=f"{ctx.channel}_capture",
                 confidence="self_reported", raw=raw)
             other_holder = getattr(phone_record, "person_id", ident.person_id) != ident.person_id
+            if (phone_record is not None and not other_holder and not assumed
+                    and getattr(phone_record, "confidence", None) == "self_reported"
+                    and (getattr(phone_record, "raw", None) or {}).get("region_assumed")):
+                # The same canonical value may already exist from an earlier
+                # guessed region. Preserve its prior evidence and clear the
+                # assumption now that the customer has supplied country evidence.
+                previous = dict(phone_record.raw)
+                phone_record.raw = {**previous, **raw, "previous_assumption": previous.get("as_given")}
             if other_holder or other_whatsapp:
                 if person is not None:
                     from sqlalchemy.orm.attributes import flag_modified

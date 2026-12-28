@@ -610,10 +610,12 @@ async def _store_account_message(db, redis, event: dict, text: str, media_url: s
         await db.rollback()
         return
     from app.services.messaging import _record_self_introduction
-    await _record_self_introduction(db, identity.person_id, text if event.get("type") == "text" else None)
+    await _record_self_introduction(db, identity.person_id,
+                                   text if event.get("type") == "text"
+                                   and not (meta or {}).get("forwarded") and not (meta or {}).get("kind") else None)
     if event.get("type") == "text":
         from app.services import reported_contact
-        await reported_contact.record(db, identity.person_id, text=text, channel="whatsapp", at=now, meta=meta)
+        await reported_contact.record(db, identity.person_id, text=text, channel="whatsapp", at=now, meta=meta, conversation_id=conv.id)
     conv.last_message_at = now
     conv.last_message_preview = text[:100]
     await db.commit()

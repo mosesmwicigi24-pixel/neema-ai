@@ -11,12 +11,13 @@
 //   📌 Team note      one per thread, edited in place, who/when shown
 //   🤝 Neema's brief  the newest handoff briefing as Status / Next / Avoid / Say
 //   History           every other note as one line; tap for the full text
-// Internal only: nothing here is sent to the customer or to the model.
+// Ordinary notes are private. The separate staff memory control explicitly shares facts with Neema.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, CornerDownLeft, History, Pencil, StickyNote } from "lucide-react";
 import { conversationsApi, apiErrorInfo, type TeamNote } from "@/lib/api";
 import { useConversationEvents } from "@/lib/websocket";
+import { StaffMemoryControl } from "./StaffMemoryControl";
 import { timeAgo } from "@/lib/utils";
 import {
     KIND_ICON, barSummary, noteKind, oneLine, parseBrief, splitNotes, unseenCount, type NoteLike,
@@ -44,7 +45,7 @@ const LABEL_LOOK: Record<string, string> = {
 };
 
 export function ThreadNoteDock({
-    convId, notes, editSignal, onUseLine, hasNoteShortcut,
+    convId, notes, editSignal, onUseLine, hasNoteShortcut, canUpdateMemory,
 }: {
     convId: string;
     /** The thread's internal-note rows (isNote), any order. */
@@ -52,6 +53,7 @@ export function ThreadNoteDock({
     /** Bumped by the header's Note button: open straight into editing. */
     editSignal: number;
     hasNoteShortcut?: boolean;
+    canUpdateMemory?: boolean;
     /** Put a line (the brief's "Say") into the reply box; absent when there is no reply box. */
     onUseLine?: (text: string) => void;
 }) {
@@ -66,6 +68,7 @@ export function ThreadNoteDock({
     const [historyOpen, setHistoryOpen] = useState(false);
     const [expanded, setExpanded] = useState<string | null>(null);
     const [seen, setSeen] = useState<string | null>(null);
+    const [memoryDirty, setMemoryDirty] = useState(false);
     const [shown, setShown] = useState(false);           // drives the rise-in transition
     const area = useRef<HTMLTextAreaElement>(null);
     const panel = useRef<HTMLDivElement>(null);
@@ -81,7 +84,7 @@ export function ThreadNoteDock({
     // ── A new thread: load its note, restore an unsaved draft, read the mark ──
     useEffect(() => {
         let alive = true;
-        setTeam(null); setLoadFailed(false); setConflict(null); setSaveError(null);
+        setTeam(null); setLoadFailed(false); setConflict(null); setSaveError(null); setMemoryDirty(false);
         setHistoryOpen(false); setExpanded(null);
         const kept = store.get(draftKey(convId), session());
         setEditing(kept !== null);
@@ -109,11 +112,12 @@ export function ThreadNoteDock({
 
     // Open/close: remembered across threads, animated, focus kept sensible.
     const setOpenTo = useCallback((v: boolean) => {
+        if (!v && memoryDirty) return;
         setOpen(v);
         store.set(OPEN_KEY, v ? "1" : "0", local());
         if (v) markSeen();
         else requestAnimationFrame(() => bar.current?.focus({ preventScroll: true }));
-    }, [markSeen]);
+    }, [markSeen, memoryDirty]);
 
     useEffect(() => {
         if (!open) { setShown(false); return; }
@@ -217,7 +221,7 @@ export function ThreadNoteDock({
         <button
             ref={bar}
             type="button"
-            onClick={() => (empty && !team?.text ? startEdit() : setOpenTo(true))}
+            onClick={() => (empty && !team?.text && !canUpdateMemory ? startEdit() : setOpenTo(true))}
             aria-expanded={false}
             aria-label={summary ? `Internal notes: ${summary.text}` : "Internal notes"}
             className="group w-full flex items-center gap-2 h-9 pl-2.5 pr-2 rounded-xl text-left transition-colors
@@ -362,6 +366,8 @@ export function ThreadNoteDock({
                     )}
                 </section>
 
+                {canUpdateMemory && <StaffMemoryControl key={convId} convId={convId} onDirtyChange={setMemoryDirty}/>}
+
                 {/* 🤝 Neema's brief */}
                 {brief && rows.length > 0 && (
                     <section>
@@ -440,7 +446,7 @@ export function ThreadNoteDock({
 
     // The action row already offers Note. Keep the dock for existing notes,
     // drafts, load errors and the editor, even if the message history is empty.
-    if (hasNoteShortcut && empty && !open && !editing && !loadFailed) return null;
+    if (hasNoteShortcut && !canUpdateMemory && empty && !open && !editing && !loadFailed) return null;
 
     // The bar keeps its place in the layout; the panel rises over the chat
     // from it, so opening never shoves the conversation around.

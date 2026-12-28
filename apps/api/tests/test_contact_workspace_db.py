@@ -147,6 +147,16 @@ def test_account_only_contact_details_and_linked_call_history(env, world, monkey
             profile = await crm.get_customer(account, request, db, agent, "whatsapp")
             assert profile["location"] == "Nairobi"
             assert profile["contact_details"]["delivery_location"] == "42 Fixture Street, Entebbe"
+            # The staff-confirmed Uganda geography remains authoritative until
+            # corrected. Once Kenya is confirmed, the same prior assumed number
+            # must become visible without creating another identifier.
+            await crm.update_customer(account, {"country": "Kenya"}, db, agent, "whatsapp")
+            await _capture_contact({"phone": "0712345678"}, ctx)
+            profile = await crm.get_customer(account, request, db, agent, "whatsapp")
+            assert profile["phone"] == "+254712345678"
+            assert profile["captured_phones"] == [
+                {"number": "+254712345678", "verified": False, "source": "whatsapp_capture"}
+            ]
 
             db.add(Call(call_id="fixture-related-call", channel="messenger", external_id="7291045",
                         person_id=wa.person_id, direction="inbound", status="completed"))
@@ -323,3 +333,112 @@ def test_hub_contact_projection_rechecks_current_phone(monkeypatch):
     assert asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone})) == ("access_restricted", None)
     status_code = 503
     assert asyncio.run(crm.hub_client.fetch_customer_contact(91, {phone})) == ("unavailable", None)
+
+
+def test_national_reply_is_visible_without_an_ai_turn(env, world, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.routers import meta_webhook
+    from app.services import geography, reported_contact
+    from app.services.channel import get_or_create_conversation
+
+    async def no_provider(*args):
+        return {}
+
+    async def hub_history(redis, phones):
+        assert "+254712345678" not in phones
+        return {"status": "none", "orders": []}
+
+    monkeypatch.setattr(meta_webhook, "_dm_profile", no_provider)
+    monkeypatch.setattr(meta_webhook.settings, "meta_agent_reply", False)
+    monkeypatch.setattr(purchase_history, "read", hub_history)
+    handle = "990000000000004846"
+
+    async def run():
+        async with env.maker() as db:
+            ident = await identity.resolve_or_create_person(db, "messenger", handle)
+            chat = await get_or_create_conversation(db, "messenger", handle, person_id=ident.person_id)
+            person = await db.get(Person, ident.person_id)
+            await geography.place(db, person, [("probable_country", "KE",
+                                                {"by": "stated", "confidence": "high"})])
+            db.add(Message(channel="messenger", conversation_id=chat.id, person_id=person.id,
+                           direction="outbound", sender="ai", text="Which WhatsApp number can we reach you on?",
+                           created_at=datetime.now(timezone.utc) - timedelta(minutes=1)))
+            await db.commit()
+            payload = {"entry": [{"id": "fixture-page", "messaging": [
+                {"sender": {"id": handle}, "message": {"mid": "fixture-local-contact", "text": "0712345678"}}
+            ]}]}
+            await meta_webhook._capture_events(db, "messenger", payload)
+            await meta_webhook._capture_events(db, "messenger", payload)
+            await db.refresh(person)
+            assert reported_contact.values(person.state)["phone"] == "+254712345678"
+            row = (await admin._conversation_rows(db, conv_id=chat.id))[0]
+            assert row["reported_phone"] == "+254712345678"
+            agent = await db.get(Agent, UUID(world["ann"]))
+            request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)))
+            profile = await crm.get_customer(handle, request, db, agent, "messenger")
+            assert profile["reported_contact"]["phone"] == "+254712345678"
+            assert not profile["phone"]
+            assert not (await db.scalars(select(Identifier).where(Identifier.person_id == person.id))).all()
+
+    asyncio.run(run())
+
+
+def test_historical_contact_preview_is_read_only(env, world):
+    from app.jobs.audit_contact_evidence import preview
+    from app.services.channel import get_or_create_conversation
+    from app.services.reported_contact import values
+
+    async def run():
+        async with env.maker() as db:
+            holder = await identity.resolve_or_create_person(db, "instagram", "990000000000004847")
+            chat = await get_or_create_conversation(db, "instagram", holder.external_id, person_id=holder.person_id)
+            person = await db.get(Person, holder.person_id)
+            db.add(Message(channel="instagram", person_id=person.id, conversation_id=chat.id,
+                           direction="inbound", sender="user", text="My phone is +1 202 555 0159"))
+            await db.commit()
+            before = dict(person.state or {})
+            result = await preview(db, limit=100)
+            assert result["recoverable_phone"] >= 1
+            assert not result["has_more"] or result["next_cursor"]
+            await db.refresh(person)
+            assert person.state == before
+            assert not values(person.state)
+            # The explicit apply mode is tested only against this fictional
+            # person. It never creates identity keys or overwrites current facts.
+            cursor = UUID(int=person.id.int - 1)
+            applied = await preview(db, limit=1, after=cursor, apply=True)
+            assert applied["updated_profiles"] == 1
+            await db.refresh(person)
+            assert values(person.state)["phone"] == "+12025550159"
+            assert person.state["reported_contact"]["phone"]["message_id"]
+            assert not (await db.scalars(select(Identifier).where(Identifier.person_id == person.id))).all()
+            assert (await preview(db, limit=1, after=cursor, apply=True))["updated_profiles"] == 0
+    asyncio.run(run())
+
+
+def test_existing_named_meta_profile_enrichment_persists_available_fields(env, world, monkeypatch):
+    from app.services import meta_enrich
+    handle = "990000000000004848"
+    calls = []
+
+    async def provider(external_id, channel, *, page_id=None):
+        calls.append(external_id)
+        if external_id == handle:
+            return {"name": "Fixture Name", "username": "fixture_name", "locale": "sw_KE"}
+        return {}
+
+    monkeypatch.setattr(meta_enrich, "fetch_profile", provider)
+
+    async def run():
+        async with env.maker() as db:
+            ident = await identity.resolve_or_create_person(
+                db, "instagram", handle, display_name="Fixture Name", raw_profile={"page_id": "fixture"})
+            await db.commit()
+            await meta_enrich.backfill_unknown_profiles(db, limit=100)
+            await db.refresh(ident)
+            assert ident.raw_profile["contact_profile"] == {
+                "name": "Fixture Name", "username": "fixture_name", "locale": "sw_KE"}
+            assert ident.raw_profile["page_id"] == "fixture"
+            await meta_enrich.backfill_unknown_profiles(db, limit=100)
+            assert calls.count(handle) == 1
+    asyncio.run(run())

@@ -107,3 +107,10 @@ test('Hub-only waiting payment links to its exact order without inventing a cust
     assert.match(html,/Open order in Hub/);
     assert.doesNotMatch(html,/Save receipt|Customer report|Find Hub transaction/);
 });
+
+test('staff memory provision renders a distinct actionable control', () => {
+    const {StaffMemoryControl} = require('./src/components/ui/StaffMemoryControl.tsx');
+    const html=renderToStaticMarkup(React.createElement(StaffMemoryControl,{convId:'fictional-conversation'}));
+    assert.match(html,/Update Neema memory/);
+    assert.match(html,/aria-expanded="false"/);
+});

@@ -2683,8 +2683,18 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # size, a parish — often mid-sale), and a comment's reading is new with
     # every comment: on the transcript's FIRST message either one re-wrote the
     # whole conversation to the cache. They ride on the current message.
+    staff_update = None
+    if not public_comment and not scribe_only and channel != "facebook":
+        try:
+            from app.services import staff_memory
+            staff_update = await staff_memory.by_handle(db, channel, key)
+            if staff_ctx := staff_memory.context(staff_update):
+                turn_notes.append(staff_ctx)
+        except Exception:
+            _log.warning("Staff customer memory unavailable for this turn")
     if settings.tier2_memory:
-        mem_ctx = await build_memory_context(db, redis, key, user=user, channel=channel)
+        memory_options = {"staff_update_at": staff_update.created_at} if staff_update else {}
+        mem_ctx = await build_memory_context(db, redis, key, user=user, channel=channel, **memory_options)
         if mem_ctx:
             turn_notes.append(f"\n\n(Context — what you know about this customer:\n{mem_ctx})")
     if private_quote:

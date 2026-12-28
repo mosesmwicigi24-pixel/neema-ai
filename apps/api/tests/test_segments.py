@@ -12,7 +12,7 @@ from app.services import segments
 
 def _u(wa_id, person_id=None, country_iso=None, uid=None):
     return types.SimpleNamespace(id=uid or uuid.uuid4(), wa_id=wa_id, phone=wa_id, person_id=person_id,
-                                 country_iso=country_iso, state={})
+                                 country_iso=country_iso, state={}, name=None, email=None)
 
 
 def _state(**attrs):
@@ -67,28 +67,43 @@ def test_summarise_with_nothing():
 
 
 def test_the_report_excludes_merged_rows_and_counts_one_customer_once_per_channel():
-    """The three bulk reads on a scripted db: users, tombstoned persons,
-    persons, conversations (wa_id, person_id, channel)."""
-    p_live, p_dead = uuid.uuid4(), uuid.uuid4()
+    """A canonical person counts once despite duplicate users and conversations."""
+    p_live, p_dead, p_meta = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     live = _u("254722000111", p_live, uid="u-live")
+    duplicate = _u("254722000111", p_live, uid="u-duplicate")
     dead = _u("254722000222", p_dead, uid="u-dead")
-    person = types.SimpleNamespace(id=p_live, state={"contact_preferences": {"language": "sw"}})
+    person = types.SimpleNamespace(id=p_live, display_name="Fixture buyer",
+                                   state={"contact_preferences": {"language": "sw"}})
+    meta = types.SimpleNamespace(id=p_meta, display_name="Meta buyer", state={})
+    wa_identity = types.SimpleNamespace(person_id=p_live, channel="whatsapp",
+                                        external_id="254722000111", raw_profile={})
+    meta_identity = types.SimpleNamespace(person_id=p_meta, channel="messenger",
+                                          external_id="26414904614761138", raw_profile={})
     rows = [("254722000111", p_live, "whatsapp"), ("254722000111", p_live, "whatsapp"),
-            (None, p_live, "messenger")]
+            (None, p_live, "messenger"), (None, p_meta, "messenger")]
 
     class _DB:
         def __init__(self):
             self.calls = 0
-        async def execute(self, stmt):
+
+        async def scalars(self, stmt):
             self.calls += 1
-            payload = {1: [live, dead], 2: [p_dead], 3: [person], 4: rows}[self.calls]
-            return types.SimpleNamespace(scalars=lambda: types.SimpleNamespace(all=lambda: payload),
-                                         all=lambda: payload)
+            payload = {1: [person, meta], 2: [live, duplicate, dead],
+                       3: [wa_identity, meta_identity], 4: []}[self.calls]
+            return types.SimpleNamespace(all=lambda: payload)
+
+        async def execute(self, stmt):
+            return types.SimpleNamespace(all=lambda: rows)
     out = asyncio.run(segments.report(_DB()))
-    assert out["customers"] == 1
+    assert out["customers"] == 2
     assert out["countries"] == [{"iso": "KE", "customers": 1, "confirmed": 0, "inferred": 1, "name": "Kenya"}]
-    assert out["languages"] == [{"code": "sw", "name": "Swahili", "customers": 1}]
-    assert out["channels"] == [{"channel": "messenger", "customers": 1}, {"channel": "whatsapp", "customers": 1}]
+    assert out["unknown_market"] == 1
+    assert out["languages"] == [{"code": "sw", "name": "Swahili", "customers": 1},
+                                {"code": "unknown", "name": "Unknown", "customers": 1}]
+    assert out["channels"] == [{"channel": "messenger", "customers": 2}, {"channel": "whatsapp", "customers": 1}]
+    assert out["quality"]["phone_evidence"] == 1
+    assert out["quality"]["named"] == 2
+    assert out["quality"]["multi_channel"] == 1
 
 
 def test_the_endpoint_is_registered_and_delegates():

@@ -100,8 +100,11 @@ def test_build_profile_prefers_hub_orders_and_spend():
     assert p["avg_order_value"] == 20_000.0
     assert p["orders_source"] == "hub"
     assert [o["id"] for o in p["orders"]] == ["9001", "9000"]
-    assert p["tier"] == "vip"                         # 24 orders -> VIP
-    assert p["buying_rhythm"]["avg_interval_days"] is not None
+    # Lifetime totals are available; the two returned orders have no payment
+    # status. Neither VIP nor Prospect is supported by this partial history.
+    assert p["tier"] == "unknown"
+    assert not p["buying_rhythm"]["history_complete"]
+    assert p["buying_rhythm"]["avg_interval_days"] is None
 
 
 def test_build_profile_falls_back_to_local_when_no_hub():
@@ -147,3 +150,34 @@ def test_build_profile_without_identities_is_backward_compatible():
     p = _build_profile(_user(), [], [], None, hub=None)
     assert p["person_id"] is None
     assert p["linked_identities"] == []
+
+
+def test_paid_cadence_ignores_unpaid_refunds_duplicate_orders_and_partial_history():
+    from app.routers.crm import _paid_customer_signals
+    def order(key, age, payment="paid", status="completed"):
+        return {"id": key, "order_number": key, "payment_status": payment, "status": status,
+                "currency_code": "USD", "total": 1000000, "created_at": _order(age)}
+    orders = [order("a", 100), order("b", 90), order("c", 80), order("b", 90),
+              order("cancelled", 10, status="refunded"), order("quote", 0, "pending")]
+    rhythm, tier = _paid_customer_signals(orders)
+    assert rhythm["days_since_last"] >= 79
+    assert rhythm["median_interval_days"] == 10
+    assert rhythm["overdue"]
+    assert tier["tier"] == "regular"
+    rhythm, _ = _paid_customer_signals(orders, complete=False)
+    assert not rhythm["overdue"]
+
+
+def test_unverified_or_shared_phone_history_does_not_drive_commercial_signals():
+    hub = {"total_orders": 1, "total_spent": 600000, "avg_order_value": 600000,
+           "last_order_date": _order(1).isoformat(),
+           "orders": [{"id": "fixture", "order_number": "ORDER-FIXTURE",
+                       "status": "completed", "payment_status": "paid", "currency_code": "KES",
+                       "total": 600000, "created_at": _order(1).isoformat()}]}
+    for evidence in ({"unverified_numbers": 1}, {"customer_matches": {"254700000001": [1, 2]}}):
+        profile = _build_profile(_user(), [], [], None, hub=hub, purchase=evidence)
+        assert profile["tier"] == "unknown"
+        assert profile["buying_rhythm"]["days_since_last"] is None
+        assert next(row for row in profile["lead_score_breakdown"] if row["label"] == "Paid orders")["pts"] == 0
+        # Staff can still inspect the returned history, with its evidence status.
+        assert profile["orders"][0]["id"] == "fixture"

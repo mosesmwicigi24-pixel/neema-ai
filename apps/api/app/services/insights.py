@@ -228,7 +228,7 @@ def score_inputs(*, user, orders, conversations, identities=None, person_state=N
     user_state = _get(user, "state") or {}
     return {
         "order_count": sp["paid_orders"],
-        "total_spent": sp["paid_total"],
+        "total_spent": next((row["amount"] for row in sp["collected"] if row["currency"] == "KES"), 0.0),
         "channel_count": len(channels),
         "phone_verified": _phone_verified(user, identities),
         "cart_items": _cart_size(person_state, user_state),

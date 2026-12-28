@@ -26,7 +26,7 @@ from app.models.person import Person, Identity
 _log = logging.getLogger("neema.identity")
 
 WHATSAPP = "whatsapp"
-_META_SIBLINGS = ("messenger", "instagram", "facebook")
+_META_SIBLINGS = ("messenger", "facebook")
 # Channels keyed on the bare phone number: an SMS from 2547… and the WhatsApp
 # chat with 2547… are the same human — adopt, don't mint a second person.
 _PHONE_SIBLINGS = ("whatsapp", "sms")
@@ -62,6 +62,13 @@ async def resolve_or_create_person(
     ident = await _resolve_or_create_person(
         db, channel, external_id, display_name=display_name, raw_profile=raw_profile,
         source=source, confidence=confidence)
+    if channel == WHATSAPP and source == "whatsapp_inbound":
+        from app.services import purchase_link
+        try:
+            async with db.begin_nested():
+                await purchase_link.on_whatsapp(db, ident)
+        except Exception:
+            _log.exception("Could not reconsider purchase-linked WhatsApp identity")
     if display_name and ident is not None and ident.person_id is not None:
         from app.services import names as _names
         person = await db.get(Person, ident.person_id)
@@ -107,6 +114,7 @@ async def _resolve_or_create_person(
             # Do not carry a cached portrait across a change of owning Page.
             if stored.get("page_id"):
                 stored.pop("profile_pic", None)
+                stored["page_conflict"] = True
             stored["page_id"] = str(new_page)
         if "profile_pic" in incoming:
             # Explicit null means removed. An unavailable profile omits the key.
@@ -144,6 +152,11 @@ async def _resolve_or_create_person(
                 Identity.channel.in_(sibling_pool),
             ).limit(1)
         )).scalars().first()
+        if adopt and channel in _META_SIBLINGS:
+            page = (raw_profile or {}).get("page_id")
+            sibling_page = (adopt.raw_profile or {}).get("page_id")
+            if page and sibling_page and str(page) != str(sibling_page):
+                adopt = None
 
     try:
         async with db.begin_nested():          # SAVEPOINT — isolates the unique race
