@@ -1115,6 +1115,7 @@ interface ConversationsViewProps extends SharedViewProps {
     // server pages returned — that, not the cache, is what the list shows.
     inbox?: Inbox;
     canSeePayments?: boolean;
+    canUpdateMemory?: boolean;
     canConfirmContacts?: boolean;
     canManageOrders?: boolean;
     /** Tells the page a chat is open on a phone, so it can drop its own
@@ -1169,6 +1170,7 @@ export function ConversationsView({
     freshLoaded,
     inbox,
     canSeePayments = false,
+    canUpdateMemory = false,
     canConfirmContacts = false,
     canManageOrders = false,
     onMobileThreadOpen,
@@ -5499,6 +5501,7 @@ export function ConversationsView({
                             notes={threadNotes}
                             editSignal={noteEditSignal}
                             hasNoteShortcut={canHandleConversations}
+                            canUpdateMemory={canUpdateMemory}
                             onUseLine={activeConv.intercept_mode === "human" &&
                                 (activeConv.assigned_agent_id === currentAgentId || adminHere)
                                 ? (t) => setReplyText(t) : undefined}

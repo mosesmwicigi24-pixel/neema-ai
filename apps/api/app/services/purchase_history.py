@@ -174,7 +174,7 @@ def contact_customer_match(matches: dict, verified: set[str]) -> tuple[str, int 
     return "matched", next(iter(customer_ids))
 
 
-async def read(redis, phones: list[str]) -> dict:
+async def read(redis, phones: list[str], *, min_read_at=None) -> dict:
     """The purchase history for a person, over every number we hold for them.
 
     {"status", "why", "orders" (newest first, mapped), "collected", "open",
@@ -199,7 +199,11 @@ async def read(redis, phones: list[str]) -> dict:
             if hit:
                 got = json.loads(hit if isinstance(hit, str) else hit.decode())
                 if isinstance(got, dict) and got.get("status"):
-                    return got
+                    if min_read_at is None:
+                        return got
+                    checked = datetime.fromisoformat(got.get("read_at") or "")
+                    if checked >= min_read_at:
+                        return got
         except Exception:
             pass
     answers = await asyncio.gather(*[_ask(n) for n in nums])
@@ -319,7 +323,7 @@ def _line(o: dict) -> str:
             + (f" — {'; '.join(names)}" if names else ""))
 
 
-def context_lines(history: dict, limit: int = 3) -> list[str]:
+def context_lines(history: dict, limit: int = 3, *, include_refunds: bool = False) -> list[str]:
     """What the writer is told about this customer's purchases — the facts,
     and how far they may be used."""
     status = history.get("status")
@@ -344,8 +348,13 @@ def context_lines(history: dict, limit: int = 3) -> list[str]:
     if opened:
         out.append("NOT YET PAID (an order, not a purchase — never build a 'you bought' suggestion on it):")
         out += ["- " + _line(o) for o in opened]
+    refunded = [o for o in history.get("orders") or []
+                if "refunded" in {str(o.get("payment_status") or "").lower(), str(o.get("status") or "").lower()}][:limit]
+    if include_refunds and refunded:
+        out.append("REFUNDED ORDERS ON THE HUB RECORD (the amounts below are order totals, not proof of the refund amount):")
+        out += ["- " + _line(o) for o in refunded]
     if not bought and not opened:
-        out.append("PURCHASE HISTORY: only cancelled orders on the shop's record — nothing bought, "
+        out.append("PURCHASE HISTORY: only closed orders on the shop's record — nothing bought, "
                    "nothing owed. Do not follow those orders up.")
     elif not bought:
         out.append("No PAID purchase on record yet: do not speak of what they 'bought before'.")

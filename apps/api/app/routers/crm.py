@@ -1341,6 +1341,10 @@ async def approve_action(
             if action.conversation_id else None)
     if conv is None:
         raise HTTPException(status_code=404, detail="Conversation gone")
+    if action.kind == "payment_reminder":
+        from app.services import staff_memory
+        if staff_memory.holds_payment_reminders(await staff_memory.current(db, conv)):
+            raise HTTPException(status_code=409, detail="Review the customer memory and clear its payment reminder hold first")
     before = action.status
     # Claim it before the slow part: of two taps (or a tap and the
     # scheduler), exactly one sends; a veto that landed first wins.
@@ -1354,6 +1358,8 @@ async def approve_action(
             text = await act._compose_follow_up(db, redis, conv, action.reason or "follow up")
         if not text:
             raise HTTPException(status_code=500, detail="Could not compose the message")
+        if action.kind == "payment_reminder" and staff_memory.holds_payment_reminders(await staff_memory.current(db, conv)):
+            raise HTTPException(status_code=409, detail="Review the customer memory and clear its payment reminder hold first")
         await act._send(db, redis, conv, text)
     except Exception:
         # Nothing went out (_send raises only when delivery failed): the action
