@@ -230,15 +230,44 @@ def _buying_rhythm(dates: list) -> dict:
     if n < 2:
         return {"days_since_last": days_since_last, "avg_interval_days": None,
                 "cadence_label": None, "overdue": False}
-    gaps = [(dates[i] - dates[i - 1]).days for i in range(1, n)]
+    from statistics import median
+    gaps = [(dates[i] - dates[i - 1]).total_seconds() / 86400 for i in range(1, n)]
     avg = sum(gaps) / len(gaps)
-    overdue = bool(days_since_last is not None and avg > 0 and days_since_last > avg * 1.5)
+    typical = median(gaps)
+    overdue = bool(n >= 3 and days_since_last is not None and typical >= 1
+                   and days_since_last > typical * 1.5)
     return {"days_since_last": days_since_last, "avg_interval_days": round(avg, 1),
-            "cadence_label": _cadence_label(avg), "overdue": overdue}
+            "median_interval_days": round(typical, 1),
+            "cadence_label": _cadence_label(typical), "overdue": overdue}
 
 
 _TIER_LABELS = {"prospect": "Prospect", "new": "New", "regular": "Regular",
                 "loyal": "Loyal", "vip": "VIP", "at_risk": "At risk"}
+
+
+def _paid_customer_signals(orders, *, complete: bool = True):
+    """Repeat and cadence use distinct, paid orders, never a quote or refund."""
+    from app.services import insights
+    settled = {}
+    for raw in orders:
+        order = insights.order_view(raw)
+        key = order["number"] or order["id"]
+        if key:
+            previous = settled.get(key)
+            if previous is None or order["cancelled"] or not order["paid"]:
+                settled[key] = order
+    complete = complete and all(order["payment_status"] or order["cancelled"] for order in settled.values())
+    paid = [order for order in settled.values() if order["paid"] and not order["cancelled"]]
+    rhythm = _buying_rhythm([order["created_at"] for order in paid])
+    rhythm["history_complete"] = complete
+    if not complete:
+        rhythm["overdue"] = False
+    # Tier thresholds are denominated in KES. Other currencies still qualify
+    # via actual purchase frequency, without an invented conversion.
+    kes_spend = sum(order["total"] for order in paid if order["currency"] == "KES")
+    tier = (_customer_tier(len(paid), kes_spend, rhythm["days_since_last"] if complete else None)
+            if paid or complete else {"tier": "unknown", "tier_label": "History incomplete"})
+    return rhythm, tier
 
 
 def _customer_tier(order_count: int, total_spent: float, days_since_last) -> dict:
@@ -340,8 +369,9 @@ def _build_profile(
     cart_items = inputs["cart_items"]
     score_parts = _lead_score_parts(user, **inputs)
     lead_score = min(sum(p["pts"] for p in score_parts), 100)
-    rhythm = _buying_rhythm(order_dates)
-    tier = _customer_tier(order_count, total_spent, rhythm["days_since_last"])
+    complete_history = (hub is not None and order_count <= len(order_list)
+                        and not ((purchase or {}).get("partial") or (purchase or {}).get("truncated")))
+    rhythm, tier = _paid_customer_signals(order_list, complete=complete_history)
     # Suggested stage stays on the local WhatsApp order_events — a pending
     # WhatsApp order (hub_order_id set) is what signals "negotiating".
     from app.services.lead_signals import derive_lead_stage
@@ -2079,8 +2109,7 @@ async def list_leads(
         total_spent = sum(float(o.subtotal or 0) for o in orders)
         order_count = len(orders)
         money = _ins.spend(orders)
-        rhythm = _buying_rhythm([o.created_at for o in orders])
-        tier = _customer_tier(order_count, total_spent, rhythm["days_since_last"])
+        rhythm, tier = _paid_customer_signals(orders, complete=False)
 
         leads.append({
             "id":           str(user.id),

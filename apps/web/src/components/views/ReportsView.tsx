@@ -507,6 +507,10 @@ function CustomersPanel() {
     }, []);
     if (failed) return <p className="px-4 py-6 text-sm text-[#b91c1c]">{failed}</p>;
     if (!data) return <p className="px-4 py-6 text-sm text-[#699a32]">Loading…</p>;
+    return <CustomerSegments data={data} />;
+}
+
+export function CustomerSegments({ data }: { data: SegmentsReport }) {
     const pctOf = (n: number) => (data.customers ? `${Math.round((n / data.customers) * 100)}%` : "—");
     return (
         <div className="space-y-4">
@@ -516,6 +520,19 @@ function CustomersPanel() {
                 <StatBox label="Market inferred" value={data.inferred_market} sub="the number, the connection or a locale" accent="border-l-amber-400" />
                 <StatBox label="Market unknown" value={data.unknown_market} sub="nothing places them yet" accent="border-l-stone-300" />
             </div>
+            {data.quality && (
+                <section aria-label="Customer data quality" className="space-y-2">
+                    <h3 className="text-sm font-semibold text-[#203715]">Customer data quality</h3>
+                    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+                        <StatBox label="Named profiles" value={data.quality.named} sub={pctOf(data.quality.named)} />
+                        <StatBox label="Phone evidence" value={data.quality.phone_evidence} sub="Includes numbers shared in chat" />
+                        <StatBox label="Email known" value={data.quality.email_known} sub={pctOf(data.quality.email_known)} />
+                        <StatBox label="Multi-channel customers" value={data.quality.multi_channel} sub="Counted once per person" />
+                        <StatBox label="Shared phone claims" value={data.quality.phone_conflicts} sub="Profiles sharing a number" accent="border-l-amber-400" />
+                        <StatBox label="Unlinked profiles" value={data.quality.unlinked_profiles} sub="Legacy records without a person" />
+                    </div>
+                </section>
+            )}
             <div className="grid lg:grid-cols-3 gap-4">
                 <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm overflow-hidden lg:col-span-1">
                     <div className="px-4 py-3 border-b border-[#e6f3d8]" title={data.basis.market}>

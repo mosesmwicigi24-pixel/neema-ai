@@ -2958,6 +2958,8 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
         region_from_words = (iso_from_text(location)
                              or iso_from_text((person.state or {}).get("location") if person else None)
                              or iso_from_text(_user.location if _user else None))   # panel-edited location
+        from app.services.reported_contact import country_evidence
+        region_from_words = country_evidence(person.state if person else None) or region_from_words
         region_from_wa = await _whatsapp_region(ctx, ident.person_id)
         region = region_from_words or region_from_wa or "KE"
         e164 = await to_e164_with_proof(ctx.db, phone, region)
@@ -2995,6 +2997,14 @@ async def _capture_contact(args: dict, ctx: ToolContext) -> dict:
                 ctx.db, ident.person_id, "phone", e164, source=f"{ctx.channel}_capture",
                 confidence="self_reported", raw=raw)
             other_holder = getattr(phone_record, "person_id", ident.person_id) != ident.person_id
+            if (phone_record is not None and not other_holder and not assumed
+                    and getattr(phone_record, "confidence", None) == "self_reported"
+                    and (getattr(phone_record, "raw", None) or {}).get("region_assumed")):
+                # The same canonical value may already exist from an earlier
+                # guessed region. Preserve its prior evidence and clear the
+                # assumption now that the customer has supplied country evidence.
+                previous = dict(phone_record.raw)
+                phone_record.raw = {**previous, **raw, "previous_assumption": previous.get("as_given")}
             if other_holder or other_whatsapp:
                 if person is not None:
                     from sqlalchemy.orm.attributes import flag_modified

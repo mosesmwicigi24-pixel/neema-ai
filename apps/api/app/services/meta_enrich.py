@@ -1,4 +1,4 @@
-"""Backfill name + photo for Meta contacts that came in "Unknown".
+"""Backfill available Meta names, photos and channel profile fields.
 
 Live enrichment (routers/meta_webhook) only fires when a contact messages, and
 it was silently returning nothing until the Meta app was approved for
@@ -8,8 +8,8 @@ Profile API for those — retroactively naming + picturing them — so the opera
 isn't staring at a wall of "Unknown".
 
 Best-effort and bounded: a Profile API miss (privacy-restricted user, unknown
-id) just leaves that row as-is; the batch limit keeps us well inside Meta's
-rate limits. Idempotent — a named row is skipped next time.
+id) just leaves that row as-is; the existing batch limit caps requests. Named profiles missing their channel
+metadata get one bounded attempt; inbound messages can refresh their fields.
 """
 import logging
 
@@ -27,16 +27,19 @@ _META_CHANNELS = ("messenger", "instagram", "facebook")
 
 async def backfill_unknown_profiles(db: AsyncSession, limit: int = 50,
                                     retry_marked: bool = False) -> dict:
-    """Enrich up to `limit` still-nameless Meta contacts. Contacts the Profile API
+    """Enrich up to `limit` Meta contacts missing names or channel metadata. Contacts the Profile API
     returns nothing for are stamped raw_profile.no_profile=true so repeated runs
     ADVANCE through the backlog instead of re-hammering the same dead ids; pass
     retry_marked=True to try them again (e.g. right after App Review approval).
     Returns {attempted, enriched, marked, scanned}; commits once at the end."""
+    missing_name = or_(Person.display_name.is_(None), Person.display_name == "")
+    missing_channel_metadata = (Identity.raw_profile["contact_profile"].astext.is_(None)
+                                & Identity.raw_profile["metadata_checked"].astext.is_(None))
     q = (
         select(Identity, Person)
         .join(Person, Person.id == Identity.person_id)
         .where(Identity.channel.in_(_META_CHANNELS))
-        .where(or_(Person.display_name.is_(None), Person.display_name == ""))
+        .where(or_(missing_name, missing_channel_metadata & Identity.raw_profile["no_profile"].astext.is_(None)))
         .where(Person.merged_into_id.is_(None))       # skip tombstoned duplicates
     )
     if not retry_marked:
@@ -45,7 +48,7 @@ async def backfill_unknown_profiles(db: AsyncSession, limit: int = 50,
             Identity.raw_profile["no_profile"].astext != "true",
         ))
     rows = (await db.execute(
-        q.order_by(Identity.created_at.desc())         # newest (most likely to matter) first
+        q.order_by(missing_name.desc(), Identity.created_at.desc())         # newest (most likely to matter) first
         .limit(limit)
     )).all()
 
@@ -58,6 +61,12 @@ async def backfill_unknown_profiles(db: AsyncSession, limit: int = 50,
         pic = prof.get("profile_pic")
         if "profile_pic" in prof and (ident.raw_profile or {}).get("profile_pic") != pic:
             ident.raw_profile = {**(ident.raw_profile or {}), "profile_pic": pic}
+        contact_fields = {key: prof[key] for key in ("name", "first_name", "last_name", "username", "locale")
+                          if prof.get(key)}
+        if contact_fields:
+            raw = dict(ident.raw_profile or {})
+            raw["contact_profile"] = {**(raw.get("contact_profile") or {}), **contact_fields}
+            ident.raw_profile = raw
         if not name and not pic:
             # Profile API gave us nothing — mark it so the next run moves on.
             ident.raw_profile = {**(ident.raw_profile or {}), "no_profile": True}
@@ -67,6 +76,8 @@ async def backfill_unknown_profiles(db: AsyncSession, limit: int = 50,
             # A retry succeeded (e.g. post-App-Review) — clear the dead-id mark.
             ident.raw_profile = {k: v for k, v in (ident.raw_profile or {}).items()
                                  if k != "no_profile"}
+        if not contact_fields:
+            ident.raw_profile = {**(ident.raw_profile or {}), "metadata_checked": True}
         if name:
             if not ident.display_name:
                 ident.display_name = name[:200]

@@ -1143,6 +1143,8 @@ export interface SegmentsReport {
     inferred_market: number;
     languages: { code: string; name: string; customers: number }[];
     channels: { channel: string; customers: number }[];
+    quality?: { multi_channel: number; named: number; email_known: number;
+                phone_evidence: number; phone_conflicts: number; unlinked_profiles: number };
     basis: { market: string; language: string; channel: string };
 }
 

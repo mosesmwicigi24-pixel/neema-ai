@@ -201,11 +201,12 @@ export interface CustomerProfile {
     total_orders: number;
     total_spent: number;
     avg_order_value?: number;
-    tier?: "prospect" | "new" | "regular" | "loyal" | "vip" | "at_risk";
+    tier?: "prospect" | "new" | "regular" | "loyal" | "vip" | "at_risk" | "unknown";
     tier_label?: string;
     buying_rhythm?: {
         days_since_last: number | null;
         avg_interval_days: number | null;
+        history_complete?: boolean;
         cadence_label: string | null;
         overdue: boolean;
     };
@@ -453,6 +454,7 @@ const TIER_META: Record<string, { label: string; cls: string; title: string }> =
     regular:  { label: "Regular",  cls: "bg-sky-100 text-sky-700 border-sky-300",         title: "A few orders" },
     new:      { label: "New",      cls: "bg-stone-100 text-stone-600 border-stone-300",   title: "First order" },
     prospect: { label: "Prospect", cls: "bg-stone-50 text-stone-400 border-stone-200",    title: "No orders yet" },
+    unknown:  { label: "History incomplete", cls: "bg-stone-100 text-stone-600 border-stone-300", title: "The available records do not establish purchase history" },
     at_risk:  { label: "At risk",  cls: "bg-red-100 text-red-700 border-red-300",         title: "Good customer who's gone quiet — worth a nudge" },
 };
 
@@ -2256,7 +2258,7 @@ export function CustomerSidebar({
                         </span>
                         {profile.buying_rhythm?.cadence_label && (
                             <span className="text-[10px] text-stone-500">
-                                Buys {profile.buying_rhythm.cadence_label}
+                                {profile.buying_rhythm.history_complete === false ? "Observed purchases " : "Buys "}{profile.buying_rhythm.cadence_label}
                             </span>
                         )}
                         {profile.buying_rhythm?.overdue && (

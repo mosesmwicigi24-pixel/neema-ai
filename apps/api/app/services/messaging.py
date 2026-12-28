@@ -756,7 +756,7 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     if body.direction == "inbound" and body.text and user.person_id is not None:
         meta = getattr(body, "raw_meta", None) or {}
         # Contact cards can name a different person.
-        stated_name_text = None if meta.get("kind") == "contacts" else body.text
+        stated_name_text = None if meta.get("kind") or meta.get("forwarded") else body.text
         await _record_self_introduction(db, user.person_id, stated_name_text)
 
     sender    = MsgSender.user       if body.direction == "inbound" else MsgSender.ai
@@ -824,7 +824,7 @@ async def upsert_message(db: AsyncSession, redis, body, *, message_id=None,
     if direction == MsgDirection.inbound and not media_type:
         from app.services import reported_contact
         await reported_contact.record(db, conv.person_id, text=body.text, channel="whatsapp",
-                                      at=datetime.now(timezone.utc), meta=msg.raw_meta)
+                                      at=datetime.now(timezone.utc), meta=msg.raw_meta, conversation_id=conv.id)
 
     # ── Selective auto-escalation for inbound media ───────────────────────────
     # Voice notes are transcribed in-process (services/voice_notes) and answered
