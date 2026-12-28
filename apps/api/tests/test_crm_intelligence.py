@@ -166,3 +166,18 @@ def test_paid_cadence_ignores_unpaid_refunds_duplicate_orders_and_partial_histor
     assert tier["tier"] == "regular"
     rhythm, _ = _paid_customer_signals(orders, complete=False)
     assert not rhythm["overdue"]
+
+
+def test_unverified_or_shared_phone_history_does_not_drive_commercial_signals():
+    hub = {"total_orders": 1, "total_spent": 600000, "avg_order_value": 600000,
+           "last_order_date": _order(1).isoformat(),
+           "orders": [{"id": "fixture", "order_number": "ORDER-FIXTURE",
+                       "status": "completed", "payment_status": "paid", "currency_code": "KES",
+                       "total": 600000, "created_at": _order(1).isoformat()}]}
+    for evidence in ({"unverified_numbers": 1}, {"customer_matches": {"254700000001": [1, 2]}}):
+        profile = _build_profile(_user(), [], [], None, hub=hub, purchase=evidence)
+        assert profile["tier"] == "unknown"
+        assert profile["buying_rhythm"]["days_since_last"] is None
+        assert next(row for row in profile["lead_score_breakdown"] if row["label"] == "Paid orders")["pts"] == 0
+        # Staff can still inspect the returned history, with its evidence status.
+        assert profile["orders"][0]["id"] == "fixture"

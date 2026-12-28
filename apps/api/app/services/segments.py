@@ -161,7 +161,7 @@ async def report(db) -> dict:
     by_wa, by_person = defaultdict(set), defaultdict(set)
     for wa, pid, channel in (await db.execute(
         select(Conversation.wa_id, Conversation.person_id, Conversation.channel))).all():
-        if wa:
+        if wa and pid is None:
             by_wa[wa].add(channel or "whatsapp")
         if pid is not None:
             by_person[pid].add(channel or "whatsapp")

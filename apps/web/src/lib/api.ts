@@ -208,6 +208,14 @@ export interface TeamNote {
     at: string | null;
 }
 
+export interface StaffMemory {
+    text: string;
+    hold_payment_reminders: boolean;
+    version: string | null;
+    at: string | null;
+    by_name: string | null;
+}
+
 export interface PostIdentity {
     post_id: string;
     channel: string;
@@ -707,6 +715,12 @@ export const conversationsApi = {
      *  edit in between is refused with 409 and their version. */
     saveTeamNote: (id: string, text: string, expectedAt: string | null) =>
         put<TeamNote>(`/admin/conversations/${id}/team-note`, { text, expected_at: expectedAt }),
+    staffMemory: (id: string) =>
+        get<StaffMemory>(`/admin/conversations/${id}/staff-memory`),
+    saveStaffMemory: (id: string, text: string, hold: boolean, expectedVersion: string | null) =>
+        put<StaffMemory>(`/admin/conversations/${id}/staff-memory`, {
+            text, hold_payment_reminders: hold, expected_version: expectedVersion,
+        }),
     /** Can a free-form reply go out right now? (Meta/WhatsApp 24h window.) */
     window: (id: string) =>
         get<{

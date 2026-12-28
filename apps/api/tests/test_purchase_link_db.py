@@ -38,7 +38,7 @@ def test_purchase_link_and_undo(env, world, monkeypatch):
             other_page = await identity.resolve_or_create_person(db, "facebook", "990000000000009983",
                                                                 raw_profile={"page_id": "fixture-page-two"})
             assert different_page.person_id != other_page.person_id
-            for idx, number in enumerate(("+12025550143", "+12025550159", "+12025550161")):
+            for idx, number in enumerate(("+12025550143", "+254722123456", "+12025550161")):
                 handle = f"99000000000000990{idx}"
                 social = await identity.resolve_or_create_person(db, "messenger", handle,
                                                                 raw_profile={"page_id": "fixture"})
@@ -53,6 +53,10 @@ def test_purchase_link_and_undo(env, world, monkeypatch):
                 person = await db.get(Person, source)
                 person.state = {"contact_details": {"email": "fixture@example.invalid"},
                                 "profile": {"role": "Pastor"}}
+                if idx == 1:
+                    from app.services import geography
+                    person.state, _ = geography.observe(person.state, "probable_country", "KE",
+                                                        by="stated", confidence="high")
                 db.add(User(wa_id=handle, person_id=source, phone=number))
                 order = OrderEvent(id=f"fixture-purchase-{idx}", wa_id=number[1:], person_id=source,
                                    channel="messenger", hub_order_id=9001 + idx,
@@ -68,7 +72,8 @@ def test_purchase_link_and_undo(env, world, monkeypatch):
                     db.add(User(wa_id=number[1:], person_id=wa.person_id, phone=number))
                     await db.commit()
                 async def shared():
-                    await reported_contact.record(db, source, text=f"My phone is {number}",
+                    shared_number = "0722123456" if idx == 1 else number
+                    await reported_contact.record(db, source, text=f"My phone is {shared_number}",
                                                   channel="messenger", at=datetime.now(timezone.utc))
                     await db.commit()
                 if idx != 1:

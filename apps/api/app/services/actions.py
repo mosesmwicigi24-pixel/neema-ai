@@ -896,6 +896,12 @@ async def process_due(db, redis, *, now: datetime | None = None, limit: int = 10
             # A payment reminder never chases money that has landed: the hub is
             # re-read live at send time; an unconfirmable status waits a day.
             if getattr(action, "kind", None) == "payment_reminder":
+                from app.services import staff_memory
+                if staff_memory.holds_payment_reminders(await staff_memory.current(db, conv)):
+                    if await claim(db, action, ("planned",), "needs_approval"):
+                        await finish(db, action, "needs_approval", draft="",
+                                     reason=with_hold_reason(action.reason, "Customer memory holds payment reminders"))
+                    continue
                 from app.jobs import payment_followup as _pay
                 verdict = await _pay.live_verdict(redis, action)
                 if verdict == "paid":
@@ -1077,6 +1083,12 @@ async def process_due(db, redis, *, now: datetime | None = None, limit: int = 10
                 _log.info("planned action %s changed while composing — not sent", action.id)
                 continue
             try:
+                if getattr(action, "kind", None) == "payment_reminder":
+                    from app.services import staff_memory
+                    if staff_memory.holds_payment_reminders(await staff_memory.current(db, conv)):
+                        await finish(db, action, "needs_approval", draft="",
+                                     reason=with_hold_reason(action.reason, "Customer memory holds payment reminders"))
+                        continue
                 await _send(db, redis, conv, text, action, shadow=shadow_flags)
             except HeldByRules as exc:
                 await finish(db, action, "needs_approval", draft=text,

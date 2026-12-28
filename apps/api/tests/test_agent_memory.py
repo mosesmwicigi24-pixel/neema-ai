@@ -240,3 +240,54 @@ def test_a_fact_carries_the_day_it_was_noted_and_a_restatement_refreshes_it(monk
     assert "cassock size 42" not in user.state["agent_memory"]
     assert "cassock size 42" not in user.state["agent_memory_at"]
     assert set(user.state["agent_memory_at"]) <= {f.lower() for f in user.state["agent_memory"]}
+
+
+def test_refund_history_is_explicit_and_never_treated_as_purchase():
+    from app.services import purchase_history
+    entry = {"id":"42", "order_number":"BH-42", "kind":"cancelled", "payment_status":"refunded", "currency_code":"KES", "total":400}
+    history = {"status":"ok", "orders":[entry]}
+    lines = "\n".join(purchase_history.context_lines(history, include_refunds=True))
+    assert "REFUNDED ORDERS" in lines and "BH-42" in lines
+    assert "not proof of the refund amount" in lines
+    assert not purchase_history.verified_purchases(history)
+    assert "BH-42" not in "\n".join(purchase_history.context_lines(history))
+
+
+def test_staff_update_requires_history_newer_than_its_timestamp(monkeypatch):
+    import json
+    from datetime import datetime, timezone
+    from app.services import purchase_history as ph
+    from app.core.config import settings
+    monkeypatch.setattr(settings,"hub_api_token","fictional")
+    monkeypatch.setattr(settings,"hub_api_url","https://hub.invalid")
+    hits=[]
+    old={"status":"none","orders":[],"read_at":"2026-12-25T00:00:00+00:00"}
+    class Cache:
+        async def get(self,key): return json.dumps(old)
+        async def set(self,*args,**kwargs): pass
+    async def ask(phone):
+        hits.append(phone)
+        return ph.OK, {"orders":[],"customers":[]}, ""
+    monkeypatch.setattr(ph,"_ask",ask)
+    async def check():
+        await ph.read(Cache(),["254700000001"])
+        assert hits==[]
+        await ph.read(Cache(),["254700000001"],min_read_at=datetime(2026,12,28,tzinfo=timezone.utc))
+        assert hits==["254700000001"]
+    asyncio.run(check())
+
+
+def test_staff_update_does_not_reveal_ambiguous_hub_orders(monkeypatch):
+    from datetime import datetime, timezone
+    from app.services import purchase_history as ph
+    from app.core.config import settings
+    monkeypatch.setattr(settings,"hub_api_token","fictional")
+    async def phones(*args,**kwargs): return ["254700000001"], []
+    async def read(*args,**kwargs):
+        return {"status":ph.OK,"orders":[{"order_number":"other-customer"}],
+                "customer_matches":{"254700000001":[1,2]}}
+    monkeypatch.setattr(ph,"verified_phones",phones)
+    monkeypatch.setattr(ph,"read",read)
+    history=asyncio.run(memory._purchase_history(None,None,"254700000001","whatsapp",None,
+                                                  staff_update_at=datetime.now(timezone.utc)))
+    assert history["status"]==ph.UNAVAILABLE and history["orders"]==[]

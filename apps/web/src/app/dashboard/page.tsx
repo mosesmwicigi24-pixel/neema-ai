@@ -623,6 +623,7 @@ export default function NeemaDashboard(): React.ReactElement {
                 freshLoaded={inbox.freshLoaded}
                 canManageOrders={can(PERMS.MANAGE_ORDERS)}
                 canSeePayments={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.VIEW_ORDERS)}
+                canUpdateMemory={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.ADD_NOTES)}
                 canConfirmContacts={can(PERMS.VIEW_CONVERSATIONS) && can(PERMS.VIEW_CRM) && can(PERMS.EDIT_CRM)}
                 inbox={inbox}
                 onMobileThreadOpen={setMobileThreadOpen}

@@ -364,14 +364,20 @@ def _build_profile(
     # order inside the window as its own signal, the cart, the warmth of the
     # conversation, the role. The listed orders (hub when linked, else local)
     # carry their payment status.
-    inputs = _ins.score_inputs(user=user, orders=order_list, conversations=conversations,
+    matches = {customer_id for customer_ids in ((purchase or {}).get("customer_matches") or {}).values()
+               for customer_id in customer_ids}
+    ambiguous_history = bool((purchase or {}).get("unverified_numbers") or len(matches) > 1)
+    # Staff may inspect unverified phone history. Only independently attributed
+    # local orders can influence this person's commercial signals in that case.
+    commercial_orders = [_map_local_order(o) for o in orders] if ambiguous_history else order_list
+    inputs = _ins.score_inputs(user=user, orders=commercial_orders, conversations=conversations,
                                identities=identities, person_state=person_state)
     cart_items = inputs["cart_items"]
     score_parts = _lead_score_parts(user, **inputs)
     lead_score = min(sum(p["pts"] for p in score_parts), 100)
-    complete_history = (hub is not None and order_count <= len(order_list)
+    complete_history = (hub is not None and order_count <= len(order_list) and not ambiguous_history
                         and not ((purchase or {}).get("partial") or (purchase or {}).get("truncated")))
-    rhythm, tier = _paid_customer_signals(order_list, complete=complete_history)
+    rhythm, tier = _paid_customer_signals(commercial_orders, complete=complete_history)
     # Suggested stage stays on the local WhatsApp order_events — a pending
     # WhatsApp order (hub_order_id set) is what signals "negotiating".
     from app.services.lead_signals import derive_lead_stage
@@ -503,7 +509,7 @@ def _build_profile(
         # a hold, the open commitment, the interest, and ONE next best action
         # with its reason — rules over recorded facts (services/insights).
         "snapshot":       _ins.snapshot(user=user, person_state=person_state, deal=deal,
-                                        orders=order_list, conversations=conversations,
+                                        orders=commercial_orders, conversations=conversations,
                                         commitment=commitment, rhythm=rhythm,
                                         lead_stage=lead_stage,
                                         lead_stage_source=_stage_src,
@@ -1448,6 +1454,10 @@ async def approve_action(
             if action.conversation_id else None)
     if conv is None:
         raise HTTPException(status_code=404, detail="Conversation gone")
+    if action.kind == "payment_reminder":
+        from app.services import staff_memory
+        if staff_memory.holds_payment_reminders(await staff_memory.current(db, conv)):
+            raise HTTPException(status_code=409, detail="Review the customer memory and clear its payment reminder hold first")
     before = action.status
     # Claim it before the slow part: of two taps (or a tap and the
     # scheduler), exactly one sends; a veto that landed first wins.
@@ -1461,6 +1471,8 @@ async def approve_action(
             text = await act._compose_follow_up(db, redis, conv, action.reason or "follow up")
         if not text:
             raise HTTPException(status_code=500, detail="Could not compose the message")
+        if action.kind == "payment_reminder" and staff_memory.holds_payment_reminders(await staff_memory.current(db, conv)):
+            raise HTTPException(status_code=409, detail="Review the customer memory and clear its payment reminder hold first")
         await act._send(db, redis, conv, text)
     except Exception:
         # Nothing went out (_send raises only when delivery failed): the action

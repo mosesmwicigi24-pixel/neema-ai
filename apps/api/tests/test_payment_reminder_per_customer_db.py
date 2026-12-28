@@ -183,3 +183,32 @@ def test_a_dry_run_composes_one_message_and_claims_nothing(pay):
     assert pay["sent"] == [] and not r.kv
     assert out["would_send"] == 1 and len(out["samples"]) == 1
     assert "BH-941" in out["samples"][0]["text"] and "BH-942" in out["samples"][0]["text"]
+
+
+def test_staff_memory_hold_parks_payment_reminder_without_sending(pay):
+    from app.jobs import payment_followup as pf
+    from app.models.agent_action import AgentAction
+    from app.models.conversation import Conversation
+    from app.models.message import Message, MsgDirection, MsgSender
+    from app.services.staff_memory import KIND
+    _seed(pay["maker"], {ONE_WA:"Grace",TWO_WA:"Peter"},
+          [(ONE_WA,951,"BH-951",4500,"KES",3),(TWO_WA,952,"BH-952",7000,"KES",3)])
+    async def hold():
+        async with pay["maker"]() as db:
+            conv=(await db.execute(sa.select(Conversation).where(Conversation.wa_id==ONE_WA))).scalar_one()
+            db.add(Message(conversation_id=conv.id,channel=conv.channel,external_id=conv.external_id,wa_id=conv.wa_id,
+                           text="Refund reported by staff; do not chase payment",media_type="note",
+                           direction=MsgDirection.outbound,sender=MsgSender.human_agent,
+                           raw_meta={"kind":KIND,"hold_payment_reminders":True}))
+            await db.commit()
+    run(hold())
+    redis=FakeRedis()
+    run(pf.run(send=True,redis=redis))
+    _deliver(pay,redis)
+    assert [to for to,_ in pay["sent"]]==[TWO_WA]
+    async def verify():
+        async with pay["maker"]() as db:
+            row=(await db.execute(sa.select(AgentAction).join(Conversation).where(Conversation.wa_id==ONE_WA))).scalar_one()
+            assert row.status=="needs_approval" and row.draft==""
+            assert "Customer memory holds payment reminders" in row.reason
+    run(verify())
