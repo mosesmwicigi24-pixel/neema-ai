@@ -1938,7 +1938,8 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
             _exc = exc
             # An answer that was lost may hide a saved order: ask ONCE more with
             # the same id — the hub returns that order instead of making another.
-            if _try or not _hub_failure(exc)[3]:
+            _, failure_kind, _, may_exist = _hub_failure(exc)
+            if _try or failure_kind == "duplicate_order" or not may_exist:
                 break
             await asyncio.sleep(_checkout.RETRY_PAUSE_S)
     if _exc is not None:
@@ -1947,7 +1948,7 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
         # order now". Every failure here hands the thread and the cart to the
         # team and tells the model plainly that nothing was placed.
         _status, _kind, _reason, _may = _hub_failure(_exc)
-        _refused = (_kind == "validation"
+        _refused = (_kind in ("validation", "duplicate_order")
                     or (_status is not None and 400 <= _status < 500 and _status not in (408, 409, 425, 429)))
         try:
             await _checkout.failed(ctx.db, attempt["id"], refused=_refused,
@@ -2416,6 +2417,8 @@ def _hub_failure(exc: Exception) -> tuple[int | None, str, str, bool]:
         try:
             body = exc.response.json()
             if isinstance(body, dict):
+                if status == 409 and body.get("code") == "POSSIBLE_DUPLICATE_ORDER":
+                    return status, "duplicate_order", "a similar order may already exist", True
                 reason = str(body.get("message") or body.get("error") or "")
         except Exception:
             reason = ""
@@ -2444,6 +2447,7 @@ async def _order_failed(ctx: ToolContext, cart: dict, exc: Exception, *, phone: 
     error so a colleague can place it by hand; and tell the model, in words it
     cannot misread, that NOTHING was placed. One alert per cart, not per retry."""
     status, kind, reason, may_exist = _hub_failure(exc)
+    duplicate = kind == "duplicate_order"
     total, ccy = quoted
     lines = cart.get("items") or []
     items_txt = "; ".join(f"{i.get('name') or i.get('product') or 'item'} ×{i.get('qty') or i.get('quantity') or 1}"
@@ -2465,7 +2469,24 @@ async def _order_failed(ctx: ToolContext, cart: dict, exc: Exception, *, phone: 
     if not ctx.read_only:
         team_has_it = await _hand_failed_order_to_team(
             ctx, phone=phone, why=why, may_exist=may_exist, lines=lines,
-            items_txt=items_txt, total_txt=total_txt, notes=notes, request_id=request_id)
+            items_txt=items_txt, total_txt=total_txt, notes=notes, request_id=request_id,
+            duplicate=duplicate)
+
+    if duplicate:
+        return {
+            "error": "POSSIBLE DUPLICATE ORDER — no additional order was created.",
+            "order_placed": False,
+            "team_has_it": team_has_it,
+            "say_to_customer": (
+                "We may already have an order with these items. Our team will check "
+                "and help you continue with your order."
+            ),
+            "rule": (
+                "Do not call create_order again or promise an order number or payment link. "
+                "Have the team verify the existing order under the customer's verified phone. "
+                "Create another order only if the customer explicitly confirms they want a separate purchase."
+            ),
+        }
 
     return {
         "error": (f"ORDER NOT PLACED — {why}. " + ("The hub did not confirm an order."
@@ -2483,7 +2504,8 @@ async def _order_failed(ctx: ToolContext, cart: dict, exc: Exception, *, phone: 
 
 async def _hand_failed_order_to_team(ctx: ToolContext, *, phone: str, why: str, may_exist: bool,
                                      lines: list, items_txt: str, total_txt: str,
-                                     notes: str, request_id: str | None = None) -> bool:
+                                     notes: str, request_id: str | None = None,
+                                     duplicate: bool = False) -> bool:
     """Thread → HUMAN, a flag with the cart and the error, one ring. The ring
     and the flag go out once per cart (a retry of the same cart is quiet);
     without redis, once per thread hand-over. True when the team has it."""
@@ -2515,23 +2537,30 @@ async def _hand_failed_order_to_team(ctx: ToolContext, *, phone: str, why: str, 
                 f" (hub #{i.get('hub_product_id')}"
                 + (f", SKU {i.get('sku')}" if i.get("sku") else "") + ")"
                 for i in lines)
-            note = ("ORDER NOT PLACED — Neema could not create this order in the hub; the "
-                    "customer was told a colleague will confirm it here. Please place it by "
-                    f"hand.\n• Error: {why}\n• Customer phone: {phone}\n• Cart (quoted "
+            intro = (
+                "POSSIBLE DUPLICATE ORDER — no new order was created. Search all Hub sales by the "
+                "verified phone and compare basket, status and payments. Resume the existing order "
+                "or get explicit confirmation that the customer wants a separate purchase."
+                if duplicate else
+                "ORDER NOT PLACED — Neema could not create this order in the hub; the "
+                "customer was told a colleague will confirm it here. Please place it by hand."
+            )
+            note = (intro + f"\n• Error: {why}\n• Customer phone: {phone}\n• Cart (quoted "
                     f"{total_txt}):\n{cart_rows}"
                     + (f"\n• Notes: {notes}" if notes else "")
                     + ("\n• The hub may have created it anyway — check WhatsApp Orders "
-                       "before placing it again." if may_exist else "")
+                       "before placing it again." if may_exist and not duplicate else "")
                     + (f"\n• Request id {request_id}: placing this same cart again from Neema "
                        "sends the same id, so the hub returns the order it has instead of "
-                       "making a second one." if request_id else ""))
+                       "making a second one." if request_id and not duplicate else ""))
             ctx.db.add(Intercept(conversation_id=conv.id, action=InterceptAction.flag, note=note))
         await ctx.db.commit()
         if first and ctx.redis is not None:
             try:
                 await ctx.redis.publish("ws:channel:agents:all", json.dumps({
                     "event": "notification", "type": "draft_ready",
-                    "title": "🛒 Order failed — place it by hand",
+                    "title": "🛒 Possible duplicate — check existing order" if duplicate
+                             else "🛒 Order failed — place it by hand",
                     "body": f"Order NOT placed: {why}. Cart: {items_txt} = {total_txt}"[:200],
                     "conv_id": str(conv.id), "wa_id": ctx.wa_id,
                 }))

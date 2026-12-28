@@ -182,6 +182,27 @@ def test_a_hub_refusal_hands_the_order_and_its_cart_to_the_team(rig):
     assert health["status"] == "failing" and health["kind"] == "forbidden"
 
 
+def test_duplicate_order_warns_team_to_resume_existing_order(rig):
+    rig.state["hub"] = lambda r: httpx.Response(409, json={
+        "code": "POSSIBLE_DUPLICATE_ORDER", "message": "A similar order may already exist.",
+        "confirmation_token": "private-confirmation-token",
+    })
+    out = _order(rig)
+    assert out["order_placed"] is False
+    assert out["team_has_it"] is True
+    assert "no additional order" in out["error"]
+    assert "Do not call create_order again" in out["rule"]
+    assert "explicitly confirms" in out["rule"]
+    assert "private-confirmation-token" not in str(out)
+    mode, _tab, flags = _db_state(rig)
+    assert mode == "human" and len(flags) == 1
+    assert "Search all Hub sales" in flags[0].note
+    assert "Please place it by hand" not in flags[0].note
+    assert _alerts(rig)[0]["title"].startswith("🛒 Possible duplicate")
+    assert rig.state["posts"] == 1
+    assert rig.state["cleared"] == 0
+
+
 def test_a_hub_timeout_is_handled_the_same_and_warns_it_may_exist(rig):
     def slow(request):
         raise httpx.ReadTimeout("timed out", request=request)
