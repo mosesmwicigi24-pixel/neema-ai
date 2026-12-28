@@ -577,23 +577,24 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
     // used to fetch it for everyone every 60 seconds; the inbox now pages.
     // Computing these from the inbox's loaded rows would report on one page.
     const [allConvs, setAllConvs] = useState<Conversation[] | null>(null);
+    const [conversationLoadFailed, setConversationLoadFailed] = useState(false);
+    const [conversationLoadAttempt, setConversationLoadAttempt] = useState(0);
     useEffect(() => {
         let alive = true;
         conversationsApi.list()
             .then((rows) => { if (alive) setAllConvs(rows.map(mapConversation)); })
             .catch(() => {
                 if (!alive) return;
-                setAllConvs([]);
-                onToast?.("Could not load conversations for this report.", "error");
+                setConversationLoadFailed(true);
             });
         return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [conversationLoadAttempt]);
     const conversations = allConvs ?? [];
     const [tab,       setTab]       = useState<ReportTab>("overview");
     const [range,     setRange]     = useState<Range>("30d");
     const [customFrom, setCustomFrom] = useState("");
     const [customTo,   setCustomTo]   = useState("");
+    const needsConversations = tab === "overview" || tab === "conversations" || tab === "agents";
 
     // Date range computation
     const { from, to } = (() => {
@@ -674,25 +675,19 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
         onToast("Report exported");
     };
 
-    // Never show zeros that look like real figures while the data is loading.
-    if (allConvs === null) {
-        return (
-            <div className={`flex-1 flex items-center justify-center bg-[#f3f9ec] ${isMobile ? "p-4 pb-24" : "p-6"}`}>
-                <p className="text-sm text-[#699a32]">Loading every conversation for the report…</p>
-            </div>
-        );
-    }
-
     return (
         <div className={`flex-1 overflow-y-auto bg-[#f3f9ec] ${isMobile ? "p-4 pb-24" : "p-6"}`}>
 
             {/* Header */}
-            <div className="flex items-start justify-between mb-6">
+            <div className="flex flex-wrap gap-3 items-start justify-between mb-6">
                 <div>
                     <h1 className="text-xl font-bold text-[#16270c] tracking-tight">Reports</h1>
-                    <p className="text-sm text-[#699a32] mt-0.5">{rangeLabel(range)} · {filteredConvs.length} conversations</p>
+                    <p className="text-sm text-[#699a32] mt-0.5">
+                        {tab === "customers" ? "All-time customer profile coverage" : rangeLabel(range)}
+                        {needsConversations && (allConvs !== null ? ` · ${filteredConvs.length} conversations` : conversationLoadFailed ? " · Conversation data unavailable" : " · Loading conversations…")}
+                    </p>
                 </div>
-                <div className="flex items-center gap-2">
+                {tab !== "customers" && <div className="flex items-center gap-2 flex-wrap">
                     {/* Range selector */}
                     <select
                         value={range}
@@ -724,12 +719,12 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
                         </svg>
                         Export CSV
                     </button>
-                </div>
+                </div>}
             </div>
 
             {/* Tab nav */}
-            <div className="flex gap-1 mb-5 border-b border-[#cee6b2]">
-                {(["overview", "conversations", "orders", "agents", "unanswered", "followups", "photos", "pacing"] as ReportTab[]).map((t) => (
+            <div className="flex flex-wrap gap-1 mb-5 border-b border-[#cee6b2]">
+                {(Object.keys(TAB_LABEL) as ReportTab[]).map((t) => (
                     <button key={t} onClick={() => setTab(t)}
                         className={`px-4 py-2 text-xs font-semibold transition-colors border-b-2 -mb-px ${
                             tab === t
@@ -740,12 +735,26 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
                 ))}
             </div>
 
+            {needsConversations && allConvs === null && (
+                <div role="status" className="bg-white rounded-xl border border-[#cee6b2] p-5 text-sm">
+                    {conversationLoadFailed ? (
+                        <div className="flex items-center flex-wrap gap-3 text-[#b91c1c]">
+                            <span>Conversation data could not be loaded.</span>
+                            <button onClick={() => {
+                                setConversationLoadFailed(false);
+                                setConversationLoadAttempt((attempt) => attempt + 1);
+                            }} className="text-[#427425] font-semibold underline">Retry</button>
+                        </div>
+                    ) : <p className="text-[#699a32]">Loading every conversation for the report…</p>}
+                </div>
+            )}
+
             {/* ── OVERVIEW ──────────────────────────────────────────────────── */}
             {tab === "overview" && (
                 <div className="space-y-4">
                     <div className={`grid gap-3 ${isMobile ? "grid-cols-2" : "grid-cols-4"}`}>
-                        <StatBox label="Total Conversations" value={filteredConvs.length}
-                            sub={`${humanConvs} human · ${aiConvs} Neema`} accent="border-l-[#589b31]" />
+                        <StatBox label="Total Conversations" value={allConvs === null ? "—" : filteredConvs.length}
+                            sub={allConvs === null ? (conversationLoadFailed ? "Unavailable" : "Loading…") : `${humanConvs} human · ${aiConvs} Neema`} accent="border-l-[#589b31]" />
                         <StatBox label="Revenue" value={fmtCurrency(totalRevenue)}
                             sub={`${filteredOrders.length} orders`} accent="border-l-[#427425]" />
                         <StatBox label="Pending Orders" value={pendingOrders}
@@ -760,7 +769,7 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
                             <div className="text-xs font-bold text-[#9ccd65] uppercase tracking-wider mb-3">
                                 Conversations over time
                             </div>
-                            <MiniBar data={convByDay} color="#589b31" />
+                            {allConvs === null ? <p className="text-sm text-[#699a32]">{conversationLoadFailed ? "Unavailable" : "Loading…"}</p> : <MiniBar data={convByDay} color="#589b31" />}
                         </div>
                         <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm p-5">
                             <div className="text-xs font-bold text-[#9ccd65] uppercase tracking-wider mb-3">
@@ -796,7 +805,7 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
             )}
 
             {/* ── CONVERSATIONS ─────────────────────────────────────────────── */}
-            {tab === "conversations" && (
+            {tab === "conversations" && allConvs !== null && (
                 <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm overflow-hidden">
                     <div className="px-4 py-3 border-b border-[#e6f3d8] flex items-center justify-between">
                         <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">
@@ -841,7 +850,7 @@ export function ReportsView({ agents, orders, onToast, isMobile }: ReportsViewPr
             {tab === "customers" && <CustomersPanel />}
 
             {/* ── AGENTS ────────────────────────────────────────────────────── */}
-            {tab === "agents" && (
+            {tab === "agents" && allConvs !== null && (
                 <div className="bg-white rounded-xl border border-[#cee6b2] shadow-sm overflow-hidden">
                     <div className="px-4 py-3 border-b border-[#e6f3d8]">
                         <span className="text-xs font-bold text-[#699a32] uppercase tracking-wider">Agent Performance</span>
