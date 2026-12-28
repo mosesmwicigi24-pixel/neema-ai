@@ -204,32 +204,55 @@ def merge_observations(state: dict, incoming: dict[str, dict]) -> dict:
     return {**state, KEY: observations} if observations != state.get(KEY) else state
 
 
-async def record(db, person_id, *, text, channel, at, meta=None, conversation_id=None) -> None:
+async def record(db, person_id, *, text, channel, at, meta=None, conversation_id=None) -> bool:
     if not person_id or not text or len(text) > 1000 or channel not in PRIVATE_CHANNELS:
-        return
+        return False
     details = extract(text, channel=channel, meta=meta)
     possible_local = bool(_NATIONAL_PHONE.search(text) and not _PHONE.search(text)
                           and not _NONCONTACT.search(text) and not (meta or {}).get("kind")
                           and not (meta or {}).get("forwarded"))
     if not details and not possible_local:
-        return
+        return False
+    reconsidered = False
     try:
         async with db.begin_nested():
-            person = await lock_for_write(db, await db.get(Person, person_id))
+            person = await db.get(Person, person_id)
             if person is None or person.merged_into_id:
-                return
-            state = person.state or {}
-            if possible_local:
-                region = country_evidence(state)
-                requested = bool(region and _NATIONAL_PHONE.fullmatch(text.strip().rstrip("."))
+                return False
+            region = country_evidence(person.state) if possible_local else None
+            if region:
+                requested = bool(_NATIONAL_PHONE.fullmatch(text.strip().rstrip("."))
                                  and await _phone_requested(db, conversation_id, at))
                 details.update(extract(text, channel=channel, meta=meta, region=region,
                                        phone_requested=requested))
             if not details:
-                return
+                return False
+            reconsidered = "phone" in details and channel in ("messenger", "instagram")
+            if reconsidered:
+                from app.services import purchase_link
+                await purchase_link.lock_phone(db, details["phone"])
+            person = await lock_for_write(db, person)
+            if person is None or person.merged_into_id:
+                return reconsidered
+            state = person.state or {}
+            if region and country_evidence(state) != region:
+                # Never link digits using a country changed during the capture.
+                details.pop("phone", None)
+            if not details:
+                return reconsidered
             observations = {field: {"value": value, "channel": channel, "at": at.isoformat(),
                                      **({"conversation_id": str(conversation_id)} if conversation_id else {})}
                             for field, value in details.items()}
             person.state = merge_observations(state, observations)
     except Exception as exc:
         _log.warning("Could not record a contact detail from %s text (%s)", channel, type(exc).__name__)
+        return reconsidered
+
+    if reconsidered and "phone" in details:
+        try:
+            from app.services import purchase_link
+            async with db.begin_nested():
+                await purchase_link.on_contact(db, person_id)
+        except Exception:
+            _log.exception("Could not reconsider purchase-linked contact")
+    return reconsidered

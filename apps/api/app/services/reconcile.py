@@ -21,7 +21,7 @@ is the sender. Contract: POST the payer MSISDN + name (+ ref/order ids) here.
 """
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import select, update, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -103,7 +103,7 @@ async def reconcile_payment(
     wa_person = wa_ident.person_id if wa_ident else None
     # A payment proves the payer controls the number at the provider. It
     # does not prove a separate Meta profile that typed the number is theirs.
-    ph_person = phone_idf.person_id if phone_idf and phone_idf.confidence != "self_reported" else None
+    ph_person = phone_idf.person_id if phone_idf and phone_idf.confidence == "deterministic" else None
     if phone_idf and not ph_person and not wa_person:
         return {"resolved": False, "reason": "unverified_phone_claim", "msisdn": e164}
 
@@ -144,12 +144,16 @@ async def reconcile_payment(
         if person is not None and not person.display_name:
             person.display_name = payer_name[:200]
 
-    # Stamp the matching local order_event(s) with the resolved person.
+    # A payer can be a relative, parish treasurer or other third party. Keep
+    # the independently attributed buyer on their order; only fill an orphan.
+    # The full Hub order event can link a social buyer through purchase_link.
     order_events_stamped = 0
     if hub_order_id is not None:
         res = await db.execute(
-            update(OrderEvent).where(OrderEvent.hub_order_id == hub_order_id)
-            .values(person_id=person_id)
+            update(OrderEvent).where(
+                OrderEvent.hub_order_id == hub_order_id,
+                or_(OrderEvent.person_id.is_(None), OrderEvent.person_id == person_id),
+            ).values(person_id=person_id)
         )
         order_events_stamped = res.rowcount or 0
 

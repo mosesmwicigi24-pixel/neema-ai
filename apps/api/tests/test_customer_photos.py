@@ -120,7 +120,7 @@ def test_change_of_owning_page_does_not_keep_an_old_portrait(monkeypatch):
     monkeypatch.setattr(identity, "_select_identity", AsyncMock(return_value=ident))
     asyncio.run(identity._resolve_or_create_person(AsyncMock(), "messenger", "123",
                                                   raw_profile={"page_id": "8"}))
-    assert ident.raw_profile == {"other_field": "retained", "page_id": "8"}
+    assert ident.raw_profile == {"other_field": "retained", "page_id": "8", "page_conflict": True}
 
 
 def test_same_display_name_is_never_photo_evidence():

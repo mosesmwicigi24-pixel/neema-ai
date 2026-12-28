@@ -805,6 +805,10 @@ async def settle_paid(db, event: dict, match: str, order) -> dict:
     except Exception:
         _log.warning("deal lookup failed for order %s", number, exc_info=True)
         deal, how = None, "the deal could not be read"
+    from app.services import purchase_link
+    if purchase_link.checkout_phone(order):
+        await purchase_link.on_paid(db, order, event)
+        await db.commit()
     if deal is None:
         if how in ("no open deal", "no conversation for this order"):
             return {"won": False, "why": "no_deal"}
