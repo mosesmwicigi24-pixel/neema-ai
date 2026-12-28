@@ -4,8 +4,10 @@ import uuid
 
 import sqlalchemy as sa
 
-from tests.test_team_note_db import env, fresh_db, pytestmark, WA  # noqa: F401
+from tests import test_team_note_db as team_notes
 from tests.test_security_db import _as
+
+env, fresh_db, pytestmark, WA = team_notes.env, team_notes.fresh_db, team_notes.pytestmark, team_notes.WA
 
 
 def url(conv):
@@ -72,13 +74,15 @@ def test_exact_link_shared_version_and_unlink(env):
         async with AsyncSessionLocal() as db:
             person=Person(display_name="Fictional linked customer")
             other=Person(display_name="Fictional unrelated customer")
-            db.add_all([person,other]); await db.flush()
+            db.add_all([person,other])
+            await db.flush()
             conv=await db.get(Conversation,cid)
             conv.person_id=person.id
             sibling=Conversation(channel="messenger",external_id="fictional-meta-linked",person_id=person.id)
             stranger=Conversation(channel="instagram",external_id="fictional-unrelated",person_id=other.id)
             weak=Conversation(channel="messenger",external_id="fictional-weak",person_id=person.id)
-            db.add_all([sibling,stranger,weak]); await db.flush()
+            db.add_all([sibling,stranger,weak])
+            await db.flush()
             db.add_all([
                 Identity(channel="whatsapp",external_id=WA,person_id=person.id,confidence="deterministic"),
                 Identity(channel=sibling.channel,external_id=sibling.external_id,person_id=person.id,confidence="deterministic"),
