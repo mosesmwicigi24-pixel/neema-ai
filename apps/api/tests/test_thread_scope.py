@@ -81,7 +81,7 @@ RING = {"name": "Ring", "slug": "bishops-ring", "price": 1500, "price_usd": 20,
 # apostolic-ring) — "a bishop's ring", "an apostolic ring" and "pete ya
 # askofu" are the Bishopric Ring (core/synonyms).
 BISHOPRIC = {"name": "Bishopric Ring", "slug": "apostolic-ring", "price": 4500,
-             "price_usd": 45, "aliases": [], "images": [{"url": "https://hub/x/ring.webp"}],
+             "price_usd": 45, "aliases": ["Premium Bishop's Ring", "Apostolic Ring"], "images": [{"url": "https://hub/x/ring.webp"}],
              "description": "Gold ring with a deep red stone", "product_type": "simple",
              "hub_product_id": 72}
 CASSOCK_SET = {"name": "Classic Princes Cassock Set", "slug": "clergy-cassock",

@@ -109,7 +109,12 @@ public enum CatalogRules {
         "wine": "🍾", "apparel": "👕",
     ]
 
-    public static func glyph(_ category: String?) -> String { catEmoji[category ?? ""] ?? "📦" }
+    public static func glyph(_ category: String?, icon: String? = nil) -> String {
+        if let icon, icon.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation }) {
+            return icon
+        }
+        return catEmoji[category ?? ""] ?? "📦"
+    }
 
     /// Keys made unique within a list: a repeated one gets its position appended.
     public static func uniqueKeys(_ keys: [String]) -> [String] {

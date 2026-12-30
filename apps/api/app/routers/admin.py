@@ -3533,9 +3533,8 @@ async def list_catalog(
     """Operator catalogue view.
 
     Reads the SAME source the AI sells from — the Bethany House hub when
-    `catalog_source=hub` (live prices + stock), falling back to Neema's local
-    table if the hub is unreachable. Read-only here: products are maintained in
-    the hub, so operators see exactly what the agent quotes.
+    `catalog_source=hub` (live prices + stock). Read-only here: products are maintained
+    in the hub, so operators see exactly what the agent quotes.
     """
     from app.services import messaging as svc
     items = await svc.catalog_items(db, request.app.state.redis)
@@ -3554,11 +3553,10 @@ async def list_catalog(
 
 def _hub_owns_the_catalogue() -> None:
     """THE HUB IS THE CATALOGUE (owner, 2026-11-16). Neema's own product table
-    is only the fallback for a hub outage; editing it made a second catalogue
-    nobody else could see. While the hub is the source, products are changed
-    in the hub — and this says so, plainly, to whoever tries here."""
+    is reserved for explicitly selected development environments. The
+    production catalogue is administered in Hub."""
     from app.core.config import settings
-    if (settings.catalog_source or "").lower() == "hub":
+    if settings.environment == "production" or (settings.catalog_source or "").lower() == "hub":
         raise HTTPException(
             status_code=409,
             detail="Products are managed in the hub. Change the product there and Neema "

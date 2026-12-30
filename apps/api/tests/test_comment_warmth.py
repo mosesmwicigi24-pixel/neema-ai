@@ -185,7 +185,7 @@ def test_an_empty_expansion_note_says_nothing(monkeypatch):
     monkeypatch.setattr(pr.settings, "expansion_note", "", raising=False)
     p = build_system_prompt(country_iso="", currency="USD")
     assert "WHERE WE ARE GOING (the owner's words)" not in p
-    assert "2027" not in p
+    assert "Zambia in 2027" not in p
 
 
 # ── 6. the host's language, and the launch list ──────────────────────────────

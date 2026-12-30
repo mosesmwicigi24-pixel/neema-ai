@@ -8,13 +8,10 @@ def _no_hub_rates_carried_between_tests():
     services/fx; its prices for the instruction examples,
     agent/prompt_prices) must not travel from one test to the next: a test
     that reads a catalogue would change what a later test's fallback is."""
-    from app.agent import prompt_prices
     from app.services import fx
     fx._HUB_PER.update(rates={}, mark=None)
-    prompt_prices._PRICES.update(by_slug={}, mark=None)
     yield
     fx._HUB_PER.update(rates={}, mark=None)
-    prompt_prices._PRICES.update(by_slug={}, mark=None)
 
 
 @pytest.fixture(autouse=True)

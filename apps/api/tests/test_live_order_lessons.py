@@ -31,7 +31,7 @@ def test_pack_sizes_are_read_from_names_not_guessed():
     assert "never guessed, never averaged" in flat
     assert "present the fitting options TOGETHER" in flat
     assert "never drip corrections" in flat
-    assert "never re-offer or re-confirm what the customer has already accepted" in flat
+    assert "never re-offer its siblings or re-confirm what the customer has already accepted" in flat
 
 
 # ── 2: "paid" is a claim until the hub confirms ──────────────────────────────
@@ -110,15 +110,15 @@ def test_chosen_means_chosen():
 def test_tray_trade_facts_cups_free_and_stacking():
     flat = _flat()
     assert "COMMUNION TRAYS" in flat
-    assert "40 plastic cups included, FREE" in flat
+    assert "when Hub confirms inclusion" in flat
     # the fact now rides the list's LEAD-IN line (brevity contract, 2026-08-12)
-    assert "We have several trays, each with 40 cups included:" in flat
+    assert "it belongs in the LEAD-IN line that introduces them" in flat
     assert "Charge only for EXTRA cups" in flat
-    assert "divide by 40" in flat
+    assert "calculate using that record's verified capacity" in flat
     # confirmed in ONE line that does NOT restate the cups fact (say-once)
-    assert "That would be 5 trays stacked — shall I price 5?" in flat
-    assert "without restating the cups fact you have already given" in flat
-    assert "never price the included cups separately" in flat
+    assert "State included pieces, capacity and stackability only where the specific Hub record supports them" in flat
+    assert "never re-attach it to later quotes, cart lines or totals" in flat
+    assert "Never price the included cups separately" in flat
 
 
 def test_price_flinch_offers_the_humbler_line_at_the_same_count():
@@ -126,10 +126,10 @@ def test_price_flinch_offers_the_humbler_line_at_the_same_count():
     the aluminium at the SAME stacked count (cups still free) without dropping
     the silver — elegance, durability, easy maintenance stay on the table."""
     flat = _flat()
-    assert "IF THE TRAY TOTAL MAKES THEM FLINCH" in flat
-    assert "SAME count and configuration, cups still free" in flat
-    assert "keeping the silver's crown" in flat
-    assert "more elegant, more durable and easier to maintain" in flat
+    assert "the price makes them flinch" in flat
+    assert "SAME count and configuration where compatible" in flat
+    assert "Offer a cheaper compatible option only after checking its Hub facts" in flat
+    assert "attributes visible in the image or verified in Hub" in flat
     assert "Reduce the LINE before the COUNT" in flat
     assert "never choose down for them" in flat
     # And CHOSEN MEANS CHOSEN sanctions exactly this one exception.
@@ -145,9 +145,9 @@ def test_price_flinch_offers_the_humbler_line_at_the_same_count():
 def test_metal_finish_is_not_the_product_line():
     flat = _flat()
     assert "METAL FINISH IS NOT THE PRODUCT LINE" in flat
-    assert '"looks silver" never identifies the Silver line' in flat
-    assert "flat stackable tray with its lid and free cups" in flat
-    assert "quote both lines in one breath instead of guessing" in flat
+    assert "use Hub identity, not appearance alone" in flat
+    assert "using the Hub's descriptions, photos and variants" in flat
+    assert "quote BOTH prices in one line" in flat
 
 
 def test_comment_addendum_identifies_by_the_ladder():

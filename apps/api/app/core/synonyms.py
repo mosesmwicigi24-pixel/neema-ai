@@ -1,165 +1,59 @@
-"""The customer's words for a product the hub names differently.
-
-The hub's own names and aliases are the intelligence for nearly every item.
-This is the short, owner-declared list of everyday words that are ONE item in
-the hub — applied at every seam that turns a customer's words into a hub row
-(the catalogue search, the product-card matcher, the order-line resolver, the
-post-caption ladders and the live-comment vocabulary), so a person asking for
-a "cross and chain" or a "pendant" is guided straight to the Pectoral Cross
-instead of being told we will check. The same rule that has always made a
-"stainless steel tray" the Silver Communion Tray, now held in one table.
-
-Owner, 2026-09-06: "Cross and chain, Pendant, Pectoral Cross, Pastors /
-Bishops cross are all the same item. When someone enquires, you should guide
-the person to the product which is in the hub."
-
-`canonical(text)` rewrites the customer's phrases to the hub's term and leaves
-everything else untouched; the seams call it on their input and match as they
-always did.
-"""
+"""Interpret catalogue words using current Hub identities and aliases."""
 from __future__ import annotations
 
 import re
 
-# One family per hub product: the term the hub uses, then the customer's words
-# for it as regular expressions (whole words; possessives, plurals and the odd
-# misspelling allowed). Longer phrases first inside each family so "cross and
-# chain" is read as one phrase before "chain" could be considered on its own —
-# a bare "chain" is NOT a cross (the thurible swings on one).
-FAMILIES: tuple[dict, ...] = (
-    {
-        # Owner, 2026-11-10: "What I called Apostolic is Episcopal" — the
-        # large cross worn on the heavy chain is the hub's EPISCOPAL CROSS,
-        # the dearer cross; the Pectoral Cross is the other, simpler one.
-        "hub": "episcopal cross",
-        "said": (
-            r"apostolic\s+cross(?:es)?",
-            r"premium\s+pectoral\s+cross(?:es)?",
-        ),
-    },
-    {
-        "hub": "pectoral cross",
-        "said": (
-            r"cross(?:es)?\s*(?:and|&|\+|with|na|on)\s*(?:a\s+|the\s+)?chains?",
-            r"chains?\s*(?:and|&|\+|with)?\s*cross(?:es)?",
-            r"cross(?:es)?\s+pendants?",
-            r"pendants?\s+cross(?:es)?",
-            r"neck\s+cross(?:es)?",
-            r"clergy\s+cross(?:es)?",
-            r"pastors?['’]?s?\s+cross(?:es)?",
-            r"bishops?['’]?s?\s+cross(?:es)?",
-            r"cross(?:es)?\s+for\s+(?:a\s+|the\s+)?(?:pastors?|bishops?|clergy)",
-            r"pendants?",
-            r"pedants?",                 # how "pendant" arrives on a phone keyboard
-        ),
-    },
-    {
-        # Owner, 2026-09-21, describing the cassock outfit: "the shirt and the
-        # collar, the cassock, the signature belt and the stole" — the belt
-        # worn at the waist with a cassock is the hub's CINCTURE BELT.
-        "hub": "cincture belt",
-        "said": (
-            r"signature\s+belts?",
-            r"cassock\s+belts?",
-        ),
-    },
-    {
-        # Owner, 2026-09-25: "gold trays with holes to place tot glasses" is
-        # a communion tray — the tray with the holes that hold the small
-        # cups. The finish word stays in front of it ("gold communion tray").
-        "hub": "communion tray",
-        "said": (
-            r"trays?\s+with\s+(?:the\s+)?holes(?:\s+(?:to|for|that|which)\s+"
-            r"(?:place|hold|carry|put|fit|holds|placing|holding)?\s*(?:the\s+)?"
-            r"(?:tot\s+|small\s+|little\s+|communion\s+)?(?:glasses|cups?))?",
-            r"trays?\s+(?:to|that|which)\s+(?:hold|place|carry)s?\s+(?:the\s+)?"
-            r"(?:tot\s+|small\s+|little\s+|communion\s+)?(?:glasses|cups?)",
-            r"trays?\s+(?:for|of)\s+(?:the\s+)?(?:tot\s+|small\s+|little\s+)?(?:glasses|cups?)",
-            r"(?:communion\s+)?cups?\s+trays?",
-            r"trei\s+(?:ya|za)\s+vikombe",     # Swahili: tray of cups
-        ),
-    },
-    {
-        # Owner, 2026-09-25: "when someone asks for Holy Communion Cups
-        # without specifying chalice, give the plastic, stainless and glass
-        # cups, not chalice cups." Tot glasses, wine cups, the small cups —
-        # all the hub's communion cups. (A misspaced "holycommunion" too.)
-        "hub": "communion cups",
-        "said": (
-            # (not a compound: a "communion cup filler" is the Refiller, a
-            # "communion cup tray" a tray — the tray family, above, ran first)
-            r"(?:holy\s*)?communion\s+(?:tot\s+|small\s+|little\s+)?(?:glasses|cups?)"
-            r"(?!\s+(?:re)?fillers?\b|\s+trays?\b|\s+holders?\b|\s+racks?\b|\s+sets?\b)",
-            r"(?:small|little|tiny)\s+cups?\s+(?:for|of)\s+(?:the\s+)?(?:holy\s+)?"
-            r"(?:communion|wine|lord'?s\s+supper|ushirika)",
-            r"tots?\s+glasses",
-            r"tots?\s+cups?",
-            r"wine\s+cups?",
-            r"vikombe\s+vya\s+ushirika",       # Swahili: communion cups
-        ),
-    },
-    {
-        # The owner's words for the metal cups: stainless, steel, metal —
-        # the hub's Silver Communion Cups (the same rule that makes a
-        # "stainless steel tray" the Silver Communion Tray).
-        "hub": "silver communion cups",
-        "said": (
-            r"(?:stainless(?:\s+steel)?|steel|metal(?:lic)?)\s+(?:communion\s+)?cups?",
-            r"silver\s+cups?",
-        ),
-    },
-    {
-        # Owner, 2026-10-02: a "Bishop's rings" post priced the hub's plain
-        # "Ring" (KES 1,500) under photos of the KES 4,500 one. The bishop's
-        # ring, the episcopal ring, the apostolic ring (its storefront slug)
-        # and "pete ya askofu" are the hub's BISHOPRIC RING.
-        "hub": "bishopric ring",
-        "said": (
-            r"bishops?['’]?s?\s+rings?",
-            r"episcopal\s+rings?",
-            r"apostolic\s+rings?",
-            r"rings?\s+(?:for|of)\s+(?:a\s+|the\s+)?bishops?",
-            r"pete\s+(?:ya|za)\s+(?:askofu|maaskofu)",
-        ),
-    },
-    {
-        # "Kasoki 2 na saples" (Messenger, 2026-09-25): a surplice, as Kenyans
-        # say and spell it — never a guess at something else.
-        "hub": "surplice",
-        "said": (
-            r"surplic(?:e|es|ess)",
-            r"surplis(?:e|es|i)?",
-            r"saplic(?:e|es)",
-            r"saplis(?:e|es|i)?",
-            r"saple(?:s|ss)?",
-            r"sapulis(?:i|e|es)?",
-            r"sapuris(?:i|e)?",
-        ),
-    },
-)
 
-_COMPILED: tuple[tuple[re.Pattern, str], ...] = tuple(
-    (re.compile(r"\b(?:" + "|".join(f["said"]) + r")\b", re.IGNORECASE), f["hub"])
-    for f in FAMILIES
-)
+def canonical(text: str | None, catalog: list[dict] | None = None) -> str:
+    """Translate an unambiguous whole alias using the supplied Hub rows.
 
-
-def canonical(text: str | None) -> str:
-    """The text with every owner-declared synonym rewritten to the hub's term.
-
-    "Do you have cross and chain?"  -> "Do you have pectoral cross?"
-    "How much is the pendant?"      -> "How much is the pectoral cross?"
-    "Incense burner with chain"     -> unchanged (a chain alone is no cross)
+    No alias can replace an explicitly named product, and a shared alias
+    remains unresolved. Without catalogue evidence the input stays intact.
     """
     out = text or ""
-    for pattern, hub in _COMPILED:
-        out = pattern.sub(hub, out)
-    return out
+    if not catalog or not out:
+        return out
+    from app.core.vernacular import fold
+    normalized = fold(out)
+    terms: dict[str, set[str]] = {}
+    for row in catalog:
+        name = row.get("name")
+        if not name:
+            continue
+        aliases = [*(row.get("aliases") or []), *(row.get("translated_names") or [])]
+        for alias in aliases:
+            key = fold(str(alias)).strip()
+            if len(key) >= 3:
+                terms.setdefault(key, set()).add(name)
+    if any(fold(str(row.get("name") or "")).strip() == normalized.strip()
+           for row in catalog):
+        return out
+    names = terms.get(normalized.strip(), set())
+    return next(iter(names)) if len(names) == 1 else out
 
 
-def hub_terms() -> tuple[str, ...]:
-    """The hub terms the table guides to — for tests that keep the prompt honest."""
-    return tuple(f["hub"] for f in FAMILIES)
+def unique_alias_in(text: str, catalog: list[dict]) -> str | None:
+    """A specific multiword Hub alias in a longer product enquiry."""
+    from app.core.vernacular import fold
+    normalized = fold(text)
+    matches = []
+    for row in catalog:
+        name = row.get("name") or ""
+        if name and re.search(r"(?<!\w)" + re.escape(fold(name)) + r"(?!\w)", normalized):
+            return None
+        for alias in row.get("aliases") or []:
+            key = fold(str(alias)).strip()
+            if len(key.split()) > 1 and re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", normalized):
+                matches.append((len(key), name))
+    if not matches:
+        return None
+    longest = max(length for length, _ in matches)
+    names = {name for length, name in matches if length == longest}
+    return next(iter(names)) if len(names) == 1 else None
+
+
+def hub_terms(catalog: list[dict] | None = None) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(row["name"].casefold() for row in catalog or [] if row.get("name")))
 
 
 # ── A KIND of thing, priced from the cheapest up (owner, 2026-09-16) ─────────
@@ -193,10 +87,8 @@ RANGES: tuple[dict, ...] = (
         "include": r"communion\s+(?:wafer\s+)?bread",
         "exclude": r"tray|container|plate|basket|box|bowl|holder|dish|stand|paten|ciborium|\bhosts?\b",
         # A pack named ("500 pieces", "1000pcs") is one row: the ordinary search answers.
-        "specific": r"\b\d[\d,]*\s*(?:pcs?|pieces?|wafers?)\b|\b(?:200|500|1000|1,000)\b",
-        "stay": ("this is the communion bread in its three packs only — 200 pieces "
-                 "KES 400, 500 pieces KES 1,000, 1,000 pieces KES 1,800 (the hub's "
-                 "figures); trays, plates, containers and hosts are other things"),
+        "specific": r"\b\d[\d,]*\s*(?:pcs?|pieces?|wafers?)\b",
+        "stay": "Use the current Hub pack rows and prices. Keep accessories separate.",
     },
     {
         "name": "communion trays and sets",
@@ -235,9 +127,7 @@ RANGES: tuple[dict, ...] = (
         "exclude": r"bread",
         # Words that name ONE of them: the ordinary search answers.
         "specific": r"\b(?:stack(?:ed|able)?|double|bread)\b",
-        "stay": ("lead with the Silver Communion Tray at its hub price; the Double "
-                 "Stacked Silver Tray Set is the step up, named AFTER it and never "
-                 "instead of it; the Silver Bread Tray is a bread tray — only if THEY ask"),
+        "stay": "Show each matching Hub tray in price order. Keep bread trays separate.",
     },
     {
         "name": "golden trays",
@@ -248,8 +138,7 @@ RANGES: tuple[dict, ...] = (
         "include": r"^(?=.*\bgold(?:en)?\b).*(?:\bcommunion\s+tray\b|\btray\s+set\b)",
         "exclude": r"bread|chalice|paten",
         "specific": r"\b(?:stack(?:ed|able)?|double|bread)\b",
-        "stay": ("lead with the Golden Communion Tray at its hub price, then use the hub prices "
-                 "of any other golden communion trays or sets; gold bread trays are a separate item"),
+        "stay": "Show each matching Hub tray in price order. Keep bread trays separate.",
     },
     {
         # Owner, 2026-09-25: "Holy Communion Cups" without the word chalice
@@ -258,12 +147,13 @@ RANGES: tuple[dict, ...] = (
         "name": "communion cups",
         "asked": (
             r"(?:holy\s*)?communion\s+cups?",
+            r"^cups?$",
             r"cups?\s+(?:for|of)\s+(?:the\s+)?(?:holy\s+)?communion",
             r"vikombe\s+vya\s+ushirika",
         ),
-        "include": r"^\s*(?:silver|plastic|pre-?packed|glass)\s+(?:communion\s+)?cups\s*$",
+        "include": r"\bcups?\s*$",
         "exclude": r"chalice|paten|tray|set|stack",
-        "specific": r"\b(?:silver|plastic|glass|pre-?packed|prepacked|sealed|stainless|steel|metal)\b",
+        "specific": r"\b(?:gold(?:en)?|silver|plastic|glass|pre-?packed|prepacked|sealed|stainless|steel|metal)\b",
         "stay": ("these are the small communion cups only — the cups a tray holds; a "
                  "chalice, a tray and a set are other things — mention one only if "
                  "THEY ask for it (a chalice only when they SAY chalice)"),
@@ -280,6 +170,11 @@ def one_product_family(row: dict | None) -> str:
     """The owner-declared product a hub row is ONE PACK of ("Communion Wafer
     Bread 200PCs" → "Communion Bread"), or "" — so a caption naming the product
     but no pack prices the family "from" its smallest pack."""
+    from app.core.catalog_metadata import facts, selling_unit
+    metadata = facts(row or {})
+    if metadata.get("family_key"):
+        _, units = selling_unit(row or {})
+        return str(metadata.get("family_name") or metadata["family_key"]) if units and units > 1 else ""
     name = (row or {}).get("name") or ""
     for r in RANGES:
         fam = r.get("one_product")
@@ -301,7 +196,7 @@ def one_product_ruled_out(row: dict | None, text: str) -> bool:
     return False
 
 
-def range_for(query: str | None) -> dict | None:
+def range_for(query: str | None, catalog: list[dict] | None = None) -> dict | None:
     """The RANGE a customer's words ask about, or None when they name one
     member (or nothing in the table).
 
@@ -311,8 +206,48 @@ def range_for(query: str | None) -> dict | None:
     "chalice"                               -> None
     """
     text = query or ""
+    from app.core.catalog_metadata import facts
+    from app.core.vernacular import fold
+
+    normalized = " ".join(re.findall(r"[^\W_]+", fold(text)))
+    declared = {}
+    for row in catalog or []:
+        metadata = facts(row)
+        key = metadata.get("family_key")
+        if not key:
+            continue
+        terms = [metadata.get("family_name"), *(metadata.get("family_aliases") or [])]
+        for term in terms:
+            if not term:
+                continue
+            phrase = " ".join(re.findall(r"[^\W_]+", fold(term)))
+            match = re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", normalized)
+            if not match:
+                continue
+            extra = set((normalized[:match.start()] + " " + normalized[match.end():]).split())
+            family_rows = [r for r in catalog if facts(r).get("family_key") == key]
+            names = [set(re.findall(r"[^\W_]+", fold(r.get("name") or ""))) for r in family_rows]
+            # A word specifying a single member is an item search, not a family
+            # request. A phrase with conversational or quantity words still
+            # resolves to the family.
+            if extra and names and any(extra & words for words in names) and not all(extra & words for words in names):
+                continue
+            declared[key] = metadata.get("family_name") or key
+    if len(declared) == 1:
+        key, name = next(iter(declared.items()))
+        return {"family_key": key, "name": name}
     for pattern, rng in _RANGE_ASKED:
-        if pattern.search(text) and not re.search(rng["specific"], text, re.IGNORECASE):
+        match = pattern.search(text)
+        if match and not re.search(rng["specific"], text, re.IGNORECASE):
+            # An additional descriptor that occurs in Hub names narrows an
+            # otherwise generic range. New finishes and materials require no
+            # list of supported finishes in this module.
+            extra = set(re.findall(r"[^\W_]+", fold(text[:match.start()] + " " + text[match.end():])))
+            if extra and catalog:
+                members = range_members(rng, catalog)
+                names = [set(re.findall(r"[^\W_]+", fold(p.get("name") or ""))) for p in members]
+                if names and any(extra & n for n in names) and not all(extra & n for n in names):
+                    return None
             # "a bowl for the communion wafers" is the bowl, not the bread
             if rng.get("one_product") and re.search(rng["exclude"], text, re.IGNORECASE):
                 continue
@@ -323,13 +258,17 @@ def range_for(query: str | None) -> dict | None:
 def range_members(rng: dict, catalog: list[dict]) -> list[dict]:
     """The hub rows in this range, CHEAPEST FIRST by the hub's KES price
     (unpriced rows last, in catalogue order) — the order the owner sells in."""
-    inc = re.compile(rng["include"], re.IGNORECASE)
-    exc = re.compile(rng["exclude"], re.IGNORECASE)
-    rows = []
-    for p in catalog:
-        name = (p.get("name") or "")
-        if inc.search(name) and not exc.search(name):
-            rows.append(p)
+    from app.core.catalog_metadata import facts
+    if rng.get("family_key"):
+        rows = [p for p in catalog if facts(p).get("family_key") == rng["family_key"]]
+    else:
+        inc = re.compile(rng["include"], re.IGNORECASE)
+        exc = re.compile(rng["exclude"], re.IGNORECASE)
+        rows = []
+        for p in catalog:
+            name = p.get("name") or ""
+            if inc.search(name) and not exc.search(name):
+                rows.append(p)
 
     def _price(p: dict) -> tuple[int, float]:
         try:

@@ -134,8 +134,8 @@ def test_the_prompt_teaches_official_swahili():
     p = " ".join(build_system_prompt(country_iso="KE", currency="KES").split())
     assert "KISWAHILI SANIFU (owner rule, 2026-09-15)" in p
     for phrase in ('never "tunaship"', '"unaweza order"', '"tunasafirisha"', '"unaweza kuagiza"',
-                   '"vikombe 40", never "cup 40"', 'never "KES 1,000 au 1,500"',
-                   '"Silver Communion Tray ni KES 18,000"', '"Devai (divai ya kienyeji)" was invented',
+                   '"vikombe 40", never "cup 40"', 'never "[Hub price] au [another price]"',
+                   '"[Hub product] ni [Hub price]"', 'never an invented description in brackets',
                    '"tunahitaji vipimo vyako"', '"Nikusaidie vipi leo?"',
                    'No butler openers ("Vema", "Hakika", "Bila shaka")',
                    '"Tunasafirisha kote duniani kwa DHL."',
@@ -149,7 +149,7 @@ def test_the_prompt_teaches_official_swahili():
 def test_comment_rules_carry_the_same_swahili_standard():
     a = " ".join(rt._public_comment_addendum("KES").split())
     assert "KISWAHILI SANIFU (owner rule, 2026-09-15)" in a
-    assert "ONE price per item (never 'KES 1,000 au 1,500')" in a
+    assert "ONE price per item (never '[Hub price] au [another price]')" in a
     assert "'tunaship', 'unaweza order' → 'tunasafirisha', 'unaweza kuagiza'" in a
     assert "'vikombe 40' never 'cup 40'" in a
     assert "Tafadhali weka oda yako — tuambie rangi na idadi unayohitaji. Unaihitaji lini?" in a

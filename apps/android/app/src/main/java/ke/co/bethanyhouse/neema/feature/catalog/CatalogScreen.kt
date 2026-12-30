@@ -53,7 +53,10 @@ internal val catEmoji = mapOf(
     "wine" to "🍾", "apparel" to "👕",
 )
 
-internal fun glyph(category: String?): String = catEmoji[category ?: ""] ?: "📦"
+// Presentation fallback for existing catalogues that have no icon metadata.
+internal fun glyph(category: String?, icon: String? = null): String =
+    icon?.takeIf { it.any { ch -> Character.isSurrogate(ch) } }
+        ?: catEmoji[category ?: ""] ?: "📦"
 
 // Tailwind *-50 shades, as gradient stops (the web's catColors).
 private val catColors: Map<String, Pair<Color, Color>> = with(Palette) {
@@ -77,15 +80,23 @@ private val fallbackTint = Palette.Stone50 to Palette.Stone100
 // One brush per category and theme, made once — not one per card per frame
 // across a 2,000-product grid. The pastel tints would glare on the night
 // theme, so they're softened there.
+
 private val lightBrushes: Map<String, Brush> = catColors.mapValues { tint(it.value, 1f) }
 private val darkBrushes: Map<String, Brush> = catColors.mapValues { tint(it.value, 0.12f) }
 private val lightFallback = tint(fallbackTint, 1f)
 private val darkFallback = tint(fallbackTint, 0.12f)
 
 @Composable
-internal fun categoryBrush(category: String?): Brush =
-    if (Neema.colors.isDark) darkBrushes[category ?: ""] ?: darkFallback
+internal fun categoryBrush(category: String?, color: String? = null): Brush {
+    val dark = Neema.colors.isDark
+    val rgb = color?.takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
+        ?.drop(1)?.toLongOrNull(16)
+    return if (rgb != null) {
+        val hubColor = Color(0xFF000000L or rgb)
+        tint(hubColor to hubColor, if (dark) 0.12f else 0.1f)
+    } else if (dark) darkBrushes[category ?: ""] ?: darkFallback
     else lightBrushes[category ?: ""] ?: lightFallback
+}
 
 /**
  * SKUs and ids. The web's #b5da8b is ~1.6:1 on white (unreadable in the
@@ -352,7 +363,7 @@ internal fun ProductThumb(item: CatalogItem, glyphSize: Int = 56) {
     var failed by remember(src) { mutableStateOf(false) }
     val measuring = ke.co.bethanyhouse.neema.feature.reports.LocalMeasurePass.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (!shown) Text(glyph(item.rawCategory), fontSize = glyphSize.sp, modifier = Modifier.padding(4.dp))
+        if (!shown) Text(glyph(item.rawCategory, item.categoryIcon), fontSize = glyphSize.sp, modifier = Modifier.padding(4.dp))
         // Coil sizes the decode to this box (never the full-resolution bitmap).
         if (src != null && !failed && !measuring) AsyncImage(
             model = src, contentDescription = item.name, contentScale = ContentScale.Crop,
@@ -386,7 +397,7 @@ private fun ProductCard(item: CatalogItem, onOpen: () -> Unit, modifier: Modifie
     Column(
         modifier.measureOnly().fillMaxSize().clip(RoundedCornerShape(12.dp)).background(c.bg2).border(1.dp, c.bg3, RoundedCornerShape(12.dp)).clickable(onClick = onOpen),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(imageAspect).background(categoryBrush(item.rawCategory))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(imageAspect).background(categoryBrush(item.rawCategory, item.categoryColor))) {
             ProductThumb(item)
         }
         BoxWithConstraints(Modifier.padding(12.dp)) {

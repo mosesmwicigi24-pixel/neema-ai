@@ -6,8 +6,8 @@ AI pipeline already expects, so the agent quotes live hub prices and never sells
 an out-of-stock item. It carries `hub_product_id` on every line — that's what a
 confirmed order will reference when it's pushed back into the hub.
 
-Cached in Redis; callers fall back to Neema's local catalogue table if the hub
-is unreachable, so a conversation never loses its price list mid-sale.
+Cached in Redis. A stale Hub snapshot is marked explicitly and cannot
+authorize new commercial prices or orders.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ import re as _re
 import httpx
 
 from app.core.config import settings
-from app.core.synonyms import canonical as _canonical
 
 _log = logging.getLogger("neema.hub")
 _CACHE_KEY = "hub:catalog"
@@ -120,13 +119,24 @@ def _map_product(p: dict) -> dict:
     kes = prices.get("KES")
     usd = prices.get("USD")
     images = _map_images(p)
+    metadata = p.get("catalog_metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
+    category = p.get("category") or {}
     return {
         "hub_product_id": p.get("id"),
         "uuid":           p.get("uuid"),
         "sku":            p.get("sku") or "",
         "slug":           p.get("slug") or "",
         "name":           en.get("name") or "",
-        "category":       (p.get("category") or {}).get("name_en") or "",
+        "category":       category.get("name_en") or "",
+        "category_id":    category.get("id"),
+        "category_slug":  category.get("slug"),
+        "category_icon":  category.get("icon"),
+        "category_color": category.get("color"),
+        "catalog_metadata": metadata,
+        "features":       p.get("features") or [],
+        "catalogue_source": "hub",
         # `price` stays KES for backward-compat with the current prompt; the full
         # multi-currency map is carried so the catalog quotes each customer's own
         # money (KES / USD / ZMW / whatever the hub adds next).
@@ -134,8 +144,10 @@ def _map_product(p: dict) -> dict:
         "price_kes":      kes,
         "price_usd":      usd,
         "prices":         prices,
-        "unit":           "",
+        "unit":           metadata.get("selling_unit") or "",
         "description":    _strip_html(en.get("short_description") or en.get("description")),
+        "full_description": _strip_html(en.get("description")),
+        "translated_names": [t.get("name") for t in trans if t.get("name")],
         "aliases":        p.get("aliases") or [],
         "in_stock":       bool(p.get("in_stock", True)),
         "available_qty":  p.get("available_qty"),
@@ -159,9 +171,8 @@ def _map_product(p: dict) -> dict:
     }
 
 
-async def _fetch_variants(client: "httpx.AsyncClient", base: str, product_id) -> list[dict]:
-    """The variants for one variable product, mapped. Best-effort: on any error
-    return [] so the product still sells at its base price."""
+async def _fetch_variants(client: "httpx.AsyncClient", base: str, product_id) -> list[dict] | None:
+    """Current variant rows, or None when Hub could not verify them."""
     try:
         resp = await client.get(f"{base}/api/v1/products/{product_id}/variants")
         resp.raise_for_status()
@@ -170,7 +181,7 @@ async def _fetch_variants(client: "httpx.AsyncClient", base: str, product_id) ->
         return [_map_variant(v) for v in (rows or []) if v.get("is_active", True)]
     except Exception as exc:
         _log.warning("hub variants fetch failed for product %s: %s", product_id, exc)
-        return []
+        return None
 
 
 def _apply_variant_pricing(prod: dict) -> None:
@@ -206,14 +217,10 @@ def _apply_variant_pricing(prod: dict) -> None:
 
 
 async def fetch_hub_catalog(redis) -> list[dict]:
-    """All published hub products, mapped to Neema's catalogue shape (cached).
+    """Read the current published Hub catalogue and its bounded cache.
 
-    On a hub outage we serve the last known-good copy rather than raising
-    straight through to the local table. That fallback table carries no slug
-    and no photo, and `_match_product` rejects slugless items — so falling back
-    silently costs Neema every product card: she can still quote a price, but
-    can no longer SHOW the customer anything. A slightly stale catalogue with
-    photos and links sells; a fresh one without them does not.
+    The last successful snapshot is marked stale on failure. Commercial
+    consumers must require a current snapshot before using its prices.
     """
     if redis is not None:
         try:
@@ -230,7 +237,7 @@ async def fetch_hub_catalog(redis) -> list[dict]:
         if stale:
             _log.warning("hub catalogue unreachable (%s) — serving the last "
                          "known-good copy (%d products)", exc, len(stale))
-            return _relabelled(stale)
+            return _relabelled([{**p, "catalogue_stale": True} for p in stale])
         raise
 
 
@@ -283,7 +290,15 @@ async def _load_hub_catalog(redis) -> list[dict]:
 
         async def _load(p):
             async with sem:
-                p["variants"] = await _fetch_variants(client, base, p["hub_product_id"])
+                variants = await _fetch_variants(client, base, p["hub_product_id"])
+                if variants is None:
+                    p["variants_unavailable"] = True
+                    p["variants"] = []
+                    p["price"] = 0
+                    p["price_kes"] = p["price_usd"] = None
+                    p["prices"] = {}
+                else:
+                    p["variants"] = variants
             _apply_variant_pricing(p)
             # ONE name for a variant, everywhere (core/variants): the product's
             # name plus what tells the variant apart — "Straight Collar — 8 inch".
@@ -346,7 +361,7 @@ def _variant_name(p: dict, variant: dict) -> str:
     return variant.get("label") or variant_label(p.get("name"), variant) or str(p.get("name") or "")
 
 
-def resolve_hub_line(item: dict, catalog: list[dict]) -> dict | None:
+def resolve_hub_line(item: dict, catalog: list[dict], *, allow_unpriced: bool = False) -> dict | None:
     """Match one confirmed cart line to a hub product.
 
     Precedence: exact SKU → exact name → alias → substring. Returns a hub order
@@ -355,7 +370,8 @@ def resolve_hub_line(item: dict, catalog: list[dict]) -> dict | None:
     """
     # A line in the customer's words ("cross and chain") lands on the hub's
     # row (Pectoral Cross) — core/synonyms is the owner's table for that.
-    name = _norm(_canonical(item.get("name") or item.get("product") or item.get("title")))
+    raw_name = item.get("name") or item.get("product") or item.get("title")
+    name = _norm(raw_name)
     sku = _norm(item.get("sku"))
     qty = item.get("qty") or item.get("quantity") or 1
     try:
@@ -363,13 +379,20 @@ def resolve_hub_line(item: dict, catalog: list[dict]) -> dict | None:
     except (TypeError, ValueError):
         qty = 1
 
-    def _line(p: dict, matched_by: str, variant: dict | None = None) -> dict:
-        # Hub price is authoritative; fall back to the AI's quoted unit only if
-        # the catalogue has no price (shouldn't happen for a sellable item). For a
-        # matched VARIANT, the variant's own KES price is the source of truth.
+    def _line(p: dict, matched_by: str, variant: dict | None = None) -> dict | None:
+        # Only the actual selected Hub row can authorize a new line price.
+        import math
         price = (variant or {}).get("price_kes") if variant else p.get("price")
-        if price in (None, 0, 0.0):
-            price = p.get("price") or item.get("unit") or item.get("price") or item.get("unit_price") or 0
+        try:
+            price = float(price)
+        except (TypeError, ValueError):
+            price = 0
+        if p.get("catalogue_stale"):
+            return None
+        if not math.isfinite(price) or price <= 0:
+            if not allow_unpriced:
+                return None
+            price = 0
         return {
             "product_id": p.get("hub_product_id"),
             "quantity": qty,
@@ -396,7 +419,10 @@ def resolve_hub_line(item: dict, catalog: list[dict]) -> dict | None:
     # name: the agent reads it off a product link. It never resolved, so the
     # same tray reached the cart by SKU and then failed by slug.
     by_slug = {_norm(p.get("slug")): p for p in catalog if p.get("slug")}
-    by_name = {_norm(p.get("name")): p for p in catalog if p.get("name")}
+    by_name = {}
+    for p in catalog:
+        if p.get("name") and p.get("hub_product_id"):
+            by_name.setdefault(_norm(p["name"]), []).append(p)
     # Variant lookups: a variant SKU ("COM-T-001-S-GOL") or full name ("thurible
     # s / gold") resolves to its parent product at the VARIANT's price.
     by_var_sku = {_norm(v.get("sku")): (p, v)
@@ -421,10 +447,15 @@ def resolve_hub_line(item: dict, catalog: list[dict]) -> dict | None:
     pid = item.get("hub_product_id")
     if pid:
         known = next((x for x in catalog if x.get("hub_product_id") == pid), None)
-        if known is not None:
-            if name and name in by_var_name and by_var_name[name][0] is known:
-                return _line(known, "variant_name", by_var_name[name][1])
-            return _line(known, "id")
+        if known is None:
+            return None
+        if item.get("variant_id"):
+            variant = next((v for v in known.get("variants") or []
+                            if str(v.get("variant_id")) == str(item["variant_id"])), None)
+            return _line(known, "variant_id", variant) if variant else None
+        if name and name in by_var_name and by_var_name[name][0] is known:
+            return _line(known, "variant_name", by_var_name[name][1])
+        return _line(known, "id")
     if sku and sku in by_sku and by_sku[sku].get("hub_product_id"):
         return _line(by_sku[sku], "sku")
     if sku and sku in by_slug and by_slug[sku].get("hub_product_id"):
@@ -465,11 +496,13 @@ def resolve_hub_line(item: dict, catalog: list[dict]) -> dict | None:
         if best is not None and not tie:
             return _line(best[0], "variant_attrs", best[1])
 
-    if name and name in by_name and by_name[name].get("hub_product_id"):
-        return _line(by_name[name], "name")
-    for p in catalog:                       # alias exact
-        if p.get("hub_product_id") and any(_norm(a) == name for a in (p.get("aliases") or [])):
-            return _line(p, "alias")
+    if name and name in by_name:
+        exact = by_name[name]
+        return _line(exact[0], "name") if len(exact) == 1 else None
+    aliases = [p for p in catalog if p.get("hub_product_id")
+               and any(_norm(a) == name for a in [*(p.get("aliases") or []), *(p.get("translated_names") or [])])]
+    if aliases:
+        return _line(aliases[0], "alias") if len(aliases) == 1 else None
     if name:                                # substring (longest name wins)
         cands = [
             p for p in catalog

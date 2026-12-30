@@ -214,6 +214,8 @@ _CROSS_POST = (
 
 
 def test_a_post_of_a_cross_is_the_cross_not_what_it_is_worn_with():
+    cross = next(p for p in CATALOG if p["name"] == "Episcopal Cross")
+    cross["aliases"] = list(cross.get("aliases") or []) + ["apostolic cross"]
     # live, 2026-11-20: "Prize?" under this post was priced as the Cope — Complete Set
     assert pc.caption_item_kinds(_CROSS_POST, CATALOG) == []
     name = _name(_CROSS_POST)

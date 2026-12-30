@@ -71,7 +71,7 @@ def test_an_unpriced_row_is_someone_elses_problem():
     ("Host", 20),
 ])
 def test_the_three_per_piece_rows_from_the_audit(name, kes):
-    assert pa.looks_per_piece(_p(name, kes))
+    assert pa.looks_per_piece(dict(_p(name, kes), catalog_metadata={"selling_unit": "piece", "units_per_sale": 1}))
 
 
 @pytest.mark.parametrize("name,kes", [
@@ -89,9 +89,9 @@ def test_packs_and_non_pack_goods_are_left_alone(name, kes):
 # ── the report ───────────────────────────────────────────────────────────────
 
 def test_the_report_names_the_worst_row_first_and_counts_the_rest():
-    cat = [_p("Plastic Communion Cups", 10, 10),
+    cat = [dict(_p("Plastic Communion Cups", 10, 10), catalog_metadata={"selling_unit": "piece"}),
            _p("Double Stacked Silver Tray Set", 36000, 600),
-           _p("Cassock Set", 19500, 200), _p("Host", 20, 0.2)]
+           _p("Cassock Set", 19500, 200), dict(_p("Host", 20, 0.2), catalog_metadata={"selling_unit": "piece"})]
     r = pa.audit(cat, RATE)
     assert r["checked"] == 4
     # worst first: $240 over, $9.90 over, then the Cassock Set's $5 (195 → 200,
@@ -115,7 +115,7 @@ def test_a_clean_catalogue_says_nothing():
 
 
 def test_the_standup_line_is_actionable():
-    line = pa.summary_line(pa.audit([_p("Plastic Communion Cups", 10, 10)], RATE))
+    line = pa.summary_line(pa.audit([dict(_p("Plastic Communion Cups", 10, 10), catalog_metadata={"selling_unit": "piece"})], RATE))
     assert line.startswith("PRICES —")
     assert "Plastic Communion Cups" in line and "$10" in line and "$0.1" in line
     assert "per single piece" in line
@@ -131,7 +131,7 @@ def test_search_catalog_labels_a_per_piece_row_and_forbids_inventing_a_pack():
     assert "looks_per_piece" in src
     assert 'row["unit"] = "per piece"' in src
     # Adjacent string literals wrap across lines in the source; assert within one.
-    assert "state a pack size or a pack price" in src
+    assert "Only state a pack size when Hub supplies it" in src
 
 
 def test_the_prompt_no_longer_hardcodes_a_pack_price():

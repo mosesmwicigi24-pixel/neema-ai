@@ -212,7 +212,12 @@ CATALOG = json.load(open(__file__.rsplit("/", 1)[0] + "/fixtures/catalog_snapsho
 
 
 def test_the_hint_is_built_from_the_catalogue():
-    h = sv.build_hint(CATALOG)
+    catalog = [
+        {**row, "catalog_metadata": {"family_key": "communion-cups", "family_name": "Communion Cups"}}
+        if "communion cups" in row.get("name", "").lower() else row
+        for row in CATALOG
+    ]
+    h = sv.build_hint(catalog)
     assert len(h) <= sv.HINT_MAX_CHARS
     low = h.lower()
     # the words a speech model gets wrong, from today's hub names

@@ -65,7 +65,7 @@ def test_meta_addendum_speaks_the_market_currency():
     from app.agent.runtime import _meta_addendum, _public_comment_addendum
     assert "Zambian Kwacha (ZMW)" in _meta_addendum("ZMW")
     a = _public_comment_addendum("ZMW")
-    assert "Zambian Kwacha (ZMW)" in a and "ZMW 1,300" in a
+    assert "Zambian Kwacha (ZMW)" in a and "search_catalog" in a
 
 
 # ── display prefers the hub's own figure, then the owner's rate ──────────────

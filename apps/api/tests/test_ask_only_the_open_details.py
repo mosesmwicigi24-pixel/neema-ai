@@ -118,23 +118,16 @@ def test_the_engine_reads_the_flag_from_the_hub_row():
 
 def test_the_prompt_asks_only_what_the_hub_cannot_answer():
     p = " ".join(build_system_prompt(country_iso="KE", currency="KES").split())
-    assert "ASK ONLY WHAT THE HUB CANNOT ANSWER (owner rule, 2026-09-15)" in p
-    assert "NEVER ask a stock item's colour or size" in p
-    assert '"gold or silver?" — never an open "which colour?"' in p
-    assert "THERE the colour and the size or measurements are the open details" in p
+    assert "ASK ONLY WHAT THE HUB CANNOT ANSWER" in p
+    assert "stock item's colour or size when fixed by its Hub product or variant" in p
+    assert "Offer the actual Hub choices" in p
+    assert "colour and the size or measurements are the open details" in p
     assert "Every search result says which it is (`ask_next`)" in p
-    assert ("The Silver Communion Tray is KES 18,000 — it holds 40 cups and comes with its lid, "
-            "holder and basin. How many do you need?") in p           # one ask (owner, 2026-10-30)
-    # the Swahili specifics and the Swahili stock close
-    assert '"inabeba vikombe 40", "inakuja na kifuniko, kishikilio na beseni"' in p
-    assert '("mfuko wa kumshika" was invented)' in p
-    assert 'close asks no colour, and one thing: "Unahitaji ngapi?"' in p
+    assert "Do not ask for a quantity already supplied" in p
 
 
 def test_comment_rules_carry_the_same_split():
     a = " ".join(rt._public_comment_addendum("KES").split())
-    assert "colour or size ONLY for a made-to-order item" in a
-    assert "`ask_next` on every search result says which" in a
-    assert "state them, never ask them" in a
-    assert "never an invention like 'mfuko wa kumshika'" in a
-    assert "Tafadhali weka oda yako — tuambie idadi unayohitaji na mji wako. Unaihitaji lini?" in a
+    assert "colour or size ONLY when the Hub indicates an open option" in a
+    assert "Follow ask_next from the Hub search" in a
+    assert "State fixed stock details from Hub" in a

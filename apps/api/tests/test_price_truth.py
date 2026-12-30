@@ -32,6 +32,8 @@ CROSS = {"name": "Pectoral Cross", "slug": "pectoral-cross", "price": 3500, "pri
          "prices": {"KES": 3500, "USD": 35}, "category": "Clergy Accessories", "product_type": "simple"}
 COLLAR = {"name": "Straight Collar", "slug": "straight-collar", "price": 400, "price_kes": 400, "price_usd": 10,
           "prices": {"KES": 400, "USD": 10}, "category": "Clergy Accessories", "product_type": "simple"}
+BISHOPRIC["aliases"] = ["bishop's rings", "episcopal ring", "pete za maaskofu",
+                        "apostolic rings", "rings for bishops"]
 CATALOG = [RING, BISHOPRIC, CROSS]
 
 
@@ -97,7 +99,7 @@ def test_the_reviewer_holds_the_stale_hub_dollar_and_passes_the_true_one():
 
 # ── cycles 3-4: the post's item is the specific one ──────────────────────────
 def test_the_bishops_ring_is_the_bishopric_ring():
-    assert "bishopric ring" in canonical("Bishop's rings in red, blue and gold")
+    assert "bishopric ring" in canonical("Bishop's rings", CATALOG).casefold()
     for cap in ("Bishop's rings in red, blue and gold 💍", "Bishopric rings available",
                 "Episcopal ring for your consecration", "Pete za maaskofu zimefika",
                 "Apostolic rings in three stones", "Rings for bishops — red, blue and gold"):

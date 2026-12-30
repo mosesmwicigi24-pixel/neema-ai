@@ -52,10 +52,12 @@ def test_uses_hub_price_over_ai_quote():
     assert line["unit_price"] == 6500.0
 
 
-def test_falls_back_to_quoted_unit_when_catalogue_price_missing():
+def test_refuses_quoted_unit_when_catalogue_price_missing():
     cat = [{"hub_product_id": 44, "sku": "X", "name": "Mystery Item", "price": 0, "aliases": []}]
     line = resolve_hub_line({"name": "Mystery Item", "qty": 1, "unit": 123.0}, cat)
-    assert line["unit_price"] == 123.0
+    assert line is None
+    unpriced = resolve_hub_line({"name": "Mystery Item", "qty": 1, "unit": 123.0}, cat, allow_unpriced=True)
+    assert unpriced["unit_price"] == 0
 
 
 def test_quantity_defaults_to_one_and_floors_at_one():
@@ -84,7 +86,7 @@ def test_simple_line_sells_from_stock():
 def test_variable_but_not_producible_is_not_mto():
     # A variable ring (has size variants) that is NOT producible sells from stock.
     ring = [{"hub_product_id": 55, "sku": "RING", "name": "Bishopric Ring", "price": 4500.0,
-             "aliases": [], "product_type": "variable", "is_producible": False}]
+             "aliases": ["Apostolic Ring"], "product_type": "variable", "is_producible": False}]
     line = resolve_hub_line({"name": "Apostolic Ring", "qty": 1}, ring)      # the hub's old name still finds it
     assert _is_made_to_order(line) is False
 

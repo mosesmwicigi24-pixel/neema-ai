@@ -75,6 +75,7 @@ class ToolContext:
     # The message being answered — one of the places a removal's quote may be
     # found (the stored record is the other).
     customer_words: tuple = ()
+    comparison_pending: bool = False
     # PHOTOS AND CARDS GO OUT WITH A REPLY THAT PASSED (audit H2). A live turn
     # sets this to a list: a tool that would send media queues the send here
     # and the turn delivers it once the reply has cleared the gate and the
@@ -198,7 +199,7 @@ TOOLS: list[dict] = [
             "type": "object",
             "properties": {
                 "product": {"type": "string",
-                            "description": "The item you are discounting, by the hub's name (or the variant's label), e.g. 'Eliad Anointing Oil', 'Straight Collar — 10 inch'. Leave out to read the offer's terms only — nothing is promised without a product."},
+                            "description": "The item you are discounting, by the hub's name (or the variant's label), as returned by search_catalog. Leave out to read the offer's terms only — nothing is promised without a product."},
             },
         },
     },
@@ -240,7 +241,7 @@ TOOLS: list[dict] = [
                 "customer_said": {"type": "string", "description": "remove / clear / a lower quantity: the customer's exact words asking for it"},
                 "product": {"type": "string", "description": "Product name or SKU (ignored for clear). "
                             "For a product with variants, pass the chosen variant's SKU (e.g. "
-                            "'COM-T-001-L-GOL') so the cart is priced for that exact size/colour."},
+                            "the SKU returned by search_catalog) so the cart is priced for that exact size/colour."},
                 "quantity": {"type": "integer", "description": "Quantity for add/set (default 1)"},
             },
             "required": ["action"],
@@ -759,7 +760,7 @@ def _stock_rows_named(item: str, catalog: list) -> list:
       · a word we cannot read (another script: "Об'єм … для Chalice Cup")
         keeps it — it may be the real question;
       · a made-to-order row keeps it: the team looks for a READY piece."""
-    text = _ITEM_PRICE.sub(" ", _canonical(item or "")).lower()
+    text = _ITEM_PRICE.sub(" ", _canonical(item or "", catalog)).lower()
     if any(ch.isalpha() and not ch.isascii() for ch in _vernacular.fold(text)):
         return []
 
@@ -800,8 +801,18 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
             ctx.currency = cur
     # The owner's "same item, many names" table first (core/synonyms): a
     # "pendant" or a "cross and chain" searches as the hub's Pectoral Cross.
-    query = _canonical(args.get("query") or "").lower().strip()
     catalog = await svc.catalog_items(ctx.db, ctx.redis)
+    raw_query = str(args.get("query") or "").lower().strip()
+    from app.core.synonyms import unique_alias_in
+    query = _canonical(raw_query, catalog).lower().strip()
+    if query == raw_query:
+        alias_name = unique_alias_in(raw_query, catalog)
+        if alias_name:
+            query = alias_name.lower().strip()
+    if not catalog:
+        return {"count": 0, "currency": ctx.currency, "results": [],
+                "catalogue_unavailable": True,
+                "note": "Current Hub facts cannot be retrieved. Ask staff to confirm the requested details."}
     # An offer the owner declared (services/promotions). Fetched once per
     # search, and priced by CODE below — a model doing 10% off 130 in its head
     # is how a customer gets quoted 118.
@@ -818,7 +829,8 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
     from app.core import companions as _companions
     def _words(p: dict) -> set:
         return _search_words(" ".join([p.get("name", ""), p.get("category", ""),
-                                       " ".join(p.get("aliases") or [])]))
+                                       " ".join(p.get("aliases") or []),
+                                       " ".join(p.get("translated_names") or [])]))
 
     # The customer's own words, read as the catalogue's (core/vernacular): a
     # "kasoki", a "plateau de communion", "vasitos" — words that matched no
@@ -862,9 +874,11 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
     # in (a chalice, a bag of wafers, a cup). The live miss: three dear sets
     # and a chalice offered for "how much is that Holy communion set?", and
     # nothing under $280 when the range starts at a $50 wooden tray.
-    rng = _range_for(query) or _range_for(vquery)
+    rng = None if query != raw_query else (_range_for(raw_query, catalog) or _range_for(vquery, catalog))
     family_note = None
-    if rng:
+    if query != raw_query and not rng:
+        matched = [p for p in catalog if str(p.get("name") or "").casefold() == query.casefold()]
+    elif rng:
         matched = _range_members(rng, catalog)
         if matched:
             family_note = {
@@ -919,6 +933,8 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                    if s > 0]
         partial = bool(matched)
 
+    from app.core.catalog_metadata import requested_quantity, quantity_terms
+    request = requested_quantity(ctx.customer_words, matched)
     results = []
     for p in matched:
         mto = bool(p.get("is_producible"))          # the storefront's own definition
@@ -961,15 +977,12 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
         # pack size was invented. The price stays — it is true per piece — but
         # it is labelled, and inventing a pack from it is forbidden.
         from app.services.price_audit import looks_per_piece
-        if looks_per_piece(p):
+        if looks_per_piece(p) and row["price"] != "":
             row["unit"] = "per piece"
-            row["price_status"] = ("PER-PIECE price: this row is one cup/host/"
-                                   "wafer, NOT a pack. Say it that way — "
-                                   f"'{_fmt_price(row['price'], ctx.currency)} "
-                                   "each' — and ask how many they need. NEVER "
-                                   "state a pack size or a pack price for it; "
-                                   "if they want a pack, call check_availability "
-                                   "so the team confirms the pack price.")
+            row["price_status"] = ("Hub identifies this as one piece. Quote "
+                                   f"'{_fmt_price(row['price'], ctx.currency)} each'. "
+                                   "If they supplied a quantity, quote the calculated total. "
+                                   "Only state a pack size when Hub supplies it.")
         # THE OFFER — held, not spent. `price` stays the LIST price, because
         # most customers buy at it and never ask; leading with a discount gives
         # away margin on every one of them. This block is the card Neema holds
@@ -1174,6 +1187,21 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                                "in the name, capacity, pack size): state them, never ask "
                                "colour or size; ask only how many, how soon and the "
                                "delivery city — one per reply")
+        if request and not partial:
+            terms = quantity_terms(p, row.get("price"), request)
+            if variants:
+                for variant in row["variants"]:
+                    variant.update(quantity_terms(p, variant.get("price"), request))
+                row["requested_quantity"] = request[0]
+            else:
+                row.update(terms)
+            row["ask_next"] = (
+                "Quantity already supplied. Give the calculated total for each matching option, "
+                "using the precise selling unit and currency. Ask which option they prefer "
+                "and offer a formal quotation. Confirm any unknown pack conversion or variant first."
+            )
+            if family_note and len(matched) > 1:
+                row["comparison_option"] = True
         results.append(row)
         # Remember the FULL hub row (it has `slug`) so the caller can link to the
         # exact product the agent priced — the model's row above omits the slug.
@@ -1204,6 +1232,11 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
             f"Quote {ctx.currency} only; never {held_currency}.")
     if family_note:
         out["range"] = family_note
+    if request and results:
+        if family_note and len(results) > 1:
+            ctx.comparison_pending = True
+        out["quotation_note"] = ("Use each option’s quantity, unit price and line total. Options are alternatives; "
+                                 "get the customer’s selection before preparing a quotation or adding items to cart.")
     if spelled and results:
         heard = ", ".join(f"'{a}' as '{b}'" for a, b in spelled.items())
         out["spelling"] = (f"no row carries their exact word — read {heard} (the closest "
@@ -1413,6 +1446,8 @@ async def _hold_item(args: dict, ctx: ToolContext, cart: dict) -> dict:
 
 async def _update_cart(args: dict, ctx: ToolContext) -> dict:
     action = (args.get("action") or "").lower()
+    if action in ("add", "set") and ctx.comparison_pending:
+        return {"error": "The customer has requested comparisons. Confirm which option they want before changing the cart."}
     cart = await cartmod.get_cart(ctx.db, ctx.wa_id, ctx.channel)
     items = cart["items"]
 
@@ -1438,7 +1473,7 @@ async def _update_cart(args: dict, ctx: ToolContext) -> dict:
         qty = 1
 
     catalog = await svc.catalog_items(ctx.db, ctx.redis)
-    line = hub_client.resolve_hub_line({"name": prod, "sku": prod, "qty": qty}, catalog)
+    line = hub_client.resolve_hub_line({"name": prod, "sku": prod, "qty": qty}, catalog, allow_unpriced=True)
     if not line and action in ("add", "set"):
         return {"error": f"'{prod}' not found in the catalogue", "suggestion": "call search_catalog",
                 "if_no_price_exists": "an item the customer wants that the catalogue does not price "
@@ -3586,7 +3621,7 @@ def _product_candidates(query: str, catalog: list[dict]) -> list[dict]:
     first. Substring matching once turned "bib" into "Bible" and "stole" into
     whichever stole had the longest name (catalogue audit, 2026-10-21)."""
     from app.services.post_catalog import norm_text, words_in
-    ql = norm_text(_canonical(query or ""))
+    ql = norm_text(_canonical(query or "", catalog))
     if not ql:
         return []
     rows = [p for p in catalog if p.get("slug") and p.get("name")]
@@ -3604,16 +3639,17 @@ def _match_product(query: str, catalog: list[dict]) -> dict | None:
     None — never a guess (the caller says which ones). Only products with a
     storefront `slug` are eligible."""
     from app.services.post_catalog import norm_text
-    ql = norm_text(_canonical(query or ""))
+    ql = norm_text(_canonical(query or "", catalog))
     raw = norm_text(query or "")
     if not ql:
         return None
-    for p in catalog:                                    # exact name / sku
-        if not p.get("slug"):
-            continue
-        n = norm_text(p.get("name") or "")
-        if n in (ql, raw) or norm_text(p.get("sku") or "") in (ql, raw):
-            return p
+    eligible = [p for p in catalog if p.get("slug")]
+    sku_rows = [p for p in eligible if norm_text(p.get("sku") or "") in (ql, raw)]
+    if len(sku_rows) == 1:
+        return sku_rows[0]
+    exact = [p for p in eligible if norm_text(p.get("name") or "") in (ql, raw)]
+    if exact:
+        return exact[0] if len(exact) == 1 else None
     cands = _product_candidates(query, catalog)
     if len(cands) == 1:
         return cands[0]
@@ -3754,7 +3790,7 @@ def _kind_members(kind: str, catalog: list[dict]) -> list[dict]:
     from app.services.post_catalog import norm_text, words_in
     rows = [p for p in catalog if p.get("slug") and p.get("name")]
     said = (kind, vernacular.to_hub(kind))
-    rng = next((r for r in (_range_for(q) for q in said) if r), None)
+    rng = next((r for r in (_range_for(q, catalog) for q in said) if r), None)
     if rng:
         slugs = {p.get("slug") for p in rows}
         return [p for p in _range_members(rng, catalog) if p.get("slug") in slugs]
@@ -3769,7 +3805,7 @@ def _kind_members(kind: str, catalog: list[dict]) -> list[dict]:
             v = 0.0
         return (0, v) if v > 0 else (1, 0.0)
     for q in said:
-        word = norm_text(_canonical(q or ""))
+        word = norm_text(_canonical(q or "", catalog))
         for w in dict.fromkeys((word, word[:-1] if word.endswith("s") else "",
                                 word[:-2] if word.endswith("es") else "")):
             if len(w) < 3:
@@ -4394,10 +4430,28 @@ async def _prepare_quotation(args: dict, ctx: ToolContext) -> dict:
     drift; the model sends the text verbatim."""
     import hashlib as _hashlib
     from datetime import timedelta as _td
+    if ctx.comparison_pending:
+        return {"error": "Confirm the customer's selected option before preparing a quotation."}
     cart = await cartmod.get_cart(ctx.db, ctx.wa_id, ctx.channel)
     if not (cart.get("items") or []):
         return {"error": "cart is empty — add the items with update_cart first"}
-    items, total = await _cart_display(cart, ctx)
+    catalog = await svc.catalog_items(ctx.db, ctx.redis)
+    if not catalog:
+        return {"error": "current Hub catalogue unavailable — ask staff to confirm the quotation"}
+    items = []
+    for raw in cart["items"]:
+        line = hub_client.resolve_hub_line(raw, catalog)
+        if not line:
+            return {"error": "Hub could not confirm a selected product or price",
+                    "item": raw.get("name"), "note": "Confirm the item before preparing a quotation."}
+        unit = _to_display(line["unit_price"], ctx, line.get("unit_price_usd"), line.get("prices"))
+        if not isinstance(unit, (int, float)) or unit <= 0:
+            return {"error": "Hub has no confirmed quotation price", "item": line.get("name")}
+        if raw.get("unit_price") is not None and money.exact(raw["unit_price"]) != money.exact(line["unit_price"]):
+            return {"error": "Hub price changed since the cart was prepared",
+                    "item": line["name"], "note": "Confirm the current price and any previous customer offer with staff before quoting."}
+        items.append({"name": line["name"], "quantity": line["quantity"], "unit_price": unit,
+                      "made_to_order": bool(line.get("is_producible"))})
     nairobi = datetime.now(timezone.utc) + _td(hours=3)
     number = (f"QT-{nairobi.strftime('%y%m%d')}-"
               f"{_hashlib.sha1(ctx.wa_id.encode()).hexdigest()[:4].upper()}")
@@ -4436,9 +4490,9 @@ async def _prepare_quotation(args: dict, ctx: ToolContext) -> dict:
             lines.append(f"- {name} ×{qty} @ {ctx.currency} {money.num(unit)}{tag} "
                          f"= {ctx.currency} {money.num(unit * float(qty))}")
         except (TypeError, ValueError):
-            lines.append(f"- {name} ×{qty}")
+            return {"error": "Could not calculate the selected item's quotation price", "item": name}
     total_s = money.num(total) or str(total)
-    tailored = any(bool(i.get("made_to_order")) for i in raw_lines)
+    tailored = any(bool(i.get("made_to_order")) for i in items)
     lines += ["",
               f"{star}TOTAL: {ctx.currency} {total_s}{star}",
               f"Valid until {(nairobi + _td(days=14)).strftime('%d %b %Y')}.",

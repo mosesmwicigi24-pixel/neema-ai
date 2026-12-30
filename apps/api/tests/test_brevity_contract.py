@@ -53,8 +53,8 @@ def test_tray_cups_fact_is_said_once_not_each_time():
     assert "so the lines below carry only name and price" in flat
     assert "never re-attach it to later quotes, cart lines or totals" in flat
     # the trade facts themselves survive — free cups, extras charged, stacking
-    assert "40 plastic cups included, FREE" in flat
-    assert "We have several trays, each with 40 cups included:" in flat
+    assert "when Hub confirms inclusion" in flat
+    assert "when all rows share it" in flat
     assert "Charge only for EXTRA cups" in flat
 
 
@@ -75,7 +75,7 @@ def test_lists_lead_with_the_shared_fact_then_name_and_price_only():
     assert "LISTS — THE LEAN SHAPE (owner's rule)" in flat
     assert "goes in the ONE short line that introduces them" in flat
     assert "each line is then NAME + PRICE and nothing else" in flat
-    assert "Aluminium Tray – $70" in flat            # the worked example
+    assert "requested quantity and total" in flat            # the worked example
     assert "When in doubt, leave it out" in flat
     # and the trays rule agrees — lead-in, not a trailing line
     assert "it belongs in the LEAD-IN line that introduces them" in flat
@@ -117,7 +117,7 @@ def test_the_same_fact_reworded_is_still_the_same_fact():
     flat = _flat()
     assert "once means once in ANY wording" in flat
     assert "never a second time dressed as a different fact" in flat
-    assert 'a capacity ("holds 40 cups") IS the included-cups fact in other words' in flat
+    assert "If the Hub confirms they describe the same fact, state it once" in flat
 
 
 def test_cart_changes_show_the_change_not_the_catalogue():

@@ -127,7 +127,10 @@ def _card(p: dict, ccy: str = "USD") -> dict:
 async def _catalog(request: Request) -> list[dict]:
     redis = getattr(request.app.state, "redis", None)
     try:
-        return await hub_client.fetch_hub_catalog(redis)
+        items = await hub_client.fetch_hub_catalog(redis)
+        if any(p.get("catalogue_stale") for p in items):
+            raise HTTPException(status_code=503, detail="Catalog temporarily unavailable")
+        return items
     except Exception:
         raise HTTPException(status_code=503, detail="Catalog temporarily unavailable")
 

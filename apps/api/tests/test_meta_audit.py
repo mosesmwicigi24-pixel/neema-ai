@@ -113,7 +113,9 @@ def test_quotation_is_plain_text_off_whatsapp(monkeypatch):
     async def _display(cart, ctx):
         return cart["items"], 7000
     monkeypatch.setattr(tools.cartmod, "get_cart", _cart)
-    monkeypatch.setattr(tools, "_cart_display", _display)
+    async def _catalog(*_):
+        return [{"hub_product_id": 1, "name": "Clergy Cassock", "price": 7000}]
+    monkeypatch.setattr(tools.svc, "catalog_items", _catalog)
 
     wa = asyncio.run(tools._prepare_quotation({}, tools.ToolContext(
         db=None, redis=None, wa_id="254712345678", channel="whatsapp")))

@@ -53,7 +53,7 @@ def test_the_prompt_reads_as_one_mind():
                 "about 5–7 days", "Live lesson", "how many exactly?", "Format for WhatsApp",
                 "central-bank"):
         assert bad not in p and bad not in ke, bad
-    assert "$50 to $45" in p and "typically 3–7 days" in p
+    assert "typically 3–7 days" in p
     # the clock is in the tail, the shared block only points at it
     assert "THE CLOCK" in p and "in Nairobi right now" not in p
     assert "in Nairobi right now" in customer_context("", "", clock=True)

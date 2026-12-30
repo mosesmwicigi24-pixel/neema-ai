@@ -82,9 +82,10 @@ def test_the_live_beans_reply_is_held_and_the_decline_passes():
 
 
 def test_saples_is_a_surplice_not_a_guess(monkeypatch):
-    assert canonical("Kasoki 2 na saples") == "Kasoki 2 na surplice"
+    assert canonical("Kasoki 2 na saples") == "Kasoki 2 na saples"
+    catalog = [{"name": "Surplice", "aliases": ["saples", "saplis", "sapulisi", "saplice", "surplise"]}]
     for w in ("saplis", "sapulisi", "saplice", "Saples", "surplise"):
-        assert canonical(w) == "surplice", w
+        assert canonical(w, catalog) == "Surplice", w
     for w in ("samples", "supplies", "sales", "surplus"):
         assert canonical(w) == w, w
     # the catalogue search lands on the hub row
@@ -93,7 +94,7 @@ def test_saples_is_a_surplice_not_a_guess(monkeypatch):
 
     async def items(db, redis):
         return [{"hub_product_id": 7, "sku": "SUR", "name": "Surplice", "slug": "surplice", "price": 4500,
-                 "price_usd": 45, "aliases": [], "description": "White surplice.", "product_type": "simple",
+                 "price_usd": 45, "aliases": ["saples", "saplis", "sapulisi"], "description": "White surplice.", "product_type": "simple",
                  "category": "Vestments"},
                 {"hub_product_id": 8, "sku": "CAS", "name": "Cassock", "slug": "cassock", "price": 13000,
                  "price_usd": 120, "aliases": [], "description": "", "product_type": "simple",

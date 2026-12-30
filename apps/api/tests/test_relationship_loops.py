@@ -301,7 +301,10 @@ def test_quotation_is_composed_in_code_with_real_figures(monkeypatch):
         return cart["items"], 19000
 
     monkeypatch.setattr(tools.cartmod, "get_cart", _fake_cart)
-    monkeypatch.setattr(tools, "_cart_display", _fake_display)
+    async def _catalog(*_):
+        return [{"hub_product_id": 1, "name": "Ladies Princess Cassock", "price": 7000},
+                {"hub_product_id": 2, "name": "Clerical Shirt", "price": 2500}]
+    monkeypatch.setattr(tools.svc, "catalog_items", _catalog)
     out = asyncio.run(tools._prepare_quotation(
         {"addressed_to": "St Mary's Parish, Nakuru"}, _ctx()))
     q = out["quotation"]

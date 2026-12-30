@@ -886,6 +886,8 @@ export interface ApiCatalogItem {
     price: number;
     unit?: string | null;
     category: string | null;
+    category_icon?: string | null;
+    category_color?: string | null;
     description: string | null;
     in_stock: boolean;
     updated_at?: string;
@@ -1924,6 +1926,8 @@ export function mapCatalogItem(c: ApiCatalogItem): CatalogItem {
         price: c.price,
         unit: c.unit ?? "",
         category: c.category ?? "General",
+        category_icon: c.category_icon ?? null,
+        category_color: c.category_color ?? null,
         description: c.description ?? "",
         in_stock: c.in_stock,
         hub_product_id: c.hub_product_id ?? null,

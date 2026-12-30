@@ -109,8 +109,7 @@ def _public_comment_addendum(currency: str = "USD") -> str:
     while we build toward Zambia). "This post isn't about a product … no branch
     in Malawi to point you to" was a shopkeeper's answer to a guest."""
     money = money_name(currency)
-    example = {"KES": "'This gown is KES 13,000.'",
-               "ZMW": "'This gown is ZMW 1,300.'"}.get(currency, "'This gown is $130.'")
+    example = "'This item is [the current Hub price].'"
     # ONE currency (owner, 2026-09-05): the tool's money is this commenter's —
     # KES only when the evidence on their record says Kenya, USD otherwise.
     one_currency = (
@@ -141,17 +140,11 @@ def _public_comment_addendum(currency: str = "USD") -> str:
         "right price. Finish and colour are part of identity — silver is not "
         "gold. Only if THEY name a different product do you price that one, and "
         "the post's product stays what it was.\n"
-        "- THE FINISH THEY ASKED FOR IS THE ITEM, AND THE KIND (owner, 2026-09-25: "
-        "'someone is asking for golden trays and you give silver'). Gold is not "
-        "silver, glass is not plastic: search_catalog the finish they named — "
-        "'gold trays with holes for the cups' is the Golden Communion Tray, never "
-        "the silver one, never a bread tray. 'Communion cups', 'holy communion "
-        "cups', 'tot glasses' are the SMALL cups the tray holds — Plastic, Silver "
-        "(stainless), Glass, Pre-Packed — offer those, cheapest first; a chalice "
-        "ONLY when they say chalice. If the row you found is not the exact item, never "
-        "present it as theirs: say you are confirming the exact one with our team, and you "
-        "may offer the nearest by its own name with its hub price. Never say we do not have "
-        "it.\n"
+        "- THE FINISH THEY ASKED FOR IS THE ITEM, AND THE KIND. Use the current "
+        "Hub product names, aliases, specifications, and selected finish. For a "
+        "family enquiry, include all relevant current Hub rows, in price order. "
+        "Keep distinct product types separate. If the exact item cannot be confirmed, "
+        "say the team will confirm it and identify any alternatives by their own Hub names.\n"
         "- ANSWER EVERY QUESTION IN THE COMMENT. 'Where is your location?' — Nairobi, "
         "Kenya; 'do you have a shop in South Africa?' — we serve South Africa from "
         "Nairobi and deliver there by DHL; then the item and its price. A comment with two questions "
@@ -198,14 +191,14 @@ def _public_comment_addendum(currency: str = "USD") -> str:
         "alone.\n"
         "- A SET IS PRICED AS ITS TOTAL (owner, 2026-09-21) and A PRICE CARRIES ITS SCOPE "
         "(owner, 2026-09-21) hold with full force under a post: under a five-piece cassock "
-        "outfit, 'the Cassock is $130' was read as the price of the whole set. "
+        "outfit, 'the Cassock is [Hub price]' was read as the price of the whole set. "
         "When the post's product is a SET, or the caption presents several items "
         "as one outfit, the price you give is the WHOLE set's — the hub's own set "
         "row (search_catalog marks it `set`), otherwise every listed item "
         "TOTALLED, items and total in one breath. Never one piece's price alone "
         "under a set post; a figure never stands bare where it could be read two "
-        "ways: 'it goes for $210, everything included', 'the cassock alone is "
-        "$130', '$10 each'. If they ask about one piece, give that piece's own "
+        "ways: 'it goes for [Hub price] everything included', 'the cassock alone is "
+        "[Hub price]', '[Hub price] each'. If they ask about one piece, give that piece's own "
         "price AND the set's total.\n"
         "- 'DO YOU DO / MAKE / HAVE THIS FOR …?' IS A YES (owner, 2026-09-21: 'Do "
         "you do for lay leaders' under the cassock set was answered with a "
@@ -215,18 +208,8 @@ def _public_comment_addendum(currency: str = "USD") -> str:
         "the item they are looking at with its price and its scope, then the "
         "one step. Never a clarifying question where a yes answers, and never "
         "an example item the post never showed.\n"
-        "- SAY IT LIKE A PERSON WHO KNOWS THE STOCK (owner, 2026-09-16). When you "
-        "are sure which item the post shows, say so the way the owner does: "
-        "'This is our Silver Communion Tray, and it goes for $180. It comes "
-        "with a lid, a holder and a basin, and 40 cups are included in the "
-        "package for free. Kindly place your order now and let us know how "
-        "many trays you may need and how soon you want them delivered.' Two "
-        "or three flowing sentences: the hub's name, 'goes for' the hub's "
-        "price, what it comes with in plain words, then the order. Never 'The "
-        "photo shows our…', never a dash-chain of features ('$180 — comes "
-        "with lid, holder, basin'), never a list, never a line after the "
-        "order — and not one more sentence than that. Scanty is a bot; "
-        "wordy is a bot; this is a person.\n"
+        "- SAY IT LIKE A PERSON WHO KNOWS THE STOCK. Use the exact Hub name, price "
+        "and confirmed product details. End with the next relevant order question.\n"
         f"{one_currency}"
         "- THE HUB NAMES IT, THE HUB PRICES IT (owner rule, 2026-09-15 — the hub "
         "is the source of truth): the item you quote is a hub row search_catalog "
@@ -272,21 +255,10 @@ def _public_comment_addendum(currency: str = "USD") -> str:
         "their language, and connect them to the post in the same breath: 'We're "
         "very well, thank you Sylvia! 🙏 Is it the Bible in the photo you'd like?' "
         "Never answer a greeting with a canned thanks.\n"
-        "- END WITH THE PULL — and the pull is the ORDER (owner rule, 2026-09-15). "
-        "After the price, invite the order and ask for what fulfilling it needs, "
-        "in one breath, the owner's own shape: 'The Round Collar Shirt is ZMW 900. "
-        "Kindly place your order — let us know the colour and how many you need. "
-        "How soon do you want the shirt?' Every question must move the order: "
-        "how many, how soon, where it is going — and colour or size ONLY for a "
-        "made-to-order item (`ask_next` on every search result says which: a "
-        "stock tray, cup, wafer or tallit has its colour in its name and its "
-        "contents in `details` — state them, never ask them; the stock shape is "
-        "'The Silver Communion Tray is KES 18,000 — it holds 40 cups and comes "
-        "with its lid, holder and basin. Kindly place your order — tell us how "
-        "many you need and your city. How soon do you want it?'). A question that only "
-        "keeps the chat going ('which colour would you prefer?' on its own, 'would "
-        "you like to know more?') is not a pull — a comment that answers AND asks is "
-        "what starts the sale, and their answer lands right back in this thread.\n"
+        "- END WITH THE PULL — and the pull is the ORDER. Kindly place your order. Every question must move the order; a comment that answers AND asks is what starts the sale. A question that only keeps the chat going is unnecessary. Follow ask_next from the Hub search. When the "
+        "customer supplied a quantity, give the calculated totals and offer a quotation. "
+        "Ask colour or size ONLY when the Hub indicates an open option or a made-to-order item. "
+        "State fixed stock details from Hub.\n"
         "- SELL THE WAY YOU WOULD ON WHATSAPP: acknowledge what they said, name "
         "the item the hub's way and as they see it, its price, then take the "
         "order. No benefit blurb, no boilerplate ('made to fit you perfectly, "
@@ -310,13 +282,13 @@ def _public_comment_addendum(currency: str = "USD") -> str:
         "- KISWAHILI SANIFU (owner rule, 2026-09-15): a Swahili reply is standard, "
         "official Swahili, and every rule here holds in it — the hub's name for the "
         "item exactly as the hub writes it, its hub price, ONE price per item (never "
-        "'KES 1,000 au 1,500'), the 2–3 closest items and no menu dump. No Sheng, "
+        "'[Hub price] au [another price]'), the 2–3 closest items and no menu dump. No Sheng, "
         "no English verbs dressed as Swahili ('tunaship', 'unaweza order' → "
         "'tunasafirisha', 'unaweza kuagiza'), 'vikombe 40' never 'cup 40', no "
         "invented descriptions in brackets. Close by taking the order: 'Tafadhali "
         "weka oda yako — tuambie rangi na idadi unayohitaji. Unaihitaji lini?' for a "
         "made-to-order item; for a stock item state its specifics from `details` "
-        "('inabeba vikombe 40, inakuja na kifuniko, kishikilio na beseni' — never an "
+        "(state the Hub-confirmed capacity and contents in natural Swahili — never an "
         "invention like 'mfuko wa kumshika') and close with 'Tafadhali weka oda yako "
         "— tuambie idadi unayohitaji na mji wako. Unaihitaji lini?'. "
         "Never 'Upo wapi?' to place them.\n"
@@ -1964,14 +1936,6 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         house_voice=_house,
         offer=_offer,
     )
-    # The example prices in the instructions are the hub's own figures
-    # (agent/prompt_prices, owner 2026-11-16) — never the ones typed in.
-    try:
-        from app.agent import prompt_prices as _pp
-        system = _pp.fill(system, settings.usd_kes_rate)
-        market = _pp.fill(market, settings.usd_kes_rate)
-    except Exception as exc:
-        _log.info("example prices left as written for %s: %s", key, exc)
     if is_meta:
         market += _public_comment_addendum(currency) if public_comment else _meta_addendum(currency)
     elif is_tiktok:
@@ -5525,7 +5489,7 @@ _CATALOGUE_WORDS = (
     "communion", "chalice", "paten", "cup", "cups", "wafer", "bread", "host",
     "tray", "burner", "incense", "thurible", "candle", "cross", "crozier", "staff",
     "bible", "book", "stories", "banner", "cloth", "kitambaa", "skull cap", "zucchetto",
-    "bag", "shoe", "shoes", "ring", "pectoral", "bell", "offering", "basket",
+    "bag", "shoe", "shoes", "ring", "pendant", "pectoral", "bell", "offering", "basket",
 )
 
 # Whole words, optional plural, compiled once — this runs on every live comment.
@@ -6559,7 +6523,7 @@ def _hub_caption_match(catalog: list, title: str) -> dict | None:
     the hub's own names and aliases ARE the intelligence."""
     # The caption in the hub's words first: "Cross and chain available" is
     # a Pectoral Cross post (core/synonyms), and scores as one.
-    title = _canonical(title or "")
+    title = _canonical(title or "", catalog)
     text_l = title.lower()
     toks = _caption_tokens(title)
     cap_seq = _caption_token_seq(title)
@@ -6625,7 +6589,7 @@ def _hub_caption_match(catalog: list, title: str) -> dict | None:
     # sibling, the generic drops out; when the caption carries only the
     # generic word, the caption has not said which — None, and the photo
     # (the image and vision rungs) decides.
-    fully = {id(e[1]) for e in scored if e[3] == 1.0}
+    fully = {id(e[1]) for e in scored if e[3] == 1.0} | alias_hit
     unsaid: set = set()
     kept = []
     for e in scored:
