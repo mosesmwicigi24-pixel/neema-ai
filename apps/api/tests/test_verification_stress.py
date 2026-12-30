@@ -576,7 +576,7 @@ def test_the_canned_comment_line_prices_a_varied_product_from_its_cheapest_size(
 def test_the_writer_is_told_the_short_shape():
     from app.agent.prompt import build_system_prompt
     p = " ".join(build_system_prompt(currency="USD").split())
-    assert '"from $3.50 by size — which size would you like?"' in p
+    assert "show the available choices and their prices" in p
     assert 'NEVER say "all sizes are the same price"' in p
     assert "a hub row that shows one figure for every variant is a placeholder, not a fact" in p
 

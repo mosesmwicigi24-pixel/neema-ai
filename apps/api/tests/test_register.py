@@ -47,7 +47,7 @@ def test_acknowledgement_examples_are_dignified():
 
 def test_examples_confirm_plainly_not_celebrate():
     flat = _flat()
-    assert '"Noted — 1 Gold Bread Tray, $140."' in flat           # the model answer
-    assert '"Noted — 2 Silver Trays, $360 total.' in flat         # cart-change shape
+    assert '"Noted — 1 Gold Bread Tray, [Hub price]."' in flat           # the model answer
+    assert '"Noted — 2 Silver Trays, [Hub price] total.' in flat         # cart-change shape
     assert '"Hi Pastor Moses' not in flat                          # greeting example
     assert '"Hello Pastor Moses' in flat

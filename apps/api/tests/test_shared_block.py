@@ -14,7 +14,6 @@ import app.main  # noqa: F401
 from app.agent import llm as llm_mod
 from app.agent import prompt as P
 from app.agent import prompt_prices
-from app.core.config import settings
 
 CURRENCIES = ("KES", "USD", "ZMW")
 COUNTRIES = ("", "KE", "UG", "ZM", "ZA", "US", "GB")
@@ -34,7 +33,7 @@ def test_the_shared_rules_are_byte_identical_whatever_the_conversation():
         n += 1
     assert n == 168
     # …and after the hub's example prices are filled in, which the agent does
-    assert prompt_prices.fill(base, settings.usd_kes_rate) == prompt_prices.fill(P.shared_rules(), settings.usd_kes_rate)
+    assert prompt_prices.unlisted(base) == []
 
 
 def test_nothing_that_varies_is_left_in_the_shared_rules():

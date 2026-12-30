@@ -274,7 +274,7 @@ def test_comment_rules_are_aligned_with_the_owner():
     b = rt._public_comment_addendum("USD")
     assert "ONE CURRENCY, NEVER TWO" in b and "US Dollars (USD)" in b and "SAY WHAT THEY SEE" in b
     # the ZMW example the market tests pin still holds
-    assert "ZMW 1,300" in rt._public_comment_addendum("ZMW")
+    assert "Zambian Kwacha (ZMW)" in rt._public_comment_addendum("ZMW")
 
 
 def test_messenger_and_tiktok_rules_carry_the_same_default():

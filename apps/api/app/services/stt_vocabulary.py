@@ -74,6 +74,7 @@ def build_hint(catalog: list[dict], max_chars: int = HINT_MAX_CHARS) -> str:
     French, then the payment words — comma-separated, each word once, within
     `max_chars`."""
     from app.core.vernacular import SPOKEN_FRENCH, SPOKEN_SWAHILI
+    from app.core.catalog_metadata import facts
 
     def distinct(ph: str) -> int:
         return sum(w not in _COMMON for w in ph.split())
@@ -95,6 +96,9 @@ def build_hint(catalog: list[dict], max_chars: int = HINT_MAX_CHARS) -> str:
             tier = 3 if late else (0 if n == 1 else (1 if d * 2 >= n else 3))
             tiers.setdefault(ph, tier)
             tiers[ph] = min(tiers[ph], tier)
+        family = str(facts(p).get("family_name") or "").casefold().strip()
+        if family and distinct(family):
+            tiers[family] = min(tiers.get(family, 1), 1)
         for a in p.get("aliases") or []:
             a = str(a).strip().lower()
             if re.fullmatch(r"[a-zà-ÿ]{5,}", a) and distinct(a):
@@ -161,8 +165,11 @@ async def live_hint(redis) -> str | None:
         items = await _catalogue(redis)
         if not items:
             return None
-        names = sorted(str(p.get("name") or "") for p in items if isinstance(p, dict))
-        key = hashlib.sha256("\n".join(names).encode()).hexdigest()
+        vocabulary = [
+            {key: p.get(key) for key in ("name", "category", "aliases", "catalog_metadata")}
+            for p in items if isinstance(p, dict)
+        ]
+        key = hashlib.sha256(json.dumps(vocabulary, sort_keys=True, default=str).encode()).hexdigest()
         now = time.monotonic()
         if _cache.get("key") == key and now - _cache.get("at", 0) < _TTL:
             return _cache["hint"]

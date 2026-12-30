@@ -96,8 +96,8 @@ def test_the_prompt_confirms_name_and_price_against_the_hub():
     p = _prompt(currency="USD")
     assert "THE HUB NAMES IT, THE HUB PRICES IT" in p
     assert "the hub is the source of truth" in p
-    assert '"The Round Collar Shirt is ZMW 900"' in p
-    assert 'never a name you composed ("the Round Collar Shirt for bishops")' in p
+    assert "Use the current Hub product name" in p
+    assert "never a price from memory" in p
     assert "never a price from memory" in p
     assert "No hub row, no quote" in p
 
@@ -121,9 +121,9 @@ def test_the_prompt_closes_instead_of_chatting():
     p = _prompt(currency="USD")
     assert "CLOSE, DON'T CHAT (owner rule, 2026-09-15)" in p
     assert "Every question you ask must move the order" in p
-    assert '"which colour would you prefer?" on its own' in p
-    assert "is ZMW 900. Kindly place your order — which colour would you like?" in p
-    assert "how many and how soon come in the replies after, one at a time" in p
+    assert "Ask only the next detail needed to fulfill the order" in p
+    assert "keep the price and order invitation together" in p
+    assert "the next detail waits for the next reply" in p
     # one piece stays the default, and "how many" is part of the order, not a gate
     assert "ONE PIECE IS THE DEFAULT" in p
     assert 'Never make "how many?" the gate before a price' in p
@@ -134,7 +134,7 @@ def test_the_prompt_closes_instead_of_chatting():
 def test_comment_rules_end_with_the_order():
     a = _addendum("KES")
     assert "END WITH THE PULL — and the pull is the ORDER" in a
-    assert "Kindly place your order — let us know the colour and how many you need. How soon do you want the shirt?" in a
+    assert "Kindly place your order" in a
     assert "Every question must move the order" in a
     assert "a comment that answers AND asks is what starts the sale" in a
     assert "No benefit blurb, no boilerplate" in a
@@ -158,7 +158,7 @@ def test_the_prompt_bans_the_butler_and_the_boilerplate():
     assert 'never with a butler\'s "Very well", "Certainly" or "Absolutely"' in p
     assert '"the colour of Pentecost fire, perfect for apostles and church leaders"' in p
     assert '"made to fit you perfectly, lasts for years"' in p
-    assert 'Say "$170", never "$170 USD"' in p
+    assert "quote them exactly, with the currency" in p
     assert "If a sentence could have been written for anyone, it is not yours" in p
     # the old acknowledgement list recommended the very word the owner flagged
     assert '("Very well", "A fine choice"' not in p

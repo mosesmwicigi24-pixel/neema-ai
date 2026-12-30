@@ -95,15 +95,15 @@ def test_over_cap_without_a_price_keeps_the_old_warm_line():
 
 def test_upsell_rule_names_its_two_exceptions():
     p = " ".join(build_system_prompt(currency="KES").split())
-    assert "Exactly two named exceptions" in p
-    assert "visible in THEIR OWN photo" in p
-    assert "availability check runs" in p
+    assert "never before the price of what they asked for" in p
+    assert "visible in the image or verified in Hub" in p
+    assert "call check_availability" in p
 
 
 def test_ambiguous_photo_quotes_both_never_asks_which():
     p = " ".join(build_system_prompt(currency="KES").split())
     assert "quote BOTH prices in one line" in p
-    assert 'never "which item did you mean?"' in p
+    assert "never a silent pick" in p
 
 
 def test_distance_is_framed_as_reach():

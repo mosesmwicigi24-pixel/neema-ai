@@ -18,17 +18,14 @@ def test_brevity_ranks_second_only_to_money_and_truth():
 
 
 def test_the_worked_examples_are_as_short_as_the_contract_asks():
-    for example in ("Our Cassock Set is $210, everything included — the cassock, stole, belt, shirt and collar. Which colour would you like?",
-                    "This is our Silver Communion Tray at $180 — lid, holder, basin and 40 cups included. How many do you need?"):
-        assert " ".join(example.split()) in " ".join(P.split())
-        assert len(example.split()) <= 25
     assert "Two or three flowing sentences" not in P
     assert "40 cups are included in the package for free" not in P
     assert "Its contents are said ONCE in a conversation" in FLAT
-    # the owner's welcome keeps its voice (pinned elsewhere) but is shorter
     flat = " ".join(P.split())
     assert "Welcome to Bethany House, Malakhi" in flat and "excited to have you" in flat
     assert "customized to your preference" not in flat
+    from app.agent.prompt_prices import unlisted
+    assert unlisted(P) == []
 
 
 def test_the_customer_sees_a_shop_not_a_system():

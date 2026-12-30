@@ -19,7 +19,6 @@ import re as _re
 import httpx
 
 from app.core.config import settings
-from app.core.synonyms import canonical as _canonical
 
 _log = logging.getLogger("neema.hub")
 _CACHE_KEY = "hub:catalog"
@@ -371,7 +370,8 @@ def resolve_hub_line(item: dict, catalog: list[dict], *, allow_unpriced: bool = 
     """
     # A line in the customer's words ("cross and chain") lands on the hub's
     # row (Pectoral Cross) — core/synonyms is the owner's table for that.
-    name = _norm(_canonical(item.get("name") or item.get("product") or item.get("title"), catalog))
+    raw_name = item.get("name") or item.get("product") or item.get("title")
+    name = _norm(raw_name)
     sku = _norm(item.get("sku"))
     qty = item.get("qty") or item.get("quantity") or 1
     try:
@@ -500,7 +500,7 @@ def resolve_hub_line(item: dict, catalog: list[dict], *, allow_unpriced: bool = 
         exact = by_name[name]
         return _line(exact[0], "name") if len(exact) == 1 else None
     aliases = [p for p in catalog if p.get("hub_product_id")
-               and any(_norm(a) == name for a in (p.get("aliases") or []))]
+               and any(_norm(a) == name for a in [*(p.get("aliases") or []), *(p.get("translated_names") or [])])]
     if aliases:
         return _line(aliases[0], "alias") if len(aliases) == 1 else None
     if name:                                # substring (longest name wins)

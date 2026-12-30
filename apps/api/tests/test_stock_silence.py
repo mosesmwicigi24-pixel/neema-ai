@@ -184,7 +184,7 @@ def test_unpriced_product_cannot_enter_the_cart(monkeypatch):
 def test_prompt_teaches_the_same_name_families():
     p = " ".join(build_system_prompt(currency="KES").split())
     assert "SAME-NAME FAMILIES" in p
-    assert "Gold Bread" in p and "wafer BREAD packs" in p
-    assert "Round Collar Clergy" in p                      # the two-shirts trap
+    assert "Resolve aliases using the current Hub catalogue" in p
+    assert "Distinct products and variants can have similar names" in p                      # the two-shirts trap
     assert "NO PRICE IS NOT FREE" in p
     assert "never from memory" in p

@@ -143,7 +143,7 @@ def test_meta_addendum_kenya_rule_only_while_usd():
 def test_public_comment_addendum_follows_currency():
     from app.agent.runtime import _public_comment_addendum
     usd = _public_comment_addendum("USD")
-    assert "US Dollars (USD)" in usd and "$130" in usd
+    assert "US Dollars (USD)" in usd and "search_catalog" in usd
     kes = _public_comment_addendum("KES")
-    assert "Kenyan Shillings (KES)" in kes and "KES 13,000" in kes
+    assert "Kenyan Shillings (KES)" in kes and "search_catalog" in kes
     assert "US Dollars" not in kes                         # no contradictory USD order
