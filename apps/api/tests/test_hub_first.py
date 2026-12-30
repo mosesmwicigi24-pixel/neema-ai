@@ -84,7 +84,10 @@ def test_products_are_changed_in_the_hub_not_in_neemas_own_table(monkeypatch):
         admin._hub_owns_the_catalogue()
     assert e.value.status_code == 409 and "managed in the hub" in e.value.detail
     monkeypatch.setattr(settings, "catalog_source", "local", raising=False)
-    admin._hub_owns_the_catalogue()                       # a local catalogue may still be edited
+    with pytest.raises(HTTPException):
+        admin._hub_owns_the_catalogue()
+    monkeypatch.setattr(settings, "environment", "development")
+    admin._hub_owns_the_catalogue()
     for fn in (admin.create_catalog_item, admin.update_catalog_item, admin.delete_catalog_item):
         assert "_hub_owns_the_catalogue()" in inspect.getsource(fn)
 

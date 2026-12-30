@@ -82,6 +82,8 @@ def _stock_rows(tools: list) -> list[dict]:
                     "sku": variant.get("sku") or row.get("sku"),
                     "currency": currency,
                     "price": money.exact((variant if label else row).get("price")),
+                    "quantity": (variant if label else row).get("quantity"),
+                    "comparison_option": bool(row.get("comparison_option")),
                 })
     return rows
 
@@ -176,12 +178,17 @@ def extract_quote(tools: list | None, reply: str) -> list[dict]:
                 quantity = review.quantities(after)
             if len(quantity) > 1:
                 continue
-            qty = quantity[0] if quantity else 1
+            qty = quantity[0] if quantity else (row.get("quantity") or 1)
+            # A quantity returned by the tool is verified from the customer
+            # words. Do not bind a reply that contradicts those terms.
+            if row.get("quantity") and qty != row["quantity"]:
+                continue
             prices = (row["price"], _granted_price(tools, row))
             price = next((price for price in prices if price and (
                 money.exact(price * qty) == money.exact(amount)
-                if role == "total" or (qty > 1 and role != "each")
-                else money.exact(price) == money.exact(amount))), None)
+                if role == "total" or (qty > 1 and role != "each" and quantity)
+                else money.exact(price) == money.exact(amount)
+            )), None)
             if price is None:
                 continue
             name = row["name"]
@@ -190,13 +197,16 @@ def extract_quote(tools: list | None, reply: str) -> list[dict]:
                 name = label if row["name"].casefold() in label.casefold() else f"{name} ({label})"
             quote = {"name": name, "price": price, "currency": currency, "quantity": qty}
             quote.update({key: row[key] for key in ("product_id", "variant_id", "sku") if row[key] is not None})
+            if row.get("comparison_option"):
+                quote["comparison_option"] = True
             identity = (row["product_id"], row["variant_id"], name)
             # If the same line is quoted at incompatible terms, do not follow it up.
             if identity not in quotes:
                 quotes[identity] = quote
             elif quotes[identity] != quote:
                 quotes[identity] = None
-    return [quote for quote in quotes.values() if quote is not None][:MAX_ITEMS]
+    verified = [quote for quote in quotes.values() if quote is not None]
+    return verified[:8] if any(q.get("comparison_option") for q in verified) else verified[:MAX_ITEMS]
 
 
 def accepted_quote(tools: list | None, reply: str) -> list[dict]:
@@ -247,7 +257,8 @@ def compose(quote: list[dict], *, name: str | None = None, swahili: bool = False
     Short, warm, names the item(s) at the price(s) already given — same
     currency, the figures untouched — and ends with ONE question that moves
     to the order. Swahili first, then the English, when they wrote Swahili."""
-    items = [q for q in quote if q.get("name") and q.get("price") is not None][:MAX_ITEMS]
+    comparison = any(q.get("comparison_option") for q in quote)
+    items = [q for q in quote if q.get("name") and q.get("price") is not None][:8 if comparison else MAX_ITEMS]
     if not items:
         return ""
     hi = f" {name}" if name else ""
@@ -260,6 +271,13 @@ def compose(quote: list[dict], *, name: str | None = None, swahili: bool = False
         return (f"{qty} × {q['name']} kwa {price} kila moja" if sw
                 else f"{qty} × {q['name']} at {price} each")
 
+    if comparison:
+        options = [f"{q.get('quantity', 1)} × {q['name']} = "
+                   f"{money.fmt(q['price'] * q.get('quantity', 1), q['currency'])}"
+                   for q in items]
+        if swahili:
+            return f"Habari{hi} 🙏 Chaguo tulizojadili: " + ", ".join(options) + ". Ungependa nukuu ya ipi?"
+        return f"Hi{hi} 🙏 The options we discussed: " + ", ".join(options) + ". Which would you like quoted?"
     en_items = _join([line(q) for q in items], "and")
     if not swahili:
         return (f"Hi{hi} 🙏 Just following up on {en_items} I shared earlier. "

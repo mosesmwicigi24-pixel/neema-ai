@@ -30,6 +30,8 @@ public struct CatalogItem: Identifiable, Equatable, Hashable, Sendable, Decodabl
     public var price: Double
     public var unit: String?
     public var rawCategory: String?
+    public var categoryIcon: String?
+    public var categoryColor: String?
     public var description: String?
     public var inStock: Bool
     public var updatedAt: String?
@@ -44,11 +46,12 @@ public struct CatalogItem: Identifiable, Equatable, Hashable, Sendable, Decodabl
     public init(rawId: String? = nil, hubProductId: Int64? = nil, availableQty: Double? = nil, sku: String = "", name: String = "", aliases: [String] = [],
                 price: Double = 0, unit: String? = nil, rawCategory: String? = nil, description: String? = nil, inStock: Bool = true, updatedAt: String? = nil,
                 imageUrl: String? = nil, thumbnailUrl: String? = nil, priceKes: Double? = nil, priceUsd: Double? = nil, productType: String? = nil,
-                variants: [CatalogVariant] = [], priceMinKes: Double? = nil, priceMaxKes: Double? = nil) {
+                variants: [CatalogVariant] = [], priceMinKes: Double? = nil, priceMaxKes: Double? = nil, categoryIcon: String? = nil, categoryColor: String? = nil) {
         self.rawId = rawId; self.hubProductId = hubProductId; self.availableQty = availableQty; self.sku = sku; self.name = name; self.aliases = aliases
         self.price = price; self.unit = unit; self.rawCategory = rawCategory; self.description = description; self.inStock = inStock; self.updatedAt = updatedAt
         self.imageUrl = imageUrl; self.thumbnailUrl = thumbnailUrl; self.priceKes = priceKes; self.priceUsd = priceUsd; self.productType = productType
         self.variants = variants; self.priceMinKes = priceMinKes; self.priceMaxKes = priceMaxKes
+        self.categoryIcon = categoryIcon; self.categoryColor = categoryColor
     }
     /// Hub rows have no local id — a stable synthetic one (mapCatalogItem).
     public var id: String { rawId ?? (hubProductId.map(String.init) ?? sku) }
@@ -58,7 +61,7 @@ public struct CatalogItem: Identifiable, Equatable, Hashable, Sendable, Decodabl
 
     enum K: String, CodingKey {
         case id, hub_product_id, available_qty, sku, name, aliases, price, unit, category, description, in_stock, updated_at,
-             image_url, thumbnail_url, price_kes, price_usd, product_type, variants, price_min_kes, price_max_kes
+             image_url, thumbnail_url, price_kes, price_usd, product_type, variants, price_min_kes, price_max_kes, category_icon, category_color
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.lenient(K.self)
@@ -66,7 +69,8 @@ public struct CatalogItem: Identifiable, Equatable, Hashable, Sendable, Decodabl
                   name: c.string(.name, default: ""), aliases: c.stringList(.aliases), price: c.double(.price, default: 0), unit: c.string(.unit),
                   rawCategory: c.string(.category), description: c.string(.description), inStock: c.bool(.in_stock, default: true), updatedAt: c.string(.updated_at),
                   imageUrl: c.string(.image_url), thumbnailUrl: c.string(.thumbnail_url), priceKes: c.double(.price_kes), priceUsd: c.double(.price_usd),
-                  productType: c.string(.product_type), variants: c.list(.variants), priceMinKes: c.double(.price_min_kes), priceMaxKes: c.double(.price_max_kes))
+                  productType: c.string(.product_type), variants: c.list(.variants), priceMinKes: c.double(.price_min_kes), priceMaxKes: c.double(.price_max_kes),
+                  categoryIcon: c.string(.category_icon), categoryColor: c.string(.category_color))
     }
 }
 
@@ -154,7 +158,7 @@ extension CatalogItem: Encodable {
         try c.encodeIfPresent(rawId, forKey: .id); try c.encodeIfPresent(hubProductId, forKey: .hub_product_id)
         try c.encodeIfPresent(availableQty, forKey: .available_qty); try c.encode(sku, forKey: .sku); try c.encode(name, forKey: .name)
         try c.encode(aliases, forKey: .aliases); try c.encode(price, forKey: .price); try c.encodeIfPresent(unit, forKey: .unit)
-        try c.encodeIfPresent(rawCategory, forKey: .category); try c.encodeIfPresent(description, forKey: .description)
+        try c.encodeIfPresent(rawCategory, forKey: .category); try c.encodeIfPresent(categoryIcon, forKey: .category_icon); try c.encodeIfPresent(categoryColor, forKey: .category_color); try c.encodeIfPresent(description, forKey: .description)
         try c.encode(inStock, forKey: .in_stock); try c.encodeIfPresent(updatedAt, forKey: .updated_at)
         try c.encodeIfPresent(imageUrl, forKey: .image_url); try c.encodeIfPresent(thumbnailUrl, forKey: .thumbnail_url)
         try c.encodeIfPresent(priceKes, forKey: .price_kes); try c.encodeIfPresent(priceUsd, forKey: .price_usd)

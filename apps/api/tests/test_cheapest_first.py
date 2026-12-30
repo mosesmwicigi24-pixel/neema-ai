@@ -168,12 +168,12 @@ def test_the_rules_say_cheapest_first_and_the_human_shape():
         assert "never open with\n  the three dearest" in p
         assert "STAY IN THE RANGE" in p
         # the owner's example, at the length the owner now asks for (audit, 2026-11-05)
-        assert "This is our Silver Communion Tray at $180" in " ".join(p.split())
-        assert 'never "The photo shows our…"' in p
+        assert "each row's price and the customer's requested quantity" in " ".join(p.split())
+        assert "PHOTO" in p
     add = rt._public_comment_addendum("USD")
-    assert "SAY IT LIKE A PERSON WHO KNOWS THE STOCK (owner, 2026-09-16)" in add
-    assert "This is our Silver Communion Tray, and it goes for $180." in add
-    assert "Never 'The photo shows our…'" in add
+    assert "SAY IT LIKE A PERSON WHO KNOWS THE STOCK" in add
+    assert "exact Hub name, price" in add
+    assert "confirmed product details" in add
 
 
 # ── 5. the ad they tapped is carried into the conversation ───────────────────

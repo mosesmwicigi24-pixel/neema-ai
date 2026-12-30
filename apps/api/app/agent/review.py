@@ -129,8 +129,9 @@ def quantities(text: str) -> list[int]:
     "two sets", "a pair", "tatu"."""
     stripped = _MONEY_RE.sub(" ", text or "")
     qs: list[int] = []
-    for m in re.finditer(r"\b(\d{1,6})\b", stripped):
-        q = int(m.group(1))
+    stripped = re.sub(r"\b\d[\d,.]*\s*(?:ml|cl|cm|mm|kg|inch(?:es)?|litres?|liters?|oz)\b", " ", stripped, flags=re.I)
+    for m in re.finditer(r"(?<![\w,.])(\d{1,3}(?:,\d{3})+|\d{1,6})(?![\d,.])(?=\b|pcs?\b|pieces?\b)", stripped, re.I):
+        q = int(m.group(1).replace(",", ""))
         if 1 < q <= 100000 and q not in qs:
             qs.append(q)
     for w in re.findall(r"[a-z]+", stripped.lower()):

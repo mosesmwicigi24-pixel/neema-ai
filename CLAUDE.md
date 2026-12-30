@@ -23,3 +23,13 @@ Before building, run the gate:
 `./gradlew :app:testDebugUnitTest verifyPaparazziDebug :app:assembleRelease`.
 Screenshot goldens that change on purpose are re-recorded with the whole suite
 (`recordPaparazziDebug`, not a filtered subset) so they match CI's test order.
+
+
+## Catalogue authority
+Hub owns product identity, aliases, selling units, pack sizes, descriptions,
+features, prices, variants, stock and related or included products. Runtime
+instructions and clients must use current Hub facts. Never add individual SKUs,
+slugs, product lists, prices, capacities or product relationships to application
+policy or use a Neema seed as a production fallback. Generic language rules may
+interpret an enquiry; missing or ambiguous Hub facts require confirmation.
+Use fictional catalogue fixtures for tests and run without model calls.

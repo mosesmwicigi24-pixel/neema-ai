@@ -266,8 +266,9 @@ def test_hub_catalog_serves_last_good_copy_when_the_hub_is_down(monkeypatch):
     monkeypatch.setattr(hc, "_load_hub_catalog", _boom)
 
     items = asyncio.run(hc.fetch_hub_catalog(_Redis()))
-    assert items == good
-    assert items[0]["slug"] and items[0]["thumbnail_url"]   # still cardable
+    assert items == [dict(good[0], catalogue_stale=True)]
+    from app.services import messaging
+    assert asyncio.run(messaging.catalog_items(None, _Redis())) == []
 
 
 def test_hub_catalog_raises_when_there_is_no_last_good_copy(monkeypatch):

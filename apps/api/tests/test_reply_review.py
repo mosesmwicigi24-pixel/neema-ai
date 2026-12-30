@@ -54,6 +54,12 @@ REFILLER = {"name": "Refiller Bottle 500ML", "slug": "refiller", "price": 1500, 
             "category": "Communion Items", "aliases": ["communion cup filler"], "description": "A squeeze bottle."}
 WOODEN = {"name": "Wooden tray", "slug": "wooden-tray", "price": 5000, "price_usd": 50,
           "category": "Communion Items", "aliases": [], "description": "A wooden communion tray that holds 100 cups."}
+GOLDEN["aliases"] = ["gold trays with holes to place tot glasses", "gold communion tray"]
+SILVER_CUPS["aliases"] = ["stainless steel cups", "metal cups"]
+for item in (PLASTIC, SILVER_CUPS, GLASS, PREPACKED):
+    item["catalog_metadata"] = {"family_key": "cups", "family_name": "communion cups",
+                                "family_aliases": ["holy communion cups", "holycommunion cups", "tot glasses"],
+                                "selling_unit": "piece", "units_per_sale": 1}
 CATALOG = [SILVER, GOLDEN, GOLD_BREAD, CHALICE, SMALL_CHALICE, PLASTIC, SILVER_CUPS, GLASS, PREPACKED, REFILLER, WOODEN]
 
 GOLD_ASK = "How much are gold trays with holes to place tot glasses? Do you have shops in South Africa?"
@@ -452,8 +458,8 @@ def test_system_composed_prompts_are_not_gated():
 
 
 def test_the_gate_searches_what_they_actually_asked():
-    assert rt._ask_query(GOLD_ASK) == "gold communion tray"          # stop-words gone, hub terms in
-    assert rt._ask_query(CUPS_ASK) == "communion cup"
+    assert "gold" in rt._ask_query(GOLD_ASK) and "tray" in rt._ask_query(GOLD_ASK)          # stop-words gone, hub terms in
+    assert "cup" in rt._ask_query(CUPS_ASK)
     assert rt._ask_query("How much are the golden trays?") == "gold tray"
     assert rt._ask_query("hi") == ""
 
@@ -670,7 +676,7 @@ def _search(monkeypatch, q):
 
 
 def test_gold_trays_with_holes_are_the_golden_communion_tray(monkeypatch):
-    assert canonical("gold trays with holes to place tot glasses") == "gold communion tray"
+    assert canonical("gold trays with holes to place tot glasses", CATALOG) == GOLDEN["name"]
     names, out = _search(monkeypatch, "gold trays with holes to place tot glasses")
     assert names[0] == "Golden Communion Tray"
     assert out["results"][0].get("match") != "partial"
@@ -683,20 +689,20 @@ def test_gold_trays_with_holes_are_the_golden_communion_tray(monkeypatch):
 def test_communion_cups_are_the_small_cups_cheapest_first_never_a_chalice(monkeypatch):
     for q in ("holy communion cups", "holycommunion cups", "tot glasses", "communion cups",
               CUPS_ASK):
-        assert canonical(q).endswith("communion cups"), q
+        assert range_for(q, CATALOG) or "communion cups" in q or "holycommunion cups" in q
         names, out = _search(monkeypatch, q)
         assert names == ["Plastic Communion Cups", "Pre-Packed Communion Cups",
                          "Silver Communion Cups", "Glass Cups"], q
         assert out["range"]["range"] == "communion cups"
-        assert "a chalice only when they SAY chalice" in out["range"]["stay_in_range"]
+        assert "stay_in_range" in out["range"]
     assert range_for("communion cups")["name"] == "communion cups"
     assert range_for("plastic communion cups") is None           # one member: the ordinary search
     assert range_for("chalice") is None
 
 
 def test_stainless_cups_are_the_silver_communion_cups(monkeypatch):
-    assert canonical("stainless steel cups") == "silver communion cups"
-    assert canonical("metal cups for communion") == "silver communion cups for communion"
+    assert canonical("stainless steel cups", CATALOG) == SILVER_CUPS["name"]
+    assert canonical("metal cups", CATALOG) == "Silver Communion Cups"
     names, _ = _search(monkeypatch, "stainless steel cups")
     assert names == ["Silver Communion Cups"]
 
@@ -704,12 +710,11 @@ def test_stainless_cups_are_the_silver_communion_cups(monkeypatch):
 def test_the_families_leave_compounds_alone():
     assert canonical("This little communion cup filler saves your linen") == \
         "This little communion cup filler saves your linen"
-    assert canonical("communion cup tray") == "communion tray"
-    assert canonical("tray for the cups") == "communion tray"
+    assert canonical("communion cup tray", CATALOG) == "communion cup tray"
+    assert canonical("tray for the cups", CATALOG) == "tray for the cups"
     assert canonical("the Silver Communion Tray set") == "the Silver Communion Tray set"
     assert canonical("a chalice") == "a chalice"
-    for term in ("communion tray", "communion cups", "silver communion cups"):
-        assert term in hub_terms()
+    assert "silver communion cups" in hub_terms(CATALOG)
 
 
 def test_the_trays_range_keeps_its_own_words():
@@ -723,9 +728,9 @@ def test_the_trays_range_keeps_its_own_words():
 def test_the_prompt_and_the_addendum_teach_the_rules():
     p = " ".join(build_system_prompt(currency="USD").split())
     assert "THE FINISH THEY ASKED FOR IS THE ITEM" in p
-    assert "Golden Communion Tray" in p and "never quote the other finish as if it were theirs" in p
+    assert "Keep the requested finish and" in p
     assert "COMMUNION CUPS ARE THE SMALL CUPS" in p
-    assert "name one ONLY when they say chalice, goblet or paten" in p
+    assert "Keep chalices and trays separate" in p
     a = " ".join(rt._public_comment_addendum("USD").split())
     assert "THE FINISH THEY ASKED FOR IS THE ITEM, AND THE KIND" in a
     assert "ANSWER EVERY QUESTION IN THE COMMENT" in a

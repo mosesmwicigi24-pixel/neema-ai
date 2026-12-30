@@ -671,31 +671,29 @@ async def ai_cost_summary(db: AsyncSession, days: int = 30) -> dict:
 
 
 async def catalog_items(db: AsyncSession, redis) -> list[dict]:
-    """The product catalogue the AI quotes from.
+    """Commercial catalogue facts come from the current Hub snapshot.
 
-    Source of truth is the Bethany House hub (shared with POS & website). Falls
-    back to Neema's local table only if the hub is unreachable, so a live
-    conversation never loses its price list mid-sale. Hub items carry
-    `hub_product_id` — required to push a confirmed order back to the hub.
+    Local catalogue rows are available only in explicitly selected development
+    environments. A stale browsing snapshot must not authorize a new price.
     """
     from app.models.catalog import Catalog
 
-    if settings.catalog_source == "hub":
+    if settings.catalog_source == "hub" or settings.environment == "production":
         try:
             from app.core.hub_client import fetch_hub_catalog
-            _hub_cat = await fetch_hub_catalog(redis)
-            # the hub's currency rates ride its product prices (services/fx)
-            from app.services import fx as _fx_hub
-            _fx_hub.remember(_hub_cat)
-            # …and so do the example prices in Neema's instructions
-            from app.agent import prompt_prices as _pp_hub
-            _pp_hub.remember(_hub_cat)
-            return _hub_cat
-        except Exception as exc:
+            hub_catalog = await fetch_hub_catalog(redis)
+            if any(p.get("catalogue_stale") for p in hub_catalog):
+                return []
+            from app.services import fx
+            fx.remember(hub_catalog)
+            return hub_catalog
+        except Exception:
             import logging
             logging.getLogger("neema.hub").warning(
-                "hub catalogue unavailable (%s) — serving local table this turn", exc
+                "Hub catalogue unavailable; current commercial facts cannot be confirmed",
+                exc_info=True,
             )
+            return []
 
     res = await db.execute(
         select(Catalog).where(Catalog.in_stock == True).order_by(Catalog.category, Catalog.name)

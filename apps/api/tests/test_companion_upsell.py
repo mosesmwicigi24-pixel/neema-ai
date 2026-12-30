@@ -58,7 +58,7 @@ def test_prompt_carries_companion_set_and_scheduling():
     from app.agent.prompt import build_system_prompt
     flat = " ".join(build_system_prompt(country_iso="KE", currency="KES").split())
     assert "THE COMPANION SET" in flat
-    assert "wafers + divai/wine + cups" in flat
+    assert "confirmed purchases" in flat
     assert "at most TWO lines" in flat
     assert "COUNTS as your one suggestion" in flat        # no double upsells
     assert "SCHEDULE THE NEXT NEED" in flat

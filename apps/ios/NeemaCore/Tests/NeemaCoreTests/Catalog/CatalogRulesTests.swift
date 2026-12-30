@@ -105,7 +105,8 @@ final class CatalogRulesTests: XCTestCase {
         XCTAssertEqual(CatalogRules.stockText(catalog[0]), "1200 left")
         XCTAssertEqual(CatalogRules.stockText(catalog[2]), "OUT")
         XCTAssertEqual(CatalogRules.stockText(catalog[3]), "IN")
-        XCTAssertEqual(CatalogRules.glyph("Clergy Apparel"), "👕")
+        XCTAssertEqual(CatalogRules.glyph("👕"), "👕")
+        XCTAssertEqual(CatalogRules.glyph("Clergy Apparel"), "📦")
         XCTAssertEqual(CatalogRules.glyph(nil), "📦")
     }
 

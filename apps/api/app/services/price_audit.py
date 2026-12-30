@@ -28,15 +28,6 @@ import re
 TOLERANCE_PCT = 0.01
 TOLERANCE_ABS = 0.01           # in the display currency (USD)
 
-# Goods that are sold by the pack but that the hub may price by the piece.
-PACK_GOODS = re.compile(r"\b(cups?|hosts?|wafers?|bread)\b", re.IGNORECASE)
-# A name that already states its quantity is priced per pack: "Cups (250 pcs)",
-# "Communion Hosts — 1,000 pieces", "Aluminium 4-Stack … 160 Cups".
-STATES_QUANTITY = re.compile(r"\d[\d,]*\s*(?:pcs|pieces|pack|cups|hosts|wafers)\b",
-                             re.IGNORECASE)
-PER_PIECE_MAX_KES = 50         # no PACK of communion goods costs this little
-
-
 def _num(v):
     try:
         f = float(v)
@@ -46,19 +37,10 @@ def _num(v):
 
 
 def looks_per_piece(item: dict) -> bool:
-    """A pack good priced like a single piece, with no quantity in its name.
-
-    KES 10 for "Plastic Communion Cups" is the per-cup price; KES 2,500 for
-    "Disposable Communion Cups (250 pcs)" is a pack, and says so.
-    """
-    name = str(item.get("name") or "")
-    hay = f"{name} {item.get('category') or ''} {item.get('description') or ''}"
-    if not PACK_GOODS.search(hay):
-        return False
-    if STATES_QUANTITY.search(name):
-        return False
-    kes = _num(item.get("price_kes", item.get("price")))
-    return kes is not None and kes <= PER_PIECE_MAX_KES
+    """True only when the Hub declares an individual selling unit."""
+    from app.core.catalog_metadata import selling_unit
+    _, units = selling_unit(item)
+    return units == 1
 
 
 def currency_gap(item: dict, rate: float) -> dict | None:

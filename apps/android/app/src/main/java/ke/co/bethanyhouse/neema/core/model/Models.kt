@@ -330,6 +330,8 @@ data class CatalogItem(
     val price: Double = 0.0,
     val unit: String? = null,
     @SerialName("category") val rawCategory: String? = null,
+    @SerialName("category_icon") val categoryIcon: String? = null,
+    @SerialName("category_color") val categoryColor: String? = null,
     val description: String? = null,
     @SerialName("in_stock") val inStock: Boolean = true,
     @SerialName("updated_at") val updatedAt: String? = null,

@@ -29,7 +29,7 @@ OWN_COPY = (
 
 async def read(redis) -> dict:
     from app.services import fx
-    hub_on = (settings.catalog_source or "").lower() == "hub"
+    hub_on = settings.environment == "production" or (settings.catalog_source or "").lower() == "hub"
     out: dict = {"hub": [], "own_copy": [{"fact": k, "what": v} for k, v in OWN_COPY]}
 
     async def has(key: str) -> bool:
@@ -46,7 +46,8 @@ async def read(redis) -> dict:
         "fact": "catalogue_and_prices",
         "source": "hub" if hub_on else "neema_table",
         "copy": "fresh" if fresh else ("last_good" if stale else "none"),
-        "refresh_seconds": int(settings.hub_catalog_ttl or 0)})
+        "refresh_seconds": int(settings.hub_catalog_ttl or 0),
+        "commercial_prices_available": not hub_on or fresh})
     rates = dict(fx._HUB_PER.get("rates") or {})
     out["hub"].append({"fact": "currency_rates", "source": "hub_product_prices" if rates else "settings",
                        "kes_per_unit": rates})

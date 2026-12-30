@@ -149,7 +149,7 @@ def product_from_caption(text: str, catalog: list[dict]) -> dict | None:
     raw = norm_text(text)
     if not raw:
         return None
-    canon = norm_text(_canonical(text or ""))
+    canon = norm_text(_canonical(text or "", catalog))
     for t in (raw, canon):
         m = _SLUG_RE.search(t)
         if m:
@@ -307,23 +307,24 @@ _SET_CUE_RE = re.compile(
 # one item with two names).
 _LIST_SEP_RE = re.compile(r"\s*(?:,|;|\n|\band\b|&|\+|\bplus\b|\bwith\b|\bna\b|—|–|:)\s*",
                           re.IGNORECASE)
-_TRAY_WITH_CUPS_RE = re.compile(
-    r"\b(?P<finish>gold(?:en)?|silver)\s+communion\s+tray\s+(?:comes?\s+)?with\s+"
-    r"(?:(?:the|its|matching|gold(?:en)?|silver|communion|\d+)\s+)*cups?\b",
-    re.IGNORECASE,
-)
 _STACK_WORDS = frozenset({"stack", "stacked", "stacking"})
 _EXPLICIT_BUNDLE_RE = re.compile(r"\b(?:sets?|bundles?|combos?|packages?)\b", re.IGNORECASE)
 _PACK_WORDS = frozenset({"pc", "pcs", "piece", "pack"})
 _ARTICLES = ("a ", "an ", "the ")
 
 
-def _single_tray_name(caption: str) -> str:
-    match = _TRAY_WITH_CUPS_RE.search(caption)
-    if not match or _EXPLICIT_BUNDLE_RE.search(caption) or _STACK_WORDS & set(_piece_tokens(caption)):
-        return ""
-    finish = "Silver" if match["finish"].lower() == "silver" else "Golden"
-    return f"{finish} Communion Tray"
+def _named_tray(caption: str, catalog: list[dict]) -> dict | None:
+    if _EXPLICIT_BUNDLE_RE.search(caption) or _STACK_WORDS & set(_piece_tokens(caption)):
+        return None
+    for row in catalog:
+        name = row.get("name") or ""
+        if not name or product_kind(row) != "tray":
+            continue
+        if re.search(r"\b" + re.escape(name) +
+                     r"\s+(?:comes?\s+)?with\s+(?:(?:the|its|matching|[a-z]+|\d+)\s+)*cups?\b",
+                     caption, re.I):
+            return row
+    return None
 
 
 def _name_tokens(text: str) -> list[str]:
@@ -338,7 +339,9 @@ def is_set_row(row: dict | None) -> bool:
     Complete Set", "Double Stacked Silver Tray Set")."""
     if not row:
         return False
-    return bool(_SET_WORDS & set(_name_tokens(row.get("name") or "")))
+    from app.core.catalog_metadata import facts
+    return bool(facts(row).get("included_items") or
+                _SET_WORDS & set(_name_tokens(row.get("name") or "")))
 
 
 def product_kind(row: dict | None) -> str:
@@ -437,7 +440,7 @@ def caption_item_kinds(caption: str, catalog: list[dict]) -> list[str]:
     belt and stole" → [cassock, shirt, collar, belt, stole]). [] for a caption
     that names one item, or none, or mentions a second kind only in passing
     ("Silver Communion Trays in stock. Each holds 40 cups")."""
-    text = without_companions(_canonical(caption or ""))
+    text = without_companions(_canonical(caption or "", catalog))
     if not text.strip():
         return []
     kinds = _kinds_of(catalog)
@@ -462,7 +465,7 @@ def caption_item_kinds(caption: str, catalog: list[dict]) -> list[str]:
             out.append(k)
     # A named communion tray shown with cups is a single tray. Let explicit
     # sets, stacks, and lists with additional products use the bundle rules.
-    if out == ["tray", "cup"] and _single_tray_name(text):
+    if out == ["tray", "cup"] and _named_tray(text, catalog):
         return []
     return out
 
@@ -490,6 +493,14 @@ def set_components(row: dict | None, catalog: list[dict] | None = None) -> list[
     read, never a canned line's to invent."""
     if not row or not is_set_row(row):
         return []
+    from app.core.companions import included_items
+    from app.core.catalog_metadata import facts
+    if facts(row).get("included_items"):
+        return [
+            f"{item['quantity']} × {item['row']['name']}" if item["quantity"] != 1
+            else item["row"]["name"]
+            for item in included_items(row, catalog)
+        ]
     desc = " ".join(str(row.get("description") or "").split())
     if not desc:
         return []
@@ -567,7 +578,7 @@ def product_set_from_caption(caption: str, catalog: list[dict],
     in order is decisive), then by how many of its contents were listed; a
     tie between two set rows is None — never a guess. The row comes back
     with `components` (what it comes with) and `set: True`."""
-    text = _canonical(caption or "")
+    text = _canonical(caption or "", catalog)
     if not text.strip():
         return None
     kinds = list(kinds) if kinds is not None else caption_item_kinds(text, catalog)
@@ -631,7 +642,7 @@ def bundle_from_caption(caption: str, catalog: list[dict],
     result is a synthetic row: the items' names joined with " + ", the KES and
     USD totals (USD only when every item carries the hub's own USD), the
     dearest item's slug for the link, and `bundle` = the items."""
-    text = _canonical(caption or "")
+    text = _canonical(caption or "", catalog)
     if not text.strip():
         return None
     kinds = list(kinds) if kinds is not None else caption_item_kinds(text, catalog)
@@ -924,13 +935,20 @@ def declared_family(text: str, catalog: list[dict]) -> dict | None:
     "from" its smallest pack. None when the caption names a pack (that row
     answers) or no such product."""
     from app.core.synonyms import range_for, range_members
-    rng = range_for(text)
-    if not rng or not rng.get("one_product"):
+    rng = range_for(text, catalog)
+    if not rng:
         return None
-    if re.search(rng["exclude"], text, re.IGNORECASE):
-        return None          # "a tray for your communion bread" is the tray
+    if rng.get("exclude") and re.search(rng["exclude"], text, re.IGNORECASE):
+        return None
     rows = range_members(rng, catalog)
     if not rows:
+        return None
+    if rng.get("family_key"):
+        from app.core.catalog_metadata import selling_unit
+        if not all((selling_unit(r)[1] or 0) > 1 for r in rows):
+            return None
+        rng = {**rng, "one_product": rng["name"]}
+    if not rng.get("one_product"):
         return None
 
     def _kes(r):
@@ -966,6 +984,11 @@ def caption_identity(text: str, catalog: list[dict]) -> tuple[dict | None, str]:
         for p in catalog:
             if (p.get("slug") or "").lower() == slug:
                 return _ev(p, f"the caption links its storefront page ({slug})"), "link"
+    # A caption which is literally the current Hub product description is
+    # strong evidence when exactly one active catalogue row has that copy.
+    description_matches = [p for p in catalog if norm_text(p.get("description") or "") == norm_text(title)]
+    if len(description_matches) == 1:
+        return _ev(description_matches[0], "the caption matches its current Hub description"), "caption"
     kinds = caption_item_kinds(title, catalog)
     if len(kinds) >= 2:
         # Several items listed as one outfit: the set row that covers them,
@@ -979,8 +1002,8 @@ def caption_identity(text: str, catalog: list[dict]) -> tuple[dict | None, str]:
         if hit is not None:
             return _ev(hit, f"the caption lists {listed} as one outfit — priced as their total"), "caption"
         return None, ""
-    tray = _single_tray_name(_canonical(title))
-    hit = product_from_caption(tray or title, catalog)
+    subject = without_companions(title)
+    hit = _named_tray(subject, catalog) or product_from_caption(subject, catalog)
     if hit is not None:
         return _ev(hit, f'the caption names "{hit.get("name")}"'), "caption"
     fam = declared_family(title, catalog)
@@ -996,7 +1019,7 @@ def caption_identity(text: str, catalog: list[dict]) -> tuple[dict | None, str]:
         # which picked the Apostolic Ring off a photo the two rows share
         # (owner, 2026-09-23). Deterministic first.
         from app.agent.runtime import _hub_caption_match
-        hit = _hub_caption_match(catalog, title)
+        hit = _hub_caption_match(catalog, subject)
     if hit is None:
         return None, ""
     return _ev(hit, f'the caption\'s words match "{hit.get("name")}" best (name words or its alias)'), "caption"

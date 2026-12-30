@@ -493,7 +493,7 @@ class Settings(BaseSettings):
     hub_contact_sync_key: str = ""     # dedicated to the contact bridge
     hub_api_token: str = ""          # Sanctum token for pushing orders (Part B)
     hub_outlet_id: int = 0           # the online/WhatsApp outlet (Part B)
-    catalog_source: str = "hub"      # "hub" | "local" (falls back to local on hub failure)
+    catalog_source: str = "hub"      # local is for explicitly selected non-production environments
     hub_catalog_ttl: int = 600       # seconds to cache the hub catalogue
     hub_push_orders: bool = True     # push confirmed WhatsApp orders into the hub (Part B)
     hub_relay_receipt: bool = True   # WhatsApp the customer the receipt/payment link (Loop C)
@@ -684,7 +684,6 @@ class Settings(BaseSettings):
     # by a second message with the Cassock Set and the Cope & Cassock Set, each
     # at its hub price (services/cassock_ladder). The two hub rows, by slug.
     cassock_ladder: bool = True
-    cassock_ladder_slugs: str = "cassock-set,cope-complete-set"
     # ── Call recording + transcription (self-hosted Whisper = zero marginal cost) ──
     # Audio is recorded in the agent's browser (both sides mixed) and uploaded on
     # hangup — free. Transcription runs on OUR box via faster-whisper (no per-call

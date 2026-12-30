@@ -2381,7 +2381,8 @@ async def push_production(
     try:
         catalog = await hub_client.fetch_hub_catalog(redis)
         p = next((x for x in catalog if x.get("hub_product_id") == e.hub_product_id), None)
-        unit_price = (p or {}).get("price_kes")
+        if p and not p.get("catalogue_stale"):
+            unit_price = p.get("price_kes")
     except Exception:
         pass
 

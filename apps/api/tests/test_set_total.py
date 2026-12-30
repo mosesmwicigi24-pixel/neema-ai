@@ -436,11 +436,10 @@ def test_run_turn_tells_the_model_what_the_post_sells():
 def test_the_rules_say_a_set_is_its_total():
     for currency in ("USD", "KES"):
         p = build_system_prompt(country_iso="KE" if currency == "KES" else "", currency=currency)
-        assert "A SET IS PRICED AS ITS TOTAL (owner rule, 2026-09-21)" in p
-        # the owner's example, at the length the owner now asks for (audit, 2026-11-05)
-        assert "Our Cassock Set is $210, everything included — the cassock, stole, belt, shirt and collar" in " ".join(p.split())
-        assert "Separate items merely listed together" in p
-        assert "the cassock alone is\n  $130; the complete set with the stole, belt, shirt and collar is $210" in p
+        assert "A SET IS PRICED AS ITS TOTAL" in p
+        assert "Hub set row has its own total price" in " ".join(p.split())
+        assert "included_items" in p
+        assert "price each explicitly requested Hub item" in p
     add = rt._public_comment_addendum("USD")
     assert "A SET IS PRICED AS ITS TOTAL (owner, 2026-09-21" in add
     assert "Never one piece's price alone under a set post" in add
@@ -451,8 +450,8 @@ def test_the_closing_rules_the_post_exposed():
     business and closing the sales' — a figure carries its scope, and a
     'do you do this for …?' is a yes first, in their own words."""
     p = build_system_prompt(currency="USD")
-    assert "A PRICE CARRIES ITS SCOPE (owner rule, 2026-09-21)" in p
-    assert "everything included" in p and '"the cassock alone is $130"' in p and '"$10 each"' in p
+    assert "A PRICE CARRIES ITS SCOPE" in p
+    assert "a line total or a whole set" in p
     assert "IS A YES (owner, 2026-09-21" in p and "Do you\n  do for lay leaders" in p
     assert "Yes Grace, we make this very set for lay\n  leaders too" in p
     assert "never an example item the post never\n  showed" in p
@@ -495,6 +494,9 @@ def test_search_marks_a_set_row_with_what_it_comes_with(monkeypatch):
 
 
 def test_the_signature_belt_is_the_cincture_belt(monkeypatch):
-    assert canonical("the signature belt and the stole") == "the cincture belt and the stole"
+    # Hub owns the customer's alternative product names.
+    belt = next(row for row in CATALOG if row["name"] == "CINCTURE BELT")
+    monkeypatch.setitem(belt, "aliases", ["signature belt"])
+    assert canonical("signature belt", CATALOG) == "CINCTURE BELT"
     out = asyncio.run(_search_catalog({"query": "signature belt"}, _ctx(monkeypatch)))
     assert out["results"] and out["results"][0]["name"] == "CINCTURE BELT"

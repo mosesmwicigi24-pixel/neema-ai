@@ -45,6 +45,15 @@ CATALOG = [
     _row(22, "Bishop's Ring", 4500, 45),
     _row(23, "Eliad Oil", 5000, 50),
 ]
+CATALOG[0]["catalog_metadata"] = {
+    "included_items": [{"product_id": i, "quantity": 1} for i in (3, 10, 8, 5, 7)]
+}
+CATALOG[2]["catalog_metadata"] = {
+    "related_products": [{"product_id": i, "relationship": "companion"} for i in (10, 8, 5)]
+}
+CATALOG[14]["catalog_metadata"] = {
+    "related_products": [{"product_id": i, "relationship": "companion"} for i in (17, 18, 19)]
+}
 _BY = {r["name"]: r for r in CATALOG}
 
 
@@ -74,11 +83,11 @@ def test_a_piece_names_the_plain_set_it_is_sold_in():
 
 def test_a_set_prices_each_piece_as_sold_alone():
     got = {e["piece"]: e["row"]["name"] for e in cm.pieces_priced(_BY["Cassock Set"], CATALOG)}
-    assert got["cassock"] == "Cassock"                       # the plain name over White Cassock
-    assert got["stole"] == "Single Sided Stole"
-    assert got["belt"] == "CINCTURE BELT"                    # a cassock's belt is the cincture
-    assert got["straight collar shirt"] == "Straight Collar Shirt"
-    assert got["12 inch clergy collar"] == "Straight Collar"
+    assert got["Cassock"] == "Cassock"                       # the plain name over White Cassock
+    assert got["Single Sided Stole"] == "Single Sided Stole"
+    assert got["CINCTURE BELT"] == "CINCTURE BELT"                    # a cassock's belt is the cincture
+    assert got["Straight Collar Shirt"] == "Straight Collar Shirt"
+    assert got["Straight Collar"] == "Straight Collar"
 
 
 def test_search_rows_carry_the_map(monkeypatch):
@@ -104,7 +113,7 @@ def test_search_rows_carry_the_map(monkeypatch):
     sset = rows["Cassock Set"]
     priced = {e["piece"]: e for e in sset["set"]["pieces_priced"]}
     # KES 13,000 is $130 — the hub's $120 is past 5% of it (owner, 2026-10-02)
-    assert priced["cassock"]["row"] == "Cassock" and priced["cassock"]["price"] == 130
+    assert priced["Cassock"]["row"] == "Cassock" and priced["Cassock"]["price"] == 130
     assert "goes_with" not in sset                            # a set is complete
     # companions only on the first rows — the ones that get quoted
     assert sum(1 for r in out["results"] if r.get("goes_with")) <= 3

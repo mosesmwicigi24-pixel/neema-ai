@@ -227,6 +227,8 @@ export interface CatalogItem {
     name: string;
     aliases?: string[];
     category: string;
+    category_icon?: string | null;
+    category_color?: string | null;
     price: number;
     unit?: string;
     in_stock: boolean;

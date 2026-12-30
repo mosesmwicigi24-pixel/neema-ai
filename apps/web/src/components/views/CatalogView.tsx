@@ -9,41 +9,10 @@ import { fmtCurrency } from "@/lib/utils";
 import { catalogApi, type ApiPriceAudit } from "@/lib/api";
 import type { CatalogItem, SharedViewProps } from "@/types";
 
-const catEmoji: Record<string, string> = {
-    "Anointing Oil": "🕯️",
-    "Communion Wafers": "🍞",
-    "Communion Cups": "🥛",
-    "Prefilled Cups": "🍷",
-    "Communion Wine": "🍾",
-    "Communion Trays": "🫙",
-    "Communion Accessories": "🧴",
-    "Clergy Apparel": "👕",
-    "Clergy Vestments": "👘",
-    anointing: "🕯️",
-    communion: "🍷",
-    vestments: "👘",
-    trays: "🫙",
-    wine: "🍾",
-    apparel: "👕",
-};
-
-const catColors: Record<string, string> = {
-    "Anointing Oil": "from-amber-50 to-yellow-50",
-    "Communion Wafers": "from-orange-50 to-amber-50",
-    "Communion Cups": "from-sky-50 to-blue-50",
-    "Prefilled Cups": "from-red-50 to-rose-50",
-    "Communion Wine": "from-red-50 to-pink-50",
-    "Communion Trays": "from-stone-50 to-slate-50",
-    "Communion Accessories": "from-teal-50 to-cyan-50",
-    "Clergy Apparel": "from-blue-50 to-indigo-50",
-    "Clergy Vestments": "from-purple-50 to-violet-50",
-    anointing: "from-amber-50 to-yellow-50",
-    communion: "from-red-50 to-rose-50",
-    vestments: "from-purple-50 to-violet-50",
-    trays: "from-stone-50 to-slate-50",
-    wine: "from-red-50 to-pink-50",
-    apparel: "from-blue-50 to-indigo-50",
-};
+function categoryGlyph(item?: CatalogItem): string {
+    const icon = item?.category_icon;
+    return icon && /\p{Extended_Pictographic}/u.test(icon) ? icon : "📦";
+}
 
 // A product image that FILLS its card edge-to-edge, marketplace-style
 // (object-cover on a square holder) — big and full, never floating tiny in
@@ -252,7 +221,7 @@ export function CatalogView({
                         <option value="all">All categories</option>
                         {categories.map((cat) => (
                             <option key={cat} value={cat}>
-                                {catEmoji[cat] ?? "📦"} {cat}
+                                {categoryGlyph(catalog.find((item) => item.category === cat))} {cat}
                             </option>
                         ))}
                     </select>
@@ -275,9 +244,8 @@ export function CatalogView({
             {/* Grid — read-only product cards */}
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
                 {filtered.map((item) => {
-                    const gradient =
-                        catColors[item.category ?? ""] ??
-                        "from-stone-50 to-stone-100";
+                    const tint = item.category_color && /^#[\da-f]{6}$/i.test(item.category_color)
+                        ? item.category_color + "19" : undefined;
                     const qty = item.available_qty;
                     return (
                         <div
@@ -285,7 +253,8 @@ export function CatalogView({
                             className="bg-white rounded-xl border border-[#e6f3d8] overflow-hidden shadow-sm transition-all duration-200"
                         >
                             <div
-                                className={`aspect-square bg-gradient-to-br ${gradient} flex items-center justify-center overflow-hidden`}
+                                className="aspect-square bg-stone-50 flex items-center justify-center overflow-hidden"
+                                style={{ backgroundColor: tint }}
                             >
                                 <ProductThumb
                                     // Prefer the FULL-res image — the hub's
@@ -293,7 +262,7 @@ export function CatalogView({
                                     // upscaled onto these big cards.
                                     src={item.image_url || item.thumbnail_url || null}
                                     alt={item.name}
-                                    glyph={catEmoji[item.category ?? ""] ?? "📦"}
+                                    glyph={categoryGlyph(item)}
                                 />
                             </div>
                             <div className="p-3">

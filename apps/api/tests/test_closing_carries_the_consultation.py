@@ -313,6 +313,9 @@ def test_the_quotation_says_tailored_only_when_something_is_and_prices_the_promi
         return None
     monkeypatch.setattr(cartmod, "get_cart", fake_cart)
     monkeypatch.setattr(promotions, "granted_promise", no_promise)
+    async def fake_catalog(*_):
+        return CATALOG
+    monkeypatch.setattr(tools.svc, "catalog_items", fake_catalog)
     q = asyncio.run(tools._prepare_quotation({}, _ctx(_DB())))["quotation"]
     assert "tailored to your measurements" not in q and "TOTAL: KES 5,000" in q
 

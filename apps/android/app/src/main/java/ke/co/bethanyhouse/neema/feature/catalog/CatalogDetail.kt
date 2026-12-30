@@ -41,13 +41,13 @@ internal fun ProductDetail(item: CatalogItem) {
     val c = Neema.colors
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)).background(categoryBrush(item.rawCategory))) {
+            Box(Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)).background(categoryBrush(item.categoryColor))) {
                 ProductThumb(item, glyphSize = 40)
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text)
-                Text("${glyph(item.rawCategory)} ${item.category}", fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp))
+                Text("${glyph(item.categoryIcon)} ${item.category}", fontSize = 10.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp))
                 Spacer(Modifier.height(6.dp))
                 StockBadge(item)
             }

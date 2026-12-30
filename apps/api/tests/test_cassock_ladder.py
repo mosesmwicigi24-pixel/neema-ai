@@ -21,6 +21,11 @@ SET = {"name": "Cassock Set", "slug": "cassock-set", "price": 19500, "price_kes"
        "price_usd": 200, "prices": {"KES": 19500, "USD": 200, "ZMW": 3900}}
 COPE = {"name": "Cope — Complete Set", "slug": "cope-complete-set", "price": 45000,
         "price_kes": 45000, "price_usd": 450, "prices": {"KES": 45000, "USD": 450, "ZMW": 9000}}
+CASSOCK.update(hub_product_id=1, catalog_metadata={"related_products": [
+    {"product_id": 3, "relationship": "upgrade"}, {"product_id": 4, "relationship": "upgrade"}]})
+RED.update(hub_product_id=2, catalog_metadata=CASSOCK["catalog_metadata"])
+SET.update(hub_product_id=3, description="Cassock, stole, cincture belt, clergy shirt and collar.")
+COPE.update(hub_product_id=4, description="Cope, mitre and pectoral cross.")
 CATALOG = [CASSOCK, RED, SET, COPE]
 
 
@@ -63,25 +68,25 @@ def test_a_priced_cassock_gets_the_ladder_and_a_set_never_does():
 def test_the_sets_are_priced_from_the_hub_in_their_money():
     kes = ladder.message(CATALOG, _ctx("KES"))
     assert "Cassock Set" in kes and "KES 19,500" in kes
-    assert "Cope & Cassock Set" in kes and "KES 45,000" in kes
-    assert "stole, cincture belt, clergy shirt and collar" in kes
-    assert "cope, mitre and pectoral cross" in kes
+    assert "Cope — Complete Set" in kes and "KES 45,000" in kes
+    assert "stole, cincture belt, clergy shirt, collar" in kes
+    assert "Cope — Complete Set — KES 45,000" in kes
     # One question, at the end, asking for the order.
-    assert kes.count("?") == 1 and kes.rstrip().endswith("I'll start your order.")
-    assert kes.index("Cassock Set — KES 19,500") < kes.index("Cope & Cassock Set — KES 45,000")
+    assert kes.count("?") == 1 and kes.rstrip().endswith("Which option would you like?")
+    assert kes.index("Cassock Set — KES 19,500") < kes.index("Cope — Complete Set — KES 45,000")
     usd = ladder.message(CATALOG, _ctx("USD"))
     # every dollar price is KES/100 (owner, 2026-11-14): 19,500 → $195
     assert "$195" in usd and "$450" in usd and "KES" not in usd
     zmw = ladder.message(CATALOG, _ctx("ZMW"))
     assert "3,900" in zmw and "9,000" in zmw
-    assert "*Cassock Set — KES 19,500:*" in kes                    # WhatsApp bold
+    assert "*Cassock Set — KES 19,500*" in kes                    # WhatsApp bold
     plain = ladder.message(CATALOG, _ctx("KES"), bold=False)         # Messenger / Instagram
-    assert "*" not in plain and "Cassock Set — KES 19,500:" in plain
+    assert "*" not in plain and "Cassock Set — KES 19,500" in plain
     sw = ladder.message(CATALOG, _ctx("KES"), swahili=True)
-    assert "seti kamili" in sw and "KES 19,500" in sw and sw.count("?") == 1
+    assert "chaguo hizi" in sw and "KES 19,500" in sw and sw.count("?") == 1
     # A missing or unpriced row is no ladder — never one with a gap.
-    assert ladder.message([CASSOCK, SET], _ctx()) is None
-    assert ladder.message([CASSOCK, SET, dict(COPE, price=0, price_kes=0, prices={})], _ctx()) is None
+    assert "Cope — Complete Set" not in ladder.message([CASSOCK, SET], _ctx())
+    assert "Cope — Complete Set" not in ladder.message([CASSOCK, SET, dict(COPE, price=0, price_kes=0, prices={})], _ctx())
 
 
 def test_once_a_month_per_customer():
@@ -96,10 +101,8 @@ def test_once_a_month_per_customer():
 
 def test_the_rules_name_the_three_steps_and_one_figure():
     rules = " ".join(prompt.build_system_prompt(country_iso="KE", currency="KES").split())
-    assert "THE CASSOCK LADDER" in rules
-    assert "Cope & Cassock Set (the Cassock Set" in rules and "pectoral cross" in rules
-    assert "never two figures for one garment" in rules
-    assert "End it WITHOUT a question" in rules
+    assert "Hub declares a related upgrade" in rules
+    assert "actual name, price and contents" in rules
 
 
 # ── the second message, sent as its own bubble ──────────────────────────────
@@ -168,7 +171,7 @@ def test_a_turn_with_no_second_sender_gets_it_as_the_last_paragraph(monkeypatch)
     assert "Cassock Set — KES 19,500" in facts["follow_up"]
     out = asyncio.run(runtime.run_turn(_turn_db(), _Redis(), "254700000002", "how much is a cassock?",
                                        llm()))
-    assert out.startswith("Our cassock is KES 13,000") and "\n\nYou can also take it as a complete set:" in out
+    assert out.startswith("Our cassock is KES 13,000") and "\n\nWe also have these options:" in out
 
 
 def test_one_price_on_every_variant_is_the_product_s_price():

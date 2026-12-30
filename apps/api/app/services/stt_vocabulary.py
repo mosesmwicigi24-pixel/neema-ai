@@ -103,7 +103,7 @@ def build_hint(catalog: list[dict], max_chars: int = HINT_MAX_CHARS) -> str:
     # "pectoral cross", "communion cups"), when the catalogue sells them.
     from app.core.synonyms import hub_terms
     names = " ".join((p.get("name") or "").lower() for p in catalog or [])
-    for term in hub_terms():
+    for term in hub_terms(catalog):
         if all(w in names for w in term.split()):
             tiers[term] = min(tiers.get(term, 1), 1)
     ranked = sorted(tiers, key=lambda ph: (tiers[ph], len(ph.split()), ph))
