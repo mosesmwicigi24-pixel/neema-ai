@@ -1,8 +1,6 @@
 """Deterministic contract checks using fictional Hub rows; no model calls."""
 import asyncio
 
-import pytest
-
 import app.main  # noqa: F401
 from app.agent import review, tools
 from app.core import catalog_metadata, companions, hub_client, synonyms

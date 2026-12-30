@@ -18,7 +18,7 @@ from app.agent import tools
 from app.agent.prompt import build_system_prompt
 from app.agent.tools import ToolContext, _match_product, _search_catalog
 from app.core import hub_client
-from app.core.synonyms import canonical, hub_terms
+from app.core.synonyms import canonical
 from app.services import post_catalog as pc
 
 

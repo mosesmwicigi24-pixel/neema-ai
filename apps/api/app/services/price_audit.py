@@ -17,7 +17,6 @@ screen; read by the per-piece guard in the catalogue search.
 """
 from __future__ import annotations
 
-import re
 
 # A USD row is "consistent" only when it IS KES / rate (owner, 2026-09-06: the
 # hub's shirts are "25 to 45 dollars" — KES 2,500 to 4,500 at 100 — so a $50
