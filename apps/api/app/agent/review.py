@@ -896,7 +896,7 @@ _CAPACITY_RE = re.compile(r"\b(?:with|holds?|holding|carr(?:y|ies|ying))\s+\d+\s
 _BREAD_RE = re.compile(r"\b(?:bread|mkate|mikate)\b", re.IGNORECASE)
 # The cup tray offered for "the set" without its cups: the right item, half
 # the answer — the rewrite adds the cups; it never holds the sale (soft).
-SET_NEEDS_CUPS = "they asked for a set — the set is the tray WITH its cups: offer the communion cups"
+SET_NEEDS_CONFIRMATION = "they asked for a set — confirm its contents and price from Hub"
 
 
 def kinds_of(text: str) -> set[str]:
@@ -1157,18 +1157,18 @@ def item_issues(ask: str, product: dict | None, answer: str = "") -> list[str]:
         issues.append(f"they asked for {' / '.join(sorted(asked_f))}; '{name}' is "
                       f"{' / '.join(sorted(have_f))} — the finish they asked for is the item")
     asked_k, have_k = kinds_of(ask), kinds_of(name)
-    # THE SET IS THE CUP TRAY WITH ITS CUPS (owner, 2026-10-05: "Tray + cups
-    # together"): "how much is the set?" is answered by a communion tray WITH
-    # the cups offered beside it. A tray offered alone is told to add them; a
-    # bread tray or a chalice is not the set.
-    if ("set" in asked_k and "tray" in have_k and "set" not in have_k
-            and not _BREAD_RE.search(name)):
-        if "cup" not in kinds_of(answer):
-            issues.append(f"{SET_NEEDS_CUPS} beside '{name}', each at its hub price")
-        return issues
+    from app.core.catalog_metadata import facts
+    from app.services.post_catalog import is_set_row
+    if "set" in asked_k and "set" not in have_k:
+        metadata = facts(product)
+        if is_set_row(product) or metadata.get("selling_unit") == "set":
+            return issues
+        family_labels = [metadata.get("family_name") or "", *(metadata.get("family_aliases") or [])]
+        if metadata.get("family_key") and any("set" in kinds_of(label) for label in family_labels):
+            issues.append(f"{SET_NEEDS_CONFIRMATION} for '{name}'")
+            return issues
     if "chalice" in have_k and "cup" in asked_k and "chalice" not in asked_k:
-        issues.append(f"they asked for communion cups — the small cups the tray holds "
-                      f"(plastic, silver, glass, pre-packed); '{name}' is a chalice")
+        issues.append(f"they asked for communion cups — the small cups the tray holds; '{name}' is a chalice")
     elif "chalice" in asked_k and have_k and not (asked_k & have_k):
         # "a communion tray, several cups and a chalice cup" asked for three
         # things: the tray they asked for is not "not a chalice" (2026-10-05)
@@ -1985,7 +1985,7 @@ def rule_findings(comment: str, answer: str, seen: list,
     if named_rows and all(conflicts):
         for t in conflicts[0]:
             out.append({"kind": "item", "text": t,
-                        "hard": bool(money_figures(answer)) and not t.startswith(SET_NEEDS_CUPS)})
+                        "hard": bool(money_figures(answer)) and not t.startswith(SET_NEEDS_CONFIRMATION)})
     if where_unanswered(comment, answer):
         out.append({"kind": "where", "hard": False,
                     "text": "their question about where we are / a shop in their country is "
@@ -2518,9 +2518,7 @@ def review_notes(issues: list[str]) -> str:
         "(A REVIEWER HELD BACK YOUR PREVIOUS DRAFT before it posted — it failed "
         f"verification: {why}. Write the reply again, from the hub: search_catalog "
         "the EXACT item they asked for — their finish and their kind (gold is not "
-        "silver; 'communion cups' are the small cups the tray holds — plastic, silver, "
-        "glass, pre-packed — never a chalice unless they say chalice; a tray is not "
-        "cups); quote ONLY prices search_catalog returned, in one currency; answer "
+        "silver; use the current Hub family and exact product identity); quote ONLY prices search_catalog returned, in one currency; answer "
         "EVERY question they asked (where we are — Nairobi, Kenya; a shop in their "
         "country — none, we deliver there by DHL; delivery; the price). If the row "
         "you found is not the exact item they asked for, never present it as theirs: say "

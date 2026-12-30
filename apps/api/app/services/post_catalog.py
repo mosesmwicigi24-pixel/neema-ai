@@ -313,18 +313,31 @@ _PACK_WORDS = frozenset({"pc", "pcs", "piece", "pack"})
 _ARTICLES = ("a ", "an ", "the ")
 
 
-def _named_tray(caption: str, catalog: list[dict]) -> dict | None:
+def _named_subject(caption: str, catalog: list[dict]) -> dict | None:
+    """Resolve an explicitly named item shown with a part described in Hub.
+
+    This only identifies the caption subject; inclusion, quantity and price
+    are separate facts. An explicit bundle still uses the set/bundle resolver.
+    """
     if _EXPLICIT_BUNDLE_RE.search(caption) or _STACK_WORDS & set(_piece_tokens(caption)):
         return None
+    kinds = _kinds_of(catalog)
+    matches = []
     for row in catalog:
         name = row.get("name") or ""
-        if not name or product_kind(row) != "tray":
+        if not name:
             continue
-        if re.search(r"\b" + re.escape(name) +
-                     r"\s+(?:comes?\s+)?with\s+(?:(?:the|its|matching|[a-z]+|\d+)\s+)*cups?\b",
-                     caption, re.I):
-            return row
-    return None
+        subject = re.search(r"\b" + re.escape(name) + r"\s+(?:comes?\s+)?with\s+([^.!?;]+)",
+                            caption, re.I)
+        if not subject:
+            continue
+        part = _piece_kind(subject.group(1), kinds)
+        description = " ".join(str(row.get(field) or "") for field in ("description", "full_description"))
+        from app.core.companions import included_items
+        declared_parts = {product_kind(item["row"]) for item in included_items(row, catalog)}
+        if part and part != product_kind(row) and (part in _piece_tokens(description) or part in declared_parts):
+            matches.append(row)
+    return matches[0] if len(matches) == 1 else None
 
 
 def _name_tokens(text: str) -> list[str]:
@@ -340,7 +353,8 @@ def is_set_row(row: dict | None) -> bool:
     if not row:
         return False
     from app.core.catalog_metadata import facts
-    return bool(facts(row).get("included_items") or
+    metadata = facts(row)
+    return bool(metadata.get("included_items") or metadata.get("selling_unit") == "set" or
                 _SET_WORDS & set(_name_tokens(row.get("name") or "")))
 
 
@@ -463,9 +477,8 @@ def caption_item_kinds(caption: str, catalog: list[dict]) -> list[str]:
     for k in best:
         if k not in out:
             out.append(k)
-    # A named communion tray shown with cups is a single tray. Let explicit
-    # sets, stacks, and lists with additional products use the bundle rules.
-    if out == ["tray", "cup"] and _named_tray(text, catalog):
+    # A named item shown with a part evidenced by Hub is a single subject.
+    if len(out) == 2 and _named_subject(text, catalog):
         return []
     return out
 
@@ -929,27 +942,18 @@ async def product_from_vision(redis, thumb_url: str, catalog: list[dict],
 
 
 def declared_family(text: str, catalog: list[dict]) -> dict | None:
-    """A product the owner declared ONE product in packs (core/synonyms
-    `one_product`, e.g. communion bread: 200 / 500 / 1,000 pieces), named by
-    the caption without a pack ("Mkate wa ushirika upo") → the family, priced
-    "from" its smallest pack. None when the caption names a pack (that row
-    answers) or no such product."""
+    """Identify an explicitly declared Hub pack family from a broad caption.
+    The smallest priced pack leads. A specifically named pack uses its row.
+    """
     from app.core.synonyms import range_for, range_members
     rng = range_for(text, catalog)
     if not rng:
         return None
-    if rng.get("exclude") and re.search(rng["exclude"], text, re.IGNORECASE):
-        return None
     rows = range_members(rng, catalog)
-    if not rows:
+    from app.core.synonyms import one_product_family
+    if not rows or not all(one_product_family(row) for row in rows):
         return None
-    if rng.get("family_key"):
-        from app.core.catalog_metadata import selling_unit
-        if not all((selling_unit(r)[1] or 0) > 1 for r in rows):
-            return None
-        rng = {**rng, "one_product": rng["name"]}
-    if not rng.get("one_product"):
-        return None
+    family_name = rng["name"]
 
     def _kes(r):
         try:
@@ -958,7 +962,7 @@ def declared_family(text: str, catalog: list[dict]) -> dict | None:
             return float("inf")
     cheapest = min(rows, key=_kes)
     fam = dict(cheapest)
-    fam["name"] = rng["one_product"]
+    fam["name"] = family_name
     fam["family"] = [r.get("slug") or r.get("name") for r in rows]
     priced = [_kes(r) for r in rows if _kes(r) != float("inf")]
     fam["price_from"] = bool(priced) and max(priced) > min(priced)
@@ -1003,7 +1007,7 @@ def caption_identity(text: str, catalog: list[dict]) -> tuple[dict | None, str]:
             return _ev(hit, f"the caption lists {listed} as one outfit — priced as their total"), "caption"
         return None, ""
     subject = without_companions(title)
-    hit = _named_tray(subject, catalog) or product_from_caption(subject, catalog)
+    hit = _named_subject(subject, catalog) or product_from_caption(subject, catalog)
     if hit is not None:
         return _ev(hit, f'the caption names "{hit.get("name")}"'), "caption"
     fam = declared_family(title, catalog)

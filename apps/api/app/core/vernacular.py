@@ -54,6 +54,7 @@ PHRASES: tuple[tuple[str, str], ...] = (
     (rf"{_OF}\s+{_FOR}\s+{_BREAD}", "bread tray"),
     (r"(?:sinia|siniya|trei|trey)\s+(?:ya|za)\s+(?:meza\s+ya\s+bwana|ushirika)", "communion tray"),
     (r"vyombo\s+vya\s+(?:ushirika|sakramenti|sakalamenti|sakalament)", "communion set"),
+    (rf"{_CUPS}\s+vya\s+(?:ushirika|sakramenti)", "communion cups"),
     # "kikombe kubwa ya mchungaji", "kikombe ya Rev" — the pastor's cup is a chalice
     (r"kikombe\s+(?:kikubwa|kubwa)(?:\s+(?:cha|ya)\s+(?:mchungaji|padri|rev\w*|askofu|onyesho))?"
      r"|kikombe\s+(?:cha|ya)\s+(?:mchungaji|padri|rev\w*|askofu|onyesho)", "chalice"),

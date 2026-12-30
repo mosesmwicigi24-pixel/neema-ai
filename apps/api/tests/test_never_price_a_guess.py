@@ -29,6 +29,7 @@ from app.agent import tools
 from app.agent.prompt import build_system_prompt
 from app.agent.tools import ToolContext, _search_catalog
 from app.services import post_catalog as pc
+from family_fixture_data import declare_fixture_families
 
 
 def _row(pid, name, kes, usd, slug=None, image=None, aliases=()):
@@ -59,6 +60,7 @@ CATALOG = [
     _row(13, "Silver Communion Cups", 100, 1),
     _row(14, "Golden Communion Tray", 22000, 220),
 ]
+declare_fixture_families(CATALOG)
 
 TALLIT_CAPTION = ("We have restocked Tallits / Prayer shawls at Bethany House. Make your "
                   "order today by calling 0727 891989 or by calling ++254785490805....")

@@ -68,7 +68,7 @@ def requested_quantity(messages: tuple | list, catalog: list[dict]) -> tuple[int
             noun = match.group(2).casefold()
             if re.fullmatch(_PIECES, noun, re.I):
                 found.add((qty, "pieces"))
-            elif noun in nouns:
+            elif noun in nouns or noun.rstrip("s") in nouns:
                 found.add((qty, "selling_units"))
     return next(iter(found)) if len(found) == 1 else None
 

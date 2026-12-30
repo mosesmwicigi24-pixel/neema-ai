@@ -26,6 +26,7 @@ from app.agent import tools
 from app.agent.prompt import build_system_prompt
 from app.agent.tools import ToolContext, _search_catalog
 from app.core.synonyms import range_for, range_members
+from family_fixture_data import declare_fixture_families
 
 
 def _row(pid, name, kes, usd, **extra):
@@ -33,7 +34,7 @@ def _row(pid, name, kes, usd, **extra):
          "price": kes, "price_usd": usd, "category": "Communion Items",
          "product_type": "simple", "is_producible": False, "description": ""}
     d.update(extra)
-    return d
+    return declare_fixture_families([d])[0]
 
 
 # The live hub's communion shelf, deliberately out of price order.
@@ -69,22 +70,22 @@ def _ctx(monkeypatch, currency="USD"):
 # ── 1. the range table knows a KIND from ONE item ────────────────────────────
 
 def test_a_kind_of_thing_is_a_range_and_one_item_is_not():
-    assert range_for("how much is that holy communion set")["name"] == "communion trays and sets"
-    assert range_for("communion trays")["name"] == "communion trays and sets"
-    assert range_for("trays for communion")["name"] == "communion trays and sets"
-    assert range_for("bei ya meza ya bwana")["name"] == "communion trays and sets"
+    assert range_for("how much is that holy communion set", CATALOG)["name"] == "Trays"
+    assert range_for("communion trays", CATALOG)["name"] == "Trays"
+    assert range_for("trays for communion", CATALOG)["name"] == "Trays"
+    assert range_for("bei ya meza ya bwana", CATALOG)["name"] == "Trays"
     # one member → the ordinary search answers
-    assert range_for("silver communion tray") is None
-    assert range_for("golden communion tray") is None
-    assert range_for("aluminium 4-stack communion set") is None
+    assert range_for("silver communion tray", CATALOG) is None
+    assert range_for("golden communion tray", CATALOG) is None
+    assert range_for("aluminium 4-stack communion set", CATALOG) is None
     # a neighbour is not the range
-    assert range_for("chalice") is None
+    assert range_for("chalice", CATALOG) is None
     # wafers are the bread's own range (owner, 2026-10-21), never the trays'
-    assert range_for("communion wafers")["name"] == "communion bread"
+    assert range_for("communion wafers", CATALOG)["name"] == "Communion Bread"
 
 
 def test_the_range_is_the_trays_and_sets_cheapest_first_and_no_chalice():
-    rng = range_for("holy communion set")
+    rng = range_for("holy communion set", CATALOG)
     names = [p["name"] for p in range_members(rng, CATALOG)]
     assert names == [
         "Wooden tray",
@@ -108,9 +109,9 @@ def test_search_catalog_lists_the_range_cheapest_first_with_the_note(monkeypatch
     # the tray set's hub $600 on KES 36,000 is a stale figure: KES/100 (owner, 2026-10-02)
     assert prices == sorted(prices) and prices[0] == 50 and prices[-1] == 360
     assert [r["name"] for r in out["results"]][:2] == ["Wooden tray", "Aluminium Tray"]
-    assert out["range"]["range"] == "communion trays and sets"
+    assert out["range"]["range"] == "Trays"
     assert "CHEAPEST FIRST" in out["range"]["order"]
-    assert "chalice" in out["range"]["stay_in_range"].lower()
+    assert "Hub-declared" in out["range"]["stay_in_range"]
     names = " ".join(r["name"] for r in out["results"])
     assert "Chalice" not in names and "Wafer" not in names and "Cups" not in names.replace("160 Cups", "")
 
@@ -219,14 +220,14 @@ def test_the_ad_headline_comes_from_the_person_state():
 
 def test_silver_trays_lead_with_the_silver_communion_tray():
     for q in ("silver trays", "how much is the silver tray", "silver tray set", "Silver tray sets?"):
-        rng = range_for(q)
-        assert rng and rng["name"] == "silver trays", q
+        rng = range_for(q, CATALOG)
+        assert rng and rng["name"] == "Trays", q
         assert [p["name"] for p in range_members(rng, CATALOG)] == [
             "Silver Communion Tray", "Double Stacked Silver Tray Set"], q
     # one named row is still that row
-    assert range_for("double stacked silver tray set") is None
-    assert range_for("silver bread tray") is None
-    assert range_for("silver communion tray") is None
+    assert range_for("double stacked silver tray set", CATALOG) is None
+    assert range_for("silver bread tray", CATALOG) is None
+    assert range_for("silver communion tray", CATALOG) is None
 
 
 def test_the_search_answers_silver_trays_cheapest_first(monkeypatch):

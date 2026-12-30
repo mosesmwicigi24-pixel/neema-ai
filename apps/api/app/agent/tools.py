@@ -799,8 +799,7 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
             # The whole turn switches — the cart, the quotation and the order that
             # follow in the same turn used to keep the channel's default currency.
             ctx.currency = cur
-    # The owner's "same item, many names" table first (core/synonyms): a
-    # "pendant" or a "cross and chain" searches as the hub's Pectoral Cross.
+    # Resolve a specific alias using the current Hub product identities.
     catalog = await svc.catalog_items(ctx.db, ctx.redis)
     raw_query = str(args.get("query") or "").lower().strip()
     from app.core.synonyms import unique_alias_in
@@ -868,13 +867,25 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
             v = 0.0
         return (0, v) if v > 0 else (1, 0.0)
 
-    # A KIND of thing rather than one row ("that holy communion set", "your
-    # communion trays"): the owner-declared RANGE (core/synonyms.RANGES) — its
-    # hub rows, cheapest first, and none of the neighbours a name-search drags
-    # in (a chalice, a bag of wafers, a cup). The live miss: three dear sets
-    # and a chalice offered for "how much is that Holy communion set?", and
-    # nothing under $280 when the range starts at a $50 wooden tray.
-    rng = None if query != raw_query else (_range_for(raw_query, catalog) or _range_for(vquery, catalog))
+    # Hub-declared families and aliases are the only range membership source.
+    # A more specific product name or alias is handled by the ordinary search.
+    rng = _range_for(raw_query, catalog)
+    # A shared translated phrase can match some product aliases before the
+    # lexical search translates it. Still resolve the declared family, while
+    # preserving any specific current Hub alias or exact product name.
+    exact_name = any(_vernacular.fold(p.get("name")) == _vernacular.fold(raw_query) for p in catalog)
+    if query == raw_query and not exact_name:
+        translated = _vernacular.to_hub(raw_query)
+        translated_range = _range_for(translated, catalog)
+        if not rng:
+            rng = translated_range
+        elif translated_range and translated_range["family_key"] != rng["family_key"]:
+            # A contextual translation can consume a misleading noun as
+            # part of a longer phrase. Prefer the meaning of that phrase.
+            translated_words = " ".join(re.findall(r"[^\W_]+", translated))
+            if raw_query != rng["term"] and not re.search(
+                    r"(?<!\w)" + re.escape(rng["term"]) + r"(?!\w)", translated_words):
+                rng = translated_range
     family_note = None
     if query != raw_query and not rng:
         matched = [p for p in catalog if str(p.get("name") or "").casefold() == query.casefold()]
@@ -886,9 +897,9 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                 "order": "CHEAPEST FIRST — these rows are already in that order; "
                          "list them from the humblest up, each with its own hub "
                          "price, and let them climb",
-                "stay_in_range": rng.get("stay") or (
-                    "these are the rows of that range only; its neighbours are other "
-                    "things — mention one only if THEY ask for it"),
+                "stay_in_range": "Show only the Hub-declared members of this family or subset.",
+                "matched_family_alias": rng["term"],
+                "total_matches": len(matched),
             }
     else:
         # The row whose NAME carries the most of their words leads ("silver
@@ -898,8 +909,10 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
         def _name_hits(p: dict) -> int:
             name = (p.get("name") or "").lower()
             return sum(t in name for t in toks)
+        exact_query = " ".join(vquery.split())
         matched = sorted([p for p in catalog if hit(p)],
-                         key=lambda p: (-_name_hits(p), _kes(p)))
+                         key=lambda p: (" ".join(str(p.get("name") or "").casefold().split()) != exact_query,
+                                        -_name_hits(p), _kes(p)))
     spelled = {}
     if not matched and toks and not rng:
         # A word no hub row carries is often a word misheard or misspelt
@@ -1231,6 +1244,12 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
             f"their record, not a guess — so these prices are in {ctx.currency}. "
             f"Quote {ctx.currency} only; never {held_currency}.")
     if family_note:
+        family_note["remaining_count"] = len(matched) - len(results)
+        if family_note["remaining_count"]:
+            family_note["more_note"] = (
+                "More Hub options match this family. State that these are the first options "
+                "and ask which type, finish or other detail they prefer."
+            )
         out["range"] = family_note
     if request and results:
         if family_note and len(results) > 1:
@@ -3778,41 +3797,18 @@ async def _save_measurements(args: dict, ctx: ToolContext) -> dict:
 
 
 def _kind_members(kind: str, catalog: list[dict]) -> list[dict]:
-    """EVERY product of one kind, cheapest first (owner, 2026-12-14: "do you
-    have trays?" is answered with the main photo of every tray we have).
-
-    A range the owner declared (core/synonyms.RANGES: "communion trays",
-    "golden trays", "communion cups") is that range, exactly as he drew it.
-    Otherwise the products whose NAME is of that kind: the kind's word, whole,
-    in the head of the name, so "cups" is the cups and not a tray that comes
-    "(with 50 cups)". A plural is tried as its singular."""
+    """Return declared Hub family members or a uniquely named Hub item."""
     from app.core import vernacular
-    from app.services.post_catalog import norm_text, words_in
+    from app.services.post_catalog import norm_text
     rows = [p for p in catalog if p.get("slug") and p.get("name")]
-    said = (kind, vernacular.to_hub(kind))
-    rng = next((r for r in (_range_for(q, catalog) for q in said) if r), None)
-    if rng:
-        slugs = {p.get("slug") for p in rows}
-        return [p for p in _range_members(rng, catalog) if p.get("slug") in slugs]
-
-    def _head(name: str) -> str:
-        return norm_text(re.split(r"\(|\s[-—–]", name, maxsplit=1)[0])
-
-    def _kes(p: dict):
-        try:
-            v = float(p.get("price") or 0)
-        except (TypeError, ValueError):
-            v = 0.0
-        return (0, v) if v > 0 else (1, 0.0)
-    for q in said:
-        word = norm_text(_canonical(q or "", catalog))
-        for w in dict.fromkeys((word, word[:-1] if word.endswith("s") else "",
-                                word[:-2] if word.endswith("es") else "")):
-            if len(w) < 3:
-                continue
-            found = [p for p in rows if words_in(w, _head(p["name"]))]
-            if found:
-                return sorted(found, key=_kes)
+    for query in (kind, vernacular.to_hub(kind)):
+        rng = _range_for(query, catalog)
+        if rng:
+            return [p for p in _range_members(rng, catalog) if p.get("slug")]
+        name = norm_text(_canonical(query or "", catalog))
+        matches = [p for p in rows if norm_text(p["name"]) == name]
+        if len(matches) == 1:
+            return matches
     return []
 
 
