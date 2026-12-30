@@ -100,10 +100,20 @@ public enum CatalogRules {
         return "$" + Fmt.number(Double(cents / 100)) + "." + String(format: "%02d", abs(cents % 100))
     }
 
-    /// Hub category icon when supplied, otherwise the generic package glyph.
-    public static func glyph(_ icon: String?) -> String {
-        guard let icon, icon.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation }) else { return "📦" }
-        return icon
+    /// Category glyphs (the web's catEmoji).
+    public static let catEmoji: [String: String] = [
+        "Anointing Oil": "🕯️", "Communion Wafers": "🍞", "Communion Cups": "🥛",
+        "Prefilled Cups": "🍷", "Communion Wine": "🍾", "Communion Trays": "🫙",
+        "Communion Accessories": "🧴", "Clergy Apparel": "👕", "Clergy Vestments": "👘",
+        "anointing": "🕯️", "communion": "🍷", "vestments": "👘", "trays": "🫙",
+        "wine": "🍾", "apparel": "👕",
+    ]
+
+    public static func glyph(_ category: String?, icon: String? = nil) -> String {
+        if let icon, icon.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation }) {
+            return icon
+        }
+        return catEmoji[category ?? ""] ?? "📦"
     }
 
     /// Keys made unique within a list: a repeated one gets its position appended.

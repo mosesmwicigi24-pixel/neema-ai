@@ -9,9 +9,45 @@ import { fmtCurrency } from "@/lib/utils";
 import { catalogApi, type ApiPriceAudit } from "@/lib/api";
 import type { CatalogItem, SharedViewProps } from "@/types";
 
+const catEmoji: Record<string, string> = {
+    "Anointing Oil": "🕯️",
+    "Communion Wafers": "🍞",
+    "Communion Cups": "🥛",
+    "Prefilled Cups": "🍷",
+    "Communion Wine": "🍾",
+    "Communion Trays": "🫙",
+    "Communion Accessories": "🧴",
+    "Clergy Apparel": "👕",
+    "Clergy Vestments": "👘",
+    anointing: "🕯️",
+    communion: "🍷",
+    vestments: "👘",
+    trays: "🫙",
+    wine: "🍾",
+    apparel: "👕",
+};
+
+const catColors: Record<string, string> = {
+    "Anointing Oil": "from-amber-50 to-yellow-50",
+    "Communion Wafers": "from-orange-50 to-amber-50",
+    "Communion Cups": "from-sky-50 to-blue-50",
+    "Prefilled Cups": "from-red-50 to-rose-50",
+    "Communion Wine": "from-red-50 to-pink-50",
+    "Communion Trays": "from-stone-50 to-slate-50",
+    "Communion Accessories": "from-teal-50 to-cyan-50",
+    "Clergy Apparel": "from-blue-50 to-indigo-50",
+    "Clergy Vestments": "from-purple-50 to-violet-50",
+    anointing: "from-amber-50 to-yellow-50",
+    communion: "from-red-50 to-rose-50",
+    vestments: "from-purple-50 to-violet-50",
+    trays: "from-stone-50 to-slate-50",
+    wine: "from-red-50 to-pink-50",
+    apparel: "from-blue-50 to-indigo-50",
+};
+
 function categoryGlyph(item?: CatalogItem): string {
     const icon = item?.category_icon;
-    return icon && /\p{Extended_Pictographic}/u.test(icon) ? icon : "📦";
+    return icon && /\p{Extended_Pictographic}/u.test(icon) ? icon : (catEmoji[item?.category ?? ""] ?? "📦");
 }
 
 // A product image that FILLS its card edge-to-edge, marketplace-style
@@ -253,7 +289,7 @@ export function CatalogView({
                             className="bg-white rounded-xl border border-[#e6f3d8] overflow-hidden shadow-sm transition-all duration-200"
                         >
                             <div
-                                className="aspect-square bg-stone-50 flex items-center justify-center overflow-hidden"
+                                className={`aspect-square ${tint ? "bg-stone-50" : "bg-gradient-to-br " + (catColors[item.category ?? ""] ?? "from-stone-50 to-stone-100")} flex items-center justify-center overflow-hidden`}
                                 style={{ backgroundColor: tint }}
                             >
                                 <ProductThumb

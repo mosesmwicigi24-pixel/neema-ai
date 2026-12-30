@@ -11,13 +11,13 @@ struct ProductDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 14) {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(categoryGradient(item.categoryColor, dark: c.isDark))
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(categoryGradient(item.rawCategory, color: item.categoryColor, dark: c.isDark))
                         .frame(width: 96, height: 96)
                         .overlay(ProductThumb(item: item, glyphSize: 40))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.name).font(NeemaFont.manrope(15, .bold)).foregroundColor(c.text)
-                        Text("\(CatalogRules.glyph(item.categoryIcon)) \(item.category)").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
+                        Text("\(CatalogRules.glyph(item.rawCategory, icon: item.categoryIcon)) \(item.category)").font(NeemaFont.manrope(10)).foregroundColor(c.muted)
                         StockBadge(item: item).padding(.top, 6)
                     }
                 }

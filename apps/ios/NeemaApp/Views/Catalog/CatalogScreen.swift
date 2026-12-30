@@ -171,11 +171,11 @@ struct CategoryMenu: View {
         Menu {
             Button("All categories") { onSelect("all") }
             ForEach(categories, id: \.self) { cat in
-                Button(cat) { onSelect(cat) }
+                Button("\(CatalogRules.glyph(cat)) \(cat)") { onSelect(cat) }
             }
         } label: {
             HStack(spacing: 6) {
-                Text(selected == "all" ? "All categories" : selected)
+                Text(selected == "all" ? "All categories" : "\(CatalogRules.glyph(selected)) \(selected)")
                     .font(NeemaFont.manrope(12, .medium)).foregroundColor(c.text).lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundColor(c.isDark ? c.muted : c.border2)
@@ -192,10 +192,19 @@ struct CategoryMenu: View {
 // ── Category looks (the web's catEmoji / catColors) ───────────────────────────
 
 /// Tailwind *-50 shades, as gradient stops (the web's catColors); softened on the night theme.
-func categoryGradient(_ color: String?, dark: Bool) -> LinearGradient {
-    let rgb = color.flatMap { TeamColors.rgb($0) }
-    let hue = rgb.map { Color(hex: $0) }
-    let pair = (hue ?? Palette.stone50, hue ?? Palette.stone100)
+func categoryGradient(_ category: String?, color: String? = nil, dark: Bool) -> LinearGradient {
+    let pairs: [String: (Color, Color)] = [
+        "Anointing Oil": (Palette.amber50, Palette.yellow50), "Communion Wafers": (Palette.orange50, Palette.amber50),
+        "Communion Cups": (Palette.sky50, Palette.blue50), "Prefilled Cups": (Palette.red50, Palette.rose50),
+        "Communion Wine": (Palette.red50, Palette.pink50), "Communion Trays": (Palette.stone50, Palette.slate50),
+        "Communion Accessories": (Palette.teal50, Palette.cyan50), "Clergy Apparel": (Palette.blue50, Palette.indigo50),
+        "Clergy Vestments": (Palette.purple50, Palette.violet50),
+        "anointing": (Palette.amber50, Palette.yellow50), "communion": (Palette.red50, Palette.rose50),
+        "vestments": (Palette.purple50, Palette.violet50), "trays": (Palette.stone50, Palette.slate50),
+        "wine": (Palette.red50, Palette.pink50), "apparel": (Palette.blue50, Palette.indigo50),
+    ]
+    let hue = color.flatMap { TeamColors.rgb($0) }.map { Color(hex: $0) }
+    let pair = hue.map { ($0, $0) } ?? pairs[category ?? ""] ?? (Palette.stone50, Palette.stone100)
     let alpha = dark ? 0.12 : (hue == nil ? 1.0 : 0.1)
     return LinearGradient(colors: [pair.0.opacity(alpha), pair.1.opacity(alpha)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
@@ -213,7 +222,7 @@ struct ProductThumb: View {
 
     var body: some View {
         ZStack {
-            Text(CatalogRules.glyph(item.categoryIcon)).font(.system(size: glyphSize)).padding(4)
+            Text(CatalogRules.glyph(item.rawCategory, icon: item.categoryIcon)).font(.system(size: glyphSize)).padding(4)
             if let u = src {
                 AsyncImage(url: u) { phase in
                     if case .success(let img) = phase { img.resizable().scaledToFill() } else { Color.clear }
@@ -264,7 +273,7 @@ struct ProductCard: View {
     var body: some View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 0) {
-                Rectangle().fill(categoryGradient(item.categoryColor, dark: c.isDark))
+                Rectangle().fill(categoryGradient(item.rawCategory, color: item.categoryColor, dark: c.isDark))
                     .aspectRatio(imageAspect, contentMode: .fit)
                     .overlay(ProductThumb(item: item))
                     .clipped()

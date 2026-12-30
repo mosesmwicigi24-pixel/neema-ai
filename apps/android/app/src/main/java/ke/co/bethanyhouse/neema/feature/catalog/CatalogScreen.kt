@@ -45,8 +45,32 @@ import ke.co.bethanyhouse.neema.core.util.Fmt
 
 // ── Category glyphs and card tints (the web's catEmoji / catColors) ─────────
 
-internal fun glyph(icon: String?): String =
-    icon?.takeIf { it.any { ch -> Character.isSurrogate(ch) } } ?: "📦"
+internal val catEmoji = mapOf(
+    "Anointing Oil" to "🕯️", "Communion Wafers" to "🍞", "Communion Cups" to "🥛",
+    "Prefilled Cups" to "🍷", "Communion Wine" to "🍾", "Communion Trays" to "🫙",
+    "Communion Accessories" to "🧴", "Clergy Apparel" to "👕", "Clergy Vestments" to "👘",
+    "anointing" to "🕯️", "communion" to "🍷", "vestments" to "👘", "trays" to "🫙",
+    "wine" to "🍾", "apparel" to "👕",
+)
+
+// Presentation fallback for existing catalogues that have no icon metadata.
+internal fun glyph(category: String?, icon: String? = null): String =
+    icon?.takeIf { it.any { ch -> Character.isSurrogate(ch) } }
+        ?: catEmoji[category ?: ""] ?: "📦"
+
+// Tailwind *-50 shades, as gradient stops (the web's catColors).
+private val catColors: Map<String, Pair<Color, Color>> = with(Palette) {
+    mapOf(
+        "Anointing Oil" to (Amber50 to Yellow50), "Communion Wafers" to (Orange50 to Amber50),
+        "Communion Cups" to (Sky50 to Blue50), "Prefilled Cups" to (Red50 to Rose50),
+        "Communion Wine" to (Red50 to Pink50), "Communion Trays" to (Stone50 to Slate50),
+        "Communion Accessories" to (Teal50 to Cyan50), "Clergy Apparel" to (Blue50 to Indigo50),
+        "Clergy Vestments" to (Purple50 to Violet50),
+        "anointing" to (Amber50 to Yellow50), "communion" to (Red50 to Rose50),
+        "vestments" to (Purple50 to Violet50), "trays" to (Stone50 to Slate50),
+        "wine" to (Red50 to Pink50), "apparel" to (Blue50 to Indigo50),
+    )
+}
 
 private fun tint(pair: Pair<Color, Color>, alpha: Float): Brush =
     Brush.linearGradient(listOf(pair.first.copy(alpha = alpha), pair.second.copy(alpha = alpha)))
@@ -57,18 +81,21 @@ private val fallbackTint = Palette.Stone50 to Palette.Stone100
 // across a 2,000-product grid. The pastel tints would glare on the night
 // theme, so they're softened there.
 
+private val lightBrushes: Map<String, Brush> = catColors.mapValues { tint(it.value, 1f) }
+private val darkBrushes: Map<String, Brush> = catColors.mapValues { tint(it.value, 0.12f) }
 private val lightFallback = tint(fallbackTint, 1f)
 private val darkFallback = tint(fallbackTint, 0.12f)
 
 @Composable
-internal fun categoryBrush(color: String?): Brush {
+internal fun categoryBrush(category: String?, color: String? = null): Brush {
     val dark = Neema.colors.isDark
     val rgb = color?.takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
         ?.drop(1)?.toLongOrNull(16)
     return if (rgb != null) {
         val hubColor = Color(0xFF000000L or rgb)
         tint(hubColor to hubColor, if (dark) 0.12f else 0.1f)
-    } else if (dark) darkFallback else lightFallback
+    } else if (dark) darkBrushes[category ?: ""] ?: darkFallback
+    else lightBrushes[category ?: ""] ?: lightFallback
 }
 
 /**
@@ -308,7 +335,7 @@ private fun CategoryDropdown(categories: List<String>, selected: String, modifie
             contentPadding = PaddingValues(horizontal = 14.dp),
         ) {
             Text(
-                if (selected == "all") "All categories" else selected,
+                if (selected == "all") "All categories" else "${glyph(selected)} $selected",
                 color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -318,7 +345,7 @@ private fun CategoryDropdown(categories: List<String>, selected: String, modifie
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("All categories") }, onClick = { onSelect("all"); open = false })
             categories.forEach { cat ->
-                DropdownMenuItem(text = { Text(cat) }, onClick = { onSelect(cat); open = false })
+                DropdownMenuItem(text = { Text("${glyph(cat)} $cat") }, onClick = { onSelect(cat); open = false })
             }
         }
     }
@@ -336,7 +363,7 @@ internal fun ProductThumb(item: CatalogItem, glyphSize: Int = 56) {
     var failed by remember(src) { mutableStateOf(false) }
     val measuring = ke.co.bethanyhouse.neema.feature.reports.LocalMeasurePass.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (!shown) Text(glyph(item.categoryIcon), fontSize = glyphSize.sp, modifier = Modifier.padding(4.dp))
+        if (!shown) Text(glyph(item.rawCategory, item.categoryIcon), fontSize = glyphSize.sp, modifier = Modifier.padding(4.dp))
         // Coil sizes the decode to this box (never the full-resolution bitmap).
         if (src != null && !failed && !measuring) AsyncImage(
             model = src, contentDescription = item.name, contentScale = ContentScale.Crop,
@@ -370,7 +397,7 @@ private fun ProductCard(item: CatalogItem, onOpen: () -> Unit, modifier: Modifie
     Column(
         modifier.measureOnly().fillMaxSize().clip(RoundedCornerShape(12.dp)).background(c.bg2).border(1.dp, c.bg3, RoundedCornerShape(12.dp)).clickable(onClick = onOpen),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(imageAspect).background(categoryBrush(item.categoryColor))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(imageAspect).background(categoryBrush(item.rawCategory, item.categoryColor))) {
             ProductThumb(item)
         }
         BoxWithConstraints(Modifier.padding(12.dp)) {
