@@ -29,9 +29,10 @@ from app.core import vernacular
 from app.services import promotions
 
 import voice_to_sale_cases as V
+from family_fixture_data import declare_fixture_families
 
 SNAPSHOT = os.path.join(os.path.dirname(__file__), "fixtures", "catalog_snapshot_2026_10_05.json")
-CATALOG = json.load(open(SNAPSHOT, encoding="utf-8"))
+CATALOG = declare_fixture_families(json.load(open(SNAPSHOT, encoding="utf-8")))
 
 # The measured after-state (2026-10-05); before: said 57.6% / 45.7%.
 MIN_SAID_FOUND = 1.00

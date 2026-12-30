@@ -56,225 +56,184 @@ def hub_terms(catalog: list[dict] | None = None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(row["name"].casefold() for row in catalog or [] if row.get("name")))
 
 
-# ── A KIND of thing, priced from the cheapest up (owner, 2026-09-16) ─────────
-# "How much is that Holy Communion set?" is not one hub row — it is a RANGE,
-# and the owner sells a range from the humblest piece upward: "We have our
-# wooden tray or aluminium tray at KES 7,000 … the Silver Communion Tray at
-# KES 18,000 … the Golden Communion Tray at $220 … then the Aluminium 4-Stack
-# set, then the Double Stacked Silver set." People say "I need the cheapest"
-# and then climb. The live miss: three dear sets and a chalice, dearest last,
-# nothing under $280. Each range says which hub rows belong to it (by the
-# hub's own names), which neighbours do NOT (a chalice is a chalice), and the
-# words that mean ONE member rather than the range ("silver tray" is a row).
-RANGES: tuple[dict, ...] = (
-    {
-        # Owner, 2026-10-21: "Bread for 200pcs is 400, 500pcs is 1000, 1000pcs
-        # is 1800." ONE product in three packs — the hub keeps them as three
-        # rows (Communion Wafer Bread 200PCs / 500PCS, Holy Communion Bread
-        # 1000 Pcs). Asked for "communion bread", every pack is offered,
-        # smallest first; a named pack is that row. The hosts row (Communion
-        # Hosts — 1,000 pieces) is not in the owner's list and stays out.
-        "name": "communion bread",
-        # These rows are ONE product in pack sizes: a post or caption naming
-        # the bread but no pack is the family, priced "from" the smallest.
-        "one_product": "Communion Bread",
-        "asked": (
-            r"(?:holy\s+)?communion\s+(?:wafer\s+)?bread",
-            r"(?:communion\s+|altar\s+)?wafers?(?:\s+bread)?",
-            r"altar\s+bread",
-            r"mkate\s+wa\s+ushirika",
-        ),
-        "include": r"communion\s+(?:wafer\s+)?bread",
-        "exclude": r"tray|container|plate|basket|box|bowl|holder|dish|stand|paten|ciborium|\bhosts?\b",
-        # A pack named ("500 pieces", "1000pcs") is one row: the ordinary search answers.
-        "specific": r"\b\d[\d,]*\s*(?:pcs?|pieces?|wafers?)\b",
-        "stay": "Use the current Hub pack rows and prices. Keep accessories separate.",
-    },
-    {
-        "name": "communion trays and sets",
-        # The customer's words for the range itself (whole words, plurals).
-        "asked": (
-            r"(?:holy\s+)?communion\s+(?:tray|set|service)s?",
-            r"(?:tray|set)s?\s+(?:for|of)\s+(?:the\s+)?(?:holy\s+)?communion",
-            r"(?:holy\s+)?communion\s+(?:tray\s+)?sets?",
-            r"meza\s+ya\s+bwana",          # Swahili: the Lord's table
-            r"ushirika\s+mtakatifu",        # Swahili: holy communion
-            r"trei\s+(?:ya|za)\s+ushirika",
-        ),
-        # A hub row is IN the range when its name says so …
-        "include": r"communion\s+(?:tray|set)|tray\s+set|stack(?:ed)?\b.*\b(?:communion|tray|set)|^\s*(?:wooden|aluminium|aluminum)\s+tray\s*$",
-        # … and OUT when it is a neighbour sold on its own: cups, wafers,
-        # bread, wine, hosts and every chalice. ("160 Cups" inside a SET's
-        # name is the set's capacity, not a cup row — the include wins there.)
-        "exclude": r"chalice|paten|wafer|bread|wine|\bhosts?\b|^\s*(?:silver|plastic|pre-?packed)\s+communion\s+cups",
-        # Words that pick ONE member, so the ordinary search answers instead.
-        "specific": r"\b(?:silver|gold(?:en)?|aluminium|aluminum|wooden|wood|stack(?:ed|able)?|double|four|4)\b",
-        "stay": ("these are the trays and sets only; chalices, cups, wafers, bread "
-                 "and wine are other things — mention one only if THEY ask for it"),
-    },
-    {
-        # Owner, 2026-11-20: "for silver trays, give the 180 usd first" — a
-        # first reply had led with the Double Stacked Silver Tray Set alone.
-        # "Silver tray(s)" / "silver tray set" is the Silver Communion Tray
-        # first, then the Double Stacked Silver Tray Set as the step up. The
-        # Silver Bread Tray is a bread tray, not one of these.
-        "name": "silver trays",
-        "asked": (
-            r"silver\s+trays?(?:\s+sets?)?",
-            r"silver\s+communion\s+trays(?:\s+sets?)?",
-        ),
-        "include": r"^\s*silver\s+communion\s+tray\s*$|silver\s+tray\s+set",
-        "exclude": r"bread",
-        # Words that name ONE of them: the ordinary search answers.
-        "specific": r"\b(?:stack(?:ed|able)?|double|bread)\b",
-        "stay": "Show each matching Hub tray in price order. Keep bread trays separate.",
-    },
-    {
-        "name": "golden trays",
-        "asked": (
-            r"gold(?:en)?\s+trays?(?:\s+sets?)?",
-            r"gold(?:en)?\s+communion\s+trays(?:\s+sets?)?",
-        ),
-        "include": r"^(?=.*\bgold(?:en)?\b).*(?:\bcommunion\s+tray\b|\btray\s+set\b)",
-        "exclude": r"bread|chalice|paten",
-        "specific": r"\b(?:stack(?:ed|able)?|double|bread)\b",
-        "stay": "Show each matching Hub tray in price order. Keep bread trays separate.",
-    },
-    {
-        # Owner, 2026-09-25: "Holy Communion Cups" without the word chalice
-        # are the SMALL cups the tray holds — plastic, silver (stainless),
-        # glass, pre-packed — cheapest first, and never a chalice.
-        "name": "communion cups",
-        "asked": (
-            r"(?:holy\s*)?communion\s+cups?",
-            r"^cups?$",
-            r"cups?\s+(?:for|of)\s+(?:the\s+)?(?:holy\s+)?communion",
-            r"vikombe\s+vya\s+ushirika",
-        ),
-        "include": r"\bcups?\s*$",
-        "exclude": r"chalice|paten|tray|set|stack",
-        "specific": r"\b(?:gold(?:en)?|silver|plastic|glass|pre-?packed|prepacked|sealed|stainless|steel|metal)\b",
-        "stay": ("these are the small communion cups only — the cups a tray holds; a "
-                 "chalice, a tray and a set are other things — mention one only if "
-                 "THEY ask for it (a chalice only when they SAY chalice)"),
-    },
-)
+def _normalized(text: str | None) -> str:
+    from app.core.vernacular import fold
+    return " ".join(re.findall(r"[^\W_]+", fold(text)))
 
-_RANGE_ASKED = tuple(
-    (re.compile(r"\b(?:" + "|".join(r["asked"]) + r")\b", re.IGNORECASE), r)
-    for r in RANGES
-)
+
+def _family_terms(row: dict) -> set[str]:
+    from app.core.catalog_metadata import facts
+    metadata = facts(row)
+    if not metadata.get("family_key"):
+        return set()
+    return {term for value in [metadata.get("family_name"), *(metadata.get("family_aliases") or [])]
+            if value and (term := _normalized(str(value)))}
+
+
+def _match(term: str, text: str):
+    return re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text) if term else None
 
 
 def one_product_family(row: dict | None) -> str:
-    """The owner-declared product a hub row is ONE PACK of ("Communion Wafer
-    Bread 200PCs" → "Communion Bread"), or "" — so a caption naming the product
-    but no pack prices the family "from" its smallest pack."""
+    """A Hub-declared family of packs, with an evidenced physical piece count."""
     from app.core.catalog_metadata import facts, selling_unit
-    metadata = facts(row or {})
-    if metadata.get("family_key"):
-        _, units = selling_unit(row or {})
-        return str(metadata.get("family_name") or metadata["family_key"]) if units and units > 1 else ""
-    name = (row or {}).get("name") or ""
-    for r in RANGES:
-        fam = r.get("one_product")
-        if fam and re.search(r["include"], name, re.IGNORECASE) \
-                and not re.search(r["exclude"], name, re.IGNORECASE):
-            return fam
+    row = row or {}
+    metadata = facts(row)
+    unit, units = selling_unit(row)
+    if metadata.get("family_key") and unit.casefold() == "pack" and units and units > 1:
+        return str(metadata.get("family_name") or metadata["family_key"])
     return ""
 
 
-def one_product_ruled_out(row: dict | None, text: str) -> bool:
-    """True when `row` is one pack of an owner-declared product but the words
-    are about one of the range's EXCLUDED things — "a bread plate for serving
-    the communion bread" is the plate, never the bread."""
-    name = (row or {}).get("name") or ""
-    for r in RANGES:
-        if r.get("one_product") and re.search(r["include"], name, re.IGNORECASE) \
-                and not re.search(r["exclude"], name, re.IGNORECASE):
-            return bool(re.search(r["exclude"], text or "", re.IGNORECASE))
+# These are grammatical constructions, independent of the catalogue. A subject
+# that precedes a purpose phrase is not automatically the family mentioned in
+# that phrase. Customer requests such as "looking for ..." are still supported.
+_REQUEST_WORDS = frozenset((
+    "a", "an", "the", "i", "we", "you", "us", "they", "please", "kindly",
+    "can", "could", "would", "do", "does", "is", "are", "it", "how", "much",
+    "what", "which", "look", "looking", "search", "searching", "ask", "asking",
+    "quote", "quotation", "price", "prices", "cost", "order", "need", "want",
+    "buy", "pay", "shop", "shopping", "available", "availability", "delivery",
+    "give", "send", "show", "me", "have", "to", "of", "pcs", "pieces", "units",
+))
+_PURPOSE_PREFIX = re.compile(r"\b(?:for|with|holding|contains?|includes?)\s+(?:serving\s+|holding\s+|carrying\s+)?(?:(?:the|your|a|our)\s+)?$")
+
+
+def _purpose_reference(text: str, start: int) -> bool:
+    prefix = text[:start]
+    relation = _PURPOSE_PREFIX.search(prefix)
+    if not relation:
+        return False
+    subject = prefix[:relation.start()].split()
+    return any(word not in _REQUEST_WORDS and not word.isdigit() for word in subject)
+
+
+def _specific_identity(text: str, term: str, hit, family_key: str, catalog: list[dict]) -> bool:
+    """A more specific Hub name or alias wins over a family mention."""
+    from app.core.catalog_metadata import facts
+    for row in catalog:
+        name = _normalized(row.get("name"))
+        if name and (named := _match(name, text)):
+            if name == term or len(name) > len(term):
+                return True
+            # Another named item is the subject of a reference, such as an
+            # accessory used with this family. Short names within the family
+            # phrase are not evidence of a competing product.
+            if facts(row).get("family_key") != family_key and named.end() <= hit.start():
+                return True
+        for alias in [*(row.get("aliases") or []), *(row.get("translated_names") or [])]:
+            alias_term = _normalized(str(alias))
+            if len(alias_term) <= len(term) or not _match(alias_term, text):
+                continue
+            return True
     return False
 
 
-def range_for(query: str | None, catalog: list[dict] | None = None) -> dict | None:
-    """The RANGE a customer's words ask about, or None when they name one
-    member (or nothing in the table).
+def _named_pack(text: str, hit, rows: list[dict]) -> bool:
+    from app.core.catalog_metadata import selling_unit
+    if not rows or not all(one_product_family(row) for row in rows):
+        return False
+    # A count attached directly to a declared pack family identifies a pack
+    # size if that size really exists. "1000 pieces of ..." is a quantity ask.
+    before = re.search(r"(\d[\d, ]*)\s*(?:pcs?|pieces?|units?)\s*$", text[:hit.start()])
+    after = re.match(r"\s*(\d[\d, ]*)\s*(?:pcs?|pieces?|units?)\b", text[hit.end():])
+    count = before or after
+    if not count:
+        return False
+    digits = re.sub(r"\D", "", count.group(1))
+    if len(digits) > 9:
+        return False
+    value = int(digits)
+    return any(selling_unit(row)[1] == value for row in rows)
 
-    "how much is that holy communion set"  -> the trays-and-sets range
-    "communion trays"                       -> the range
-    "silver communion tray"                 -> None (one hub row: search it)
-    "chalice"                               -> None
-    """
-    text = query or ""
+
+def one_product_ruled_out(row: dict | None, text: str, catalog: list[dict]) -> bool:
+    """Reject a pack identity used only as the purpose of an accessory."""
+    if not row or not one_product_family(row):
+        return False
+    normalized = _normalized(text)
     from app.core.catalog_metadata import facts
-    from app.core.vernacular import fold
+    family_key = facts(row).get("family_key")
+    return any(_purpose_reference(normalized, hit.start()) or
+               _specific_identity(normalized, term, hit, family_key, [p for p in catalog if facts(p).get("family_key") != family_key])
+               for term in _family_terms(row) if (hit := _match(term, normalized)))
 
-    normalized = " ".join(re.findall(r"[^\W_]+", fold(text)))
-    declared = {}
-    for row in catalog or []:
+
+def range_for(query: str | None, catalog: list[dict] | None = None) -> dict | None:
+    """Resolve a family or named subset exclusively from current Hub metadata.
+
+    The family name selects its member rows. An alias may be declared on a
+    subset of those rows; a longer, specific alias takes precedence over a
+    broad family term. Competing families and specific products are not
+    silently converted to a range. Missing metadata supplies no family.
+    """
+    from app.core.catalog_metadata import facts
+    if not catalog:
+        return None
+    text = _normalized(query)
+    if not text:
+        return None
+    matches = {}
+    for row in catalog:
         metadata = facts(row)
         key = metadata.get("family_key")
         if not key:
             continue
-        terms = [metadata.get("family_name"), *(metadata.get("family_aliases") or [])]
-        for term in terms:
-            if not term:
-                continue
-            phrase = " ".join(re.findall(r"[^\W_]+", fold(term)))
-            match = re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", normalized)
-            if not match:
-                continue
-            extra = set((normalized[:match.start()] + " " + normalized[match.end():]).split())
-            family_rows = [r for r in catalog if facts(r).get("family_key") == key]
-            names = [set(re.findall(r"[^\W_]+", fold(r.get("name") or ""))) for r in family_rows]
-            # A word specifying a single member is an item search, not a family
-            # request. A phrase with conversational or quantity words still
-            # resolves to the family.
-            if extra and names and any(extra & words for words in names) and not all(extra & words for words in names):
-                continue
-            declared[key] = metadata.get("family_name") or key
-    if len(declared) == 1:
-        key, name = next(iter(declared.items()))
-        return {"family_key": key, "name": name}
-    for pattern, rng in _RANGE_ASKED:
-        match = pattern.search(text)
-        if match and not re.search(rng["specific"], text, re.IGNORECASE):
-            # An additional descriptor that occurs in Hub names narrows an
-            # otherwise generic range. New finishes and materials require no
-            # list of supported finishes in this module.
-            extra = set(re.findall(r"[^\W_]+", fold(text[:match.start()] + " " + text[match.end():])))
-            if extra and catalog:
-                members = range_members(rng, catalog)
-                names = [set(re.findall(r"[^\W_]+", fold(p.get("name") or ""))) for p in members]
-                if names and any(extra & n for n in names) and not all(extra & n for n in names):
-                    return None
-            # "a bowl for the communion wafers" is the bowl, not the bread
-            if rng.get("one_product") and re.search(rng["exclude"], text, re.IGNORECASE):
-                continue
-            return rng
-    return None
+        for term in _family_terms(row):
+            if hit := _match(term, text):
+                matches[(key, term)] = (hit, metadata.get("family_name") or key)
+    if not matches:
+        return None
+    # Related items in a purpose clause do not compete with the requested
+    # family (a carrier for a consumable is still the carrier).
+    purpose_starts = [hit.start() for hit, _ in matches.values() if _purpose_reference(text, hit.start())]
+    if purpose_starts:
+        first_purpose = min(purpose_starts)
+        prefix = text[:first_purpose]
+        relation = _PURPOSE_PREFIX.search(prefix)
+        if relation:
+            text = prefix[:relation.start()].strip()
+            matches = {k: v for k, v in matches.items() if v[0].end() <= len(text)}
+    if not matches:
+        return None
+    longest = max(len(term) for _, term in matches)
+    best = [(key, term, hit, name) for (key, term), (hit, name) in matches.items() if len(term) == longest]
+    if len(best) != 1:
+        return None
+    key, term, hit, name = best[0]
+    # An independently mentioned family is ambiguous, even when shorter.
+    if any(other_key != key and not (hit.start() <= other_hit.start() and other_hit.end() <= hit.end())
+           for (other_key, _), (other_hit, _) in matches.items()):
+        return None
+    result = {"family_key": key, "name": name, "term": term}
+    members = range_members(result, catalog)
+    if not members or _purpose_reference(text, hit.start()) or _specific_identity(text, term, hit, key, catalog):
+        return None
+    if _named_pack(text, hit, members):
+        return None
+    # A modifier known to uniquely describe one member is a product request;
+    # the ordinary name/alias search can disambiguate it. Do not guess a range.
+    extra = set((text[:hit.start()] + " " + text[hit.end():]).split())
+    member_names = [set(_normalized(row.get("name")).split()) for row in members]
+    if extra and any(extra & words for words in member_names) and not all(extra & words for words in member_names):
+        return None
+    return result
 
 
-def range_members(rng: dict, catalog: list[dict]) -> list[dict]:
-    """The hub rows in this range, CHEAPEST FIRST by the hub's KES price
-    (unpriced rows last, in catalogue order) — the order the owner sells in."""
+def range_members(rng: dict | None, catalog: list[dict]) -> list[dict]:
+    """Only current rows declaring the family and, if supplied, its alias."""
     from app.core.catalog_metadata import facts
-    if rng.get("family_key"):
-        rows = [p for p in catalog if facts(p).get("family_key") == rng["family_key"]]
-    else:
-        inc = re.compile(rng["include"], re.IGNORECASE)
-        exc = re.compile(rng["exclude"], re.IGNORECASE)
-        rows = []
-        for p in catalog:
-            name = p.get("name") or ""
-            if inc.search(name) and not exc.search(name):
-                rows.append(p)
+    if not rng or not rng.get("family_key"):
+        return []
+    term = rng.get("term")
+    rows = [row for row in catalog if facts(row).get("family_key") == rng["family_key"]
+            and (not term or term in _family_terms(row))]
 
-    def _price(p: dict) -> tuple[int, float]:
+    def _price(row: dict) -> tuple[int, float]:
         try:
-            v = float(p.get("price") or 0)
+            value = float(row.get("price") or 0)
         except (TypeError, ValueError):
-            v = 0.0
-        return (0, v) if v > 0 else (1, 0.0)
+            value = 0.0
+        return (0, value) if value > 0 else (1, 0.0)
 
     return sorted(rows, key=_price)

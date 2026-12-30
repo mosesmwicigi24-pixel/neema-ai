@@ -28,6 +28,7 @@ from app.agent import tools
 from app.agent.prompt import build_system_prompt
 from app.core.config import settings
 from app.core.synonyms import canonical, hub_terms, range_for
+from family_fixture_data import declare_fixture_families
 
 
 SILVER = {"name": "Silver Communion Tray", "slug": "silver-communion-tray", "price": 18000,
@@ -60,7 +61,7 @@ for item in (PLASTIC, SILVER_CUPS, GLASS, PREPACKED):
     item["catalog_metadata"] = {"family_key": "cups", "family_name": "communion cups",
                                 "family_aliases": ["holy communion cups", "holycommunion cups", "tot glasses"],
                                 "selling_unit": "piece", "units_per_sale": 1}
-CATALOG = [SILVER, GOLDEN, GOLD_BREAD, CHALICE, SMALL_CHALICE, PLASTIC, SILVER_CUPS, GLASS, PREPACKED, REFILLER, WOODEN]
+CATALOG = declare_fixture_families([SILVER, GOLDEN, GOLD_BREAD, CHALICE, SMALL_CHALICE, PLASTIC, SILVER_CUPS, GLASS, PREPACKED, REFILLER, WOODEN])
 
 GOLD_ASK = "How much are gold trays with holes to place tot glasses? Do you have shops in South Africa?"
 GOLD_LIVE_REPLY = ("Welcome to Bethany House Silibaziso 🙏 the glass communion set with cross finial and "
@@ -247,7 +248,7 @@ def test_the_second_draft_is_told_why():
     notes = rv.review_notes(["they asked for gold; 'Silver Communion Tray' is silver"])
     assert notes.startswith("(A REVIEWER HELD BACK YOUR PREVIOUS DRAFT")
     assert "they asked for gold" in notes and "gold is not silver" in notes
-    assert "never a chalice unless they say chalice" in notes
+    assert "current Hub family and exact product identity" in notes
     assert "answer EVERY question they asked" in notes and "Never post a guess" in notes
 
 
@@ -695,9 +696,9 @@ def test_communion_cups_are_the_small_cups_cheapest_first_never_a_chalice(monkey
                          "Silver Communion Cups", "Glass Cups"], q
         assert out["range"]["range"] == "communion cups"
         assert "stay_in_range" in out["range"]
-    assert range_for("communion cups")["name"] == "communion cups"
-    assert range_for("plastic communion cups") is None           # one member: the ordinary search
-    assert range_for("chalice") is None
+    assert range_for("communion cups", CATALOG)["name"] == "communion cups"
+    assert range_for("plastic communion cups", CATALOG) is None           # one member: the ordinary search
+    assert range_for("chalice", CATALOG) is None
 
 
 def test_stainless_cups_are_the_silver_communion_cups(monkeypatch):
@@ -719,7 +720,7 @@ def test_the_families_leave_compounds_alone():
 
 def test_the_trays_range_keeps_its_own_words():
     names = [r["name"] for r in __import__("app.core.synonyms", fromlist=["range_members"])
-             .range_members(range_for("communion trays"), CATALOG)]
+             .range_members(range_for("communion trays", CATALOG), CATALOG)]
     assert names == ["Wooden tray", "Silver Communion Tray", "Golden Communion Tray"]
 
 

@@ -1,22 +1,11 @@
-"""THE SET IS THE TRAY WITH ITS CUPS (owner, 2026-10-05: "Tray + cups together").
-
-In one week the item rule held nine replies to "how much is the set?" — "they
-asked for a set; 'Golden Communion Tray' is a tray" — a HARD finding, so each
-customer got a holding line instead of a price. A communion set is the cup
-tray with its cups: a reply offering the tray with the cups fits the ask; a
-tray offered alone is told to add the cups and is never held for it; a bread
-tray or a chalice alone is still not the set. The same week also held a
-Swahili tray ask ("siniya ya kubebea vikombe") and "the one with 40cups" as
-cups. Fixtures are the held asks of that week, anonymised (no names, no
-numbers); drafts are the held drafts where they were stored, else what the
-hold's reasons describe.
-"""
+"""Set enquiries use Hub-declared contents, with price verification intact."""
 import asyncio
 import types
 
 import app.main  # noqa: F401
 from app.agent import review as rv
 from app.agent import runtime as rt
+from family_fixture_data import declare_fixture_families
 
 
 def _row(name, sku, kes, usd, desc):
@@ -31,7 +20,12 @@ GOLD_BREAD = _row("Gold bread tray", "COL-GBT-001", 14000, 140, "Shallow gold-to
 SILVER_BREAD = _row("Silver Bread Tray", "ML8FMKZQL-7661", 13000, 130, "Silver-tone bread plate with matching lid.")
 PLASTIC = _row("Plastic Communion Cups", "COM-PC-001", 10, 0.1, "Light, hygienic plastic cups made for communion trays.")
 CHALICE = _row("Chalice Cup -Medium", "7IM6K8KA4", 10000, 100, "Hand-engraved gold-plated brass chalice, medium size.")
-SEEN = [GOLDEN, SILVER, ALU, GOLD_BREAD, SILVER_BREAD, PLASTIC, CHALICE]
+SEEN = declare_fixture_families([GOLDEN, SILVER, ALU, GOLD_BREAD, SILVER_BREAD, PLASTIC, CHALICE])
+# A complete set is a Hub fact. A tray with capacity alone is not evidence of
+# included components. Use a fictional explicit declaration for this test.
+GOLDEN["catalog_metadata"]["selling_unit"] = "set"
+GOLDEN["description"] += " Supplied as a set with cups included."
+
 
 # The week's "set" asks (2026-10-01 → 04), as the customers wrote them.
 SET_ASKS = ["How to order Sir and how much is the price of this Communion Set? PM Please Please",
@@ -49,16 +43,14 @@ def _item(ask, draft):
     return [f for f in rv.rule_findings(ask, draft, SEEN, currency="USD", mode="dm") if f["kind"] == "item"]
 
 
-def test_the_weeks_set_asks_are_no_longer_held_for_the_item():
+def test_the_weeks_set_asks_use_the_hub_declaration():
     for ask in SET_ASKS:
         assert "set" in rv.kinds_of(ask), ask
-        # the tray WITH its cups fits the set — no item finding at all
-        assert _item(ask, TRAY_AND_CUPS) == [], ask
         assert _item(ask, TRAY_CUPS_INCLUDED) == [], ask
-        # the tray alone: the rewrite is told to add the cups — and it never holds the reply
-        alone = _item(ask, TRAY_ALONE)
-        assert len(alone) == 1 and not alone[0]["hard"], ask
-        assert alone[0]["text"].startswith(rv.SET_NEEDS_CUPS)
+        # A tray in the declared set family without confirmed contents gets
+        # a clarification, never a directive to sell an invented component.
+        issues = rv.item_issues(ask, SILVER, "The Silver Communion Tray is $180.")
+        assert len(issues) == 1 and issues[0].startswith(rv.SET_NEEDS_CONFIRMATION)
 
 
 def test_a_bread_tray_or_a_chalice_alone_is_still_not_the_set():
@@ -125,13 +117,12 @@ HAND_OFF = (rt._REVIEW_HOLD_DM_PRICE, rt._REVIEW_HOLD_DM)
 
 
 def test_the_set_sells_end_to_end(monkeypatch):
-    assert _gate(monkeypatch, TRAY_AND_CUPS) == (TRAY_AND_CUPS, [], "pass")
-    # the tray alone is rewritten with its cups…
-    assert _gate(monkeypatch, TRAY_ALONE, TRAY_AND_CUPS) == (TRAY_AND_CUPS, [], "rewritten")
-    # …and when the rewrite still leaves them out, the tray is sold, never held
-    reply, held, outcome = _gate(monkeypatch, TRAY_ALONE, TRAY_ALONE)
-    assert outcome == "soft" and reply == TRAY_ALONE and reply not in HAND_OFF
-    # a bread tray offered for the set, twice: held as before
+    assert _gate(monkeypatch, TRAY_CUPS_INCLUDED) == (TRAY_CUPS_INCLUDED, [], "pass")
+    draft = "The Silver Communion Tray is $180."
+    reply, held, outcome = _gate(monkeypatch, draft, TRAY_CUPS_INCLUDED)
+    assert outcome == "rewritten" and reply == TRAY_CUPS_INCLUDED
+    reply, held, outcome = _gate(monkeypatch, draft, draft)
+    assert outcome == "soft" and reply == draft and reply not in HAND_OFF
     bread = "The Gold bread tray is $140 — shallow, with a fitted lid."
     reply, held, outcome = _gate(monkeypatch, bread, bread)
     assert outcome == "held" and reply in HAND_OFF

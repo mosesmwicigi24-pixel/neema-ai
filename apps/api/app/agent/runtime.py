@@ -6546,7 +6546,7 @@ def _hub_caption_match(catalog: list, title: str) -> dict | None:
     alias_hit: set = set()
     from app.core.synonyms import one_product_ruled_out as _ruled_out
     for prod in catalog:
-        if _ruled_out(prod, title):
+        if _ruled_out(prod, title, catalog):
             continue
         full_seq = _caption_token_seq(prod.get("name") or "")
         core = _core_tokens(prod)
@@ -6685,9 +6685,8 @@ def _strip_pack(name: str) -> str:
 
 def _core_tokens(prod: dict) -> frozenset:
     """The name's tokens with its size words — and a pack count or volume —
-    removed. A row the owner declared ONE PACK of a product (core/synonyms
-    `one_product`: the three communion-bread packs) has that product's name
-    as its core, so its packs are one family whatever the hub calls each row."""
+    removed. A Hub-declared pack family supplies its canonical name as the
+    core, regardless of how individual packs are named."""
     from app.core.synonyms import one_product_family
     fam = one_product_family(prod)
     if fam:
@@ -6714,6 +6713,10 @@ def _size_family(rows: list, caption_toks: set) -> dict | None:
     them must share the caption's product word(s) once size words are removed,
     and differ only by size words. Priced 'from' the cheapest, linked to it."""
     if len(rows) < 2:
+        return None
+    from app.core.catalog_metadata import facts
+    keys = {facts(r).get("family_key") for r in rows}
+    if len(keys) != 1:
         return None
     cores = [set(_core_tokens(r)) for r in rows]
     if any(not c for c in cores):

@@ -22,6 +22,7 @@ import app.main  # noqa: F401
 from app.agent import tools
 from app.core import hub_client
 from app.services import catalog_photo_guard as g
+from family_fixture_data import declare_fixture_families
 
 
 class _Redis:
@@ -94,6 +95,7 @@ CUPS = _row("Plastic Communion Cups", "plastic-communion-cups", "https://hub/cup
 CHALICE = _row("Small Chalice Cup", "small-chalice-cup", "https://hub/ch-1.webp", price=90)
 SHOP = [GOLD, SILVER, WOODEN, KETTLE, ALUMINIUM, BREAD_GOLD, BREAD_SILVER, SMALL_WOOD, STACKED,
         CONTAINER, CUPS, CHALICE]
+declare_fixture_families(SHOP)
 # One product, six angles, in the order staff set in the hub: covered, half
 # open, with its cups, lid off, and two more.
 ANGLES = ["https://hub/g-covered.webp", "https://hub/g-half-open.webp", "https://hub/g-cups.webp",

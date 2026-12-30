@@ -20,9 +20,11 @@ import pytest
 import app.main  # noqa: F401 — registers all SQLAlchemy models
 from app.agent import runtime as rt
 from app.services import post_catalog as pc
+from family_fixture_data import declare_fixture_families
 
 CATALOG = json.load(open(__file__.rsplit("/", 1)[0] + "/fixtures/catalog_snapshot_2026_10_05.json",
                          encoding="utf-8"))
+declare_fixture_families(CATALOG)
 
 
 def _name(caption):
@@ -172,9 +174,9 @@ def test_the_owner_s_bread_prices_are_the_hub_s():
 def test_a_bread_question_offers_every_pack_smallest_first_and_a_named_pack_is_that_pack():
     from app.core.synonyms import range_for, range_members
     for q in ("how much is communion bread", "do you have communion wafers", "mkate wa ushirika bei gani"):
-        rows = range_members(range_for(q), CATALOG)
+        rows = range_members(range_for(q, CATALOG), CATALOG)
         assert [(r["slug"], r["price"]) for r in rows] == list(BREAD.items())
-    assert range_for("1000 pcs communion bread") is None          # the row itself answers
+    assert range_for("1000 pcs communion bread", CATALOG) is None          # the row itself answers
     hit, _ = pc.caption_identity("Holy Communion Bread 1000 Pcs restocked", CATALOG)
     assert hit["name"] == "Holy Communion Bread 1000 Pcs" and hit["price"] == 1800.0
 
@@ -198,8 +200,8 @@ def test_a_bread_tray_post_is_the_tray_never_the_bread():
 def test_a_vessel_for_the_bread_is_not_the_bread_range():
     from app.core.synonyms import range_for
     for q in ("bowl for the communion wafers", "communion bread plate", "a tray for communion bread"):
-        rng = range_for(q)
-        assert rng is None or rng["name"] != "communion bread", q
+        rng = range_for(q, CATALOG)
+        assert rng is None or rng["name"] != "Communion Bread", q
 
 
 # ── what an item is worn with is not what the post sells (owner, 2026-11-20) ──
