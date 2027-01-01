@@ -1,4 +1,7 @@
+import asyncio
 from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -32,6 +35,54 @@ def test_approved_english_and_swahili_greetings():
     assert seasonal.greeting("sw", "Pastor Moses").startswith(
         "Heri ya mwaka mpya wa 2027 wenye baraka, Pastor Moses!")
     assert seasonal.greeting("en", "").startswith("Happy and blessed New Year 2027!")
+
+
+@pytest.mark.parametrize(("saved", "expected"), [
+    ("tl", "tl"), ("fil-PH", "tl"), ("ES_mx", "es"), ("id", "id"),
+    ("sw", "sw"), ("fr", "fr"), ("zh", "zh"),
+])
+def test_established_preference_survives_english_detection(saved, expected, monkeypatch):
+    person = SimpleNamespace(state={"contact_preferences": {"language": saved}})
+    reader = AsyncMock()
+    monkeypatch.setattr(seasonal.customer_state, "note_llm", reader)
+    assert asyncio.run(seasonal.preferred_language(person, "Please quote silver trays", "Certainly.")) == expected
+    reader.assert_not_called()
+
+
+def test_new_customer_uses_existing_language_reader(monkeypatch):
+    reader = object()
+    note = AsyncMock(return_value={"language": "tl"})
+    monkeypatch.setattr(seasonal.customer_state, "note_llm", lambda: reader)
+    monkeypatch.setattr(seasonal.customer_state, "note", note)
+    person = SimpleNamespace(state={})
+    inbound = "Magkano po ang tray?"
+    reply = "Maari ko pong ibigay ang presyo."
+    assert asyncio.run(seasonal.preferred_language(person, inbound, reply)) == "tl"
+    note.assert_awaited_once_with(reader, [], inbound, reply)
+
+
+@pytest.mark.parametrize(("inbound", "reply", "expected"), [
+    ("Can I order a tray?", "Yes, we have trays.", "en"),
+    ("Magkano po ito?", "Salamat po.", None),
+    ("Magkano po ang price?", "Salamat po.", None),
+    ("Habari, nataka kasoki", "Kasoki tunazo", "sw"),
+    ("Bonjour, combien coûte la chasuble ?", "We have the item.", None),
+    ("Ok", "Yes", None),
+])
+def test_language_reader_failure_does_not_force_english(inbound, reply, expected, monkeypatch):
+    monkeypatch.setattr(seasonal.customer_state, "note_llm", object)
+    monkeypatch.setattr(seasonal.customer_state, "note", AsyncMock(side_effect=TimeoutError))
+    person = SimpleNamespace(state={})
+    assert asyncio.run(seasonal.preferred_language(person, inbound, reply)) == expected
+
+
+def test_tagalog_and_other_recent_languages_have_localized_greetings():
+    assert seasonal.greeting("tl", "Maria").startswith("Maligaya at pinagpalang Bagong Taon 2027, Maria!")
+    assert seasonal.greeting("es", "Maria").startswith("Feliz y bendecido Año Nuevo 2027, Maria!")
+    assert seasonal.greeting("id", "Maria").startswith("Selamat Tahun Baru 2027 yang penuh berkat, Maria!")
+    for language, (opening, blessing) in seasonal._WORDING.items():
+        assert seasonal.greeting(language, "Maria") == f"{opening}, Maria! {blessing}"
+        assert language == "en" or opening != seasonal._WORDING["en"][0]
 
 
 @pytest.mark.parametrize(("reply", "expected"), [

@@ -258,3 +258,107 @@ def test_new_year_greeting_is_atomic_and_expired_greetings_leave_replies_intact(
         assert await seasonal.decorate("whatsapp", phone, "Where is my order?", reply, facts) == reply
 
     asyncio.run(run())
+
+
+def test_established_language_greeting_and_reservation_survive_linked_channels(env, outgoing, monkeypatch):  # noqa: F811
+    from app.models.app_setting import AppSetting
+    from app.models.conversation import Conversation
+    from app.models.person import Identity, Person
+    from app.models.user import User
+    from app.services import new_year_greeting as seasonal
+
+    phone, psid = "254700000199", "23456789000000199"
+    reply = "Mayroon po kaming mga tray."
+    monkeypatch.setattr(seasonal, "active", lambda: True)
+    monkeypatch.setattr(runtime, "build_llm", lambda **kw: FakeLLM([{"text": reply}]))
+
+    async def run():
+        async with env.maker() as db:
+            customer = Person(display_name="Maria Example", state={"contact_preferences": {"language": "tl"}})
+            db.add(customer)
+            await db.flush()
+            person_id = customer.id
+            for channel, handle in (("whatsapp", phone), ("messenger", psid)):
+                db.add(Identity(channel=channel, external_id=handle, person_id=person_id,
+                                confidence="deterministic"))
+                db.add(Conversation(channel=channel, external_id=handle, person_id=person_id,
+                                    wa_id=phone if channel == "whatsapp" else None))
+            db.add(User(wa_id=phone, name="Maria Example", person_id=person_id))
+            await db.commit()
+
+        assert await runtime._run_and_send_meta(None, "messenger", psid, "Magkano po ang silver tray?",
+                                                page_id="test-page", hold_line=False)
+        assert await runtime._run_and_send(None, phone, "How much is it?", hold_line=False)
+
+        async with env.maker() as db:
+            rows = (await db.scalars(select(Message).where(
+                Message.external_id.in_([phone, psid]), Message.direction == MsgDirection.outbound
+            ))).all()
+            assert sum(row.text == seasonal.greeting("tl", "Maria") + "\n\n" + reply for row in rows) == 1
+            assert any(row.channel == "whatsapp" and row.text == reply for row in rows)
+            assert await db.get(AppSetting, f"{seasonal._PREFIX}{person_id}") is not None
+
+    asyncio.run(run())
+
+
+def test_greeting_reservation_survives_later_person_merge(env, monkeypatch):  # noqa: F811
+    from app.models.person import Identity, Person
+    from app.services import merge, new_year_greeting as seasonal
+
+    phone, psid = "254700000209", "23456789000000209"
+    reply, facts = "We have the trays.", {"seasonal_greeting": True}
+    monkeypatch.setattr(seasonal, "active", lambda: True)
+
+    async def run():
+        async with env.maker() as db:
+            primary, secondary = Person(display_name="Grace Example"), Person(display_name="Grace Example")
+            db.add_all([primary, secondary])
+            await db.flush()
+            primary_id, secondary_id = primary.id, secondary.id
+            db.add_all([
+                Identity(channel="whatsapp", external_id=phone, person_id=primary_id),
+                Identity(channel="messenger", external_id=psid, person_id=secondary_id),
+            ])
+            await db.commit()
+
+        assert (await seasonal.decorate("messenger", psid, "Do you have trays?", reply, facts)).startswith(
+            "Happy and blessed New Year 2027, Grace!")
+        async with env.maker() as db:
+            await merge.merge_persons(db, primary_id, secondary_id)
+            await db.commit()
+        assert await seasonal.decorate("whatsapp", phone, "Do you have trays?", reply, facts) == reply
+
+    asyncio.run(run())
+
+
+def test_unknown_language_leaves_greeting_available_after_preference_is_known(env, monkeypatch):  # noqa: F811
+    from app.models.app_setting import AppSetting
+    from app.models.person import Identity, Person
+    from app.services import new_year_greeting as seasonal
+
+    phone = "254700000219"
+    reply, facts = "Salamat po.", {"seasonal_greeting": True}
+    monkeypatch.setattr(seasonal, "active", lambda: True)
+    monkeypatch.setattr(seasonal.customer_state, "note_llm", lambda: None)
+
+    async def run():
+        async with env.maker() as db:
+            person = Person(display_name="Maria Example")
+            db.add(person)
+            await db.flush()
+            person_id = person.id
+            db.add(Identity(channel="whatsapp", external_id=phone, person_id=person_id))
+            await db.commit()
+
+        assert await seasonal.decorate("whatsapp", phone, "Magkano po ito?", reply, facts) == reply
+        async with env.maker() as db:
+            assert await db.get(AppSetting, f"{seasonal._PREFIX}{person_id}") is None
+            person = await db.get(Person, person_id)
+            person.state = {"contact_preferences": {"language": "tl"}}
+            await db.commit()
+
+        assert await seasonal.decorate("whatsapp", phone, "Magkano po ito?", reply, facts) == (
+            seasonal.greeting("tl", "Maria") + "\n\n" + reply)
+        assert await seasonal.decorate("whatsapp", phone, "Magkano po ito?", reply, facts) == reply
+
+    asyncio.run(run())
