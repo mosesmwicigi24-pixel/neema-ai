@@ -19,7 +19,37 @@ _SAVE_NOTE = {
     "sw": "Hifadhi mawasiliano yetu kwa maswali au taarifa za agizo lako. Tupigie, tutumie WhatsApp au SMS kwa namba yoyote kati ya hizi.",
     "fr": "Enregistrez notre contact pour vos questions ou le suivi de votre commande. Vous pouvez appeler ou nous écrire par WhatsApp ou SMS sur les deux numéros.",
     "pt": "Guarde o nosso contacto para dúvidas sobre produtos ou para acompanhar a sua encomenda. Pode ligar ou escrever por WhatsApp ou SMS para qualquer um dos números.",
+    "ar": "احفظ بيانات الاتصال بنا للاستفسار عن المنتجات أو متابعة طلبك. يمكنك الاتصال بنا أو مراسلتنا عبر واتساب أو الرسائل النصية على أيٍّ من الرقمين.",
+    "hi": "उत्पादों से जुड़े सवालों और ऑर्डर की जानकारी के लिए हमारा संपर्क नंबर सहेज लें। आप किसी भी नंबर पर कॉल, व्हाट्सऐप या एसएमएस कर सकते हैं।",
+    "am": "ስለ ምርቶቻችን መጠየቅ ወይም የትዕዛዝዎን ሁኔታ ለመከታተል የመገናኛ ቁጥራችንን ያስቀምጡ። በሁለቱም ቁጥሮች በስልክ፣ በዋትስአፕ ወይም በኤስኤምኤስ ሊያገኙን ይችላሉ።",
+    "es": "Guarde nuestro contacto para consultar productos o recibir información de su pedido. Puede llamarnos o escribirnos por WhatsApp o SMS a cualquiera de los dos números.",
+    "vi": "Vui lòng lưu thông tin liên hệ của chúng tôi để hỏi về sản phẩm hoặc theo dõi đơn hàng. Bạn có thể gọi, nhắn WhatsApp hoặc SMS đến một trong hai số.",
+    "tl": "I-save ang aming contact para sa mga tanong tungkol sa produkto o update sa order. Maaari kayong tumawag, mag-WhatsApp o mag-text sa alinman sa dalawang numero.",
 }
+
+
+def save_note(preferred: str | None, inbound_text: str) -> str | None:
+    """Use a saved preference before lexical inference; a card needs no English filler."""
+    from app.services import customer_state
+    if preferred:
+        code = preferred.strip().lower().replace("_", "-").split("-", 1)[0]
+        return _SAVE_NOTE.get("tl" if code == "fil" else code)
+    guessed = customer_state.guess_language(inbound_text)
+    return _SAVE_NOTE.get(guessed or "en")
+
+
+async def _preferred_language(db, channel: str, recipient: str) -> str | None:
+    from app.models.conversation import Conversation
+    from app.models.person import Person
+    from app.services import customer_state
+    match = Conversation.external_id == recipient
+    if channel == "whatsapp":
+        handles = whatsapp_ids(recipient_phone(recipient) or recipient)
+        handles += [f"+{handle}" for handle in handles]
+        match = or_(match, Conversation.external_id.in_(handles), Conversation.wa_id.in_(handles))
+    person = await db.scalar(select(Person).join(Conversation, Conversation.person_id == Person.id)
+                             .where(Conversation.channel == channel, match).limit(1))
+    return customer_state.language_of(person)
 
 
 def not_contact_followup():
@@ -55,7 +85,7 @@ async def deliver(redis, channel: str, recipient: str, numbers: tuple[str, ...],
                   inbound_text: str, *, page_id: str | None = None) -> None:
     """Send the save note and card in order. Never replay ambiguous delivery."""
     from app.database import AsyncSessionLocal
-    from app.services import customer_state, messaging, meta_send
+    from app.services import messaging, meta_send
 
     async def save(text, provider_id=None, meta=None):
         meta = {**(meta or {}), _CONTACT_META_KEY: True}
@@ -65,7 +95,8 @@ async def deliver(redis, channel: str, recipient: str, numbers: tuple[str, ...],
                                                      waba_msg_id=provider_id, raw_meta=meta)
             else:
                 await messaging.save_outbound_channel_message(db, redis, channel, recipient, text,
-                                                             provider_reply_id=provider_id, raw_meta=meta)
+                                                             provider_reply_id=provider_id, raw_meta=meta,
+                                                             page_id=page_id)
 
     if channel == "messenger" and page_id is None:
         try:
@@ -75,9 +106,15 @@ async def deliver(redis, channel: str, recipient: str, numbers: tuple[str, ...],
             return
 
     try:
-        note = _SAVE_NOTE.get(customer_state.guess_language(inbound_text), _SAVE_NOTE["en"])
-        provider_id = await meta_send.send_to_channel(channel, recipient, note, page_id=page_id)
-        await save(note, provider_id)
+        async with AsyncSessionLocal() as db:
+            preferred = await _preferred_language(db, channel, recipient)
+        note = save_note(preferred, inbound_text)
+        if note:
+            try:
+                provider_id = await meta_send.send_to_channel(channel, recipient, note, page_id=page_id)
+                await save(note, provider_id)
+            except messaging.SendOutcomeUnknown:
+                await save(note, meta={"delivery": {"status": "unknown"}})
     except Exception as exc:
         _log.warning("%s contact save note failed (%s)", channel, type(exc).__name__)
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import html as _html
 import json
 import logging
+import math
 import re as _re
 
 import httpx
@@ -107,7 +108,13 @@ def _map_variant(v: dict) -> dict:
         "price_usd":  prices.get("USD"),
         "prices":     prices,               # full multi-currency map
         "is_default": bool(v.get("is_default")),
-        "in_stock":   bool(v.get("is_active", True)),
+        # Active means selectable, not necessarily on-hand. Preserve the old
+        # availability flag for legacy consumers, but use actual stock evidence
+        # where it exists and explicitly mark otherwise unknown.
+        "is_active": bool(v.get("is_active", True)),
+        "in_stock": bool(v.get("in_stock", v.get("is_active", True))),
+        "stock_verified": v.get("in_stock") is not None or v.get("available_qty") is not None,
+        "available_qty": v.get("available_qty"),
     }
 
 
@@ -361,6 +368,116 @@ def _variant_name(p: dict, variant: dict) -> str:
     return variant.get("label") or variant_label(p.get("name"), variant) or str(p.get("name") or "")
 
 
+def resolve_catalog_identity(
+    catalog: list[dict], *, product_id=None, sku=None, slug=None, name=None,
+    variant_id=None, variant_sku=None, variant_label=None, require_variant: bool = False,
+) -> tuple[dict | None, dict | None]:
+    """Find one current published identity with concordant supplied keys.
+
+    Stable identifiers must all agree. A mutable display name/label is a
+    fallback only when there is no corresponding immutable identifier.
+    An unresolved explicit variant must never become the parent item.
+    """
+    has_product_key = bool(product_id or sku or slug)
+    has_variant_key = bool(variant_id or variant_sku or variant_label)
+    if not (has_product_key or name or has_variant_key):
+        return None, None
+    matches = []
+    for row in catalog or []:
+        if not row.get("hub_product_id") or row.get("catalogue_stale") or row.get("variants_unavailable"):
+            continue
+        if product_id and str(row.get("hub_product_id")) != str(product_id):
+            continue
+        if sku and _norm(row.get("sku")) != _norm(sku):
+            continue
+        if slug and _norm(row.get("slug")) != _norm(slug):
+            continue
+        if not has_product_key and name and _norm(row.get("name")) != _norm(name):
+            continue
+        # Historical publisher records use the parent SKU in variant_sku for
+        # simple products. It must match the parent and lack other variant keys.
+        parent_sku_link = (not variant_id and not variant_label and variant_sku
+                           and _norm(variant_sku) == _norm(row.get("sku"))
+                           and not row.get("variants") and row.get("product_type") != "variable")
+        if not has_variant_key or parent_sku_link:
+            if not require_variant or (not row.get("variants") and row.get("product_type") != "variable"):
+                matches.append((row, None))
+            continue
+        for variant in row.get("variants") or []:
+            if not variant.get("variant_id") or not variant.get("sku") or variant.get("is_active") is False:
+                continue
+            if variant_id and str(variant.get("variant_id")) != str(variant_id):
+                continue
+            if variant_sku and _norm(variant.get("sku")) != _norm(variant_sku):
+                continue
+            if not (variant_id or variant_sku) and _norm(_variant_name(row, variant)) != _norm(variant_label):
+                continue
+            matches.append((row, variant))
+    return matches[0] if len(matches) == 1 else (None, None)
+
+
+def _positive(value):
+    try:
+        val = float(value)
+        return val if math.isfinite(val) and val > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def catalog_price(row: dict, currency: str, *, usd_rate=None):
+    """One customer-display price for a current Hub row or exact variant.
+
+    Respect the existing house USD rule, Hub's explicit other-currency price,
+    and its existing conversion fallback. An unknown price stays unknown.
+    The caller must supply the selected variant itself, with no parent prices.
+    """
+    from app.core.money import exact
+    from app.services import fx
+    from app.services.price_audit import usd_quote
+
+    if not row or row.get("catalogue_stale") or row.get("variants_unavailable"):
+        return None
+    cur = str(currency or "KES").upper()
+    prices = row.get("prices") or {}
+    kes = _positive(row.get("price_kes")) or _positive(prices.get("KES")) or _positive(row.get("price"))
+    own = _positive(prices.get(cur))
+    if cur == "KES":
+        return exact(kes, floor_cent=True)
+    if cur == "USD":
+        rate = _positive(usd_rate) or 100
+        own = own or _positive(row.get("price_usd"))
+        price = usd_quote(kes, own, rate)
+        # usd_quote rounds to cents; preserve a positive sub-cent price.
+        if price == 0 and kes:
+            price = kes / rate
+        return exact(price, floor_cent=True)
+    if own is not None:
+        return exact(own, floor_cent=True)
+    rate = _positive(fx.hub_per(cur, (settings.zmw_kes_rate or 5) if cur == "ZMW" else None))
+    return exact(kes / rate, floor_cent=True) if kes and rate else None
+
+
+def catalog_stock(row: dict, variant: dict | None = None) -> bool | None:
+    """Known stock status only. An active variant does not establish stock."""
+    if not row or row.get("catalogue_stale") or row.get("variants_unavailable"):
+        return None
+    chosen = variant if variant is not None else row
+    if chosen.get("is_active") is False:
+        return False
+    qty = chosen.get("available_qty")
+    if qty is not None:
+        try:
+            value = float(qty)
+            if math.isfinite(value):
+                return value > 0
+        except (TypeError, ValueError):
+            pass
+    if chosen.get("stock_verified") is False:
+        return None
+    status = chosen.get("in_stock")
+    return status if isinstance(status, bool) else None
+
+
 def resolve_hub_line(item: dict, catalog: list[dict], *, allow_unpriced: bool = False) -> dict | None:
     """Match one confirmed cart line to a hub product.
 
@@ -439,29 +556,70 @@ def resolve_hub_line(item: dict, catalog: list[dict], *, allow_unpriced: bool = 
                 by_var_name.setdefault(_norm(lab), (p, v))
                 by_var_name.setdefault(_norm(lab.replace("—", " ").replace("/", " ")), (p, v))
 
-    if sku and sku in by_var_sku:
-        p, v = by_var_sku[sku]
-        return _line(p, "variant_sku", v)
-    # A cart line already knows its hub row: never re-guess it from the name
-    # (two rows named alike used to swap at order time).
-    pid = item.get("hub_product_id")
-    if pid:
-        known = next((x for x in catalog if x.get("hub_product_id") == pid), None)
+    # An already bound line must agree with the exact product and variant.
+    # A stale or contradictory key must never fall back to a sibling or name.
+    if item.get("hub_product_id") and item.get("product_id") and str(item["hub_product_id"]) != str(item["product_id"]):
+        return None
+    pid = item.get("hub_product_id") or item.get("product_id")
+    explicit_variant = item.get("variant_id") or item.get("variant_sku")
+    if pid or explicit_variant:
+        vsku = item.get("variant_sku")
+        psku = pslug = None
+        if sku:
+            if sku in by_slug and sku not in by_sku and sku not in by_var_sku:
+                # Older carts placed the exact storefront slug in their SKU field.
+                pslug = sku
+            elif sku in by_sku and sku not in by_var_sku:
+                psku = sku
+            elif explicit_variant or sku in by_var_sku:
+                if vsku and _norm(vsku) != sku:
+                    # The cart may carry the actual parent SKU as well.
+                    psku = sku
+                else:
+                    vsku = vsku or sku
+            else:
+                psku = sku
+        known, variant = resolve_catalog_identity(
+            catalog, product_id=pid, sku=psku, slug=pslug,
+            variant_id=item.get("variant_id"), variant_sku=vsku,
+        )
         if known is None:
             return None
-        if item.get("variant_id"):
-            variant = next((v for v in known.get("variants") or []
-                            if str(v.get("variant_id")) == str(item["variant_id"])), None)
-            return _line(known, "variant_id", variant) if variant else None
-        if name and name in by_var_name and by_var_name[name][0] is known:
-            return _line(known, "variant_name", by_var_name[name][1])
-        return _line(known, "id")
-    if sku and sku in by_sku and by_sku[sku].get("hub_product_id"):
-        return _line(by_sku[sku], "sku")
-    if sku and sku in by_slug and by_slug[sku].get("hub_product_id"):
-        return _line(by_slug[sku], "slug")
+        if variant is None and name and name in by_var_name and by_var_name[name][0] is known:
+            selected = by_var_name[name][1]
+            known, variant = resolve_catalog_identity(
+                catalog, product_id=pid, variant_id=selected.get("variant_id"), variant_sku=selected.get("sku"))
+            if known is None:
+                return None
+        return _line(known, "variant_id" if variant else "id", variant)
+    if sku and (sku in by_var_sku or sku in by_sku or sku in by_slug):
+        matches = []
+        if sku in by_var_sku:
+            pair = resolve_catalog_identity(catalog, variant_sku=sku)
+            if pair[0] is not None:
+                matches.append((*pair, "variant_sku"))
+            else:
+                return None
+        if sku in by_sku:
+            pair = resolve_catalog_identity(catalog, sku=sku)
+            if pair[0] is not None:
+                matches.append((*pair, "sku"))
+            else:
+                return None
+        if sku in by_slug:
+            pair = resolve_catalog_identity(catalog, slug=sku)
+            if pair[0] is not None and not any(pair == m[:2] for m in matches):
+                matches.append((*pair, "slug"))
+            elif pair[0] is None:
+                return None
+        return _line(matches[0][0], matches[0][2], matches[0][1]) if len(matches) == 1 else None
     if name and name in by_var_name:
-        p, v = by_var_name[name]
+        exact = [(p, v) for p in catalog for v in p.get("variants") or []
+                 if name in {_norm(f"{p.get('name')} {v.get('name')}"), _norm(_variant_name(p, v)),
+                             _norm(_variant_name(p, v).replace("—", " ").replace("/", " "))}]
+        if len(exact) != 1:
+            return None
+        p, v = exact[0]
         return _line(p, "variant_name", v)
 
     # Attribute-aware variant match: "straight collar 19 inches" names the

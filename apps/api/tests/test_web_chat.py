@@ -88,6 +88,8 @@ def test_web_chat_runs_agent_and_returns_reply(monkeypatch):
         called["outbound"] = (wa_id, text)
 
     monkeypatch.setattr(runtime, "run_turn", fake_run_turn)
+    async def still_ai(*a): return True
+    monkeypatch.setattr(runtime, "_still_ai", still_ai)
     monkeypatch.setattr(runtime, "build_llm", lambda model=None, **kw: object())
     monkeypatch.setattr(runtime, "route_model", lambda t: "m")
     monkeypatch.setattr(messaging, "save_outbound_message", fake_save_outbound)
@@ -134,3 +136,61 @@ def test_web_chat_rejects_empty_message():
     with pytest.raises(HTTPException) as e:
         asyncio.run(wc.web_chat(wc.WebChatIn(session_id="s", message="   "), _req(), db))
     assert e.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_scoped_ref_is_public_product_evidence_not_customer_identity(monkeypatch):
+    import json
+    from unittest.mock import AsyncMock
+    from app.core import hub_client
+    from app.services import active_product
+
+    redis = AsyncMock()
+    redis.get.return_value = json.dumps({"scope": "product_navigation", "product_slug": "fixture-tray",
+                                        "variant_sku": "FT-S", "external_id": "private-fixture"})
+    rows = [{"hub_product_id": 123, "name": "Fixture Tray", "sku": "FT", "slug": "fixture-tray",
+             "variants": [{"variant_id": 456, "sku": "FT-S", "name": "Silver"}]}]
+    monkeypatch.setattr(hub_client, "fetch_hub_catalog", AsyncMock(return_value=rows))
+    monkeypatch.setattr(active_product, "recall", AsyncMock(return_value={}))
+    remember = AsyncMock()
+    monkeypatch.setattr(active_product, "remember", remember)
+    user = types.SimpleNamespace(person_id=None)
+    assert await wc._adopt_person_from_ref(None, redis, user, "ABC123") is False
+    body = wc.WebChatIn(session_id="fixture", message="How much?", ref="ABC123")
+    focus, note = await wc._product_focus(redis, "fictional", body)
+    assert focus["variant_sku"] == "FT-S" and focus["product_id"] == 123
+    assert "external_id" not in focus and "items" not in focus and not note
+    remember.assert_awaited_once_with(redis, "website", "fictional", focus)
+    body.product_slug, body.variant_sku = "fixture-tray", "OTHER"
+    assert await wc._product_focus(redis, "fictional", body) == ({}, "")
+
+
+@pytest.mark.asyncio
+async def test_web_quote_is_saved_for_review_without_model(monkeypatch):
+    from uuid import uuid4
+    from unittest.mock import AsyncMock
+    from app.services import quotation_intake, customer_state, intent
+
+    class DB(_FakeDB):
+        def add(self, value):
+            if isinstance(value, Message):
+                value.id = uuid4()
+            super().add(value)
+
+    conv = types.SimpleNamespace(id=uuid4(), intercept_mode=InterceptMode.ai,
+                                 person_id=None, last_message_at=None, last_message_preview=None)
+    db = DB([_Res(None), _Res(conv)])
+    record = AsyncMock(return_value=(str(conv.id), "fictional-review"))
+    monkeypatch.setattr(quotation_intake, "record", record)
+    monkeypatch.setattr(intent, "opted_out", AsyncMock(return_value=False))
+    monkeypatch.setattr(customer_state, "language_for", AsyncMock(return_value="en"))
+    save = AsyncMock()
+    monkeypatch.setattr(messaging, "save_outbound_message", save)
+    model = AsyncMock(side_effect=AssertionError("formal quotation needs review"))
+    monkeypatch.setattr(runtime, "run_turn", model)
+    result = await wc.web_chat(wc.WebChatIn(session_id="fictional-quote", message="Please send me a quotation"), _req(), db)
+    assert result["handled_by"] == "human"
+    assert result["reply"]
+    assert record.await_args.args[3] == [str(db.added[-1].id)]
+    save.assert_awaited_once()
+    model.assert_not_awaited()

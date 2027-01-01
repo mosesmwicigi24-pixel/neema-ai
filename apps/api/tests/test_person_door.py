@@ -142,10 +142,11 @@ def test_the_door_runs_before_the_model_on_both_inbound_paths_and_in_the_runner(
     import inspect
     from app.agent import runtime as rt
     from app.jobs import eval_run
-    for fn in (rt.schedule_reply, rt.schedule_meta_reply):
-        if fn is None:
-            continue
-        src = inspect.getsource(fn)
-        assert src.index("_intent.wants_a_person(text)") < src.index("closer_gate(")
+    src = inspect.getsource(rt.schedule_reply)
+    assert src.index("_intent.wants_a_person(text)") < src.index("closer_gate(")
+    meta_src = inspect.getsource(rt.schedule_meta_reply)
+    assert meta_src.index("_intent.wants_a_person(text)") < meta_src.index("_meta_enqueue(")
+    drained = inspect.getsource(rt._run_meta_after_burst)
+    assert drained.index("closer_gate(") < drained.index("_run_and_send_meta(")
     src = inspect.getsource(eval_run.run_cases)
     assert '"door": "person"' in src and src.index("wants_a_person") < src.index('"door": "closer"')

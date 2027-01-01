@@ -2512,12 +2512,16 @@ export function ConversationsView({
             if (res && res.ok === false) {
                 throw new Error(res.error || "Couldn't send the reply");
             }
+            if (res?.delivery?.status === "unknown") onToast("Delivery unconfirmed. Check the thread before resending.", "error");
             const epoch = epochOf(activeConvId);
             const msgs = await conversationsApi.messages(activeConvId, { limit: THREAD_PAGE });
             if (epoch === epochOf(activeConvId))
                 setMessages((m) => ({ ...m, [activeConvId]: mergeThread(m[activeConvId] ?? [], msgs) }));
             refetchConversations();
         } catch (err: any) {
+            void conversationsApi.window(activeConvId).then(w => {
+                if (openConvRef.current === activeConvId) setWindow24(w);
+            }).catch(() => {});
             setMessages((m) => ({
                 ...m,
                 [activeConvId]: (m[activeConvId] ?? []).filter(
@@ -2628,7 +2632,7 @@ export function ConversationsView({
             setDraftExpanded(false);
             setDraftText("");
             setDraftEditing(false);
-            await conversationsApi.approveDraft(
+            const result: any = await conversationsApi.approveDraft(
                 activeConvId,
                 textToSend || undefined,
             );
@@ -2637,7 +2641,11 @@ export function ConversationsView({
             if (epoch === epochOf(activeConvId))
                 setMessages((m) => ({ ...m, [activeConvId]: msgs }));
             refetchConversations();
-            onToast("Neema's draft approved & sent");
+            if (result?.delivery?.status === "unknown") {
+                onToast("Draft delivery unconfirmed. Check the thread before resending.", "error");
+            } else {
+                onToast("Neema's draft approved & sent");
+            }
         } catch {
             setMessages((m) => ({
                 ...m,
@@ -4853,6 +4861,12 @@ export function ConversationsView({
                                                     <div
                                                         className={`text-[10px] mt-1 flex items-center gap-2 ${isInbound ? "text-[#526b5f] dark:text-slate-300" : "opacity-75 justify-end"}`}
                                                     >
+                                                        {!isInbound && msg.media_type && msg.meta?.delivery?.status && (
+                                                            <span role="status">{msg.meta.delivery.status === "unknown" ? "Delivery unconfirmed" : msg.meta.delivery.status === "failed" ? "Not delivered" : msg.meta.delivery.status}</span>
+                                                        )}
+                                                        {!isInbound && msg.meta?.caption_delivery?.status && (
+                                                            <span role="status">{msg.meta.caption_delivery.status === "unknown" ? "Caption unconfirmed" : "Caption not sent"}</span>
+                                                        )}
                                                         {/* Still on its way: say so instead of a time, so a
                                                             slow send is never mistaken for a sent one. */}
                                                         {String(msg.id).startsWith("optimistic-") ? (
@@ -5515,6 +5529,7 @@ export function ConversationsView({
                     <ContactWorkspaceHeading context="Inbox"/>
                     {activeConv && !paymentPlaceholder ? <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                         conversation={activeConv}
+                        canCorrectActiveProduct={canHandleConversations && canCompose && activeConv.assigned_agent_id === currentAgentId}
                         orders={orders}
                         onToast={onToast}
                         className="min-h-0 flex flex-1 flex-col overflow-hidden"
@@ -5675,6 +5690,7 @@ export function ConversationsView({
         <ContactWorkspaceDrawer key={activeConv.id} activeTab={workspaceTab} close={() => setMobileCrmOpen(false)}>
             <CustomerSidebar key={JSON.stringify([activeConv.id, activeConv.person_id,currentAgentId,canSeePayments])} canSeeOrders={canSeePayments}
                 conversation={activeConv}
+                canCorrectActiveProduct={canHandleConversations && canCompose && activeConv.assigned_agent_id === currentAgentId}
                 orders={orders}
                 onToast={onToast}
                 onClose={() => setMobileCrmOpen(false)}

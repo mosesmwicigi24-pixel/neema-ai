@@ -3,6 +3,7 @@ on the comment edge (not the DM Send API, which 400s for a commenter with no ope
 thread — the old 500). DMs/WhatsApp use the normal transport.
 """
 import asyncio
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from app.services import conversation as convmod
@@ -57,7 +58,7 @@ def test_messenger_dm_uses_send_to_channel(monkeypatch):
 
     monkeypatch.setattr(convmod, "send_to_channel", fake_send_to_channel)
 
-    latest = SimpleNamespace(waba_msg_id="m_123", comment_context=None)   # a DM, not a comment
+    latest = SimpleNamespace(waba_msg_id="m_123", comment_context=None, created_at=datetime.now(timezone.utc))
     conv = SimpleNamespace(id="c2", channel="messenger", external_id="PSID1", wa_id=None)
     asyncio.run(convmod._deliver_agent_reply(_FakeDB(latest), conv, "hello"))
 

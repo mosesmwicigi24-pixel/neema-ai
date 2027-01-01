@@ -900,6 +900,89 @@ async def get_conversation(
     return rows[0]
 
 
+def _active_product_key(conv: Conversation) -> tuple[str, str | None]:
+    channel = conv.channel or "whatsapp"
+    key = conv.external_id or conv.wa_id
+    if channel == "whatsapp" and key:
+        key = key.lstrip("+")
+        if key.startswith("web_"):
+            channel = "website"
+    return channel, key
+
+
+def _active_product_evidence(focus: dict) -> dict | None:
+    if not focus:
+        return None
+    return {field: focus[field] for field in (
+        "name", "slug", "product_sku", "variant_sku", "variant_label", "variant_unselected",
+        "source", "revision", "operator_review",
+    ) if field in focus}
+
+
+@router.get("/conversations/{conv_id}/active-product")
+async def get_active_product(
+    conv_id: UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    """Read only the chosen thread's current evidence; no Hub or model call."""
+    from app.core.permissions import require_permission
+    from app.services import active_product
+
+    await require_permission(db, agent, "view_conversations", "Inbox access required")
+    conv = await db.get(Conversation, conv_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    channel, key = _active_product_key(conv)
+    focus = await active_product.recall(getattr(request.app.state, "redis", None), channel, key)
+    return {"focus": _active_product_evidence(focus)}
+
+
+class ActiveProductClearRequest(BaseModel):
+    expected_revision: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/conversations/{conv_id}/active-product/clear")
+async def clear_active_product(
+    conv_id: UUID,
+    body: ActiveProductClearRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    agent: Agent = Depends(get_current_agent),
+):
+    """Clear only the held thread's current product for fresh customer clarification."""
+    from app.core.permissions import require_permission
+    from app.services import active_product
+
+    await require_permission(db, agent, "view_conversations", "Inbox access required")
+    await require_permission(db, agent, "reply_conversations", "Reply access required")
+    conv = await db.get(Conversation, conv_id, with_for_update=True)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conv.intercept_mode != InterceptMode.human or str(conv.assigned_agent_id) != str(agent.id):
+        raise HTTPException(status_code=409, detail="Take over this conversation before correcting its product.")
+    channel, key = _active_product_key(conv)
+    redis = getattr(request.app.state, "redis", None)
+    if redis is None or not key:
+        raise HTTPException(status_code=503, detail="Product context is unavailable")
+    try:
+        if await redis.get(f"agent:inflight:{conv.channel or 'whatsapp'}:{key}"):
+            raise HTTPException(status_code=409, detail="Wait for the current reply to finish before correcting its product.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Product context is unavailable") from exc
+    current = await active_product.recall(redis, channel, key)
+    if not current.get("name") or current.get("revision") != body.expected_revision:
+        raise HTTPException(status_code=409, detail="The current product changed. Reopen the conversation to review it.")
+    await active_product.remember(redis, channel, key, {"source": "unresolved_customer_subject", "operator_review": True})
+    focus = await active_product.recall(redis, channel, key)
+    if not focus.get("operator_review") or focus.get("name"):
+        raise HTTPException(status_code=503, detail="The product correction could not be confirmed")
+    return {"focus": _active_product_evidence(focus)}
+
+
 # ── Inbox paging ──────────────────────────────────────────────────────────────
 # The list used to return EVERY conversation — 14,000 rows, 13 MB, rebuilt and
 # re-sent on a 60-second poll, with a 30-second client timeout it could lose to.
@@ -2600,9 +2683,10 @@ async def answer_through_neema(conv_id: str, request: Request, body: dict,
                                         waba_msg_id=wamid, raw_meta=_meta)
     else:
         from app.services.meta_send import send_to_channel
-        await send_to_channel(conv.channel, key, text)
+        provider_id = await send_to_channel(conv.channel, key, text)
         await svc.save_outbound_channel_message(db, request.app.state.redis,
-                                                conv.channel, key, text, raw_meta=_meta)
+                                                conv.channel, key, text, raw_meta=_meta,
+                                                provider_reply_id=provider_id)
     # The fact the team owed is delivered: the open check closes, and the
     # pending sales nudges on this thread are withdrawn.
     try:

@@ -1021,7 +1021,7 @@ def test_messenger_voice_note_end_to_end_real_fetch_real_agent_turn(rig, clips, 
         saved = []
         for _ in range(200):
             async with rig.maker() as db:
-                saved = (await db.scalars(sa.select(Message.text).where(
+                saved = (await db.scalars(sa.select(Message).where(
                     Message.external_id == psid, Message.direction == MsgDirection.outbound
                 ))).all()
             if sent and saved and not any(not task.done() for task in runtime._bg_tasks):
@@ -1046,7 +1046,10 @@ def test_messenger_voice_note_end_to_end_real_fetch_real_agent_turn(rig, clips, 
         expected = ("Heri ya mwaka mpya wa 2027 wenye baraka! "
                     "Mwaka huu ujazwe neema, fadhili na baraka tele za Mungu.\n\n" + expected)
     assert sent == [("messenger", psid, expected)]
-    assert saved == [expected]
+    assert [message.text for message in saved] == [expected]
+    assert saved[0].waba_msg_id == "m_out"
+    assert saved[0].raw_meta["provider_message_id"] == "m_out"
+    assert saved[0].raw_meta["delivery"]["status"] == "sent"
 
 
 def _voice_tmp_files() -> set:

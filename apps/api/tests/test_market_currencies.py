@@ -96,7 +96,7 @@ def test_search_override_accepts_zmw():
     assert "ZMW" in schema["input_schema"]["properties"]["currency"]["enum"]
 
 
-def test_cart_lines_carry_the_price_map():
+def test_cart_lines_carry_the_price_map(monkeypatch):
     from app.core.hub_client import resolve_hub_line
     catalog = [{"name": "Aluminium Tray", "sku": "COM-AT-001", "hub_product_id": 71,
                 "price": 7000, "price_usd": 70,
@@ -105,5 +105,11 @@ def test_cart_lines_carry_the_price_map():
     assert line["prices"]["ZMW"] == 1400
     # …and the cart display consults it for non-KES customers.
     import app.agent.tools as tools
-    src = inspect.getsource(tools._cart_display)
-    assert "prices_by_id" in src and 'r.get("prices")' in src
+    import asyncio
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(tools.svc, "catalog_items", AsyncMock(return_value=catalog))
+    cart = {"items": [{"hub_product_id": 71, "sku": "COM-AT-001", "qty": 2,
+                       "unit_price": 7000, "prices": {"ZMW": 1400}}]}
+    items, total = asyncio.run(tools._cart_display(cart, _ctx("ZMW")))
+    assert items[0]["unit_price"] == 1400 and total == 2800
+    assert "prices" not in items[0]

@@ -145,6 +145,23 @@ def parse_statuses(payload: dict) -> list[dict]:
     return out
 
 
+def _current_referral(ref: dict | None) -> dict:
+    """Provider referral on this inbound row, distinct from first-touch marketing."""
+    if not isinstance(ref, dict):
+        return {}
+    source = str(ref.get("source_type") or "").lower()
+    if source not in ("ad", "post"):
+        return {}
+    source_id = str(ref.get("source_id") or "")[:200]
+    if not source_id or not all(c.isascii() and (c.isdigit() or c == "_") for c in source_id):
+        return {}
+    out = {"source": source, "platform": "facebook"}
+    out["ad_id" if source == "ad" else "post_id"] = source_id
+    if isinstance(ref.get("headline"), str) and ref["headline"].strip():
+        out["headline"] = ref["headline"].strip()[:200]
+    return out
+
+
 async def _capture_referral(db, wa_id: str, ref: dict) -> None:
     """First-touch ad attribution. A message that arrives via a Click-to-WhatsApp
     ad carries a `referral` block (source_type ad/post, source_id, source_url,
@@ -652,6 +669,9 @@ async def _ingest_guarded(event: dict, redis) -> None:
         text = "I'd like help continuing my website enquiry."
     media = event.get("media")
     meta = dict(event["meta"]) if isinstance(event.get("meta"), dict) else None
+    current_referral = _current_referral(event.get("referral"))
+    if current_referral:
+        meta = {**(meta or {}), "current_referral": current_referral}
     media_url, media_path = None, None
     # A reaction names the message it reacts to: keep a snippet of it so the
     # thread reads "Reacted ❤️ to “the brass chalice is KES 12,000”".

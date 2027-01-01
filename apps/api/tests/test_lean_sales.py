@@ -102,7 +102,8 @@ def test_public_price_text_is_one_currency(monkeypatch):
 
 def test_the_engine_prices_the_canned_line_in_the_commenters_money():
     src = inspect.getsource(rt._run_comment_engage)
-    assert "price_text = _public_price_text(_kes, _usd, _ccy)" in src
+    assert "catalog_price(matched, _ccy, usd_rate=settings.usd_kes_rate)" in src
+    assert "_public_price_text(_kes, _usd, _ccy) if _vfloor else" in src
     assert "_ccy = (await _meta_market(_db3, channel, ext))[0]" in src
     assert "per_piece=per_piece, first_contact=first" in src
     assert 'product_name = _known_product["seen"]' in src

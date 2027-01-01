@@ -447,33 +447,92 @@ async def send_wa_template(wa_id: str, template: str, lang: str,
 _STATUS_RANK = {"sent": 1, "delivered": 2, "read": 3, "failed": 9, "deleted": 9}
 
 
+def normalize_provider_message_id(value: object) -> str | None:
+    """Accept a provider ID string or a legacy Graph response's message_id.
+
+    Reject undocumented fields/objects and unbounded or non-printable values.
+    Longer valid identifiers remain available in the provider metadata even
+    when they cannot fit the historical reply-quote column.
+    """
+    from collections.abc import Mapping
+    if isinstance(value, Mapping):
+        value = value.get("message_id")
+    if (not isinstance(value, str) or not value or len(value) > 512
+            or any(char.isspace() or not char.isprintable() for char in value)):
+        return None
+    return value
+
+
+def legacy_provider_message_id(value: object) -> str | None:
+    """Return an ID only when it also fits the legacy VARCHAR(100) column."""
+    value = normalize_provider_message_id(value)
+    return value if value and len(value) <= 100 else None
+
+
+def meta_delivery_metadata(page_id: str | None, provider_id: object,
+                           raw_meta: dict | None = None) -> dict:
+    """Keep acceptance evidence and the Page separately from read/delivery receipts."""
+    meta = dict(raw_meta or {})
+    if page_id:
+        meta["page_id"] = str(page_id)
+    provider_id = normalize_provider_message_id(provider_id)
+    if provider_id:
+        meta["provider_message_id"] = provider_id
+    else:
+        meta.pop("provider_message_id", None)
+        if (meta.get("delivery") or {}).get("status") == "sent":
+            meta["delivery"] = {"status": "unknown"}
+    meta.setdefault("delivery", {"status": "sent" if provider_id else "unknown"})
+    return meta
+
+
 async def record_meta_receipt(db, channel: str, external_id: str, status: str,
-                              watermark_ms: int | None) -> int:
-    """Stamp a Messenger/Instagram delivery or read receipt onto the outbound
-    rows it covers. Meta's receipts carry no per-message id we stored (the
-    Send API's id is not kept) but a WATERMARK: every message to that contact
-    sent up to that moment is delivered/read. Rows already at a higher status
-    keep it. Returns the rows updated. Best-effort, never raises
-    (investigation 1.10, 2026-11-06: receipts were discarded, so "delivered"
-    was never known on Messenger/Instagram)."""
+                              watermark_ms: int | None, *, page_id: str | None = None,
+                              message_ids: list[str] | None = None) -> int:
+    """Apply a receipt to covered Meta DM records, preserving stronger evidence.
+
+    Exact delivery IDs also prove an otherwise unconfirmed record's acceptance.
+    A watermark alone does not prove that a send with unknown outcome happened.
+    """
     from datetime import datetime, timezone
     from sqlalchemy.orm.attributes import flag_modified
     status = (status or "").lower()
-    if status not in _STATUS_RANK or not external_id or not watermark_ms:
+    ids = {mid for value in (message_ids or []) if (mid := normalize_provider_message_id(value))}
+    if message_ids and not ids:
+        return 0
+    if status not in ("delivered", "read") or not external_id or not (watermark_ms or ids):
         return 0
     try:
-        until = datetime.fromtimestamp(int(watermark_ms) / 1000, tz=timezone.utc)
-        rows = (await db.execute(
-            select(Message).where(Message.channel == channel,
-                                  Message.external_id == external_id,
-                                  Message.direction == MsgDirection.outbound,
-                                  Message.created_at <= until)
-            .order_by(Message.created_at.desc()).limit(20))).scalars().all()
+        until = (datetime.fromtimestamp(int(watermark_ms) / 1000, tz=timezone.utc)
+                 if watermark_ms else datetime.now(timezone.utc))
+        filters = [Message.channel == channel, Message.external_id == external_id,
+                   Message.direction == MsgDirection.outbound, Message.created_at <= until,
+                   Message.comment_context["reply_to"].astext.is_(None)]
+        if page_id:
+            filters.append(Message.raw_meta["page_id"].astext == str(page_id))
+        if ids:
+            from sqlalchemy import or_
+            filters.append(or_(Message.raw_meta["provider_message_id"].astext.in_(ids),
+                               Message.waba_msg_id.in_(ids)))
+        # Avoid rescanning already-stamped history for every watermark. Exact
+        # IDs are checked below because older rows use either provider field.
+        statuses = ["read", "failed", "deleted"] + (["delivered"] if status == "delivered" else [])
+        previous_status = Message.raw_meta["delivery"]["status"].astext
+        from sqlalchemy import or_
+        filters.append(or_(previous_status.is_(None), previous_status.notin_(statuses)))
+        rows = (await db.execute(select(Message).where(*filters).order_by(Message.id).with_for_update())).scalars().all()
         n = 0
         for row in rows:
             meta = dict(row.raw_meta or {})
             prev = (meta.get("delivery") or {}).get("status") or ""
             if _STATUS_RANK.get(status, 0) <= _STATUS_RANK.get(prev, 0):
+                continue
+            provider_id = meta.get("provider_message_id") or getattr(row, "waba_msg_id", None)
+            if page_id and str(meta.get("page_id") or "") != str(page_id):
+                continue
+            if ids and provider_id not in ids:
+                continue
+            if prev == "unknown" and provider_id not in ids:
                 continue
             meta["delivery"] = {"status": status, "at": until.isoformat(timespec="seconds")}
             row.raw_meta = meta
@@ -482,8 +541,7 @@ async def record_meta_receipt(db, channel: str, external_id: str, status: str,
             except Exception:
                 pass
             n += 1
-        if n:
-            await db.commit()
+        await db.commit()  # also release the row locks when all receipts were already known
         return n
     except Exception as exc:
         import logging as _logging
@@ -609,7 +667,7 @@ _ACK_RE = _re.compile(
 
 
 async def log_agent_usage(db: AsyncSession, wa_id: str, model: str, totals: dict,
-                          node: str = "run_turn") -> dict:
+                          node: str = "run_turn", *, workflow: str = "tier2-agent") -> dict:
     """Persist aggregated Tier 2 agent token usage for one customer turn, so
     spend + cache effectiveness are measurable. `totals` carries the summed
     input/output/cache-read/cache-write tokens across the turn's tool loop.
@@ -636,7 +694,7 @@ async def log_agent_usage(db: AsyncSession, wa_id: str, model: str, totals: dict
                                  cache_write_tokens=cwrite, cache_write_1h_tokens=cwrite_1h)
     db.add(AiUsage(
         wa_id=_normalize_wa_id(wa_id) if wa_id else None,
-        workflow="tier2-agent", node=(node or "run_turn")[:80], model=model,
+        workflow=(workflow or "tier2-agent")[:80], node=(node or "run_turn")[:80], model=model,
         prompt_tokens=prompt_total, completion_tokens=out,
         cached_tokens=cread, cost_usd=cost,
     ))
@@ -1247,17 +1305,28 @@ async def save_outbound_channel_message(db, redis, channel: str, external_id: st
     under the comment it answers (stored on comment_context.reply_to)."""
     from app.services.channel import get_or_create_conversation
     conv = await get_or_create_conversation(db, channel, external_id)
+    provider_reply_id = normalize_provider_message_id(provider_reply_id)
     context = {"reply_to": reply_to_comment_id} if reply_to_comment_id else None
     if channel == "facebook" and context and page_id and provider_reply_id:
         from app.services.facebook_reply_edits import initial_text
         text = await initial_text(db, redis, page_id, reply_to_comment_id, provider_reply_id, text)
         context["page_id"] = page_id
-    reserved = await _reserve_welcome_card(db, channel, external_id) if reserve_welcome_card else False
+    if channel in ("messenger", "instagram") and not context:
+        if page_id is None and provider_reply_id:
+            # Legacy callback sends may supply the provider ID without passing
+            # the resolved Page. Use the same exact-channel ownership lookup as
+            # the send transport, retaining unknown ownership when unavailable.
+            from app.services.meta_send import page_of_contact
+            page_id = await page_of_contact(channel, external_id)
+        raw_meta = meta_delivery_metadata(page_id, provider_reply_id, raw_meta)
+    elif provider_reply_id and not legacy_provider_message_id(provider_reply_id):
+        raw_meta = {**(raw_meta or {}), "provider_message_id": provider_reply_id}
+    reserved = await _reserve_welcome_card(db, channel, external_id) if reserve_welcome_card and provider_reply_id else False
     db.add(Message(
         channel=channel, external_id=external_id, wa_id=None,
         person_id=conv.person_id, conversation_id=conv.id,
         direction=MsgDirection.outbound, sender=MsgSender.ai, text=text,
-        comment_context=context, waba_msg_id=provider_reply_id,
+        comment_context=context, waba_msg_id=legacy_provider_message_id(provider_reply_id),
         raw_meta=raw_meta,
     ))
     conv.last_message_at = datetime.now(timezone.utc)

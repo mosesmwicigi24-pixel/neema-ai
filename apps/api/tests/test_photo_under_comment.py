@@ -94,8 +94,15 @@ def test_a_photo_in_a_facebook_comment_thread_goes_under_the_comment(monkeypatch
 
 def test_a_commenter_with_no_dm_open_gets_the_photo_under_the_comment(monkeypatch):
     calls = _wire(monkeypatch, ctx={"post_id": "p1", "page_id": "pg1"}, window_mode="closed")
-    _send(_conv("messenger"))
+    _send(_conv("instagram"))
     assert calls["photo"] and not calls["dm"]
+
+
+def test_a_closed_private_messenger_window_does_not_publish_a_photo(monkeypatch):
+    calls = _wire(monkeypatch, ctx={"post_id": "p1", "page_id": "pg1"}, window_mode="closed")
+    with pytest.raises(HTTPException, match="messaging window is closed"):
+        _send(_conv("messenger"))
+    assert not calls["photo"] and not calls["dm"]
 
 
 def test_an_open_dm_thread_still_gets_the_photo_in_the_dm(monkeypatch):

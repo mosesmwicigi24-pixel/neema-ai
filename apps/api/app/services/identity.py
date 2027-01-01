@@ -325,6 +325,25 @@ async def reconcile_waref(db: AsyncSession, redis, wa_id: str, text: str) -> boo
     except Exception:
         data = {}
 
+    if not isinstance(data, dict):
+        return False
+    # Scoped navigation links are shareable. An exact private offer may only
+    # restore a cart for an independently established, already-linked person.
+    scope = data.get("scope")
+    if scope is not None:
+        if scope != "selected_offer":
+            return False
+        channel, ext = data.get("channel"), str(data.get("external_id") or "")
+        if not channel or not ext:
+            return False
+        social = await _select_identity(db, channel, ext)
+        wa_person_id = await resolve_person_id_for_wa_id(db, wa_id)
+        if social is not None and wa_person_id is not None and social.person_id == wa_person_id:
+            if await _build_cart_from_ref(db, wa_id, data.get("items") or []):
+                await _consume()
+        return False
+
+    # Unscoped legacy references retain their historical behaviour until expiry.
     # Build the CART first — independent of the identity merge below, so a
     # returning (already-linked) customer still arrives with their order ready.
     # This is what makes the handover a real order pushed to the hub, rather

@@ -98,7 +98,7 @@ def _gate(monkeypatch, draft, *rewrites, ask="How much is the set"):
     async def none(*a, **k):
         return None
 
-    async def no_facts(ctx, user_text, tool_log):
+    async def no_facts(ctx, user_text, tool_log, *, exact_query=None):
         return []
 
     async def no_flag(db, channel, key, issues, draft, redis=None):

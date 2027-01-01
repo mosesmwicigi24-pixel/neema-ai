@@ -280,10 +280,10 @@ def _wire(monkeypatch, verdicts, facts_rows=None):
         seen_by_call.append((answer, list(seen), kw))
         return verdicts.pop(0)
 
-    async def fake_facts(ctx, user_text, tool_log):
+    async def fake_facts(ctx, user_text, tool_log, *, exact_query=None):
         rows = list(facts_rows or [])
         ctx.seen_products.extend(rows)
-        tool_log.append({"tool": "search_catalog", "input": {"query": user_text, "by": "reviewer"},
+        tool_log.append({"tool": "search_catalog", "input": {"query": exact_query or user_text, "by": "reviewer"},
                          "out": {"results": [{"name": r["name"]} for r in rows]}})
         return rows
 

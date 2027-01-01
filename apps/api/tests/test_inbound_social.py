@@ -225,10 +225,10 @@ def test_a_meta_delivery_receipt_stamps_the_outbound_rows_it_covers(monkeypatch)
 
     # and the webhook routes a read receipt there, with the sender's PSID
     seen = []
-    async def fake_receipt(db, channel, ext, status, wm):
-        seen.append((channel, ext, status, wm)); return 1
+    async def fake_receipt(db, channel, ext, status, wm, *, page_id=None, message_ids=None):
+        seen.append((channel, ext, status, wm, page_id)); return 1
     monkeypatch.setattr(svc, "record_meta_receipt", fake_receipt)
     payload = {"object": "page", "entry": [{"messaging": [
         {"sender": {"id": "PSID_1"}, "recipient": {"id": "PAGE"}, "read": {"watermark": watermark}}]}]}
     asyncio.run(mw._capture_events(_FakeDB(), "messenger", payload))
-    assert seen == [("messenger", "PSID_1", "read", watermark)]
+    assert seen == [("messenger", "PSID_1", "read", watermark, "PAGE")]

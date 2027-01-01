@@ -466,7 +466,10 @@ def test_every_draft_path_remembers_what_it_offered():
     assert "remember_draft(request.app.state.redis, conv.id, draft)" in inspect.getsource(admin.generate_draft)
     assert "remember_draft(redis, conv.id, draft)" in inspect.getsource(copilot._human_held)
     src = inspect.getsource(conversation.send_agent_reply)
-    assert 'raw_meta=({"from_ai_draft": origin} if origin else None)' in src
+    # Delivery evidence is merged into this same dictionary for Meta DMs.
+    # The draft-origin marker must survive the merge and be persisted.
+    assert 'raw_meta = {"from_ai_draft": origin} if origin else {}' in src
+    assert 'raw_meta=raw_meta or None' in src
 
 
 def test_neemas_own_words_never_become_the_house_voice():

@@ -231,6 +231,24 @@ async def _capture_ad_referral(db: AsyncSession, person_id, channel: str, ref: d
         _log.info("meta: person %s attributed to %s", person_id, source)
 
 
+def _current_referral(ref: dict, page_id: str) -> dict:
+    """A recent provider event, not customer identity or product verification."""
+    if not isinstance(ref, dict):
+        return {}
+    title = (ref.get("ads_context_data") or {}).get("ad_title") if isinstance(ref.get("ads_context_data"), dict) else None
+    entry = {name: str(value)[:200] for name, value in {
+        "source": ref.get("source"), "ad_id": ref.get("ad_id"), "headline": title,
+        "post_id": ref.get("post_id"), "page_id": page_id,
+    }.items() if isinstance(value, (str, int)) and value}
+    if entry.get("post_id") and not all(char.isascii() and (char.isdigit() or char == "_") for char in entry["post_id"]):
+        entry.pop("post_id", None)
+    return entry if entry.get("ad_id") or entry.get("headline") or entry.get("post_id") else {}
+
+
+def _referral_event_key(channel: str, page_id: str, sender: str) -> str:
+    return f"meta:referral-current:{channel}:{page_id}:{sender}"
+
+
 async def _dm_profile(redis, channel: str, sender: str, page_id: str) -> dict:
     from app.services.meta_send import fetch_profile
     key = f"meta:prof:v2:{channel}:{page_id}:{sender}"
@@ -255,6 +273,7 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
     message — so the DM lands in the unified inbox. Idempotent on the Meta message
     id (mid) so a redelivered webhook doesn't duplicate rows. Commits once; the
     caller always acks 200 regardless."""
+    import json
     from datetime import datetime, timezone
     from sqlalchemy import select
     from app.services.identity import resolve_or_create_person
@@ -292,7 +311,9 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                         from app.services import messaging as _svc
                         await _svc.record_meta_receipt(
                             db, channel, sender, "delivered" if kind == "delivery" else "read",
-                            rc.get("watermark"))
+                            rc.get("watermark"), page_id=str((event.get("recipient") or {}).get("id")
+                                                           or entry.get("id") or "") or None,
+                            message_ids=rc.get("mids"))
                 referral = (event.get("referral")
                             or (event.get("postback") or {}).get("referral"))
                 if referral:
@@ -301,6 +322,13 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                             db, channel, sender, source=f"{channel}_referral",
                             confidence="deterministic")
                         await _capture_ad_referral(db, ident.person_id, channel, referral)
+                        current = _current_referral(referral, str(entry.get("id") or ""))
+                        if current and redis is not None:
+                            try:
+                                await redis.set(_referral_event_key(channel, str(entry.get("id") or ""), sender),
+                                                json.dumps(current), ex=600)
+                            except Exception:
+                                _log.info("Current referral event could not be cached", exc_info=True)
                         attributed = True
                     except Exception as exc:
                         _log.warning("ad referral capture failed (%s): %s", channel, exc)
@@ -397,6 +425,19 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
                     attributed = True
                 except Exception as exc:
                     _log.warning("ad referral capture failed (%s): %s", channel, exc)
+            current = _current_referral(message.get("referral"), page_id)
+            if redis is not None:
+                try:
+                    ref_key = _referral_event_key(channel, page_id, sender)
+                    cached = await redis.get(ref_key)
+                    if cached and not current:
+                        current = json.loads(cached)
+                    if cached:
+                        await redis.delete(ref_key)
+                except Exception:
+                    _log.info("Current referral event unavailable", exc_info=True)
+            if current and isinstance(current, dict):
+                raw_meta = {**(raw_meta or {}), "current_referral": current}
 
             conv = await get_or_create_conversation(db, channel, sender, person_id=ident.person_id)
             # "My name is Peter": their own word on their name (services/names).
@@ -490,7 +531,6 @@ async def _capture_events(db: AsyncSession, channel: str, payload: dict, redis=N
     if captured:
         _log.info("meta webhook: captured %d %s message(s) into the inbox", captured, channel)
         if redis is not None:
-            import json
             for conv_id, ev in broadcasts:
                 try:
                     await redis.publish(f"ws:channel:{conv_id}", json.dumps(ev))

@@ -79,7 +79,7 @@ def test_the_turn_locks_exactly_when_the_server_placed_them():
     assert 'market_locked=bool(loc.get("country_iso"))' in src
     # Swahili-means-Kenya is for a customer we could not place — a Tanzanian
     # on record writes Swahili too.
-    assert src.index('if not loc.get("country_iso"):') \
+    assert src.index('if not loc.get("country_iso") and not _explicit_local_currency(user_text):') \
         < src.index("currency = await _kes_for_swahili(")
 
 

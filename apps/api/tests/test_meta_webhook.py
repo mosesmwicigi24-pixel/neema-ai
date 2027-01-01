@@ -294,25 +294,22 @@ def test_whatsapp_checkout_link_is_a_tiny_short_link(monkeypatch):
     the tool returns our short /api/o/{ref} URL; the real wa.me target (with the
     pre-filled order message) lives in redis behind the redirect."""
     import json as _json
-    from types import SimpleNamespace
     from app.agent import tools
-    from app.agent.tools import _whatsapp_checkout_link
+    from app.agent.tools import ToolContext, _whatsapp_checkout_link
     monkeypatch.setattr(settings, "whatsapp_handoff_number", "+254700111222", raising=False)
     monkeypatch.setattr(settings, "media_public_url", "https://neema.example", raising=False)
 
-    # No cart built → the link falls back to resolving the named product (here,
-    # nothing matches, so it's a bare opener). Isolate from the DB/catalogue.
+    # No verified cart built → the short link carries a product navigation
+    # opener only. Isolate from the DB/catalogue.
     async def empty_cart(db, wa_id, channel="whatsapp"): return {"items": []}
-    async def no_match(product, ctx): return []
     monkeypatch.setattr(tools.cartmod, "get_cart", empty_cart)
-    monkeypatch.setattr(tools, "_resolve_cart_items", no_match)
 
     class _R:
         def __init__(self): self.saved = {}
         async def set(self, k, v, ex=None): self.saved[k] = v
 
     r = _R()
-    ctx = SimpleNamespace(db=None, redis=r, wa_id="PSID1", channel="messenger")
+    ctx = ToolContext(db=None, redis=r, wa_id="PSID1", channel="messenger")
     long_order = ("Men's cassock full set: white cassock with black trim/collar/sleeves "
                   "(Kwa Shingo), grey round collar clerical shirt, double-sided stole "
                   "(green & purple), 2 cincture belts (black & grey) - Total $249.")
@@ -322,7 +319,8 @@ def test_whatsapp_checkout_link_is_a_tiny_short_link(monkeypatch):
     assert stored["target"].startswith("https://wa.me/254700111222?text=")
     assert "cassock" in stored["target"].lower()          # opener keeps the gist…
     assert "Total" not in stored["target"]                # …but never the full breakdown
-    assert stored["channel"] == "messenger" and stored["external_id"] == "PSID1"
+    assert stored["channel"] == "messenger" and stored["scope"] == "product_navigation"
+    assert "external_id" not in stored and "items" not in stored
 
     # no public host → raw wa.me link still works
     monkeypatch.setattr(settings, "media_public_url", "", raising=False)
@@ -332,7 +330,7 @@ def test_whatsapp_checkout_link_is_a_tiny_short_link(monkeypatch):
     # redis down → raw link too, so the pre-filled message isn't lost behind
     # a redirect that would forget it
     monkeypatch.setattr(settings, "media_public_url", "https://neema.example", raising=False)
-    ctx2 = SimpleNamespace(db=None, redis=None, wa_id="PSID1", channel="messenger")
+    ctx2 = ToolContext(db=None, redis=None, wa_id="PSID1", channel="messenger")
     out3 = asyncio.run(_whatsapp_checkout_link({}, ctx2))
     assert out3["link"].startswith("https://wa.me/254700111222?text=")
 

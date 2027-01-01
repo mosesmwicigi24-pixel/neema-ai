@@ -306,6 +306,7 @@ def test_messenger_continues_the_exact_private_quote_through_price_and_selection
     async def sent_to(channel, target, text, **kw):
         assert (channel, target, kw["page_id"]) == ("messenger", recipient, page)
         sent.append(text)
+        return f"mid.quote-turn.{len(sent)}"
 
     async def allowed(*args, **kwargs):
         return True
@@ -316,7 +317,8 @@ def test_messenger_continues_the_exact_private_quote_through_price_and_selection
     async def catalogue(db, redis):
         return [chalice, tray]
 
-    async def link(redis, channel, ext, product):
+    async def link(redis, channel, ext, product, *, selected=False):
+        assert selected is True
         targets.append(product["slug"])
         return f"https://bethanyhouse.co.ke/product/{product['slug']}"
 
@@ -369,7 +371,11 @@ def test_messenger_continues_the_exact_private_quote_through_price_and_selection
                 Message.direction == MsgDirection.outbound).order_by(Message.created_at))).scalars().all()
             assert len(rows) == 3
             assert rows[0].text == body and rows[0].raw_meta[KEY]["options"][0] == tray
-            assert rows[1].raw_meta[KEY]["ordered"] and rows[2].raw_meta is None
+            assert rows[1].raw_meta[KEY]["ordered"] and KEY not in rows[2].raw_meta
+            assert rows[1].waba_msg_id == "mid.quote-turn.1"
+            assert rows[2].waba_msg_id == "mid.quote-turn.2"
+            assert rows[2].raw_meta["provider_message_id"] == "mid.quote-turn.2"
+            assert rows[2].raw_meta["delivery"]["status"] == "sent"
 
     monkeypatch.setattr(meta_send, "send_private_reply", accept)
     monkeypatch.setattr(meta_send, "send_to_channel", sent_to)

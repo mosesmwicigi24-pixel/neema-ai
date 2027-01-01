@@ -30,6 +30,7 @@ import { CHANNEL_CONFIG } from "@/lib/channels";
 import type { CommitmentHistoryItem } from "@/lib/api";
 import type { Channel } from "@/types";
 import workspaceStyle from "./ContactWorkspace.module.css";
+import { ActiveProductEvidence, type ActiveProductFocus } from "./ActiveProductEvidence";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -365,6 +366,7 @@ interface Props {
     hideActivityTab?: boolean;
     hideNeemaTools?: boolean;
     canSeeOrders?: boolean;
+    canCorrectActiveProduct?: boolean;
     initialTab?: "profile" | "activity";
     onSummary?: (id: string, facts: CustomerGlance) => void;
     onOverview?: (profile: CustomerProfileOverview | null) => void;
@@ -1397,6 +1399,7 @@ export function CustomerSidebar({
     hideActivityTab,
     hideNeemaTools,
     canSeeOrders = false,
+    canCorrectActiveProduct = false,
     initialTab = "profile",
     onSummary,
     onOverview,
@@ -1416,6 +1419,44 @@ export function CustomerSidebar({
     useEffect(() => { pinnedScroll.current?.scrollTo({top: 0}); }, [activeTab]);
     const [profile, setProfile] = useState<CustomerProfile | null>(
         () => rowProfile(conversation, conversation.wa_id ?? conversation.external_id ?? ""));
+    const [activeProduct, setActiveProduct] = useState<ActiveProductFocus | null>(null);
+    const [clearingProduct, setClearingProduct] = useState(false);
+    const productThread = useRef<string | null>(null);
+    useEffect(() => {
+        productThread.current = conversation.id;
+        setClearingProduct(false);
+        return () => { productThread.current = null; };
+    }, [conversation.id]);
+    useEffect(() => {
+        const controller = new AbortController();
+        setActiveProduct(null);
+        void crmReq<{ focus: ActiveProductFocus | null }>("GET",
+            `/admin/conversations/${encodeURIComponent(conversation.id)}/active-product`,
+            undefined, controller.signal).then(result => {
+                if (!controller.signal.aborted) setActiveProduct(result.focus);
+            }).catch(() => {});
+        return () => controller.abort();
+    }, [conversation.id, conversation.last_message_at]);
+    const clearActiveProduct = async () => {
+        if (!canCorrectActiveProduct || !activeProduct?.revision || clearingProduct) return;
+        const requestedThread = conversation.id;
+        setClearingProduct(true);
+        try {
+            const result = await crmReq<{ focus: ActiveProductFocus | null }>("POST",
+                `/admin/conversations/${encodeURIComponent(requestedThread)}/active-product/clear`,
+                { expected_revision: activeProduct.revision });
+            if (productThread.current === requestedThread) {
+                setActiveProduct(result.focus);
+                onToast("Product cleared for clarification");
+            }
+        } catch (error) {
+            if (productThread.current === requestedThread) {
+                onToast(apiErrorDetail(error) || "Couldn't clear the current product. Reopen the conversation to try again.", "error");
+            }
+        } finally {
+            if (productThread.current === requestedThread) setClearingProduct(false);
+        }
+    };
     /** The full profile read: on its way, landed, or failed (the row's own
      *  identity shows in all three). */
     const [detail, setDetail] = useState<"loading" | "ready" | "failed">("loading");
@@ -2602,16 +2643,18 @@ export function CustomerSidebar({
                                     </span>
                                 </div>
                             )}
-                            {!contactWorkspace && profile.ad_ref && (
+                            {profile.ad_ref && (
                                 <div className="flex items-start justify-between py-1.5 border-b border-stone-50"
                                      title="First-touch ad attribution captured from the webhook">
-                                    <span className="text-[10px] text-stone-400 w-20 flex-shrink-0 pt-0.5">Came via</span>
-                                    <span className="text-[10px] text-stone-700 text-right flex-1">
+                                    <span className="text-[10px] text-stone-500 dark:text-slate-400 w-20 flex-shrink-0 pt-0.5">First ad</span>
+                                    <span className="text-[10px] text-stone-700 dark:text-slate-300 text-right flex-1 break-words min-w-0">
                                         📣 {profile.ad_ref.headline
                                             || (profile.ad_ref.ad_id ? `Ad ${profile.ad_ref.ad_id}` : profile.ad_ref.source_type || "ad")}
                                     </span>
                                 </div>
                             )}
+                            {activeProduct && <ActiveProductEvidence focus={activeProduct} clearing={clearingProduct}
+                                onClear={canCorrectActiveProduct ? clearActiveProduct : undefined} />}
                             <EditableField
                                 label="Name"
                                 maxLength={100}

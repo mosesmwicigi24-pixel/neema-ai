@@ -296,9 +296,10 @@ async def _handle(redis, row: dict, season: dict, *, send: bool) -> dict:
             async with AsyncSessionLocal() as db2:
                 await svc.save_outbound_message(db2, redis, to, text, waba_msg_id=wamid)
         else:
-            await send_to_channel(ch, to, text)
+            provider_id = await send_to_channel(ch, to, text)
             async with AsyncSessionLocal() as db2:
-                await svc.save_outbound_channel_message(db2, redis, ch, to, text)
+                await svc.save_outbound_channel_message(db2, redis, ch, to, text,
+                                                       provider_reply_id=provider_id)
         res["sent"] = True
     except Exception as e:
         res["error"] = f"send failed: {str(e)[:160]}"

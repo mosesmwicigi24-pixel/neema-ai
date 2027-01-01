@@ -238,16 +238,28 @@ async def by_post(db, platform: str, post_id: str) -> dict | None:
     from app.models.product_record import VideoPublication
     if not post_id:
         return None
-    plats = {"facebook", "messenger"} if platform in ("facebook", "messenger") else {platform}
-    pub = (await db.execute(select(VideoPublication).where(
-        VideoPublication.platform.in_(plats), VideoPublication.post_id == str(post_id))
-        .order_by(VideoPublication.created_at.desc()).limit(1))).scalars().first()
-    if pub is None and "_" in str(post_id):
-        # Graph's <page>_<post> id for a reel whose record carries the bare video id
-        pub = (await db.execute(select(VideoPublication).where(
-            VideoPublication.platform.in_(plats),
-            VideoPublication.post_id == str(post_id).rsplit("_", 1)[1]).limit(1))).scalars().first()
-    return await _publication_record(db, pub, "post")
+    from app.services.post_catalog import source_platform
+    platform = source_platform(platform)
+    plats = {"facebook", "messenger"} if platform == "facebook" else {platform}
+
+    async def publications(value):
+        return (await db.execute(select(VideoPublication).where(
+            VideoPublication.platform.in_(plats), VideoPublication.post_id == value)
+            .order_by(VideoPublication.created_at.desc()).limit(2))).scalars().all()
+
+    rows = await publications(str(post_id))
+    if not rows and platform == "facebook" and "_" in str(post_id):
+        # Graph's page-qualified ID may correspond to a registered bare reel.
+        # Respect a numeric account ID when the publication provides it.
+        page, bare = str(post_id).rsplit("_", 1)
+        rows = await publications(bare)
+        if any(str(pub.account or "").isdigit() and str(pub.account) != page for pub in rows):
+            return None
+    # A conflicting former Messenger registration must never arbitrate a
+    # Facebook record simply because it was created more recently.
+    if len(rows) != 1:
+        return None
+    return await _publication_record(db, rows[0], "post")
 
 
 async def by_url(db, url: str) -> dict | None:
@@ -255,12 +267,14 @@ async def by_url(db, url: str) -> dict | None:
     key = url_key(url)
     if not key:
         return None
-    pub = (await db.execute(select(VideoPublication).where(VideoPublication.url_key == key)
-                            .order_by(VideoPublication.created_at.desc()).limit(1))).scalars().first()
-    if pub is None and key.startswith(("fb:post:", "fb:video:")):
+    rows = (await db.execute(select(VideoPublication).where(VideoPublication.url_key == key)
+                             .order_by(VideoPublication.created_at.desc()).limit(2))).scalars().all()
+    if len(rows) > 1:
+        return None
+    if not rows and key.startswith(("fb:post:", "fb:video:")):
         rec = await by_post(db, "facebook", key.split(":", 2)[2])
         return {**rec, "via": "url"} if rec else None
-    return await _publication_record(db, pub, "url")
+    return await _publication_record(db, rows[0] if rows else None, "url")
 
 
 async def lookup(redis, *, sha256: str | None = None, code: str | None = None,
@@ -274,9 +288,10 @@ async def lookup(redis, *, sha256: str | None = None, code: str | None = None,
     elif code:
         key = f"vid:{code.upper()}"
     elif post:
-        key = f"post:{post[0]}:{post[1]}"
+        from app.services.post_catalog import source_platform
+        key = f"post:v2:{source_platform(post[0])}:{post[1]}"
     elif url:
-        key = f"url:{url_key(url)}"
+        key = f"url:v2:{url_key(url)}"
     else:
         return None
     gen, hit = await _cached(redis, key)
@@ -309,32 +324,12 @@ async def lookup(redis, *, sha256: str | None = None, code: str | None = None,
 
 def find_rows(link: dict, catalog: list[dict]) -> tuple[dict | None, dict | None]:
     """The Hub product row and the exact variant row for a link."""
-    row = None
-    for p in catalog or []:
-        if link.get("hub_product_id") and str(p.get("hub_product_id")) == str(link["hub_product_id"]):
-            row = p
-            break
-    if row is None and link.get("slug"):
-        row = next((p for p in catalog or [] if (p.get("slug") or "") == link["slug"]), None)
-    if row is None:
-        row = next((p for p in catalog or []
-                    if (p.get("name") or "").strip().lower() == (link.get("product_name") or "").strip().lower()),
-                   None)
-    if row is None:
-        return None, None
-    variant = None
-    if link.get("variant_sku") or link.get("variant_id"):
-        for v in row.get("variants") or []:
-            if (link.get("variant_sku") and v.get("sku") == link["variant_sku"]) or \
-                    (link.get("variant_id") and str(v.get("variant_id")) == str(link["variant_id"])):
-                variant = v
-                break
-    return row, variant
-
-
-def _price_in(prices: dict, currency: str):
-    v = (prices or {}).get(currency.upper())
-    return v if isinstance(v, (int, float)) and v > 0 else None
+    from app.core.hub_client import resolve_catalog_identity
+    return resolve_catalog_identity(
+        catalog, product_id=link.get("hub_product_id"), slug=link.get("slug"),
+        name=link.get("product_name"), variant_id=link.get("variant_id"),
+        variant_sku=link.get("variant_sku"), variant_label=link.get("variant_label"),
+    )
 
 
 def parse_business_terms(raw) -> dict:
@@ -363,23 +358,23 @@ def current_terms(link: dict, catalog: list[dict], *, campaigns: list[dict], bus
     """Today's verified terms for one linked variant. Anything that cannot be
     verified is named in `gaps` — never filled in from a caption or a video."""
     from app.services import campaign_book as cb
+    from app.core.hub_client import catalog_price, catalog_stock
     now = now or datetime.now(timezone.utc)
     gaps: list[str] = []
     row, variant = find_rows(link, catalog)
     out: dict = {"product": link.get("product_name"), "variant": link.get("variant_label"),
                  "sku": link.get("variant_sku"), "currency": currency.upper(), "gaps": gaps}
     if row is None:
-        gaps.append("the product is not in today's Hub catalogue")
+        gaps.append("the recorded product or variant could not be verified in today's Hub catalogue")
         return out
-    if (row.get("variants") or link.get("variant_id")) and variant is None:
+    if (row.get("variants") or row.get("product_type") == "variable" or link.get("variant_id")) and variant is None:
         gaps.append(f"the variant {link.get('variant_label') or link.get('variant_sku')} is no longer in the Hub")
         return out
-    prices = (variant or {}).get("prices") or row.get("prices") or {}
-    price = _price_in(prices, currency)
+    price = catalog_price(variant if variant is not None else row, currency)
     if price is None:
         gaps.append(f"no Hub price in {currency.upper()}")
     out["price"] = price
-    stock = (variant if variant is not None else row).get("in_stock")
+    stock = catalog_stock(row, variant)
     out["in_stock"] = bool(stock) if stock is not None else None
     out["made_to_order"] = bool(row.get("is_producible"))
     if row.get("available_qty") is not None and variant is None:

@@ -7,7 +7,9 @@ from app.models.message import Message, MsgDirection, MsgSender
 from app.models.intercept import Intercept, InterceptAction
 from app.models.agent import Agent
 from app.core.whatsapp_recipient import account_id, recipient_field
-from app.services.messaging import _send_waba, _broadcast
+from app.services.messaging import (_send_waba, _broadcast, SendOutcomeUnknown,
+                                    meta_delivery_metadata, normalize_provider_message_id,
+                                    legacy_provider_message_id)
 from app.services.meta_send import send_to_channel, META_CHANNELS
 
 
@@ -468,6 +470,12 @@ async def messaging_window(db: AsyncSession, conv: Conversation) -> dict:
     # with (#100) — the UI must tell the truth the flag knows.
     from app.core.config import settings
     approval = settings.meta_human_agent_approved
+    refused = False
+    if is_meta_dm and expires <= now < human_until and approval:
+        from app.services.meta_send import shared_human_agent_refused, page_of_contact
+        page_id = await page_of_contact(channel, conv.external_id or conv.wa_id)
+        refused = await shared_human_agent_refused(page_id)
+        approval = approval and not refused
     if now < expires:
         mode = "open"
     elif is_meta_dm and now < human_until and approval:
@@ -487,6 +495,9 @@ async def messaging_window(db: AsyncSession, conv: Conversation) -> dict:
             "" if mode == "open" else
             "24h window closed — sending as a human agent (Meta allows 7 days)"
             if mode == "human_agent" else
+            ("24h window closed — Meta refused this Page's Human Agent request. "
+             "Verify the app's Human Agent approval before retrying.")
+            if refused else
             ("24h window closed — Meta hasn't yet approved this app for the "
              "Human Agent allowance (App Review). Until approval, only the "
              "customer's next message reopens the thread.")
@@ -534,9 +545,17 @@ async def _deliver_agent_reply(db: AsyncSession, conv: Conversation, text: str,
     # Past 24h a Meta DM only goes out under the HUMAN_AGENT tag. This path is
     # human-only by definition, so claiming it is honest — and it's the whole
     # difference between "can't reply for 6 more days" and answering now.
+    page = {}
+    if channel in ("messenger", "instagram"):
+        if win.get("mode") not in ("open", "human_agent"):
+            raise RuntimeError(win.get("reason") or "The Meta messaging window is closed")
+        from app.services.meta_send import page_of_contact
+        page_id = await page_of_contact(channel, conv.external_id or conv.wa_id)
+        conv._sent_meta_page_id = page_id
+        page = {"page_id": page_id} if page_id else {}
     return await send_to_channel(channel, conv.external_id or conv.wa_id, text,
                                  context_wamid=context_wamid,
-                                 human_agent=(win.get("mode") == "human_agent"))
+                                 human_agent=(win.get("mode") == "human_agent"), **page)
 
 
 async def _comment_target(db: AsyncSession, conv: Conversation,
@@ -567,7 +586,9 @@ async def _comment_target(db: AsyncSession, conv: Conversation,
     # DM is the door. The comment edge remains for the `facebook` channel
     # (which IS the comment thread) and for commenters with no DM open at all
     # (a Send-API DM to them 400s — the original 500 this guard fixed).
-    is_comment = (channel == "facebook") or (has_ctx and not dm_possible)
+    # Messenger is a private channel even if the customer's first contact was
+    # a public post. Closing its DM window must never send the typed reply publicly.
+    is_comment = (channel == "facebook") or (channel == "instagram" and has_ctx and not dm_possible)
     if not (is_comment and comment_id):
         return None
     source = quoted if quoted is not None and getattr(quoted, "waba_msg_id", None) == comment_id else latest_in
@@ -705,8 +726,14 @@ async def send_agent_reply(
 
     # Deliver first; only persist the outbound if it actually went out. A send
     # failure returns a clean error (not a 500) so the inbox can surface it.
+    unknown = False
     try:
         wamid = await _deliver_agent_reply(db, conv, text, quoted=quoted)
+    except SendOutcomeUnknown:
+        # The provider may have accepted it; persist an unconfirmed attempt and
+        # retain the request id rather than encouraging a duplicate.
+        unknown = True
+        wamid = None
     except Exception as exc:
         await _release_reply_id(redis, idem)
         import logging
@@ -730,7 +757,8 @@ async def send_agent_reply(
     # rejected page/WABA token is alive again just as well as an AI turn does.
     try:
         from app.services.agent_health import record_turn_success
-        await record_turn_success(redis)
+        if not unknown:
+            await record_turn_success(redis)
     except Exception:
         pass
     # A colleague has spoken (audit §7, 2026-11-05): whatever the team owed
@@ -740,8 +768,9 @@ async def send_agent_reply(
     try:
         from app.services.deals import clear_team_check
         from app.services.actions import withdraw_routine
-        await clear_team_check(db, conv.id, by=f"agent:{agent.id}")
-        await withdraw_routine(db, conv.id, why="a colleague replied")
+        if not unknown:
+            await clear_team_check(db, conv.id, by=f"agent:{agent.id}")
+            await withdraw_routine(db, conv.id, why="a colleague replied")
     except Exception as exc:
         import logging
         logging.getLogger("neema.inbox").info("post-reply housekeeping skipped: %s", exc)
@@ -758,6 +787,14 @@ async def send_agent_reply(
     comment_context = {"reply_to": _replied} if _replied else None
     if comment_context and _page:
         comment_context["page_id"] = _page
+    wamid = normalize_provider_message_id(wamid)
+    raw_meta = {"from_ai_draft": origin} if origin else {}
+    if conv.channel in ("messenger", "instagram") and not _replied:
+        raw_meta = meta_delivery_metadata(getattr(conv, "_sent_meta_page_id", None), wamid, raw_meta)
+    elif wamid and not legacy_provider_message_id(wamid):
+        raw_meta["provider_message_id"] = wamid
+    if unknown:
+        raw_meta["delivery"] = {"status": "unknown"}
     msg = Message(
         wa_id=conv.wa_id,
         external_id=conv.external_id,
@@ -768,7 +805,7 @@ async def send_agent_reply(
         sender=MsgSender.human_agent,
         text=text,
         agent_id=agent.id,
-        waba_msg_id=wamid,
+        waba_msg_id=legacy_provider_message_id(wamid),
         reply_to_id=(quoted.id if quoted is not None else None),
         reply_to_text=((quoted.text or "")[:200] if quoted is not None else None),
         reply_to_sender=q_sender,
@@ -777,7 +814,7 @@ async def send_agent_reply(
         # thread's gray reading-glass line renders under the sent bubble.
         translated_text=((original_text or "").strip() or None),
         translated_from=((original_lang or "").strip()[:24] or None),
-        raw_meta=({"from_ai_draft": origin} if origin else None),
+        raw_meta=raw_meta or None,
         # A public reply names the comment it answers, as Neema's own do —
         # the thread shows it under that comment, and that comment (only
         # that one) stops waiting for an answer (services/comment_catchup).
@@ -849,6 +886,8 @@ async def send_agent_reply(
     }
     if not saved:
         result["saved"] = False
+    if raw_meta.get("delivery"):
+        result["delivery"] = raw_meta["delivery"]
     await _remember_reply_id(redis, idem, result)
     return result
 
@@ -910,8 +949,28 @@ async def approve_draft(
     # typed one. Before this, approving a held draft on a thread older than a
     # day failed with (#10) while the very same words, typed by hand, went out.
     win = await messaging_window(db, conv)
-    wamid = await send_to_channel(conv.channel or "whatsapp", conv.external_id or conv.wa_id, text,
-                                  human_agent=(win.get("mode") == "human_agent"))
+    page_id = None
+    if conv.channel in ("messenger", "instagram"):
+        if win.get("mode") not in ("open", "human_agent"):
+            from fastapi import HTTPException
+            raise HTTPException(status_code=409, detail=win.get("reason") or "The Meta messaging window is closed")
+        from app.services.meta_send import page_of_contact
+        page_id = await page_of_contact(conv.channel, conv.external_id or conv.wa_id)
+    unknown = False
+    try:
+        wamid = await send_to_channel(conv.channel or "whatsapp", conv.external_id or conv.wa_id, text,
+                                      human_agent=(win.get("mode") == "human_agent"),
+                                      **({"page_id": page_id} if page_id else {}))
+    except SendOutcomeUnknown:
+        unknown = True
+        wamid = None
+    except Exception as exc:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=502, detail=f"Couldn't send the approved reply: {str(exc)[:180]}") from exc
+    wamid = normalize_provider_message_id(wamid)
+    raw_meta = (meta_delivery_metadata(page_id, wamid) if conv.channel in ("messenger", "instagram") else {})
+    if unknown:
+        raw_meta["delivery"] = {"status": "unknown"}
 
     msg = Message(
         wa_id=conv.wa_id,
@@ -923,7 +982,8 @@ async def approve_draft(
         sender=MsgSender.ai,
         text=text,
         agent_id=agent.id,
-        waba_msg_id=wamid,
+        waba_msg_id=legacy_provider_message_id(wamid),
+        raw_meta=raw_meta or None,
     )
     db.add(msg)
 
@@ -955,6 +1015,7 @@ async def approve_draft(
         "sender": "ai",
         "text": text,
         "created_at": msg.created_at.isoformat() if msg.created_at else None,
+        "delivery": raw_meta.get("delivery"),
     }
 
 
@@ -994,6 +1055,8 @@ async def send_agent_media(
     await _takeover_if_needed(db, conv_id, conv, agent, redis)
     from fastapi import HTTPException
     comment_context = None
+    raw_meta = None
+    provider_id = None
     try:
         target = await _comment_target(db, conv) if channel in META_CHANNELS else None
         if target is not None:
@@ -1015,7 +1078,7 @@ async def send_agent_media(
         elif channel in META_CHANNELS:
             # Messenger / Instagram / Facebook DM — send via the Meta Send API
             # (attachment by URL), acting as the page that owns this contact.
-            from app.services.meta_send import send_meta_media, page_of_contact
+            from app.services.meta_send import send_meta_media, page_of_contact, MetaCaptionFailure
             recipient = conv.external_id or conv.wa_id
             page_id = await page_of_contact(channel, recipient)
             # Past 24h the attachment needs the HUMAN_AGENT tag exactly like text —
@@ -1023,8 +1086,24 @@ async def send_agent_media(
             # promises "you can still reply as a human agent"; the photo must keep
             # that promise too).
             win = await messaging_window(db, conv)
-            await send_meta_media(recipient, media_type, media_url, caption, page_id=page_id,
-                                  human_agent=(win.get("mode") == "human_agent"))
+            if win.get("mode") not in ("open", "human_agent"):
+                raise HTTPException(status_code=409, detail=win.get("reason") or "The Meta messaging window is closed")
+            try:
+                provider_id = await send_meta_media(recipient, media_type, media_url, caption, page_id=page_id,
+                                                   human_agent=(win.get("mode") == "human_agent"))
+                raw_meta = meta_delivery_metadata(page_id, provider_id)
+            except MetaCaptionFailure as exc:
+                provider_id = exc.provider_id
+                raw_meta = meta_delivery_metadata(page_id, provider_id)
+                raw_meta["caption_delivery"] = {"status": "unknown" if exc.caption_unknown else "failed"}
+                raw_meta["attempted_caption"] = caption
+                caption = None  # Do not display the unsent text as part of an accepted photo.
+            except SendOutcomeUnknown:
+                raw_meta = meta_delivery_metadata(page_id, None)
+                if caption:
+                    raw_meta["caption_delivery"] = {"status": "failed"}
+                    raw_meta["attempted_caption"] = caption
+                    caption = None
         else:
             recipient = conv.wa_id or conv.external_id
             await _send_waba_media(recipient, media_type, media_url, caption, filename)
@@ -1058,6 +1137,8 @@ async def send_agent_media(
         media_url=media_url,
         agent_id=agent.id,
         comment_context=comment_context,
+        waba_msg_id=legacy_provider_message_id(provider_id),
+        raw_meta=raw_meta,
     )
     db.add(msg)
     conv.last_message_at = datetime.now(timezone.utc)
@@ -1083,6 +1164,7 @@ async def send_agent_media(
         "media_url": sign_media_url(media_url),
         "text": caption,
         "created_at": msg.created_at.isoformat() if msg.created_at else None,
+        "meta": raw_meta,
     }
 
 

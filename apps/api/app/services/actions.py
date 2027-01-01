@@ -594,11 +594,11 @@ async def _send(db, redis, conv, text: str, action=None, shadow: list | None = N
                                            raw_meta=meta)
     else:
         from app.services.meta_send import send_to_channel
-        await send_to_channel(conv.channel, recipient, text)
+        provider_id = await send_to_channel(conv.channel, recipient, text)
         if quote:
             meta[quote_followup.QUOTE_META] = quote
         record = svc.save_outbound_channel_message(db, redis, conv.channel, recipient, text,
-                                                   raw_meta=meta)
+                                                   raw_meta=meta, provider_reply_id=provider_id)
     try:
         await record
     except Exception as exc:

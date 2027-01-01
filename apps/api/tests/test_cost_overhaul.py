@@ -20,7 +20,7 @@ def test_usage_logs_the_model_that_actually_served(monkeypatch):
     import types
     from app.agent import runtime
     src = inspect.getsource(runtime.run_turn)
-    assert "log_agent_usage(db, key, _served, totals" in src and "_served = served_model(llm)" in src
+    assert "log_agent_usage(db, key, _served, totals" in src and "served_model(llm)" in src
     assert "settings.tier2_model, totals)" not in src        # the old lie
     # and what served_model answers: the model that replied, after a fallback
     assert runtime.served_model(types.SimpleNamespace(_model="claude-a", last_model="claude-b")) == "claude-b"
@@ -28,10 +28,11 @@ def test_usage_logs_the_model_that_actually_served(monkeypatch):
 
 def test_usage_rows_carry_where_the_money_went():
     import inspect
-    from app.agent import runtime
+    from app.agent.usage_attribution import ledger_labels
     from app.services.messaging import log_agent_usage
-    src = inspect.getsource(runtime.run_turn)
-    assert 'f"{channel}:comment" if public_comment else channel' in src
+    assert ledger_labels("messenger", "fake", public_comment=True) == ("messenger:comment", "tier2-agent")
+    assert ledger_labels("whatsapp", "web_fake") == ("web", "tier2-agent")
+    assert ledger_labels("whatsapp", "fake", read_only=True) == ("preview:whatsapp", "tier2-assist")
     assert "node" in inspect.signature(log_agent_usage).parameters
 
 

@@ -367,7 +367,7 @@ def test_post_photo_is_described_once_a_day(monkeypatch):
 
 def test_identified_post_sends_no_image_and_ladder_retries_four_times_a_day():
     src = inspect.getsource(runtime.run_turn)
-    attach = src.split('if (settings.tier2_vision and not img_block and pctx.get("thumb")')[1][:400]
+    attach = src.split('if (_source_allowed and settings.tier2_vision and not img_block and pctx.get("thumb")')[1][:400]
     assert "and not identity_trusted_record(_known)" in attach
     assert "ex=6 * 3600" in inspect.getsource(runtime._post_identity)
 

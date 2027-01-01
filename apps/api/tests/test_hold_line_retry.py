@@ -19,14 +19,20 @@ def failing_turn(monkeypatch):
     async def boom(*a, **k):
         raise RuntimeError("Your credit balance is too low to access the Anthropic API.")
 
-    async def hold(redis, channel, key):
+    async def hold(redis, channel, key, *, page_id=None):
         held.append((channel, key))
 
     async def noop(*a, **k):
         return None
+    async def ai_owned(*a, **k):
+        return True
     monkeypatch.setattr(rt, "run_turn", boom)
     monkeypatch.setattr(rt, "build_llm", lambda **k: object())
     monkeypatch.setattr(rt, "_send_hold_line", hold)
+    # This test exercises failure of a turn that belongs to Neema. The new
+    # preflight rechecks the owner before doing any work, so simulate a verified
+    # AI-owned conversation rather than accidentally depending on the network.
+    monkeypatch.setattr(rt, "_still_ai", ai_owned)
     import app.services.meta_send as meta_send
     monkeypatch.setattr(meta_send, "send_typing_on", noop)
     return held
