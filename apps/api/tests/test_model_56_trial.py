@@ -1,4 +1,4 @@
-"""Offline provider and billing scenarios for the opt-in Sonnet 5.6 candidate."""
+"""Offline provider and billing scenarios for the integrated Sonnet 5.6 configuration."""
 import asyncio
 from copy import deepcopy
 from types import SimpleNamespace
@@ -30,14 +30,14 @@ def test_haiku_threshold_counts_cache_reads_and_writes_and_prices_output_at_same
     assert estimate_cost_usd("claude-haiku-5-5", 100_001, 1_000, 100_001) == pytest.approx(0.0075)
 
 
-def test_candidate_configuration_keeps_the_current_writer_and_reviewer_defaults(monkeypatch):
+def test_integrated_configuration_uses_sonnet_56_and_preserves_the_reviewers(monkeypatch):
     fields = Settings.model_fields
-    assert fields["tier2_model"].default == "claude-sonnet-5-5"
+    assert fields["tier2_model"].default == "claude-sonnet-5-6"
     assert fields["tier2_model_light"].default == "claude-haiku-5-5"
     assert fields["review_model_main"].default == "claude-sonnet-5"
     assert fields["review_model_light"].default == "claude-haiku-5-5"
-    assert fields["catalog_compact_results"].default is False
-    assert fields["tier2_state_sensitive_routing"].default is False
+    assert fields["catalog_compact_results"].default is True
+    assert fields["tier2_state_sensitive_routing"].default is True
     assert fields["tier2_sonnet_56_effort"].default == "high"
     monkeypatch.setattr(settings, "tier2_sonnet_56_effort", "medium")
     monkeypatch.setattr(settings, "model_fallbacks", fields["model_fallbacks"].default)
@@ -50,6 +50,19 @@ def test_candidate_configuration_keeps_the_current_writer_and_reviewer_defaults(
     # An operator-supplied mapping remains authoritative; no implicit fallback.
     monkeypatch.setattr(settings, "model_fallbacks", "")
     assert llm.fallback_model("claude-sonnet-5-6") is None
+
+
+def test_environment_can_independently_roll_back_the_integrated_defaults(monkeypatch):
+    monkeypatch.setenv("TIER2_MODEL", "claude-sonnet-5-5")
+    monkeypatch.setenv("CATALOG_COMPACT_RESULTS", "false")
+    monkeypatch.setenv("TIER2_STATE_SENSITIVE_ROUTING", "false")
+    restored = Settings(_env_file=None, database_url="postgresql+asyncpg://fixture@localhost/fixture",
+                        database_url_sync="postgresql+psycopg2://fixture@localhost/fixture",
+                        secret_key="offline-fixture")
+    assert restored.tier2_model == "claude-sonnet-5-5"
+    assert restored.tier2_model_light == "claude-haiku-5-5"
+    assert restored.catalog_compact_results is False
+    assert restored.tier2_state_sensitive_routing is False
 
 
 class ScriptedClient:

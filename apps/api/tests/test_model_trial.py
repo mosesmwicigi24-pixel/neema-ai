@@ -38,7 +38,7 @@ def test_the_meter_prices_at_anthropics_standard_rates():
 
 def test_the_trial_defaults_and_their_way_back():
     f = Settings.model_fields
-    assert f["tier2_model"].default == "claude-sonnet-5-5"
+    assert f["tier2_model"].default == "claude-sonnet-5-6"
     assert f["tier2_model_light"].default == "claude-haiku-5-5"
     assert f["tier2_max_tokens"].default >= 4096
     assert llm_mod.fallback_model("claude-sonnet-5-5") == "claude-sonnet-5"

@@ -61,19 +61,21 @@ the meter skips and replies flow — the breaker can never be the outage.
   input tokens use their published higher tier; cache reads and both write
   durations are priced separately.
 
-## Opt-in local efficiency candidates
+## Integrated efficiency settings
 
-`CATALOG_COMPACT_RESULTS` preserves full Hub records for order and verification
-tools but provides a smaller candidate summary for broad variant searches.
+`CATALOG_COMPACT_RESULTS` (default true) preserves full Hub records for order and verification
+tools but provides a smaller summary for broad variant searches.
 Specific choices, comparisons, quantities and financial actions retain or
 retrieve their exact facts. Identical catalogue results within one tool loop
 can reference the earlier result.
 
-`TIER2_STATE_SENSITIVE_ROUTING` sends ambiguous acknowledgements through the
-main model when the existing order context warrants it. The budget guard and
-established model defaults still apply. `TIER2_SONNET_56_EFFORT` explicitly
-sets the effort if Sonnet 5.6 is selected. These switches do not change the
-default deployed model or enable a new customer-facing path automatically.
+`TIER2_STATE_SENSITIVE_ROUTING` (default true) sends ambiguous acknowledgements
+through the main model when the existing order context warrants it. The budget
+guard still applies. The integrated defaults are Sonnet 5.6 for the main writer,
+Haiku 5.5 for routine work, and the existing independent reviewers. Sonnet 5.6
+uses high effort by default and falls back to Sonnet 5.5 when configured to do so.
+Set `CATALOG_COMPACT_RESULTS=false`, `TIER2_STATE_SENSITIVE_ROUTING=false`, or
+`TIER2_MODEL=claude-sonnet-5-5` to roll back those choices independently.
 
 ## Defense in depth — the one thing only you can do
 

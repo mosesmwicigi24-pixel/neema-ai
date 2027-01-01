@@ -173,6 +173,79 @@ def test_candidate_runs_through_real_turn_and_keeps_complete_tool_log(monkeypatc
     assert [x["name"] for x in runtime.TOOLS] == [x["name"] for x in requests[0]["tools"]]
 
 
+def test_integrated_defaults_reach_selected_models_and_compact_tools(monkeypatch):
+    """Exercise both default routes at the actual writer/client boundary, offline."""
+    from app.core.config import Settings
+
+    fields = Settings.model_fields
+    for name in ("tier2_model", "tier2_model_light", "tier2_model_routing",
+                 "tier2_sonnet_56_effort", "catalog_compact_results",
+                 "tier2_state_sensitive_routing"):
+        monkeypatch.setattr(settings, name, fields[name].default)
+    out = _catalogue_result()
+    provider_requests = []
+
+    class Provider:
+        def __init__(self, **kwargs):
+            self.messages = self
+            self.calls = 0
+
+        async def create(self, **kwargs):
+            provider_requests.append(copy.deepcopy(kwargs))
+            self.calls += 1
+            if kwargs["model"] == "claude-sonnet-5-6" and self.calls == 1:
+                content = [{"type": "thinking", "thinking": "", "signature": "fixture"},
+                           {"type": "tool_use", "id": "catalogue-1", "name": "search_catalog",
+                            "input": {"query": "cassock"}}]
+                stop = "tool_use"
+            else:
+                content = [{"type": "text", "text": "Which size would you like?"
+                            if kwargs["model"] == "claude-sonnet-5-6" else "Hello!"}]
+                stop = "end_turn"
+            return types.SimpleNamespace(content=content, stop_reason=stop, usage=types.SimpleNamespace(
+                input_tokens=100, output_tokens=30, cache_read_input_tokens=0, cache_creation_input_tokens=0))
+
+    async def fake_tool(name, args, ctx):
+        assert ctx.compact_catalog
+        return copy.deepcopy(out)
+
+    async def noop(*args, **kwargs):
+        return None
+
+    async def no_hub(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr("anthropic.AsyncAnthropic", Provider)
+    monkeypatch.setattr(runtime, "run_tool", fake_tool)
+    monkeypatch.setattr("app.core.hub_client.fetch_hub_catalog", no_hub)
+    monkeypatch.setattr("app.services.ai_budget.meter", noop)
+    monkeypatch.setattr("app.services.cache_gaps.record", noop)
+
+    async def simulate():
+        facts = {}
+        text = "How much is a cassock?"
+        main = runtime.build_llm(model=runtime.route_model(text), purpose="messenger")
+        reply = await runtime.run_turn(_DB(), None, "fictional-main", text, main,
+                                       channel="messenger", external_id="fictional-main",
+                                       read_only=True, turn_facts=facts)
+        routine = runtime.build_llm(model=runtime.route_model("Hello"), purpose="messenger")
+        hello = await runtime.run_turn(_DB(), None, "fictional-light", "Hello", routine,
+                                       channel="messenger", external_id="fictional-light", read_only=True)
+        return reply, hello, facts
+
+    reply, hello, facts = asyncio.run(simulate())
+    assert (reply, hello) == ("Which size would you like?", "Hello!")
+    assert [r["model"] for r in provider_requests] == ["claude-sonnet-5-6", "claude-sonnet-5-6",
+                                                       "claude-haiku-5-5"]
+    assert [r["output_config"]["effort"] for r in provider_requests] == ["high", "high", "low"]
+    messages = provider_requests[1]["messages"]
+    blocks = [b for m in messages if isinstance(m.get("content"), list) for b in m["content"]]
+    assert any(b.get("signature") == "fixture" for b in blocks)
+    result = next(json.loads(b["content"]) for b in blocks if b.get("type") == "tool_result")
+    assert "variant_summary" in result["results"][0]
+    assert facts["tools"][0]["out"] == out
+
+
 def test_context_window_limit_retry_does_not_send_partial_price():
     class _Limited(FakeLLM):
         async def complete(self, **kwargs):

@@ -497,23 +497,21 @@ class Settings(BaseSettings):
     hub_outlet_id: int = 0           # the online/WhatsApp outlet (Part B)
     catalog_source: str = "hub"      # local is for explicitly selected non-production environments
     hub_catalog_ttl: int = 600       # seconds to cache the hub catalogue
-    catalog_compact_results: bool = False  # opt-in compact search candidate; enable only after validation
+    catalog_compact_results: bool = True  # compact writer view; full Hub evidence is retained
     hub_push_orders: bool = True     # push confirmed WhatsApp orders into the hub (Part B)
     hub_relay_receipt: bool = True   # WhatsApp the customer the receipt/payment link (Loop C)
     hub_order_status_ttl: int = 60   # seconds to cache a hub order's live status (Loop C)
     # ── The agent (tool-calling; the tier2_ prefix is the historical name of
     # these settings, kept to spare a box-.env rename) ──
     anthropic_api_key: str = ""
-    # The 5.5 generation (owner, 2026-10-30: "go ahead with all"): Sonnet 5.5
-    # at Sonnet 5's price with cache reads at half, Haiku 5.5 at a tenth of
-    # Haiku 4.5's. A trial: a refused or rejected request is answered on the
-    # previous model (model_fallbacks), and /api/health's review block shows
-    # each model's pass rate. To go back, set these two to claude-sonnet-5 /
-    # claude-haiku-4-5.
-    tier2_model: str = "claude-sonnet-5-5"
+    # Integrated writer choice: Sonnet 5.6 for substantive work and Haiku 5.5
+    # for routine turns. The existing fallback is Sonnet 5.5; the independent
+    # checker models stay unchanged. TIER2_MODEL=claude-sonnet-5-5 rolls back
+    # the producer without changing the catalogue or reviewer.
+    tier2_model: str = "claude-sonnet-5-6"
     tier2_model_light: str = "claude-haiku-5-5"  # cheap model for trivial turns (per-turn routing)
-    # Applies only when explicitly selecting Sonnet 5.6, including trial use.
-    # Keep the current main writer's reasoning level unless a trial sets it.
+    # Keep the previous main writer's high reasoning effort for substantive
+    # work. The setting is independently adjustable if later verified.
     tier2_sonnet_56_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
     # The ANSWER CHECKER's models, apart from the writer's (owner, 2026-11-04:
     # put the checker back so the 5.5 trial is judged on the writer alone).
@@ -541,9 +539,9 @@ class Settings(BaseSettings):
         "claude-sonnet-5-6:claude-sonnet-5-5"
     )
     tier2_model_routing: bool = True  # route trivial turns to tier2_model_light; False = always tier2_model
-    tier2_state_sensitive_routing: bool = False  # opt-in: preserve reasoning for stateful short replies
+    tier2_state_sensitive_routing: bool = True  # preserve reasoning for stateful short replies
     tier2_max_iterations: int = 8    # max tool-call loops per turn (runaway guard)
-    # Room for the 5.5 models' thinking AS WELL AS the reply — thinking counts
+    # Room for the models' thinking AS WELL AS the reply — thinking counts
     # toward max_tokens even when its text isn't returned, and 1024 could cut
     # a considered reply short. A ceiling, not a target: replies stay as short
     # as the rules make them.
