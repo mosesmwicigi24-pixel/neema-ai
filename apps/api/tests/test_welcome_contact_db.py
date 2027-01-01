@@ -187,3 +187,74 @@ def test_contact_followup_does_not_hide_the_next_customer_message(env, outgoing,
         send.assert_awaited_once_with(None, recipient, question, None, hold_line=False)
 
     asyncio.run(run())
+
+
+def test_new_year_greeting_is_once_across_real_private_reply_senders(env, outgoing, monkeypatch):  # noqa: F811
+    from app.models.conversation import Conversation
+    from app.models.person import Identity, Person
+    from app.models.user import User
+    from app.services import new_year_greeting as seasonal
+
+    phone, psid = "254700000179", "23456789000000179"
+    monkeypatch.setattr(seasonal, "active", lambda: True)
+    monkeypatch.setattr(runtime, "build_llm", lambda **kw: FakeLLM([{"text": "We have the silver trays."}]))
+
+    async def run():
+        async with env.maker() as db:
+            customer = Person(display_name="Pastor Moses Example")
+            db.add(customer)
+            await db.flush()
+            for channel, handle in (("whatsapp", phone), ("messenger", psid)):
+                db.add(Identity(channel=channel, external_id=handle, person_id=customer.id,
+                                confidence="deterministic"))
+                db.add(Conversation(channel=channel, external_id=handle, person_id=customer.id,
+                                    wa_id=phone if channel == "whatsapp" else None))
+            db.add(User(wa_id=phone, name="Pastor Moses Example", person_id=customer.id))
+            await db.commit()
+
+        assert await runtime._run_and_send(None, phone, "Do you have silver trays?", hold_line=False)
+        assert await runtime._run_and_send_meta(None, "messenger", psid, "What is the price?",
+                                                page_id="test-page", hold_line=False)
+
+        async with env.maker() as db:
+            outbound = (await db.scalars(select(Message).where(
+                Message.external_id.in_([phone, psid]), Message.direction == MsgDirection.outbound
+            ))).all()
+            greeted = [row for row in outbound if row.text and row.text.startswith("Happy and blessed New Year")]
+            assert len(greeted) == 1
+            assert greeted[0].text.startswith("Happy and blessed New Year 2027, Pastor Moses!")
+            assert "We have the silver trays." in greeted[0].text
+            assert any(row.channel == "messenger" and row.text == "We have the silver trays." for row in outbound)
+
+    asyncio.run(run())
+
+
+def test_new_year_greeting_is_atomic_and_expired_greetings_leave_replies_intact(env, monkeypatch):  # noqa: F811
+    from app.models.person import Identity, Person
+    from app.services import new_year_greeting as seasonal
+
+    phone, psid = "254700000189", "23456789000000189"
+    monkeypatch.setattr(seasonal, "active", lambda: True)
+    reply = "The order is ready."
+    facts = {"seasonal_greeting": True}
+
+    async def run():
+        async with env.maker() as db:
+            customer = Person(display_name="Grace Example")
+            db.add(customer)
+            await db.flush()
+            db.add_all([
+                Identity(channel="whatsapp", external_id=phone, person_id=customer.id),
+                Identity(channel="messenger", external_id=psid, person_id=customer.id),
+            ])
+            await db.commit()
+        assert await seasonal.decorate("whatsapp", phone, "Where is my order?", reply, {}) == reply
+        results = await asyncio.gather(
+            seasonal.decorate("whatsapp", phone, "Where is my order?", reply, facts),
+            seasonal.decorate("messenger", psid, "Where is my order?", reply, facts))
+        assert sum(result.startswith("Happy and blessed New Year 2027, Grace!") for result in results) == 1
+        assert sum(result == reply for result in results) == 1
+        monkeypatch.setattr(seasonal, "active", lambda: False)
+        assert await seasonal.decorate("whatsapp", phone, "Where is my order?", reply, facts) == reply
+
+    asyncio.run(run())

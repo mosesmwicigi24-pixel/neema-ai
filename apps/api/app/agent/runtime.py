@@ -1970,6 +1970,14 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # 2026-10-21: cache WRITES were over half of a $24 day). The reply gate
     # still counts these as known facts (`extra_known`).
     turn_notes: list[str] = []
+    seasonal_active = False
+    if turn_facts is not None and not public_comment and not read_only and not scribe_only:
+        from app.services import new_year_greeting
+        seasonal_active = new_year_greeting.active()
+        if seasonal_active:
+            turn_notes.append("The private reply sender may add a one-time New Year blessing. "
+                              "Do not introduce another seasonal salutation on your own, "
+                              "and continue to answer the customer naturally in their language.")
     if welcome_contact_card:
         turn_notes.append("For the first welcome, answer the customer warmly and keep it brief. "
                           "Neema's sender handles the separate official contact card. "
@@ -3211,6 +3219,10 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     if turn_facts is not None:
         turn_facts.update({"tools": tool_log, "held": list(_held), "review": _gate_outcome,
                            "usage": dict(totals)})
+        if (seasonal_active and not _overlap_noted and reply and not _no_upsell
+                and _photo_refer is None and _gate_outcome not in ("held", "unowned")
+                and not is_closer(user_text or "") and grade_complaint(user_text or "") < 2):
+            turn_facts["seasonal_greeting"] = True
 
     # Measure spend so cost is visible, not guessed at (best-effort). Two
     # honesty rules learned when the bill was audited (2026-08-18): log the
@@ -3660,6 +3672,8 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 # plain text on WhatsApp too (audit H14): no **bold**, no # headings
                 from app.agent.voice import strip_markdown as _plain
                 reply = _plain(reply)
+                from app.services import new_year_greeting
+                reply = await new_year_greeting.decorate("whatsapp", wa_id, text, reply, facts)
                 wamid = await svc._send_waba(wa_id, reply)
             except svc.SendOutcomeUnknown as exc:
                 # Meta may have delivered it. Record it so nothing re-answers
@@ -4147,6 +4161,8 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 return True
             unknown = None
             try:
+                from app.services import new_year_greeting
+                reply = await new_year_greeting.decorate(channel, external_id, text, reply, facts)
                 await send_to_channel(channel, external_id, reply, page_id=page_id)
             except svc.SendOutcomeUnknown as exc:
                 # Meta may have delivered it: record it so nothing re-answers

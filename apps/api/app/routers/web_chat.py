@@ -296,7 +296,9 @@ async def web_chat(body: WebChatIn, request: Request, db: AsyncSession = Depends
 
     from app.agent.runtime import run_turn, build_llm, route_model, _hold_line, _still_ai
     try:
-        reply = await run_turn(db, redis, wa_id, text, build_llm(model=route_model(text), purpose="web"))
+        facts = {}
+        reply = await run_turn(db, redis, wa_id, text, build_llm(model=route_model(text), purpose="web"),
+                               turn_facts=facts)
         from app.agent.voice import strip_markdown as _plain      # plain text here too (audit H14)
         reply = _plain(reply)
         # A colleague who took the chat while the turn composed is not talked
@@ -310,6 +312,9 @@ async def web_chat(body: WebChatIn, request: Request, db: AsyncSession = Depends
         # empty bubble.
         if not (reply or "").strip():
             reply = "🙏"
+        else:
+            from app.services import new_year_greeting
+            reply = await new_year_greeting.decorate("whatsapp", wa_id, text, reply, facts)
     except Exception:
         _log.exception("web chat turn failed for %s", wa_id)
         # Same posture as every other channel (see runtime._send_hold_line): a
