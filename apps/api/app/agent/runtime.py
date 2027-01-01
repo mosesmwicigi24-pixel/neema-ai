@@ -16,7 +16,7 @@ from sqlalchemy import func as sa_func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.llm import LLM, LLMResponse, TURN_NOTE_HEADER
+from app.agent.llm import LLM, LLMResponse, ToolCall, TURN_NOTE_HEADER
 from app.agent.memory import build_memory_context
 from app.agent.prompt import customer_context, market_block, shared_rules
 from app.agent.tools import TOOLS, ToolContext, run_tool
@@ -757,6 +757,32 @@ def route_model(user_text: str) -> str:
     return settings.tier2_model
 
 
+_AMBIGUOUS_ACK = re.compile(r"^(?:ok(?:ay|ey|k)?|sawa(?:\s+sawa)?|got\s*it|noted|alright|kk|poa)[\s!.,]*$", re.I)
+_COMMERCIAL_QUESTION = re.compile(
+    r"\b(?:quote|quotation|invoice|order|pay|payment|confirm|accept|quantity|size|colour|color|"
+    r"finish|delivery|delivery\s+date|which|ngapi|lip[ae]|agiz[ao]|rangi|ukubwa)\b", re.I)
+
+
+def _needs_full_ack_reasoning(user_text: str, messages: list[dict], *,
+                             active_order: bool = False) -> bool:
+    """Short affirmations can be load-bearing when the shop asked a question.
+
+    Use the already loaded conversation/cart context. A plain gratitude or
+    greeting remains on the existing light route; an ambiguous affirmative on
+    an open order or after a commercial question gets richer reasoning.
+    """
+    if not _AMBIGUOUS_ACK.fullmatch((user_text or "").strip()):
+        return False
+    if active_order:
+        return True
+    last = next((m.get("content") for m in reversed(messages)
+                 if m.get("role") == "assistant"), None)
+    if isinstance(last, list):
+        last = " ".join(str(b.get("text") or "") for b in last
+                        if isinstance(b, dict) and b.get("type") == "text")
+    return isinstance(last, str) and "?" in last and bool(_COMMERCIAL_QUESTION.search(last))
+
+
 # Signals that a public comment carries money or risk — those turns stay on the
 # main model. Everything else ("how much?", "location?", "bei gani?") is the
 # short price-and-pull shape the light model handles well.
@@ -1473,6 +1499,11 @@ async def _reply_in_words(llm, sys_blocks, messages: list, tools: list) -> str:
             msgs.append(nudge)
         resp = await llm.complete(system=sys_blocks, messages=msgs, **_kw)
         text = (resp.text or "").strip()
+        if getattr(resp, "stop_reason", "") == "model_context_window_exceeded":
+            # A full context can leave a materially incomplete answer. The
+            # client already tried any configured safe model fallback; the
+            # turn can now use its established owned-hold path.
+            return ""
         if text and getattr(resp, "stop_reason", "") == "max_tokens":
             # The once-more ask hit the ceiling too: it must not go out
             # mid-sentence just because it was the retry (UNFINISHED,
@@ -1763,6 +1794,40 @@ async def _settle_truncated(reply: str, llm, sys_blocks, messages: list, tools: 
     return cut
 
 
+def _model_tool_result(call: ToolCall, out: dict, ctx: ToolContext,
+                       catalogue_results: dict[tuple[str, str], str]) -> str:
+    """Encode catalogue results for the writer while keeping full server evidence.
+
+    Only the opt-in candidate uses a compact projection. When the *same* query
+    returns the *same* projected result in this turn, its original tool-result
+    block is still in the model's history. Reference it instead of appending
+    the identical payload again. The tool itself has already run, so changes
+    in Hub prices, quantities, variants or offers still produce new evidence.
+    """
+    projected = out
+    if ctx.compact_catalog and call.name == "search_catalog":
+        from app.agent.catalog_projection import project_search_result
+        projected = project_search_result(out, call.input, enabled=True,
+                                          customer_words=ctx.customer_words)
+    content = json.dumps(projected, ensure_ascii=False, separators=(",", ":"))
+    if (not ctx.compact_catalog or call.name != "search_catalog"
+            or not isinstance(out, dict) or not out.get("results") or out.get("error")):
+        return content
+
+    # Include the input and complete original result in the cache key. A changed
+    # field not included in the compact projection is still a changed result.
+    signature = (json.dumps(call.input, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                 json.dumps(out, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+    first_id = catalogue_results.get(signature)
+    if first_id is None:
+        catalogue_results[signature] = call.id
+        return content
+    reference = json.dumps({"same_as_tool_use_id": first_id,
+                            "note": "The verified catalogue result is unchanged. Reuse the exact earlier tool result."},
+                           ensure_ascii=False, separators=(",", ":"))
+    return reference if len(reference) < len(content) else content
+
+
 def length_target_for(user_text: str | None) -> dict:
     """The reply-length target for one customer message, exactly as the live
     turn computes it: closer, greeting and negative flags from the same text,
@@ -1831,7 +1896,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # but self-imposed and self-clearing at midnight UTC. Fails open: no
     # redis, no verdict, no blocking (services/ai_budget).
     from app.services import ai_budget
-    if await ai_budget.guard_turn(redis) == "economy" \
+    budget_mode = await ai_budget.guard_turn(redis)
+    if budget_mode == "economy" \
             and getattr(llm, "_model", None) == settings.tier2_model:
         llm = build_llm(model=settings.tier2_model_light,
                         purpose=getattr(llm, "purpose", "turn"))
@@ -2729,6 +2795,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         else:
             messages.insert(0, {"role": "user", "content": content})
 
+    compact_catalog = bool(getattr(settings, "catalog_compact_results", False))
     ctx = ToolContext(db=db, redis=redis, wa_id=key, channel=channel,
                       currency=currency, usd_rate=settings.usd_kes_rate,
                       market_locked=bool(loc.get("country_iso")),
@@ -2737,7 +2804,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                       public_comment=public_comment,
                       said=frozenset(k for k in _said if str(k).startswith("set:")),
                       customer_words=((user_text,) if (user_text or "").strip() else ()),
-                      inbound_ids=tuple(inbound_ids or ()) if not scribe_only else ())
+                      inbound_ids=tuple(inbound_ids or ()) if not scribe_only else (),
+                      compact_catalog=compact_catalog)
     if not read_only and not scribe_only and getattr(settings, "media_after_check", False):
         ctx.outbox = []          # photos and cards wait for the reply to pass (audit H2)
     # THE ORDER SO FAR, EVERY TURN (agent/order_sheet, 2026-11-15): the cart
@@ -2745,12 +2813,14 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # what awaits a colleague's price. She used to see it only when she asked
     # (get_cart) and rebuilt the order from the chat each turn; one garment
     # of three was lost that way.
+    active_order = bool(private_quote)
     if not public_comment and not scribe_only:
         try:
             from app.agent import cart as _cartmod, order_sheet as _sheet
             from app.agent.tools import _cart_display as _cd
             _cart_now = await _cartmod.get_cart(db, key, channel)
             _pend_now = _sheet.pending_of(_cart_now)
+            active_order = bool(active_order or _cart_now.get("items") or _pend_now)
             from app.agent import review as _rv_state
             _rv_state.ORDER_STATE.set({"lines": len(_cart_now.get("items") or []),
                                        "awaiting": len(_pend_now)})
@@ -2759,12 +2829,29 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                 turn_notes.append(_sheet.sheet_note(_ci, _ct, currency, _pend_now))
         except Exception as exc:
             _log.info("order sheet note skipped for %s: %s", key, exc)
+    if (getattr(settings, "tier2_state_sensitive_routing", False)
+            and not public_comment and not read_only and not scribe_only
+            and budget_mode != "economy"
+            and getattr(llm, "_model", None) == settings.tier2_model_light
+            and _needs_full_ack_reasoning(user_text, messages, active_order=active_order)):
+        llm = build_llm(model=settings.tier2_model, purpose=getattr(llm, "purpose", "turn"))
     totals = {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0,
               "cache_write_tokens": 0, "cache_write_1h_tokens": 0}
+    per_call_cost_microusd = 0
+    complete_cost_records = True
+    recorded_usage = False
 
     def _accumulate(u: dict) -> None:
+        nonlocal per_call_cost_microusd, complete_cost_records, recorded_usage
         for k in totals:
             totals[k] += int(u.get(k, 0) or 0)
+        if u:
+            recorded_usage = True
+            cost = u.get("estimated_cost_microusd")
+            if type(cost) is int and cost >= 0:
+                per_call_cost_microusd += cost
+            else:
+                complete_cost_records = False
 
     if is_meta and public_comment:
         base = PUBLIC_COMMENT_TOOLS       # the comment thread sells — full kit, link-free
@@ -2796,7 +2883,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     shown = TOOLS if settings.tier2_memory else [t for t in TOOLS if t["name"] != "remember"]
     may_run = {t["name"] for t in base} & {t["name"] for t in shown}
     off_here = sorted(t["name"] for t in shown if t["name"] not in may_run)
-    tools = shown
+    if compact_catalog:
+        from app.agent.catalog_projection import compact_catalog_tools
+        tools = compact_catalog_tools(shown)
+    else:
+        tools = shown
     if off_here:
         ctx.allowed_tools = frozenset(may_run)
         market += tools_off_note(off_here)
@@ -2848,6 +2939,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # the reply is verified against, and the facts a rewrite is given.
     turn_messages = list(messages)
     tool_log: list[dict] = []
+    catalogue_results: dict[tuple[str, str], str] = {}
     # A public comment reply is one search + one short answer; the full
     # 8-iteration budget belongs to real sales conversations (cart, order,
     # measurements). Half the ceiling caps the worst-case cost of the
@@ -2857,6 +2949,12 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     for _ in range(_max_iter):
         resp: LLMResponse = await llm.complete(system=sys_blocks, messages=messages, tools=tools)
         _accumulate(resp.usage or {})
+        if getattr(resp, "stop_reason", "") == "model_context_window_exceeded":
+            # Unlike an ordinary short output, the context itself is full. Do
+            # not execute partially produced tool calls or send an incomplete
+            # answer. Use the existing owned-hold path after safe fallback.
+            _stalled = True
+            break
         messages.append({"role": "assistant", "content": resp.assistant_content})
 
         if not resp.tool_calls:
@@ -2906,13 +3004,14 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                                                 out=out)
                 except Exception:
                     pass
+            content = _model_tool_result(call, out, ctx, catalogue_results)
             results.append({
                 "type": "tool_result",
                 "tool_use_id": call.id,
                 # Compact and unescaped: a hub row reads the same to the model
                 # with no spaces after commas and "—" as itself, at fewer tokens
                 # than json.dumps' ASCII escapes (cost audit, 2026-09-26).
-                "content": json.dumps(out, ensure_ascii=False, separators=(",", ":")),
+                "content": content,
             })
         messages.append({"role": "user", "content": results})
     else:
@@ -2926,6 +3025,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         if resp.text and getattr(resp, "stop_reason", "") == "max_tokens":
             reply = await _settle_truncated(reply, llm, sys_blocks, messages, tools, key, turn_facts)
 
+    if _stalled and not reply:
+        reply = "One moment — let me check on that for you."
     if _stalled and not read_only and not scribe_only and not public_comment:
         # the same bell and tracked check a complaint gets: the team is rung,
         # the check has an owner and is chased; Neema stays on the thread
@@ -3266,6 +3367,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     try:
         from app.services import messaging as svc
         _node = f"{channel}:comment" if public_comment else channel
+        if recorded_usage and complete_cost_records:
+            totals["estimated_cost_microusd"] = per_call_cost_microusd
         await svc.log_agent_usage(db, key, _served, totals, node=_node)
     except Exception:
         _log.warning("usage logging failed for %s", key, exc_info=False)

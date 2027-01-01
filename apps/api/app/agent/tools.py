@@ -84,6 +84,9 @@ class ToolContext:
     outbox: list | None = None
     public_comment: bool = False
     inbound_ids: tuple = ()
+    # Candidate-only exact variant lookup/model projection. Disabled callers
+    # continue to use the established catalogue matcher and full result.
+    compact_catalog: bool = False
 
 
 def _channel_label(ctx: "ToolContext") -> str:
@@ -812,6 +815,12 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
         return {"count": 0, "currency": ctx.currency, "results": [],
                 "catalogue_unavailable": True,
                 "note": "Current Hub facts cannot be retrieved. Ask staff to confirm the requested details."}
+    exact_parent = selected_variant = None
+    if ctx.compact_catalog:
+        from app.agent.catalog_projection import exact_selection
+        exact_parent, selected_variant, error = exact_selection(catalog, raw_query, args.get("variant") or "")
+        if error:
+            return {"count": 0, "currency": ctx.currency, "results": [], "note": error}
     # An offer the owner declared (services/promotions). Fetched once per
     # search, and priced by CODE below — a model doing 10% off 130 in its head
     # is how a customer gets quoted 118.
@@ -846,7 +855,7 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
     # this") names nothing: say so, rather than answering with the whole shelf
     # the way an empty query (a browse) does.
     only_stop_words = bool(re.findall(r"[a-z0-9]+", vquery)) and not toks
-    if only_stop_words:
+    if only_stop_words and exact_parent is None:
         return {"count": 0, "currency": ctx.currency, "results": [],
                 "note": "no product words in the query — nothing to match; ask which "
                         "item they mean, or search by the item's name"}
@@ -869,12 +878,12 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
 
     # Hub-declared families and aliases are the only range membership source.
     # A more specific product name or alias is handled by the ordinary search.
-    rng = _range_for(raw_query, catalog)
+    rng = _range_for(raw_query, catalog) if exact_parent is None else None
     # A shared translated phrase can match some product aliases before the
     # lexical search translates it. Still resolve the declared family, while
     # preserving any specific current Hub alias or exact product name.
     exact_name = any(_vernacular.fold(p.get("name")) == _vernacular.fold(raw_query) for p in catalog)
-    if query == raw_query and not exact_name:
+    if exact_parent is None and query == raw_query and not exact_name:
         translated = _vernacular.to_hub(raw_query)
         translated_range = _range_for(translated, catalog)
         if not rng:
@@ -887,7 +896,9 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                     r"(?<!\w)" + re.escape(rng["term"]) + r"(?!\w)", translated_words):
                 rng = translated_range
     family_note = None
-    if query != raw_query and not rng:
+    if exact_parent is not None:
+        matched = [exact_parent]
+    elif query != raw_query and not rng:
         matched = [p for p in catalog if str(p.get("name") or "").casefold() == query.casefold()]
     elif rng:
         matched = _range_members(rng, catalog)
@@ -1126,7 +1137,7 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
             # times under one label — six "Straight Collar" rows at one price
             # said nothing about the six sizes).
             from app.core.variants import variant_label as _vlabel
-            _vseen: set = set()
+            _vseen: dict[tuple, int] = {}
             row["variants"] = []
             for v in variants:
                 _lab = v.get("label") or _vlabel(p.get("name"), v)
@@ -1134,13 +1145,19 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                 _vp = _to_display(v.get("price_kes"), ctx, v.get("price_usd"),
                                   prices=v.get("prices"))
                 _key = (_lab.lower(), _vp)
-                if _key in _vseen:
-                    continue
-                _vseen.add(_key)
                 # ONE name for a variant (core/variants): quote it and pass it
                 # (or the SKU) to the cart exactly as shown.
-                row["variants"].append({"label": _lab, "options": _opts, "sku": v.get("sku"),
-                                        "variant_id": v.get("variant_id"), "price": _vp})
+                variant_row = {"label": _lab, "options": _opts, "sku": v.get("sku"),
+                               "variant_id": v.get("variant_id"), "price": _vp}
+                if _key in _vseen:
+                    # A label/price duplicate normally adds nothing. If the
+                    # customer selected an exact SKU, preserve that identity
+                    # instead of its indistinguishable sibling.
+                    if v is selected_variant:
+                        row["variants"][_vseen[_key]] = variant_row
+                    continue
+                _vseen[_key] = len(row["variants"])
+                row["variants"].append(variant_row)
             # A size L cassock is in the offer exactly as much as the size S.
             # Each variant carries its own held figure; `price` stays list here
             # too, for the same reason it does above.
@@ -1238,6 +1255,21 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
         await demand.record(ctx.db, query, kind="no_match", channel=_channel_label(ctx),
                             wa_id=ctx.wa_id, person_id=pid)
     out = {"count": len(results), "currency": ctx.currency, "results": results}
+    if selected_variant is not None:
+        # Preserve all server evidence. The writer projection can display the
+        # exact matching variant by these identifiers without copying siblings.
+        selected_rows = [v for p in results if p.get("product_id") == exact_parent.get("hub_product_id")
+                         for v in p.get("variants") or []
+                         if v.get("variant_id") == selected_variant.get("variant_id")
+                         and v.get("sku") == selected_variant.get("sku")]
+        if len(selected_rows) != 1:
+            return {"count": 0, "currency": ctx.currency, "results": [],
+                    "note": "The selected variant's price could not be identified. Confirm the exact item before quoting."}
+        evidence = selected_rows[0]
+        out["selected_variant"] = {"product_id": exact_parent.get("hub_product_id"),
+                                   "variant_id": evidence["variant_id"], "sku": evidence["sku"],
+                                   "label": evidence["label"], "price": evidence["price"],
+                                   "currency": ctx.currency}
     if held_currency:
         out["currency_note"] = (
             f"This customer's currency is {ctx.currency} — set by their number or "

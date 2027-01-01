@@ -9,9 +9,9 @@ largest — and what each one looks like when it trips.
 
 | Scope | Guard | Where | Bound |
 |---|---|---|---|
-| One API call | `max_tokens` | `tier2_max_tokens` (1024) | output per call |
+| One API call | `max_tokens` | `tier2_max_tokens` (4096) | billed output, including reasoning |
 | One turn | tool-loop cap | `tier2_max_iterations` (8; comments 4) | calls per turn |
-| One turn | history window | `_history(limit=20)` | prompt growth |
+| One turn | history window | `_history` (40–59 private records for long threads, 14 public comments) | prompt growth and cache stability |
 | One image | 1092px downscale | `agent/media.py` | ~1.2k tokens/image |
 | One message | webhook dedup + debounce | WA token buffer; Meta `mid` (10 min); comments (7 d) | one turn per inbound |
 | One stuck DM | **3 delivery attempts, then a human** | `reply_sweeper` | was ~276 turns/day |
@@ -23,8 +23,8 @@ largest — and what each one looks like when it trips.
 
 ## The daily breaker (`services/ai_budget.py`)
 
-Every metered turn (all channels, comments, drafts, sweeps, jobs — everything
-through `run_turn`) adds its estimated cost to a redis counter keyed by UTC
+The model client meters every completion (writers, reviewers, rewrites,
+vision and other purposes) in a redis counter keyed by UTC
 day. Two rungs, both env-tunable, both deliberately set **above** a normal
 post-overhaul day (~$28–36) — this is a breaker, not a target:
 
@@ -53,10 +53,29 @@ the meter skips and replies flow — the breaker can never be the outage.
 - The estimate table (`core/ai_pricing.py`) prices **unknown models at
   Sonnet-class rates** on purpose: a renamed model must trip the breaker
   early, never slip under it.
-- The row logs the model that *actually served* the turn and the node
-  (channel / `channel:comment`), so the standup's split is real.
-- Unmetered leftovers (each a fraction of a cent, deliberately excluded):
-  the comment intent labeler, call transcription, the daily standup draft.
+- The client meter logs the actual billable model and purpose for each call.
+  The writer-turn ledger also uses per-call estimated cost when available, so
+  a multi-call turn cannot accidentally cross Haiku 5.5's per-request price
+  tier when no individual request did.
+- Sonnet 5.6 has an explicit pricing entry. Haiku 5.5 prompts over 100,000
+  input tokens use their published higher tier; cache reads and both write
+  durations are priced separately.
+
+## Integrated efficiency settings
+
+`CATALOG_COMPACT_RESULTS` (default true) preserves full Hub records for order and verification
+tools but provides a smaller summary for broad variant searches.
+Specific choices, comparisons, quantities and financial actions retain or
+retrieve their exact facts. Identical catalogue results within one tool loop
+can reference the earlier result.
+
+`TIER2_STATE_SENSITIVE_ROUTING` (default true) sends ambiguous acknowledgements
+through the main model when the existing order context warrants it. The budget
+guard still applies. The integrated defaults are Sonnet 5.6 for the main writer,
+Haiku 5.5 for routine work, and the existing independent reviewers. Sonnet 5.6
+uses high effort by default and falls back to Sonnet 5.5 when configured to do so.
+Set `CATALOG_COMPACT_RESULTS=false`, `TIER2_STATE_SENSITIVE_ROUTING=false`, or
+`TIER2_MODEL=claude-sonnet-5-5` to roll back those choices independently.
 
 ## Defense in depth — the one thing only you can do
 

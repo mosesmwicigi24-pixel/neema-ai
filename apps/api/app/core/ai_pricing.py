@@ -27,6 +27,7 @@ _PRICES: dict[str, tuple[float, float, float]] = {
     # spend (owner, 2026-10-30: keep her intelligence; fix the meter).
     "claude-sonnet-5":   (2.00, 0.20, 10.00),
     "claude-sonnet-5-5": (2.00, 0.10, 10.00),   # cache reads 0.05x on 5.5
+    "claude-sonnet-5-6": (2.00, 0.10, 10.00),   # same rates as 5.5
     "claude-haiku-4-5":  (1.00, 0.10, 5.00),
     "claude-haiku-5-5":  (0.10, 0.01, 0.50),    # prompts up to 100K tokens
     "claude-opus-5":     (5.00, 0.50, 25.00),
@@ -48,6 +49,7 @@ _PRICES: dict[str, tuple[float, float, float]] = {
 _DEFAULT = (3.00, 0.30, 15.00)
 _CACHE_WRITE_MULT = 1.25       # Anthropic 5-minute cache-write premium (x input)
 _CACHE_WRITE_1H_MULT = 2.0     # 1-hour-TTL cache-write premium (x input)
+_HAIKU_55_LONG_CONTEXT = (0.50, 0.05, 2.50)
 
 
 def _norm(model: str | None) -> str:
@@ -82,7 +84,13 @@ def estimate_cost_usd(
     The remainder bills at the full input rate. OpenAI callers omit the write
     args (their automatic caching has no separate write cost).
     """
-    inp, cached, out = _PRICES.get(_norm(model), _DEFAULT)
+    normalized_model = _norm(model)
+    inp, cached, out = _PRICES.get(normalized_model, _DEFAULT)
+    # Haiku 5.5 prices the complete request according to its input length,
+    # including cached reads/writes. An input of exactly 100K is still on the
+    # lower tier; a larger prompt changes both input and output rates.
+    if normalized_model == "claude-haiku-5-5" and prompt_tokens > 100_000:
+        inp, cached, out = _HAIKU_55_LONG_CONTEXT
     fresh_input = max(prompt_tokens - cached_tokens - cache_write_tokens, 0)
     w1h = min(max(cache_write_1h_tokens, 0), cache_write_tokens)
     w5m = cache_write_tokens - w1h

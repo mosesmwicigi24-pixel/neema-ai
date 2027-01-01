@@ -228,7 +228,12 @@ def figures_in_results(tool_results: list | None) -> set[float]:
             for v in o:
                 _walk(v)
     for entry in tool_results or []:
-        _walk((entry or {}).get("out"))
+        result = (entry or {}).get("out")
+        # The selector is only an identity pointer. Its copied money is not
+        # independent evidence; the actual catalogue rows supply the price.
+        if (entry or {}).get("tool") == "search_catalog" and isinstance(result, dict):
+            result = {k: v for k, v in result.items() if k != "selected_variant"}
+        _walk(result)
     return out
 
 
@@ -1894,6 +1899,72 @@ def variant_issues(ask: str, answer: str, row: dict | None, currency: str = "USD
     return out
 
 
+def selected_variant_issues(answer: str, tool_results: list | None) -> list[dict]:
+    """A priced sibling is not the explicitly selected variant, even at its real price.
+
+    Only candidate exact-selection markers establish this scope. Match the
+    commercial claim against full tool evidence, then require the chosen
+    product and variant IDs/SKU to have a current, priced selection row.
+    """
+    from app.services import quote_followup as quotes
+
+    tools = [entry for entry in tool_results or [] if isinstance(entry, dict)]
+    scope = quotes.selected_variant_scope(tools)
+    if not scope or not answer:
+        return []
+    evidence = quotes._stock_rows(tools, scope=scope, all_rows=True)
+    findings = []
+    reported = set()
+    for clause in quotes._CLAUSE_BREAK.split(answer):
+        mentions = list(_MONEY_RE.finditer(clause))
+        for i, mention in enumerate(mentions):
+            start = mentions[i - 1].end() if i else 0
+            end = mentions[i + 1].start() if i + 1 < len(mentions) else len(clause)
+            before, after = clause[start:mention.start()], clause[mention.end():end]
+            row = quotes._find_price_row(before, after, evidence, allow_sku=True)
+            if row is None or row["product_id"] not in scope:
+                continue
+            claims = amount_claims(f"{before}{mention.group()}{after.split(',')[0]}", [])
+            role = claims[0]["role"] if claims else "item"
+            if role in ("budget", "deposit") or quotes._explicit_budget(before):
+                continue
+            key = quotes._selection_key(row)
+            identity = (row["product_id"], key)
+            selected = scope[row["product_id"]].get(key)
+            if identity in reported:
+                continue
+            label = row.get("label") or row["name"]
+            if selected is not None:
+                # Existing quote-term binding deals with stated quantities
+                # and a recorded offer. Do not mistake either for the price
+                # of another sibling. Totals/deposits use the normal gate.
+                figures = money_with_currency(mention.group())
+                if not figures or role not in ("item", "each"):
+                    continue
+                fam, amount = figures[0]
+                if fam != selected["currency"]:
+                    continue
+                own = (selected["price"], quotes._granted_price(tools, selected))
+                if any(price and _close(amount, price) for price in own):
+                    continue
+                sibling_price = any(candidate["product_id"] == row["product_id"]
+                                    and quotes._selection_key(candidate) != key
+                                    and candidate["currency"] == fam and candidate["price"]
+                                    and _close(amount, candidate["price"]) for candidate in evidence)
+                if (not sibling_price or quotes._priced_terms(tools, selected, before, after, role, amount)):
+                    continue
+                reported.add(identity)
+                findings.append({"kind": "variants", "hard": True,
+                                 "text": f"the selected {label} has its own verified price — "
+                                         "the quoted amount belongs to another variant"})
+                continue
+            reported.add(identity)
+            findings.append({"kind": "variants", "hard": True,
+                             "text": f"the {label} variant was not selected and verified for this quote — "
+                                     "use the exact selected variant's current Hub price, or confirm another choice"})
+    return findings
+
+
 _DOUBTS_OUR_LINE_RE = re.compile(
     r"\bpersonal\s+(?:m-?pesa\s+)?(?:number|line|account)|not\s+(?:our|bethany\s+house'?s?)\s+"
     r"(?:official\s+)?(?:line|number|account|till|paybill)|not\s+(?:an?\s+)?official|"
@@ -2047,6 +2118,9 @@ def rule_findings(comment: str, answer: str, seen: list,
     sold = named_rows[0] if named_rows else None
     if sold is not None:
         out.extend(variant_issues(comment, answer, sold, currency))
+    if any(isinstance(entry, dict) and isinstance(entry.get("out"), dict)
+           and entry["out"].get("selected_variant") for entry in tool_results or []):
+        out.extend(selected_variant_issues(answer, tool_results))
     out.extend(colour_issues(comment, answer))
     _internal = internal_talk(answer)
     if _internal:
