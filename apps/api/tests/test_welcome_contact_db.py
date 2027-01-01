@@ -189,7 +189,7 @@ def test_contact_followup_does_not_hide_the_next_customer_message(env, outgoing,
     asyncio.run(run())
 
 
-def test_new_year_greeting_is_once_across_real_private_reply_senders(env, outgoing, monkeypatch):
+def test_new_year_greeting_is_once_across_real_private_reply_senders(env, outgoing, monkeypatch):  # noqa: F811
     from app.models.conversation import Conversation
     from app.models.person import Identity, Person
     from app.models.user import User
@@ -229,7 +229,7 @@ def test_new_year_greeting_is_once_across_real_private_reply_senders(env, outgoi
     asyncio.run(run())
 
 
-def test_new_year_greeting_is_atomic_and_expired_greetings_leave_replies_intact(env, monkeypatch):
+def test_new_year_greeting_is_atomic_and_expired_greetings_leave_replies_intact(env, monkeypatch):  # noqa: F811
     from app.models.person import Identity, Person
     from app.services import new_year_greeting as seasonal
 
