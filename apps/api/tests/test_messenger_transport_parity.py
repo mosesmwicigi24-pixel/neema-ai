@@ -48,6 +48,21 @@ async def test_success_without_provider_id_is_unconfirmed(monkeypatch):
     assert messaging.meta_delivery_metadata("page-a", got)["delivery"]["status"] == "unknown"
 
 
+@pytest.mark.parametrize("value,expected", [
+    ("mid.valid", "mid.valid"), ({"message_id": "m_out", "recipient_id": "fictional-contact"}, "m_out"),
+    ({"id": "not-the-documented-field"}, None), ({"message_id": 123}, None),
+    (123, None), ({"message_id": {"unexpected": "m_out"}}, None),
+    ("", None), (" contains whitespace ", None), ("x" * 101, "x" * 101), ("x" * 513, None),
+    ({"message_id": "\x00invalid"}, None),
+])
+def test_provider_message_id_is_validated_before_acceptance_or_persistence(value, expected):
+    assert messaging.normalize_provider_message_id(value) == expected
+    assert messaging.legacy_provider_message_id(value) == (expected if expected and len(expected) <= 100 else None)
+    meta = messaging.meta_delivery_metadata("page-a", value, {"delivery": {"status": "sent"}})
+    assert meta.get("provider_message_id") == expected
+    assert meta["delivery"]["status"] == ("sent" if expected else "unknown")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("unknown", [True, False])
 async def test_caption_failure_preserves_attachment_identity(monkeypatch, unknown):
@@ -233,6 +248,7 @@ async def test_staff_clear_only_current_product_with_permission_owner_and_revisi
 @pytest.mark.skipif(not _sync_url() or not _reachable(_sync_url()), reason="requires isolated Postgres")
 @pytest.mark.asyncio
 async def test_receipt_scenarios_on_real_persisted_rows(fresh_db):  # noqa: F811
+    from sqlalchemy import select
     from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
     engine = create_async_engine(fresh_db.replace("postgresql+psycopg2://", "postgresql+asyncpg://")
                                  .replace("postgresql://", "postgresql+asyncpg://"))
@@ -276,4 +292,17 @@ async def test_receipt_scenarios_on_real_persisted_rows(fresh_db):  # noqa: F811
                     page_id="page-a", message_ids=["burst-0"]) == 0
         await db.refresh(burst[0])
         assert burst[0].raw_meta["delivery"]["status"] == "read"
+        # Long Graph IDs remain useful for exact receipts even when the
+        # historical WhatsApp quote-ID column cannot store the entire value.
+        long_id = "mid." + "x" * 140
+        await messaging.save_outbound_channel_message(db, None, "messenger", conv.external_id, "Long ID reply",
+                                                     provider_reply_id={"message_id": long_id}, page_id="page-a")
+        long_row = await db.scalar(select(Message).where(Message.raw_meta["provider_message_id"].astext == long_id))
+        assert long_row.waba_msg_id is None and long_row.raw_meta["delivery"]["status"] == "sent"
+        long_watermark = int((datetime.now(timezone.utc) + timedelta(seconds=1)).timestamp() * 1000)
+        assert await messaging.record_meta_receipt(db, "messenger", conv.external_id, "read", long_watermark,
+                    page_id="page-a", message_ids=[long_id]) == 1
+        await db.refresh(long_row)
+        assert long_row.raw_meta["provider_message_id"] == long_id
+        assert long_row.raw_meta["delivery"]["status"] == "read"
     await engine.dispose()

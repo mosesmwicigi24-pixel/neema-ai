@@ -7,7 +7,9 @@ from app.models.message import Message, MsgDirection, MsgSender
 from app.models.intercept import Intercept, InterceptAction
 from app.models.agent import Agent
 from app.core.whatsapp_recipient import account_id, recipient_field
-from app.services.messaging import _send_waba, _broadcast, SendOutcomeUnknown, meta_delivery_metadata
+from app.services.messaging import (_send_waba, _broadcast, SendOutcomeUnknown,
+                                    meta_delivery_metadata, normalize_provider_message_id,
+                                    legacy_provider_message_id)
 from app.services.meta_send import send_to_channel, META_CHANNELS
 
 
@@ -785,9 +787,12 @@ async def send_agent_reply(
     comment_context = {"reply_to": _replied} if _replied else None
     if comment_context and _page:
         comment_context["page_id"] = _page
+    wamid = normalize_provider_message_id(wamid)
     raw_meta = {"from_ai_draft": origin} if origin else {}
     if conv.channel in ("messenger", "instagram") and not _replied:
         raw_meta = meta_delivery_metadata(getattr(conv, "_sent_meta_page_id", None), wamid, raw_meta)
+    elif wamid and not legacy_provider_message_id(wamid):
+        raw_meta["provider_message_id"] = wamid
     if unknown:
         raw_meta["delivery"] = {"status": "unknown"}
     msg = Message(
@@ -800,7 +805,7 @@ async def send_agent_reply(
         sender=MsgSender.human_agent,
         text=text,
         agent_id=agent.id,
-        waba_msg_id=(wamid if wamid and len(wamid) <= 100 else None),
+        waba_msg_id=legacy_provider_message_id(wamid),
         reply_to_id=(quoted.id if quoted is not None else None),
         reply_to_text=((quoted.text or "")[:200] if quoted is not None else None),
         reply_to_sender=q_sender,
@@ -962,6 +967,7 @@ async def approve_draft(
     except Exception as exc:
         from fastapi import HTTPException
         raise HTTPException(status_code=502, detail=f"Couldn't send the approved reply: {str(exc)[:180]}") from exc
+    wamid = normalize_provider_message_id(wamid)
     raw_meta = (meta_delivery_metadata(page_id, wamid) if conv.channel in ("messenger", "instagram") else {})
     if unknown:
         raw_meta["delivery"] = {"status": "unknown"}
@@ -976,7 +982,7 @@ async def approve_draft(
         sender=MsgSender.ai,
         text=text,
         agent_id=agent.id,
-        waba_msg_id=(wamid if wamid and len(wamid) <= 100 else None),
+        waba_msg_id=legacy_provider_message_id(wamid),
         raw_meta=raw_meta or None,
     )
     db.add(msg)
@@ -1131,7 +1137,7 @@ async def send_agent_media(
         media_url=media_url,
         agent_id=agent.id,
         comment_context=comment_context,
-        waba_msg_id=(provider_id if provider_id and len(provider_id) <= 100 else None),
+        waba_msg_id=legacy_provider_message_id(provider_id),
         raw_meta=raw_meta,
     )
     db.add(msg)

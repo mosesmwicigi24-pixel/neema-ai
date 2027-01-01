@@ -3815,14 +3815,16 @@ async def _record_shared_media(ctx: "ToolContext", *, media_url: str | None, cap
         if conv is None:
             return
         meta = None
+        waba_msg_id = svc.legacy_provider_message_id(waba_msg_id)
         if ctx.channel in ("messenger", "instagram"):
+            provider_id = svc.normalize_provider_message_id(provider_id)
             meta = svc.meta_delivery_metadata(page_id, provider_id)
             if carousel_index is not None:
                 meta["carousel_index"] = carousel_index
             # A carousel is ONE provider message. Associate its quote ID once,
             # not with every image (which would ambiguously match replies).
-            if provider_id and len(provider_id) <= 100 and carousel_index in (None, 0):
-                waba_msg_id = provider_id
+            if provider_id and carousel_index in (None, 0):
+                waba_msg_id = svc.legacy_provider_message_id(provider_id)
         ctx.db.add(Message(
             wa_id=conv.wa_id, external_id=conv.external_id, conversation_id=conv.id,
             person_id=conv.person_id, channel=conv.channel or ctx.channel,

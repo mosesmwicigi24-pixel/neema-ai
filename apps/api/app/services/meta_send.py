@@ -93,8 +93,8 @@ async def _remember_human_agent_refusal(page_id: str | None) -> None:
 
 
 def _message_id(result: dict) -> str | None:
-    value = result.get("message_id") if isinstance(result, dict) else None
-    return str(value) if value else None
+    from app.services.messaging import normalize_provider_message_id
+    return normalize_provider_message_id(result)
 
 
 def token_for_page(page_id: str | None) -> str:
@@ -248,7 +248,7 @@ async def send_meta_carousel(recipient_id: str, elements: list[dict],
             "elements": elements[:10],
         }}},
     }, "send carousel", page_id=page_id)
-    return result.get("message_id") if isinstance(result, dict) else None
+    return _message_id(result)
 
 
 # ── The public square is link-free (owner rule, absolute) ────────────────────
