@@ -1,16 +1,12 @@
 """One seasonal salutation per customer, only on a normal private inbound reply."""
 
-import asyncio
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import String, cast, select
-from sqlalchemy.dialects.postgresql import insert
-
-from app.models.app_setting import AppSetting
+from sqlalchemy import select
 from app.models.person import Identity, Person
-from app.services import customer_state, names
+from app.services import customer_state, names, once_per_person
 
 _log = logging.getLogger(__name__)
 _NAIROBI = timezone(timedelta(hours=3))
@@ -73,14 +69,8 @@ def active(now: datetime | None = None) -> bool:
     return _START <= today < _END
 
 
-def salutation(name: str | None) -> str:
-    personal, _ = names.for_agent(name)
-    words = personal.split()
-    if not words:
-        return ""
-    if len(words) > 1 and words[0].lower().rstrip(".") in {title.lower().rstrip(".") for title in names.TITLES}:
-        return " ".join(words[:2])
-    return words[0]
+def salutation(name: str | None, state: dict | None = None) -> str:
+    return names.address_name(name, state)
 
 
 def greeting(language: str, name: str) -> str:
@@ -89,31 +79,7 @@ def greeting(language: str, name: str) -> str:
 
 
 async def preferred_language(person: Person, inbound: str, reply: str) -> str | None:
-    """Trust the established preference; use the existing language reader for new customers."""
-    saved = customer_state.language_of(person)
-    if isinstance(saved, str) and saved.strip():
-        code = saved.strip().lower().replace("_", "-").split("-", 1)[0]
-        return "tl" if code == "fil" else code
-
-    # The ordinary reply has already been composed. A short, bounded reading
-    # can place languages that the lexical detector cannot distinguish.
-    reader = customer_state.note_llm()
-    if reader is not None:
-        try:
-            reading = await asyncio.wait_for(customer_state.note(reader, [], inbound, reply), timeout=6)
-            if reading and reading.get("language"):
-                return reading["language"]
-        except Exception as exc:
-            _log.info("Seasonal language reading unavailable (%s)", type(exc).__name__)
-
-    inbound_lang = customer_state.guess_language(inbound, allow_ascii_fallback=False)
-    reply_lang = customer_state.guess_language(reply, allow_ascii_fallback=False)
-    if inbound_lang and reply_lang and inbound_lang != reply_lang:
-        return None
-    # An English product word in just one message cannot establish English.
-    if "en" in (inbound_lang, reply_lang) and inbound_lang != reply_lang:
-        return None
-    return inbound_lang or reply_lang
+    return await customer_state.preferred_language(person, inbound, reply)
 
 
 def without_opening(reply: str, name: str) -> str:
@@ -139,21 +105,11 @@ def without_opening(reply: str, name: str) -> str:
 
 
 async def _reserve(db, person_id) -> bool:
-    # The existing settings table gives a durable unique key. The atomic insert
-    # also prevents two linked channels from reserving the greeting concurrently.
-    claim = insert(AppSetting).values(id=f"{_PREFIX}{person_id}", value="reserved").on_conflict_do_nothing()
-    return await db.scalar(claim.returning(AppSetting.id)) is not None
+    return await once_per_person.reserve(db, person_id, _PREFIX)
 
 
 async def _already_reserved(db, person_id) -> bool:
-    if await db.get(AppSetting, f"{_PREFIX}{person_id}") is not None:
-        return True
-    # A previously greeted identity can subsequently be merged into this
-    # person. Its original reservation still counts, including chained merges.
-    merged = select(Person.id).where(Person.merged_into_id == person_id).cte(recursive=True)
-    merged = merged.union(select(Person.id).join(merged, Person.merged_into_id == merged.c.id))
-    existing = select(AppSetting.id).join(merged, AppSetting.id == _PREFIX + cast(merged.c.id, String)).limit(1)
-    return await db.scalar(existing) is not None
+    return await once_per_person.already_reserved(db, person_id, _PREFIX)
 
 
 async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict) -> str:
@@ -181,7 +137,8 @@ async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict
             language = await preferred_language(person, inbound, reply)
             if language not in _WORDING:
                 return reply
-            name = salutation(person.display_name)
+            facts["reply_language"] = language
+            name = salutation(person.display_name, person.state)
             if not active() or not await _reserve(db, person.id):
                 return reply
             await db.commit()

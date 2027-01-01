@@ -24,6 +24,7 @@ state the dispatcher treats as "wait" or "ask a person" — never "send".
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -555,6 +556,34 @@ def _buying_message(text: str) -> bool:
 def language_of(person) -> str | None:
     from app.services.intent import preferences
     return (preferences(person) or {}).get("language") if person is not None else None
+
+
+async def preferred_language(person, inbound: str, reply: str) -> str | None:
+    """Trust the established preference; use the existing language reader for new customers."""
+    saved = language_of(person)
+    if isinstance(saved, str) and saved.strip():
+        code = saved.strip().lower().replace("_", "-").split("-", 1)[0]
+        return "tl" if code == "fil" else code
+
+    # The ordinary reply has already been composed. A short, bounded reading
+    # can place languages that the lexical detector cannot distinguish.
+    reader = note_llm()
+    if reader is not None:
+        try:
+            reading = await asyncio.wait_for(note(reader, [], inbound, reply), timeout=6)
+            if reading and reading.get("language"):
+                return reading["language"]
+        except Exception as exc:
+            _log.info("Reply language reading unavailable (%s)", type(exc).__name__)
+
+    inbound_lang = guess_language(inbound, allow_ascii_fallback=False)
+    reply_lang = guess_language(reply, allow_ascii_fallback=False)
+    if inbound_lang and reply_lang and inbound_lang != reply_lang:
+        return None
+    # An English product word in just one message cannot establish English.
+    if "en" in (inbound_lang, reply_lang) and inbound_lang != reply_lang:
+        return None
+    return inbound_lang or reply_lang
 
 
 def turn_note(deal, person, *, now: datetime | None = None) -> str | None:

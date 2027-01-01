@@ -196,6 +196,8 @@
 .contactLine bdi {font-variant-numeric:tabular-nums;font-size:10px;font-weight:700;color:var(--ink)}
 .contactLine .icon {position:static;width:17px;height:17px;border:0}
 .avatarFlag {position:absolute;right:-3px;top:-3px;display:grid;place-items:center;width:22px;height:22px;border:2px solid var(--paper);border-radius:50%;background:var(--paper);font-size:13px;line-height:1}
+.avatarChannel {position:absolute;right:-3px;bottom:-3px;display:grid;place-items:center;width:24px;height:24px;border:2px solid var(--paper);border-radius:50%;background:var(--paper)}
+.avatarChannel>.icon {width:20px;height:20px}
 .neemaIcon {display:inline-block;flex:none;width:14px;height:14px;border-radius:4px;background:center/cover no-repeat url('/neema-agentic-icon.png')}
 .facts {color:var(--muted-ink);gap:3px 9px;font-size:10px;line-height:1.45;font-weight:550;max-width:100%}
 .identity .facts {grid-column:2}
@@ -275,6 +277,13 @@
 .openRow {position:absolute;inset:0;z-index:1;width:100%;cursor:pointer}
 .rowLayout {display:flex;align-items:flex-start;gap:10px}
 .rowAvatar {flex:none}
+.rowAvatarChannels {display:flex;position:relative;flex-direction:column;align-items:flex-end;gap:2px;margin-top:-16px;margin-right:-3px;z-index:2}
+.rowAvatarChannels .rowChannelGroup {align-items:center;gap:2px}
+.rowAvatarChannels .rowChannel {position:relative;display:grid;place-items:center;width:25px;height:25px;min-height:25px;padding:0;border:2px solid var(--paper);border-radius:50%;background:var(--paper)}
+.rowAvatarChannels .rowChannel .icon {width:21px;height:21px}
+.rowAvatarChannels .rowChannelInternal {min-height:22px;width:22px;padding:0;justify-content:center;border-radius:50%}
+.rowNativeMark {position:absolute;right:-3px;bottom:-3px;padding:1px;background:var(--paper);color:var(--muted-ink);border:1px solid var(--line);border-radius:4px;width:12px;height:12px}
+.rowAvatarChannels .rowChannel[data-expired=true] .rowNativeMark {color:var(--amber)}
 .rowCheckbox {
     display:grid;place-items:center;flex:none;margin-top:10px;width:18px;height:18px;
     border:1px solid var(--line);border-radius:5px;background:var(--paper);
@@ -591,7 +600,7 @@
 .threadHead[data-phone=true] .customerName {
     max-width: 100%;
     overflow-wrap: anywhere;
-    font-size: 16px;
+    font-size: 14px;
 }
 .threadHead[data-phone=true] .identityMeta { margin-top: 4px; }
 .threadHead[data-phone=true] .contactLine {
@@ -599,7 +608,7 @@
     line-height: 1.4;
     font-size: 12px;
 }
-.threadHead[data-phone=true] .contactLine bdi { font-size: 12px; }
+.threadHead[data-phone=true] .contactLine bdi { font-size: 11px; }
 .threadHead[data-phone=true] .headerControls { display: contents; }
 .threadHead[data-phone=true] .headerMore { grid-area: 1 / 3; }
 .threadHead[data-phone=true] .headerMore .more::before { inset: 4px; }
@@ -915,7 +924,8 @@
 
 @media (max-width:767px) {
     .inbox .inboxTitle h1 {font-size:22px}
-    .inbox .rowName {font-size:17px}
+    .inbox .rowName {font-size:15px}
+    .inbox .rowPhone {font-size:9px}
     .inbox .preview {font-size:13px}
 }
 

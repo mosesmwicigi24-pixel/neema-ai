@@ -48,7 +48,7 @@ def test_registry_never_sends_nonsense_parameters(monkeypatch):
     assert T.validate_params(tpl, ["Judas", "your order", "shipped"])[1] == "your order"
     assert T.order_number_param("sent") == "your order"
     assert T.order_number_param("BH-2417") == "BH-2417"
-    assert T.first_name_param("PASTOR : SURDAS Emmanuel") == "PASTOR"
+    assert T.first_name_param("PASTOR : SURDAS Emmanuel") == "Pastor Surdas"
     assert T.first_name_param(None) == "there"
 
 

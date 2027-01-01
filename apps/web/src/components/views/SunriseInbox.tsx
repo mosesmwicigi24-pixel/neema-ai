@@ -189,7 +189,7 @@ export function ThreadIdentity({ conversation: c, agent, locked, onProfile, comp
         <div className={s.photo}>
             <Avatar name={name} customerKey={c.person_id || c.id} src={c.avatar_url} size={44}/>
             {flag && <span className={s.avatarFlag} aria-hidden>{flag}</span>}
-            {compact && channel}
+            {compact && <span className={s.avatarChannel}>{channel}</span>}
         </div>
         <div className={s.contact}>
             {onProfile ? <button className={s.customerName} onClick={onProfile} title="View customer profile">{name}</button>

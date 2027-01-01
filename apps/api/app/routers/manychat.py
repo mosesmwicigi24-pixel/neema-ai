@@ -180,8 +180,9 @@ async def manychat_webhook(body: ManyChatIn, request: Request,
             # a colleague took the thread while the turn composed
             return {"reply": _HUMAN_LINE, "handled_by": "human"}
         if reply:
-            from app.services import new_year_greeting
+            from app.services import name_confirmation, new_year_greeting
             reply = await new_year_greeting.decorate(CHANNEL, sub_id, text, reply, facts)
+            reply = await name_confirmation.decorate(CHANNEL, sub_id, text, reply, facts)
     except asyncio.TimeoutError:
         # ManyChat is about to give up — hand back the resend line while the
         # cancelled turn's tool work (cart, captured facts) stays committed, so

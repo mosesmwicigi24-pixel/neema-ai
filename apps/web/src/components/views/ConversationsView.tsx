@@ -3519,6 +3519,27 @@ export function ConversationsView({
                         setFullChatId(openUnread ? id : undefined);
                         handleSelectConv(id, openUnread || !desktopPreviewQueue);
                     };
+                    const channelButtons = group.siblings.map(sib => {
+                        const channel = CHANNEL_CONFIG[sib.channel];
+                        if (!channel) return null;
+                        const expired = !!sib.staff_reply_until && Date.parse(sib.staff_reply_until) <= inboxNow;
+                        const native = sib.channel === "facebook" || expired;
+                        const actionLabel = native ? `Open ${channel.label} on its platform${expired ? ", reply window closed" : ""}`
+                            : `Open ${channel.label} chat in Neema`;
+                        const chip = <><ChannelIcon channel={sib.channel}/><span className={phone ? "sr-only" : undefined}>{CH_SHORT[sib.channel]}</span>
+                            {expired && <span className={phone ? "sr-only" : sunrise.rowWindowStatus}>Reply window closed</span>}
+                            {native && <ArrowUpRight size={phone ? 10 : 12} className={phone ? sunrise.rowNativeMark : undefined} aria-hidden/>}</>;
+                        if (selectMode) return <span key={sib.id} className={sunrise.rowChannel} data-channel={sib.channel} title={channel.label}>{chip}</span>;
+                        return <span key={sib.id} className={sunrise.rowChannelGroup}>
+                            <button className={sunrise.rowChannel} type="button" data-channel={sib.channel} data-expired={expired || undefined}
+                                data-current={!native && sib.id === activeConvId || undefined}
+                                aria-label={actionLabel} title={actionLabel}
+                                onClick={() => native ? void openOnPlatform(sib.id) : openRow(sib.id)}>{chip}</button>
+                            {native && sib.id !== conv.id && <button type="button" className={sunrise.rowChannelInternal}
+                                aria-label={`Open ${channel.label} chat in Neema`} title="Open chat in Neema"
+                                onClick={() => openRow(sib.id)}><MessageCircle size={13} aria-hidden/></button>}
+                        </span>;
+                    });
                     return (
                         <div key={rowKey} data-action-queue-row={action || undefined}>
                         <div className={`w-full text-left transition-colors relative ${sunrise.row}`} data-current={isActive || isPicked}
@@ -3557,6 +3578,7 @@ export function ConversationsView({
                                 <div className={sunrise.rowAvatar}>
                                     <Avatar name={rowName} customerKey={conv.person_id || conv.id}
                                         src={conv.avatar_url} size={phone ? 41 : 40}/>
+                                    {phone && <div className={sunrise.rowAvatarChannels}>{channelButtons}</div>}
                                 </div>
                                 <div className={sunrise.rowBody}>
                                     <div className={sunrise.rowSummary}>
@@ -3577,30 +3599,7 @@ export function ConversationsView({
                                             handler={chipConv} agent={currentAgentId} inboxRow phone={numberUnderName}
                                             phoneUnverified={Boolean(reportedNumber)}/>
                                     </div>
-                                    <div className={sunrise.rowChannels}>
-                                        {group.siblings.map(sib => {
-                                            const channel = CHANNEL_CONFIG[sib.channel];
-                                            if (!channel) return null;
-                                            const expired = !!sib.staff_reply_until && Date.parse(sib.staff_reply_until) <= inboxNow;
-                                            const native = sib.channel === "facebook" || expired;
-                                            const chip = <><ChannelIcon channel={sib.channel}/><span>{CH_SHORT[sib.channel]}</span>
-                                                {expired && <span className={sunrise.rowWindowStatus}>Reply window closed</span>}
-                                                {native && <ArrowUpRight size={12} aria-hidden/>}</>;
-                                            if (selectMode) return <span key={sib.id} className={sunrise.rowChannel} data-channel={sib.channel}>{chip}</span>;
-                                            return <span key={sib.id} className={sunrise.rowChannelGroup}>
-                                                <button className={sunrise.rowChannel} type="button" data-channel={sib.channel}
-                                                    data-current={!native && sib.id === activeConvId || undefined}
-                                                    aria-label={native ? `Open ${channel.label} on its platform${expired ? ", reply window closed" : ""}`
-                                                        : `Open ${channel.label} chat in Neema`}
-                                                    onClick={() => native ? void openOnPlatform(sib.id) : openRow(sib.id)}>
-                                                    {chip}
-                                                </button>
-                                                {native && sib.id !== conv.id && <button type="button" className={sunrise.rowChannelInternal}
-                                                    aria-label={`Open ${channel.label} chat in Neema`} title="Open chat in Neema"
-                                                    onClick={() => openRow(sib.id)}><MessageCircle size={13} aria-hidden/></button>}
-                                            </span>;
-                                        })}
-                                    </div>
+                                    {!phone && <div className={sunrise.rowChannels}>{channelButtons}</div>}
                                     <p className={`line-clamp-2 break-words ${sunrise.preview}`}>
                                         {conv.last_message || "No messages yet"}
                                     </p>
