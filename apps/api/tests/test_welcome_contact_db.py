@@ -362,3 +362,80 @@ def test_unknown_language_leaves_greeting_available_after_preference_is_known(en
         assert await seasonal.decorate("whatsapp", phone, "Magkano po ito?", reply, facts) == reply
 
     asyncio.run(run())
+
+
+def test_alias_confirmation_once_on_normal_private_replies_and_capture(env, outgoing, monkeypatch):  # noqa: F811
+    from app.models.conversation import Conversation
+    from app.models.person import Identity, Person
+    from app.models.user import User
+    from app.services import messaging, name_confirmation, names, new_year_greeting as seasonal
+
+    phone, psid = "254700000229", "23456789000000229"
+    reply = "We have the silver trays."
+    monkeypatch.setattr(seasonal, "active", lambda: True)
+    monkeypatch.setattr(runtime, "build_llm", lambda **kw: FakeLLM([{"text": reply}]))
+
+    async def run():
+        async with env.maker() as db:
+            state, _ = names.observe({"contact_preferences": {"language": "en"}}, "Spirit", by="whatsapp")
+            customer = Person(display_name="Spirit", state=state)
+            db.add(customer)
+            await db.flush()
+            person_id = customer.id
+            for channel, handle in (("whatsapp", phone), ("messenger", psid)):
+                db.add(Identity(channel=channel, external_id=handle, person_id=person_id,
+                                confidence="deterministic", display_name="Spirit"))
+                db.add(Conversation(channel=channel, external_id=handle, person_id=person_id,
+                                    wa_id=phone if channel == "whatsapp" else None))
+            db.add(User(wa_id=phone, name="Spirit", person_id=person_id))
+            await db.commit()
+
+        assert await runtime._run_and_send(None, phone, "Do you have silver trays?", hold_line=False)
+        assert await runtime._run_and_send_meta(None, "messenger", psid, "What is the price?",
+                                                page_id="test-page", hold_line=False)
+        async with env.maker() as db:
+            rows = (await db.scalars(select(Message).where(Message.person_id == person_id,
+                Message.direction == MsgDirection.outbound))).all()
+            and_asked = [row.text for row in rows if row.text and name_confirmation._QUESTIONS["en"] in row.text]
+            assert len(and_asked) == 1
+            assert "Your profile shows “Spirit”." in and_asked[0]
+            assert and_asked[0].startswith(seasonal.greeting("en", ""))
+            await messaging._record_self_introduction(db, person_id, "My name is Maria Example")
+            await db.commit()
+        async with env.maker() as db:
+            customer = await db.get(Person, person_id)
+            assert customer.display_name == "Maria Example"
+            assert names.decide(customer.state)["by"] == "stated"
+            assert customer.state["name"]["readings"]["whatsapp"]["value"] == "Spirit"
+        assert await name_confirmation.decorate("whatsapp", phone, "Hello", reply, {"name_confirmation": True}) == reply
+
+    asyncio.run(run())
+
+
+def test_alias_question_has_preferred_language_and_is_independent_of_season(env, monkeypatch):  # noqa: F811
+    from app.models.person import Identity, Person
+    from app.services import name_confirmation, names, new_year_greeting as seasonal
+
+    monkeypatch.setattr(seasonal, "active", lambda: False)
+    phone, psid = "254700000239", "23456789000000239"
+    reply = "Mayroon po kaming tray."
+
+    async def run():
+        async with env.maker() as db:
+            state, _ = names.observe({"contact_preferences": {"language": "tl"}}, "Spirit", by="whatsapp")
+            customer = Person(display_name="Spirit", state=state)
+            db.add(customer)
+            await db.flush()
+            db.add_all([Identity(channel="whatsapp", external_id=phone, person_id=customer.id),
+                        Identity(channel="messenger", external_id=psid, person_id=customer.id)])
+            await db.commit()
+        assert await name_confirmation.decorate("whatsapp", phone, "Magkano po?", reply, {}) == reply
+        facts = {"name_confirmation": True}
+        results = await asyncio.gather(
+            name_confirmation.decorate("whatsapp", phone, "Magkano po?", reply, facts),
+            name_confirmation.decorate("messenger", psid, "Magkano po?", reply, facts))
+        assert results.count(reply) == 1
+        assert results.count(reply + "\n\n" + name_confirmation._QUESTIONS["tl"]) == 1
+        assert set(seasonal._WORDING) <= set(name_confirmation._QUESTIONS)
+
+    asyncio.run(run())

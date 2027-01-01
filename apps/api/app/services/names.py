@@ -132,9 +132,22 @@ TITLES = (
     "Sr.", "Sister", "Brother", "Bro", "Bro.", "Dr", "Dr.", "Mr", "Mr.", "Mrs", "Mrs.", "Ms",
     "Ms.", "Apostle", "Prophet", "Prophetess", "Evangelist", "Deacon", "Deaconess", "Elder",
     "Canon", "Prof", "Prof.", "Mama", "Mzee", "Mchungaji", "Askofu", "Padre", "Mwalimu",
-    "Bishop.", "Overseer", "Minister", "Lady",
+    "Bishop.", "Overseer", "Minister", "Lady", "Doctor", "Professor", "Pst", "Pr", "Ps",
+    "Bp", "Bsp", "Abp", "Ap", "Evg", "Rev'd", "Rev’d",
 )
 _TITLE_SET = {t.lower().rstrip(".") for t in TITLES}
+_TITLE_EXPANSIONS = {
+    "dr": "Doctor", "rev": "Reverend", "rev'd": "Reverend", "rev’d": "Reverend",
+    "fr": "Father", "sr": "Sister", "bro": "Brother", "prof": "Professor",
+    "pst": "Pastor", "pr": "Pastor", "ps": "Pastor", "bp": "Bishop", "bsp": "Bishop",
+    "abp": "Archbishop", "ap": "Apostle", "evg": "Evangelist",
+}
+_PROFILE_ALIASES = {
+    "spirit", "holy spirit", "child of god", "servant of god", "god is good", "god is love",
+    "man of god", "woman of god", "chosen one", "blessed one",
+}
+_PROFILE_ROLE_WORDS = {"automotive", "mechanic", "driver", "electrician", "plumber", "tailor", "teacher",
+                       "engineer", "business", "owner", "trader", "salesperson", "technician", "student"}
 # Words that, right after "I am", are not a name ("I am the way", "I'm fine").
 _NOT_NAMES = set((
     "the a an and or but so very just not here there fine good ok okay well happy glad "
@@ -177,6 +190,44 @@ def classify(name: str | None) -> str:
 
 def is_personal(name: str | None) -> bool:
     return classify(name) == "person"
+
+
+def profile_alias(name: str | None) -> bool:
+    words = re.findall(r"[^\W\d_]+", _fold(name or "").lower(), re.UNICODE)
+    while words and words[0] in _TITLE_SET:
+        words.pop(0)
+    return " ".join(words) in _PROFILE_ALIASES or bool(words and set(words) <= _PROFILE_ROLE_WORDS)
+
+
+def confirmed_name(state: dict | None, name: str | None) -> bool:
+    current = decide(state)
+    return bool(current and current.get("level") in ("stated", "confirmed")
+                and _fold(current.get("value") or "").casefold() == _fold(name or "").casefold())
+
+
+def _established_name(name: str | None, state: dict | None) -> str:
+    current = decide(state)
+    if current and current.get("level") in ("confirmed", "stated") and current.get("kind") == "person":
+        return _fold(current.get("value") or "")
+    return _fold(name or "")
+
+
+def address_name(name: str | None, state: dict | None = None) -> str:
+    """The appropriate spoken form, including all leading titles and the first real name."""
+    name = _established_name(name, state)
+    if not is_personal(name) or (profile_alias(name) and not confirmed_name(state, name)):
+        return ""
+    words = re.findall(r"[^\W\d_]+(?:['’-][^\W\d_]+)*", _fold(name or ""), re.UNICODE)
+    titles = []
+    for word in words:
+        key = word.casefold()
+        if key not in _TITLE_SET:
+            given = word.title() if word.isupper() or word.islower() else word
+            return " ".join([*titles, given])
+        title = _TITLE_EXPANSIONS.get(key, word.capitalize())
+        if title not in titles:
+            titles.append(title)
+    return ""
 
 
 # ── "My name is Peter": self-introduction in what they wrote ─────────────────
@@ -278,7 +329,15 @@ def _now() -> str:
 def reading(value: str, *, by: str, at: str | None = None) -> dict:
     v = _fold(value)[:200]
     lvl = SOURCE_LEVEL.get(by, "inferred")
-    return {"value": v, "by": by, "level": lvl, "kind": classify(v), "at": at or _now()}
+    kind = "alias" if lvl not in ("confirmed", "stated") and profile_alias(v) else classify(v)
+    return {"value": v, "by": by, "level": lvl, "kind": kind, "at": at or _now()}
+
+
+def _effective_reading(r: dict) -> dict:
+    # Older profiles may have been recorded before aliases were distinguished.
+    if r.get("level") not in ("confirmed", "stated") and profile_alias(r.get("value")):
+        return {**r, "kind": "alias"}
+    return r
 
 
 def _score(r: dict) -> tuple:
@@ -307,7 +366,7 @@ def _fuller(best: dict, readings: dict) -> dict:
 def decide(state: dict | None) -> dict | None:
     """The canonical reading from a person's state, or None when none recorded."""
     rec = (state or {}).get("name") or {}
-    readings = rec.get("readings") or {}
+    readings = {key: _effective_reading(value) for key, value in (rec.get("readings") or {}).items()}
     if not readings:
         return None
     best = max(readings.values(), key=_score)
@@ -448,7 +507,7 @@ def summary(state: dict | None, *, user_name: str | None = None, user_confirmed:
     st, _ = seed_from_legacy(state, user_name=user_name, user_confirmed=user_confirmed,
                              person_name=person_name, identities=identities, user_wa_id=user_wa_id)
     d = decide(st)
-    readings = ((st.get("name") or {}).get("readings") or {})
+    readings = {key: _effective_reading(value) for key, value in ((st.get("name") or {}).get("readings") or {}).items()}
     profiles = [{"source": k, "label": SOURCE_LABELS.get(k, k), "name": r.get("value"),
                  "kind": r.get("kind"), "level": r.get("level")}
                 for k, r in sorted(readings.items(), key=lambda kv: _score(kv[1]), reverse=True)]
@@ -461,17 +520,20 @@ def summary(state: dict | None, *, user_name: str | None = None, user_confirmed:
 
 
 KIND_WORDS = {"scripture": "a scripture reference", "organization": "a church or business name",
-              "handle": "a username or symbols", "placeholder": "a placeholder"}
+              "handle": "a username or symbols", "placeholder": "a placeholder", "alias": "an unconfirmed profile alias"}
 
 
-def for_agent(name: str | None) -> tuple[str, str]:
+def for_agent(name: str | None, state: dict | None = None) -> tuple[str, str]:
     """(name to greet by, or "", and a note for the writer when the only name
     known is not a person's). Neema never greets anyone by a verse."""
-    n = _fold(name or "")
+    n = _established_name(name, state)
     if not n:
         return "", ""
-    kind = classify(n)
+    kind = "alias" if profile_alias(n) and not confirmed_name(state, n) else classify(n)
     if kind == "person":
+        address = address_name(n, state)
+        if address and address.split()[0].casefold() in _TITLE_SET:
+            return n, f"- Address them as {address}. The leading titles are honorifics; they are not given names."
         return n, ""
     what = KIND_WORDS.get(kind, "not a personal name")
     return "", (f"- Their profile shows \"{n}\" — {what}, not their name. Don't call them by it; "

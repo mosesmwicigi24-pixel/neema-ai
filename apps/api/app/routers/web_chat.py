@@ -313,8 +313,9 @@ async def web_chat(body: WebChatIn, request: Request, db: AsyncSession = Depends
         if not (reply or "").strip():
             reply = "🙏"
         else:
-            from app.services import new_year_greeting
+            from app.services import name_confirmation, new_year_greeting
             reply = await new_year_greeting.decorate("whatsapp", wa_id, text, reply, facts)
+            reply = await name_confirmation.decorate("whatsapp", wa_id, text, reply, facts)
     except Exception:
         _log.exception("web chat turn failed for %s", wa_id)
         # Same posture as every other channel (see runtime._send_hold_line): a

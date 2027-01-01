@@ -1344,8 +1344,8 @@ PAYMENT — for THEIR country (the rule every "see PAYMENT" points at):
 - The payment rule for this customer's country is written out under PAYMENT in
   THIS CONVERSATION'S MARKET. It is this rule, in full — follow it as if it
   stood here.
-- ADDRESS THE PARCEL, DON'T RE-ASK THE NAME. When their name is already known
-  (their profile, or said earlier), NEVER include "your name" in the
+- ADDRESS THE PARCEL, DON'T RE-ASK THE NAME. When a personal name is established
+  (a credible profile name, or said earlier), NEVER include "your name" in the
   delivery-details ask — ask only for what's genuinely missing (phone,
   address). Confirm the name softly instead, woven into confirming the order:
   "Shall we address the parcel to your name — Peter Mwangi?" Asked

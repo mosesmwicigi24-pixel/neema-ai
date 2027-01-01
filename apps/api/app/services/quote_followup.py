@@ -310,8 +310,9 @@ def plan_due(last_inbound: datetime | None, now: datetime,
 
 
 def first_name(display_name: str | None) -> str | None:
-    tok = ((display_name or "").strip().split() or [""])[0]
-    return tok if 2 <= len(tok) <= 20 and tok.isalpha() else None
+    from app.services.names import address_name
+    address = address_name(display_name)
+    return address if 2 <= len(address) <= 40 else None
 
 
 async def order_placed_recently(db, conv, now: datetime, hours: int = WINDOW_HOURS) -> bool:

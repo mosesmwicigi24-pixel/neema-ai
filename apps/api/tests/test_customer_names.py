@@ -152,6 +152,38 @@ def test_the_writer_never_greets_by_a_verse():
     assert names.for_agent("") == ("", "")
 
 
+@pytest.mark.parametrize(("profile", "address"), [
+    ("Pastor Dr. ADE ADEYEMI 🔥", "Pastor Doctor Ade"),
+    ("Dr. Mary Wanjiru", "Doctor Mary"), ("Pst. Daniel Mwangi", "Pastor Daniel"),
+    ("Rev. Fr. John Kamau", "Reverend Father John"), ("Bp. Dr. Jean-Pierre", "Bishop Doctor Jean-Pierre"),
+    ("arjun", "Arjun"), ("Pastor Dr.", ""), ("Spirit", ""), ("Grace", "Grace"),
+    ("Dr. Spirit", ""), ("Automotive mechanic", ""),
+])
+def test_address_is_title_and_first_personal_name(profile, address):
+    assert names.address_name(profile) == address
+
+
+def test_alias_is_a_profile_hint_until_the_customer_gives_their_name():
+    st = _with(("Spirit", "whatsapp", "2026-11-01T00:00:00+00:00"))
+    assert names.decide(st)["kind"] == "alias"
+    assert names.for_agent("Spirit", st)[0] == ""
+    assert names.summary(st)["addressable"] is False
+    st, _ = names.observe(st, "Mary Wanjiru", by="stated")
+    assert names.decide(st)["value"] == "Mary Wanjiru"
+    assert names.summary(st)["addressable"] is True
+    assert st["name"]["readings"]["whatsapp"]["value"] == "Spirit"
+    # If the customer actually chooses this name, respect their own word.
+    st, _ = names.observe(st, "Spirit", by="stated")
+    assert names.address_name("Spirit", st) == "Spirit"
+
+
+def test_legacy_profile_alias_is_reclassified_without_data_migration():
+    st = _with(("Spirit", "whatsapp", "2026-11-01T00:00:00+00:00"))
+    st["name"]["readings"]["whatsapp"]["kind"] = "person"
+    assert names.decide(st)["kind"] == "alias"
+    assert names.summary(st)["addressable"] is False
+
+
 def test_web_form_is_not_the_customers_own_word():
     # the public form is unauthenticated: it never outranks a WhatsApp profile
     st = _with(("Mary W", "whatsapp", "2026-11-01T00:00:00+00:00"),

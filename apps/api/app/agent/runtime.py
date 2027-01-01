@@ -437,9 +437,9 @@ def _meta_addendum(currency: str = "USD") -> str:
         f"meanwhile.{local}\n"
         "- Write PLAIN TEXT here — Messenger/Instagram show no bold, so use no "
         "asterisks, no `**`, no markdown; use short lines and hyphen lists.\n"
-        "- You KNOW their name from their Messenger profile (it's in your context) — "
-        "greet them by it and NEVER ask for it; only if no name appears in your "
-        "context may you ask once. Do NOT open with location questions — read "
+        "- If a personal name is established in your context, use it without asking again. "
+        "A profile alias is not a confirmed personal name; the private reply sender handles "
+        "the one-time name question. Do NOT open with location questions — read "
         "where they are from CUES (language, currency, a named city or church) "
         "and save each cue with capture_contact the moment it lands; their city "
         "is asked once, naturally, when the order is settled and delivery comes "
@@ -1957,8 +1957,22 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # Greet only by a person's name: a profile that reads "John 14:14" or
     # "Grace Ministries" is shown to the writer as what it is, never used as
     # their name (services/names; the owner's "John 14:14", 2026-11-09).
-    from app.services.names import for_agent as _name_for_agent
-    customer_name, _name_note = _name_for_agent(customer_name)
+    from app.services import names as _names, name_confirmation as _name_confirmation
+    name_state = None
+    if _name_confirmation.needs_confirmation(customer_name):
+        try:
+            from app.models.person import Identity, Person
+            name_person = await db.scalar(select(Person).join(Identity, Identity.person_id == Person.id).where(
+                Identity.channel == channel, Identity.external_id == key, Person.merged_into_id.is_(None)))
+            name_state = name_person.state if name_person is not None else None
+        except Exception:
+            _log.info("Customer name provenance unavailable")
+    name_uncertain = _name_confirmation.needs_confirmation(customer_name, name_state)
+    customer_name, _name_note = _names.for_agent(customer_name, name_state)
+    if name_uncertain:
+        _name_note += ("\n- Their profile label may not be their preferred personal name. The private sender may ask once. "
+                       "Do not ask the same name question yourself. If they answer the earlier name question "
+                       "with a clear personal name, save their own answer using capture_customer or capture_contact.")
     tail = customer_context(customer_name, loc.get("country") or "", _promise, clock=True)
     if _name_note:
         tail = (tail + "\n" + _name_note) if tail else ("THIS CUSTOMER\n" + _name_note)
@@ -3219,10 +3233,13 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     if turn_facts is not None:
         turn_facts.update({"tools": tool_log, "held": list(_held), "review": _gate_outcome,
                            "usage": dict(totals)})
-        if (seasonal_active and not _overlap_noted and reply and not _no_upsell
+        if (not public_comment and not read_only and not scribe_only and not _overlap_noted and reply and not _no_upsell
                 and _photo_refer is None and _gate_outcome not in ("held", "unowned")
                 and not is_closer(user_text or "") and grade_complaint(user_text or "") < 2):
-            turn_facts["seasonal_greeting"] = True
+            if seasonal_active:
+                turn_facts["seasonal_greeting"] = True
+            if name_uncertain:
+                turn_facts["name_confirmation"] = True
 
     # Measure spend so cost is visible, not guessed at (best-effort). Two
     # honesty rules learned when the bill was audited (2026-08-18): log the
@@ -3672,8 +3689,9 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 # plain text on WhatsApp too (audit H14): no **bold**, no # headings
                 from app.agent.voice import strip_markdown as _plain
                 reply = _plain(reply)
-                from app.services import new_year_greeting
+                from app.services import name_confirmation, new_year_greeting
                 reply = await new_year_greeting.decorate("whatsapp", wa_id, text, reply, facts)
+                reply = await name_confirmation.decorate("whatsapp", wa_id, text, reply, facts)
                 wamid = await svc._send_waba(wa_id, reply)
             except svc.SendOutcomeUnknown as exc:
                 # Meta may have delivered it. Record it so nothing re-answers
@@ -4161,8 +4179,9 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 return True
             unknown = None
             try:
-                from app.services import new_year_greeting
+                from app.services import name_confirmation, new_year_greeting
                 reply = await new_year_greeting.decorate(channel, external_id, text, reply, facts)
+                reply = await name_confirmation.decorate(channel, external_id, text, reply, facts)
                 await send_to_channel(channel, external_id, reply, page_id=page_id)
             except svc.SendOutcomeUnknown as exc:
                 # Meta may have delivered it: record it so nothing re-answers
@@ -7279,7 +7298,8 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     comment_text = _strip_page_tag(comment.get("text") or "", str(comment.get("parent_id") or ""))
     if comment_text != (comment.get("text") or "").strip():
         comment = dict(comment, text=comment_text)
-    first = (comment.get("from_name") or "").strip().split(" ")[0]
+    from app.services.names import address_name
+    first = address_name(comment.get("from_name"))
     name_tag = f" {first}" if first else ""
     # ONE HOLDING LINE, THEN ONE ANSWER (owner, 2026-11-25; services/
     # comment_catchup). `catch_up` is everything this person wrote under this

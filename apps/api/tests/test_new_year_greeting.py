@@ -21,6 +21,7 @@ def test_nairobi_season(instant, expected):
 
 @pytest.mark.parametrize(("profile", "address"), [
     ("Moses Mwicigi", "Moses"), ("Pastor Moses N.", "Pastor Moses"),
+    ("Pastor Dr. ADE ADEYEMI 🔥", "Pastor Doctor Ade"), ("Spirit", ""),
     ("John 14:14", ""), ("Grace Ministries", ""), ("Unknown", ""), (None, ""),
 ])
 def test_salutation_uses_only_actual_personal_names(profile, address):

@@ -120,9 +120,9 @@ def order_number_param(number: str | None, fallback: str = "your order") -> str:
 
 
 def first_name_param(name: str | None, fallback: str = "there") -> str:
-    tok = ((name or "").strip().split() or [""])[0]
-    tok = re.sub(r"[^\w'’-]", "", tok)
-    return tok if 2 <= len(tok) <= 20 else fallback
+    from app.services.names import address_name
+    address = address_name(name)
+    return address if 2 <= len(address) <= 40 else fallback
 
 
 async def send(wa_id: str, purpose: str, params: list[str]) -> tuple[str, str | None, Template]:
