@@ -104,7 +104,9 @@ def _patch_httpx(monkeypatch, fake):
 # 1 · A WhatsApp voice note, webhook → real download → words → agent → reply
 # ═════════════════════════════════════════════════════════════════════════════
 
-def test_voice_note_end_to_end_real_download_real_agent_turn(rig, clips, monkeypatch):
+@pytest.mark.parametrize("in_season", [False, True])
+def test_voice_note_end_to_end_real_download_real_agent_turn(rig, clips, monkeypatch, in_season):
+    monkeypatch.setattr("app.services.new_year_greeting.active", lambda: in_season)
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     import app.agent.runtime as runtime
@@ -160,7 +162,8 @@ def test_voice_note_end_to_end_real_download_real_agent_turn(rig, clips, monkeyp
             async with rig.maker() as db:
                 rows = (await db.execute(sa.select(Message).where(Message.wa_id == wa)
                                          .order_by(Message.created_at))).scalars().all()
-            if sent and any(r.direction == MsgDirection.outbound for r in rows):
+            if (sent and any(r.direction == MsgDirection.outbound for r in rows)
+                    and not any(not task.done() for task in runtime._bg_tasks)):
                 break
             await asyncio.sleep(0.05)
         return rows
@@ -195,9 +198,13 @@ def test_voice_note_end_to_end_real_download_real_agent_turn(rig, clips, monkeyp
     assert "🎤 (voice note): Habari, nataka kasoki mbili za size 42, ni bei gani?" in content
     assert "⟦voice:" not in content and "sent a audio" not in content
     # Hand-off 5: the reply went to the customer and was stored as theirs.
-    assert sent == [(wa, "Karibu! Kasoki za size 42 tunazo. Ungependa rangi gani?")]
+    expected = "Karibu! Kasoki za size 42 tunazo. Ungependa rangi gani?"
+    if in_season:
+        expected = ("Heri ya mwaka mpya wa 2027 wenye baraka, Grace! "
+                    "Mwaka huu ujazwe neema, fadhili na baraka tele za Mungu.\n\n" + expected)
+    assert sent == [(wa, expected)]
     out = [r for r in rows if r.direction == MsgDirection.outbound]
-    assert [o.text for o in out] == ["Karibu! Kasoki za size 42 tunazo. Ungependa rangi gani?"]
+    assert [o.text for o in out] == [expected]
     # The live events the open thread patches itself with, in order.
     new = [e for e in rig.redis.events("new_message") if e.get("id") == str(note.id)]
     assert new and new[0]["transcriptStatus"] == "queued" and new[0]["direction"] == "inbound"
@@ -953,10 +960,13 @@ def test_a_twin_waits_out_a_holder_queued_behind_busy_slots(rig, clips, monkeypa
 #      the burst → the REAL agent turn → the Send API
 # ═════════════════════════════════════════════════════════════════════════════
 
-def test_messenger_voice_note_end_to_end_real_fetch_real_agent_turn(rig, clips, monkeypatch):
+@pytest.mark.parametrize("in_season", [False, True])
+def test_messenger_voice_note_end_to_end_real_fetch_real_agent_turn(rig, clips, monkeypatch, in_season):
+    monkeypatch.setattr("app.services.new_year_greeting.active", lambda: in_season)
     import app.agent.runtime as runtime
     from app.agent.llm import FakeLLM
     from app.routers import meta_webhook as wh
+    from app.models.message import Message, MsgDirection
     from app.services import meta_media
     psid, cdn = "psid-c10-msgr", "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=C10&signature=x"
     with open(clips[7], "rb") as f:
@@ -1008,12 +1018,17 @@ def test_messenger_voice_note_end_to_end_real_fetch_real_agent_turn(rig, clips, 
         async with rig.maker() as db:
             await wh._capture_events(db, "messenger", payload, redis=rig.redis)
         await drain_tasks()
+        saved = []
         for _ in range(200):
-            if sent:
+            async with rig.maker() as db:
+                saved = (await db.scalars(sa.select(Message.text).where(
+                    Message.external_id == psid, Message.direction == MsgDirection.outbound
+                ))).all()
+            if sent and saved and not any(not task.done() for task in runtime._bg_tasks):
                 break
             await asyncio.sleep(0.05)
-        return (await vn.voice_rows(rig))
-    rows = run(go())
+        return await vn.voice_rows(rig), saved
+    rows, saved = run(go())
     note = next(r for r in rows if r.external_id == psid)
     assert note.channel == "messenger" and note.media_url == cdn
     assert (note.transcript_status, note.transcript_lang, note.text) == (
@@ -1026,7 +1041,12 @@ def test_messenger_voice_note_end_to_end_real_fetch_real_agent_turn(rig, clips, 
     content = last_user["content"] if isinstance(last_user["content"], str) else json.dumps(
         last_user["content"], ensure_ascii=False)
     assert "🎤 (voice note): Je, mna stoles za rangi ya zambarau?" in content and "⟦voice:" not in content
-    assert sent == [("messenger", psid, "Ndiyo, tuna stoles za zambarau. Ni za kanisa gani?")]
+    expected = "Ndiyo, tuna stoles za zambarau. Ni za kanisa gani?"
+    if in_season:
+        expected = ("Heri ya mwaka mpya wa 2027 wenye baraka! "
+                    "Mwaka huu ujazwe neema, fadhili na baraka tele za Mungu.\n\n" + expected)
+    assert sent == [("messenger", psid, expected)]
+    assert saved == [expected]
 
 
 def _voice_tmp_files() -> set:
