@@ -272,7 +272,7 @@ _EN_WORDS = frozenset("""
 """.split())
 
 
-def guess_language(text: str | None) -> str | None:
+def guess_language(text: str | None, *, allow_ascii_fallback: bool = True) -> str | None:
     """The customer's language from their own words, when it can be placed:
     script first (Devanagari → hi, Arabic → ar, Amharic → am), then Swahili,
     then French; English for an English message; None when unsure."""
@@ -320,7 +320,7 @@ def guess_language(text: str | None) -> str | None:
     if en - _NEUTRAL_WORDS:
         return "en"
     # plain ASCII with nothing of the other languages reads as English
-    if t.isascii() and len(toks) >= 2 and not sw_shape:
+    if allow_ascii_fallback and t.isascii() and len(toks) >= 2 and not sw_shape:
         return "en"
     return None
 
