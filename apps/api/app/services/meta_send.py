@@ -9,6 +9,8 @@ the recipient (== wa_id for WhatsApp, PSID/IGSID for Meta).
 import json
 import logging
 import re
+import sys
+from time import monotonic
 
 import httpx
 
@@ -20,6 +22,79 @@ _log = logging.getLogger("neema.meta")
 # "facebook" = Facebook Page comment conversations; it uses the same Send API
 # and Page token as Messenger, so it routes identically here.
 META_CHANNELS = ("messenger", "facebook", "instagram")
+
+
+class MetaSendError(RuntimeError):
+    """A definite refusal from Meta, carrying only a safe staff explanation."""
+
+    def __init__(self, what: str, status: int, code=None, subcode=None, *, human_agent=False,
+                 outside_window=False):
+        self.code = code
+        self.subcode = subcode
+        self.human_agent_denied = human_agent
+        reason = ("Cannot tag messages with HUMAN_AGENT without prior approval"
+                  if human_agent else "outside of allowed window" if outside_window
+                  else "provider refused the request")
+        extra = f" (subcode {subcode})" if isinstance(subcode, int) else ""
+        super().__init__(f"Meta {what} failed ({status}): (#{code or status}) {reason}{extra}")
+
+
+class MetaCaptionFailure(RuntimeError):
+    """The attachment was accepted; retrying the whole send would duplicate it."""
+
+    def __init__(self, provider_id: str | None, *, caption_unknown: bool):
+        self.provider_id = provider_id
+        self.caption_unknown = caption_unknown
+        super().__init__("Attachment accepted, but the caption is " +
+                         ("unconfirmed" if caption_unknown else "not sent"))
+
+
+# A verified provider refusal takes precedence over the deployment's configured
+# allowance temporarily. This is a local evidence cache, not an approval change.
+_HUMAN_AGENT_DENIED_UNTIL: dict[str, float] = {}
+
+
+def human_agent_refused(page_id: str | None) -> bool:
+    return _HUMAN_AGENT_DENIED_UNTIL.get(str(page_id or settings.meta_page_id or "default"), 0) > monotonic()
+
+
+def _approval_cache_key(page_id: str | None) -> str:
+    return f"meta:human-agent-refused:{page_id or settings.meta_page_id or 'default'}"
+
+
+def _running_redis():
+    # Use the shared connection already owned by the API lifespan. Importing
+    # app.main here would instantiate a second application in isolated workers.
+    app = getattr(sys.modules.get("app.main"), "app", None)
+    return getattr(getattr(app, "state", None), "redis", None)
+
+
+async def shared_human_agent_refused(page_id: str | None) -> bool:
+    if human_agent_refused(page_id):
+        return True
+    redis = _running_redis()
+    if redis is not None:
+        try:
+            return bool(await redis.get(_approval_cache_key(page_id)))
+        except Exception:
+            _log.info("Meta Human Agent denial cache unavailable")
+    return False
+
+
+async def _remember_human_agent_refusal(page_id: str | None) -> None:
+    key = str(page_id or settings.meta_page_id or "default")
+    _HUMAN_AGENT_DENIED_UNTIL[key] = monotonic() + 300
+    redis = _running_redis()
+    if redis is not None:
+        try:
+            await redis.set(_approval_cache_key(page_id), "1", ex=300)
+        except Exception:
+            _log.info("Meta Human Agent denial cache unavailable")
+
+
+def _message_id(result: dict) -> str | None:
+    value = result.get("message_id") if isinstance(result, dict) else None
+    return str(value) if value else None
 
 
 def token_for_page(page_id: str | None) -> str:
@@ -42,6 +117,8 @@ async def _graph_post(path: str, body: dict, what: str, page_id: str | None = No
         raise RuntimeError(f"META_PAGE_TOKEN not configured — cannot {what}")
     url = f"https://graph.facebook.com/{settings.meta_graph_version}/{path}"
     from app.services.messaging import _UNKNOWN_AFTER_WRITE, SendOutcomeUnknown
+    if body.get("tag") == "HUMAN_AGENT" and await shared_human_agent_refused(page_id):
+        raise MetaSendError(what, 409, 100, 2018276, human_agent=True)
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.post(
@@ -55,14 +132,36 @@ async def _graph_post(path: str, body: dict, what: str, page_id: str | None = No
         # delivered. The caller records it and never resends (audit, 2026-11-05).
         raise SendOutcomeUnknown(f"{type(exc).__name__}: {what} outcome unknown") from exc
     if not resp.is_success:
-        _log.error("Meta %s failed %s: %s", what, resp.status_code, resp.text)
-        raise RuntimeError(f"Meta {what} failed ({resp.status_code}): {resp.text[:300]}")
-    return resp.json() if resp.content else {}
+        try:
+            error = resp.json().get("error") or {}
+        except (ValueError, AttributeError):
+            error = {}
+        if not isinstance(error, dict):
+            error = {}
+        code, subcode = error.get("code"), error.get("error_subcode")
+        code = code if isinstance(code, int) else None
+        subcode = subcode if isinstance(subcode, int) else None
+        # Only the unmistakable provider approval denial closes this lane.
+        # Other code-100 invalid parameters may be unrelated to approval.
+        denied = (body.get("tag") == "HUMAN_AGENT" and
+                  (subcode == 2018276 or "approval" in str(error.get("message", "")).lower()))
+        if denied:
+            await _remember_human_agent_refusal(page_id)
+        message = str(error.get("message", "")).lower()
+        outside_window = subcode == 2018278 or "outside of allowed window" in message or "outside the allowed window" in message
+        failure = MetaSendError(what, resp.status_code, code, subcode, human_agent=denied,
+                                outside_window=outside_window)
+        _log.error("%s", failure)
+        raise failure
+    try:
+        return resp.json() if resp.content else {}
+    except ValueError as exc:
+        raise SendOutcomeUnknown(f"Meta {what} response could not be read; outcome unknown") from exc
 
 
 async def send_meta_message(recipient_id: str, text: str, page_id: str | None = None,
                             human_agent: bool = False,
-                            tag: str | None = None) -> None:
+                            tag: str | None = None) -> str | None:
     """Send a text reply to a Messenger PSID / Instagram IGSID via the Send API,
     acting as the page that owns this PSID when page_id is given.
 
@@ -88,7 +187,7 @@ async def send_meta_message(recipient_id: str, text: str, page_id: str | None = 
         body["tag"] = tag
     else:
         body["messaging_type"] = "RESPONSE"
-    await _graph_post("me/messages", body, "send message", page_id=page_id)
+    return _message_id(await _graph_post("me/messages", body, "send message", page_id=page_id))
 
 
 # Our media_type → Meta Send API attachment type.
@@ -97,7 +196,7 @@ _MEDIA_TYPE_TO_META = {"image": "image", "video": "video", "audio": "audio", "do
 
 async def send_meta_media(recipient_id: str, media_type: str, media_url: str,
                           caption: str | None = None, page_id: str | None = None,
-                          human_agent: bool = False) -> None:
+                          human_agent: bool = False) -> str | None:
     """Send an image / video / audio / file to a Messenger PSID or Instagram IGSID
     via the Send API (attachment by URL). Meta attachments carry no caption, so a
     caption follows as a short text message — the same way Messenger shows an image
@@ -120,10 +219,15 @@ async def send_meta_media(recipient_id: str, media_type: str, media_url: str,
         body["tag"] = "HUMAN_AGENT"
     else:
         body["messaging_type"] = "RESPONSE"
-    await _graph_post("me/messages", body, "send media", page_id=page_id)
+    provider_id = _message_id(await _graph_post("me/messages", body, "send media", page_id=page_id))
     if caption:
-        await send_meta_message(recipient_id, caption, page_id=page_id,
-                                human_agent=human_agent)
+        from app.services.messaging import SendOutcomeUnknown
+        try:
+            await send_meta_message(recipient_id, caption, page_id=page_id,
+                                    human_agent=human_agent)
+        except Exception as exc:
+            raise MetaCaptionFailure(provider_id, caption_unknown=isinstance(exc, SendOutcomeUnknown)) from exc
+    return provider_id
 
 
 async def send_meta_carousel(recipient_id: str, elements: list[dict],
@@ -615,7 +719,7 @@ async def page_of_contact(channel: str, external_id: str) -> str | None:
     at capture — PSIDs are page-scoped). None → the global-token fallback. Skips
     the DB round-trip entirely on single-token setups."""
     if not settings.page_token_map():
-        return None
+        return str(settings.meta_page_id) if settings.meta_page_id else None
     try:
         from sqlalchemy import select
         from app.database import AsyncSessionLocal
@@ -624,7 +728,7 @@ async def page_of_contact(channel: str, external_id: str) -> str | None:
             rows = (await db.execute(
                 select(Identity.raw_profile).where(
                     Identity.external_id == external_id,
-                    Identity.channel.in_(META_CHANNELS))
+                    Identity.channel == channel)
             )).scalars().all()
         for rp in rows:
             pid = (rp or {}).get("page_id")
@@ -662,8 +766,8 @@ async def send_to_channel(channel: str, recipient: str, text: str,
     `recipient` is the conversation's external_id (wa_id | PSID | IGSID).
     `context_wamid` (WhatsApp only) makes the message a native reply-quote of the
     customer's message — Meta's DM Send API has no equivalent, so it's ignored there.
-    Returns the sent message's wamid on WhatsApp (None on Meta channels) so the
-    caller can stamp it on the outbound row and make it reply-quotable."""
+    Returns the provider message ID on WhatsApp and Meta DM channels so the
+    caller can persist its acceptance evidence."""
     if channel != "whatsapp":
         # Messenger, Instagram and TikTok show markdown raw ("**$450 USD**"
         # went out under a comment, asterisks and all) — strip the marks at
@@ -685,10 +789,9 @@ async def send_to_channel(channel: str, recipient: str, text: str,
     if channel in META_CHANNELS:
         if page_id is None:
             page_id = await page_of_contact(channel, recipient)
-        await send_meta_message(recipient, text, page_id=page_id,
-                                human_agent=human_agent,
-                                tag=(tag if channel == "messenger" else None))
-        return None
+        return await send_meta_message(recipient, text, page_id=page_id,
+                                       human_agent=human_agent,
+                                       tag=(tag if channel == "messenger" else None))
     # WhatsApp — the existing WABA sender expects a bare number (no '+').
     from app.services.messaging import _send_waba
     return await _send_waba((recipient or "").lstrip("+"), text, context_wamid=context_wamid)

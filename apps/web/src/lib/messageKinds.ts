@@ -26,6 +26,7 @@ export interface MessageMeta {
     planner?: string;
     template?: string | { template?: string; purpose?: string; params?: string[] } | null;
     delivery?: { status?: string; error?: string } | null;
+    caption_delivery?: { status?: string } | null;
     shadow?: string[] | null;
     // location
     lat?: number; lng?: number; name?: string; address?: string;

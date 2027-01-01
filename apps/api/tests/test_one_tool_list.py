@@ -85,7 +85,8 @@ def no_hub(monkeypatch):
 def _turn(llm, **kw):
     async def go():
         try:
-            await runtime.run_turn(_DB(), None, kw.pop("key", "254700000001"), "How much?", llm, **kw)
+            await runtime.run_turn(_DB(), None, kw.pop("key", "254700000001"),
+                                   kw.pop("text", "Can you help me choose the right cassock?"), llm, **kw)
         except Exception:
             pass                                   # only the requests it built matter here
     asyncio.run(go())
@@ -114,6 +115,23 @@ def test_every_channel_and_mode_is_shown_the_same_tools_and_the_same_first_block
         lists.add(tuple(calls[0]["tools"]))
     assert lists == {tuple(SHOWN)}                     # one tool list…
     assert firsts == {P.shared_rules()}                # …and one rules block: one cache entry
+
+
+def test_only_eligible_price_questions_use_a_narrow_shared_tool_menu(no_hub, monkeypatch):
+    monkeypatch.setattr(settings, "tier2_intent_lanes", True)
+    from app.agent import cart
+    from app.services import promotions
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(cart, "get_cart", AsyncMock(return_value={"items": []}))
+    monkeypatch.setattr(promotions, "campaign_now", AsyncMock(return_value=None))
+    narrow = {"search_catalog", "check_availability", "send_product_cards", "handoff_to_human"}
+    for kw in ({}, CALLS["messenger"], dict(key="web_fictional", channel="whatsapp")):
+        calls = _turn(_Rec(try_tool="create_order"), text="How much?", **kw)
+        assert set(calls[0]["tools"]) == narrow and calls[0]["system"][0] == P.shared_rules()
+        result = next(block for block in calls[1]["messages"][-1]["content"] if block.get("type") == "tool_result")
+        assert "create_order is not available on this turn" in str(result["content"])
+    for kw in (CALLS["public comment"], CALLS["draft (look-only)"], CALLS["scribe"], CALLS["look-up"]):
+        assert _turn(_Rec(), text="How much?", **kw)[0]["tools"] == SHOWN
 
 
 def test_the_channel_is_told_which_tools_are_off_and_a_call_to_one_is_refused(no_hub):

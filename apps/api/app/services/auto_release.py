@@ -264,10 +264,11 @@ async def _send_holding_line(redis, conv, ext: str, text: str) -> None:
         from app.services.reply_sweeper import _page_id_for
         async with AsyncSessionLocal() as db:
             page_id = await _page_id_for(db, conv.channel, ext)
-        await send_to_channel(conv.channel, ext, text, page_id=page_id)
+        provider_id = await send_to_channel(conv.channel, ext, text, page_id=page_id)
         async with AsyncSessionLocal() as db:
             await svc.save_outbound_channel_message(db, redis, conv.channel, ext, text,
-                                                    raw_meta=meta)
+                                                    raw_meta=meta, provider_reply_id=provider_id,
+                                                    page_id=page_id)
 
 
 async def _chase_money_hold(redis, conv_id, kind: str, since: datetime) -> dict:

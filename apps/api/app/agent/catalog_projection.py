@@ -42,6 +42,7 @@ def exact_selection(catalog: list[dict], query: str, wanted: str = "") -> tuple[
     from one product to a different product. A normal unmatched query falls
     back to the existing matching pipeline.
     """
+    from app.core.hub_client import resolve_catalog_identity
     q, w = _identity(query), _identity(wanted)
     if not q:
         return None, None, "Pass the exact parent name/SKU when asking for variant details." if w else None
@@ -57,13 +58,18 @@ def exact_selection(catalog: list[dict], query: str, wanted: str = "") -> tuple[
                         if q in {_identity(p.get("name")), _identity(p.get("sku")), variant_key}]
         if len(variants) == 1 and (w or not parents):
             parent, variant = variants[0]
-            if parent.get("hub_product_id") and variant.get("sku") and variant.get("variant_id"):
+            parent, variant = resolve_catalog_identity(
+                catalog, product_id=parent.get("hub_product_id"),
+                variant_id=variant.get("variant_id"), variant_sku=variant.get("sku"))
+            if parent is not None and variant is not None:
                 return parent, variant, None
         return None, None, "The variant is not uniquely identified under that product. Search the exact parent, then use the exact variant SKU."
     if w:
         return None, None, "No current Hub variant matches that identifier under the selected product. Search the exact parent for its choices."
     if len(parents) == 1:
-        return parents[0], None, None
+        parent, _ = resolve_catalog_identity(catalog, sku=query)
+        if parent is not None:
+            return parent, None, None
     if parents:
         return None, None, "That Hub SKU is not unique. Confirm the exact item with staff."
     return None, None, None

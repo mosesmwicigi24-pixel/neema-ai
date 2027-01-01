@@ -182,7 +182,9 @@ def test_the_rules_say_cheapest_first_and_the_human_shape():
 def test_the_engine_carries_the_ad_headline_into_the_context():
     src = inspect.getsource(rt.run_turn)
     assert "ad_headline = (await _ad_headline(db, channel, key)) if is_meta else \"\"" in src
-    assert "elif ad_headline:" in src
+    assert "elif ad_headline and _source_allowed" in src
+    assert 'ad_headline = str(_current_ref.get("headline") or "")[:200]' in src
+    assert "active_product.kinds(ad_headline)" in src
     assert "this customer reached us from our ad" in src
 
 

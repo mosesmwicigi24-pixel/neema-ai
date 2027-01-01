@@ -438,14 +438,14 @@ async def _celebrate(db, redis, conv, event: dict, *, durable: bool = False) -> 
         else:
             from app.services.meta_send import send_to_channel
             try:
-                await send_to_channel(conv.channel, recipient, text)
+                provider_id = await send_to_channel(conv.channel, recipient, text)
             except svc.SendOutcomeUnknown as exc:
                 _stamp["delivery"] = {"status": "unknown", "error": str(exc)[:120]}
                 await svc.save_outbound_channel_message(db, redis, conv.channel, recipient, text,
                                                         raw_meta=_stamp)
                 return {"handled": True, "sent": "unknown", "customer_told": None}
             await svc.save_outbound_channel_message(db, redis, conv.channel, recipient, text,
-                                                    raw_meta=_stamp)
+                                                    raw_meta=_stamp, provider_reply_id=provider_id)
         _log.info("hub event %s → celebrated in-window to %s", event.get("type"), recipient)
         return {"handled": True, "sent": "freeform", "customer_told": True}
 

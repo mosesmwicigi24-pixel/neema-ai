@@ -97,6 +97,9 @@ async def meter(model: str | None, usage: dict | None, purpose: str = "other",
                                         _n("output_tokens"))
     usd = estimate_cost_usd(model, fresh + cached + written, out, cached_tokens=cached,
                             cache_write_tokens=written, cache_write_1h_tokens=w1h)
+    from app.agent.usage_attribution import record_completion
+    record_completion(model, purpose, fresh=fresh, cached=cached, written=written,
+                      written_1h=w1h, output=out, usd=usd)
     r = redis if redis is not None else _sink
     if r is None or usd < 0:
         return usd

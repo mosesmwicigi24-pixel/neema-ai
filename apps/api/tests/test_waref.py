@@ -112,9 +112,8 @@ def test_build_cart_from_ref_never_clobbers_an_existing_cart(monkeypatch):
     assert asyncio.run(idm._build_cart_from_ref(None, "254700", [])) is False   # nothing to seed
 
 
-def test_checkout_link_stores_a_resolved_cart_line(monkeypatch):
-    """whatsapp_checkout_link must resolve the agreed item to a REAL hub line and
-    carry it on the ref, so WhatsApp rebuilds the cart and pushes a true order."""
+def test_checkout_link_without_private_selection_is_navigation(monkeypatch):
+    """A product name alone is navigation, not evidence of a selected cart."""
     from app.core.config import settings
     from app.agent import tools
     from app.agent.tools import _whatsapp_checkout_link
@@ -138,15 +137,13 @@ def test_checkout_link_stores_a_resolved_cart_line(monkeypatch):
         async def set(self, k, v, ex=None): self.saved[k] = v
 
     r = _R()
-    ctx = SimpleNamespace(db=None, redis=r, wa_id="PSID1", channel="messenger",
-                          currency="USD", usd_rate=100)
+    ctx = tools.ToolContext(db=None, redis=r, wa_id="PSID1", channel="messenger",
+                            currency="USD", usd_rate=100)
     out = asyncio.run(_whatsapp_checkout_link({"product": "COM-T-001-L-GOL"}, ctx))
-    assert out["cart_prepared"] is True
+    assert out["cart_prepared"] is False
     payload = json.loads(r.saved[f"waref:{out['ref']}"])
-    item = payload["items"][0]
-    assert item["hub_product_id"] == 85           # a real hub line…
-    assert item["sku"] == "COM-T-001-L-GOL"       # …at the exact variant…
-    assert item["unit_price"] == 15000.0          # …and the hub's own price
+    assert payload["scope"] == "product_navigation"
+    assert "items" not in payload and "external_id" not in payload
 
 
 def test_checkout_link_carries_the_whole_cart_not_just_one_item(monkeypatch):
@@ -159,20 +156,44 @@ def test_checkout_link_carries_the_whole_cart_not_just_one_item(monkeypatch):
     monkeypatch.setattr(settings, "media_public_url", "https://neema.example", raising=False)
 
     full_cart = {"items": [
-        {"hub_product_id": 85, "name": "Thurible", "qty": 1, "unit_price": 12000},
-        {"hub_product_id": 60, "name": "Stole", "qty": 2, "unit_price": 2500},
+        {"hub_product_id": 85, "sku": "TH", "name": "Thurible", "qty": 1, "unit_price": 12000},
+        {"hub_product_id": 60, "sku": "ST", "name": "Stole", "qty": 2, "unit_price": 2500},
     ]}
     async def cart_with_items(db, wa_id, channel="whatsapp"): return full_cart
-    async def boom(*a, **k): raise AssertionError("must use the cart, not re-resolve")
+    async def fake_catalog(*a, **k):
+        return [{"hub_product_id": i, "name": name, "sku": sku, "price": price,
+                 "prices": {"KES": price}, "in_stock": True, "availability_qty": 10}
+                for i, name, sku, price in ((85, "Thurible", "TH", 12000), (60, "Stole", "ST", 2500))]
     monkeypatch.setattr(tools.cartmod, "get_cart", cart_with_items)
-    monkeypatch.setattr(tools, "_resolve_cart_items", boom)
+    monkeypatch.setattr(tools.svc, "catalog_items", fake_catalog)
 
     class _R:
         def __init__(self): self.saved = {}
         async def set(self, k, v, ex=None): self.saved[k] = v
 
     r = _R()
-    ctx = SimpleNamespace(db=None, redis=r, wa_id="PSID1", channel="messenger")
+    ctx = tools.ToolContext(db=None, redis=r, wa_id="PSID1", channel="messenger")
     out = asyncio.run(_whatsapp_checkout_link({"product": "Thurible"}, ctx))
     items = json.loads(r.saved[f"waref:{out['ref']}"])["items"]
     assert {i["name"] for i in items} == {"Thurible", "Stole"}   # the WHOLE cart
+
+
+def test_scoped_ref_requires_existing_identity(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    seed = AsyncMock(return_value=True)
+    lookup = AsyncMock(return_value=SimpleNamespace(person_id="linked"))
+    resolve = AsyncMock(return_value="other")
+    monkeypatch.setattr(idm, "_build_cart_from_ref", seed)
+    monkeypatch.setattr(idm, "_select_identity", lookup)
+    monkeypatch.setattr(idm, "resolve_person_id_for_wa_id", resolve)
+    payload = {"channel": "messenger", "external_id": "fictional", "items": [_LINE]}
+    for scope in ("product_navigation", "selected_offer"):
+        r = _FakeRedis({"waref:9F2A7C": json.dumps(dict(payload, scope=scope))})
+        assert asyncio.run(idm.reconcile_waref(None, r, "fictional-wa", "ref 9F2A7C")) is False
+        assert not r.deleted
+        seed.assert_not_awaited()
+    resolve.return_value = "linked"
+    assert asyncio.run(idm.reconcile_waref(None, r, "fictional-wa", "ref 9F2A7C")) is False
+    seed.assert_awaited_once_with(None, "fictional-wa", [_LINE])
+    assert r.deleted == ["waref:9F2A7C"]

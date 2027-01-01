@@ -65,13 +65,13 @@ class _FakeRedis:
         return True
 
 
-def test_storefront_product_link_carries_ref_and_cart_line(monkeypatch):
+def test_storefront_product_link_carries_only_public_navigation(monkeypatch):
     monkeypatch.setattr(settings, "storefront_url", "https://bethanyhouse.co.ke", raising=False)
 
-    async def fake_resolve(product, ctx):
-        return [{"hub_product_id": 7, "name": "Red Chasuble", "qty": 1, "unit_price": 15000}]
+    async def fake_resolve(*args):
+        raise AssertionError("A public navigation link must not read or carry a cart")
 
-    monkeypatch.setattr(tools, "_resolve_cart_items", fake_resolve)
+    monkeypatch.setattr(tools, "verified_cart_items", fake_resolve)
     monkeypatch.setattr("app.database.AsyncSessionLocal", lambda: _NullDB())
 
     r = _FakeRedis()
@@ -81,9 +81,10 @@ def test_storefront_product_link_carries_ref_and_cart_line(monkeypatch):
     assert url.startswith("https://bethanyhouse.co.ke/product/red-chasuble?ref=")
     ref = url.split("ref=")[1]
     payload = json.loads(r.store[f"waref:{ref}"])
-    assert payload["channel"] == "facebook" and payload["external_id"] == "FBID"
+    assert payload["channel"] == "facebook" and payload["scope"] == "product_navigation"
     assert payload["target"] == "https://bethanyhouse.co.ke/product/red-chasuble"
-    assert payload["items"][0]["hub_product_id"] == 7      # the cart follows the ref
+    assert "items" not in payload and "external_id" not in payload
+    assert payload["product_slug"] == "red-chasuble"
     assert payload["product"] == "Red Chasuble"
 
 

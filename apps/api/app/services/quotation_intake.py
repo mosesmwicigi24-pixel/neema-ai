@@ -1,4 +1,4 @@
-"""Durable staff review for formal quotation requests from WhatsApp."""
+"""Durable staff review for formal quotation requests from customer conversations."""
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -90,7 +90,8 @@ def _review_text(text: str, hub_id: int | None) -> str:
 
 
 async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str], review: str = "request",
-                 hub_id: int | None = None, allow_acknowledgement: bool = True) -> tuple[str, str | None] | None:
+                 hub_id: int | None = None, allow_acknowledgement: bool = True, *,
+                 channel: str = "whatsapp") -> tuple[str, str | None] | None:
     """Serialize review creation and reserve at most one acknowledgement."""
     ids = []
     for inbound_id in inbound_ids:
@@ -102,7 +103,7 @@ async def record(db: AsyncSession, key: str, text: str, inbound_ids: list[str], 
         return None
     now = datetime.now(timezone.utc)
     conversation = await db.scalar(select(Conversation).where(
-        Conversation.channel == "whatsapp", Conversation.external_id == key,
+        Conversation.channel == channel, Conversation.external_id == key,
         Conversation.status == ConvStatus.open,
     ).with_for_update())
     if conversation is None or conversation.intercept_mode == InterceptMode.paused:
@@ -206,6 +207,76 @@ async def route_whatsapp(redis, key: str, text: str, inbound_ids: list[str], rev
         except Exception:
             # The staff request is already durable. A provider timeout or a
             # history write failure must never result in another automatic send.
+            _log.warning("Quotation acknowledgement failed for task %s", task_id, exc_info=True)
+        return True
+
+
+def acknowledgement(review: str, language: str | None = None) -> str:
+    translations = {
+        "sw": {"request": "Asante kwa maelezo. Timu yetu itakagua ombi lako la nukuu na kukujibu hivi karibuni.",
+               "change": "Asante kwa taarifa. Timu yetu itakagua mabadiliko uliyoomba kwenye nukuu yako.",
+               "accept": "Asante. Timu yetu itathibitisha nukuu uliyokubali na kukufuatilia kuhusu ankara."},
+        "fr": {"request": "Merci pour ces précisions. Notre équipe examinera votre demande de devis et vous répondra sous peu.",
+               "change": "Merci pour ces précisions. Notre équipe examinera les modifications demandées sur votre devis.",
+               "accept": "Merci. Notre équipe vérifiera le devis accepté et vous recontactera au sujet de la facture."},
+        "vi": {"request": "Cảm ơn bạn đã gửi thông tin. Đội ngũ của chúng tôi sẽ xem xét yêu cầu báo giá và sớm phản hồi.",
+               "change": "Cảm ơn bạn đã cập nhật. Đội ngũ của chúng tôi sẽ xem xét các thay đổi bạn yêu cầu trong báo giá.",
+               "accept": "Cảm ơn bạn. Đội ngũ của chúng tôi sẽ xác nhận báo giá bạn đã chấp thuận và liên hệ về hóa đơn."},
+    }
+    return translations.get(language, ACKNOWLEDGEMENTS)[review]
+
+
+async def route_meta(redis, channel: str, key: str, text: str, inbound_ids: list[str], review: str,
+                     *, page_id: str | None = None) -> bool:
+    """A page ID is neither a verified Hub customer nor purchase consent.
+
+    Reuse the durable Pending workflow, give one acknowledgement, and let a
+    colleague verify identity and the actual quotation before a Hub mutation.
+    """
+    from app.database import AsyncSessionLocal
+    from app.services import intent, messaging, outreach_log, customer_state
+    from app.services.meta_send import send_to_channel
+    from app.agent.runtime import _answered_after
+    async with AsyncSessionLocal() as db:
+        outcome = await record(db, key, text, inbound_ids, review, channel=channel)
+        if outcome is None:
+            return False
+        conversation_id, task_id = outcome
+        if not task_id:
+            return True
+        if redis is not None:
+            try:
+                await redis.publish("ws:channel:agents:all", json.dumps({
+                    "event": "notification", "type": "quotation_review",
+                    "title": "Quotation needs review", "body": "Open the request in Pending.",
+                    "conv_id": conversation_id,
+                }))
+                await redis.publish(f"ws:channel:{conversation_id}", json.dumps({
+                    "type": "intercept_changed", "conversationId": conversation_id,
+                    "mode": "human", "assignedAgentId": None,
+                    "eventKind": "escalated", "eventReason": REASONS[review],
+                }))
+            except Exception:
+                _log.warning("Quotation review notification failed for task %s", task_id)
+        try:
+            conversation = await db.scalar(select(Conversation).where(
+                Conversation.channel == channel, Conversation.external_id == key))
+            if (conversation is None or conversation.intercept_mode != InterceptMode.human
+                    or conversation.assigned_agent_id is not None
+                    or await intent.opted_out(db, redis, conversation, fail_closed=True)
+                    or await _answered_after(db, key, channel, inbound_ids)):
+                return True
+            person = await db.get(Person, conversation.person_id) if conversation.person_id else None
+            language = customer_state.language_of(person) or customer_state.guess_language(text)
+            reply = acknowledgement(review, language)
+            meta = outreach_log.stamp("quotation_intake", outreach_log.ANSWER, action_id=task_id)
+            try:
+                provider_id = await send_to_channel(channel, key, reply, page_id=page_id)
+            except messaging.SendOutcomeUnknown:
+                provider_id, meta["delivery"] = None, {"status": "unknown"}
+            await messaging.save_outbound_channel_message(db, redis, channel, key, reply, raw_meta=meta,
+                                                          provider_reply_id=provider_id, page_id=page_id)
+        except Exception:
             _log.warning("Quotation acknowledgement failed for task %s", task_id, exc_info=True)
         return True
 

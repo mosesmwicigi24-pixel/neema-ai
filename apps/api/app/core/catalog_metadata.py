@@ -44,7 +44,7 @@ def selling_unit(row: dict) -> tuple[str, int | None]:
     return "", None
 
 
-def requested_quantity(messages: tuple | list, catalog: list[dict]) -> tuple[int, str] | None:
+def requested_quantity(messages: tuple | list, catalog: list[dict], *, context_messages: tuple | list = ()) -> tuple[int, str] | None:
     """Accept one explicit positive quantity grounded in the customer's words.
 
     A count before a named product noun is a count of that product; a count
@@ -54,18 +54,36 @@ def requested_quantity(messages: tuple | list, catalog: list[dict]) -> tuple[int
     for row in catalog:
         name = str(row.get("name") or "").split(" — ", 1)[0]
         for word in re.findall(r"[^\W\d_]+", name.casefold()):
-            if len(word) >= 4:
+            if len(word) >= 4 or word == "cup":
                 nouns.add(word)
                 nouns.add(word.rstrip("s"))
     pattern = re.compile(
         rf"(?<![\d,.])({_NUMBER})(?![\d,.])\s*(?:x\s+|×\s+)?({_PIECES}|[^\W\d_]+)",
         re.I,
     )
+    # Earlier customer words supply ambiguity context only; a previous
+    # quantity cannot be carried forward as fresh commercial consent.
+    tray_context = any(re.search(r"\b(?:trays?|treys?|sinia)\b", str(message), re.I)
+                       for message in (*messages, *context_messages))
+    cup_count = re.compile(rf"\b({_NUMBER})\s+(?:(?:[\w-]+)\s+){{0,2}}cups?\b", re.I)
+    extra_count = re.compile(rf"\b(?:({_NUMBER})\s+(?:extra|additional|spare)\s+(?:\w+\s+)?cups?"
+                             rf"|(?:extra|additional|spare)\s+({_NUMBER})\s+(?:\w+\s+)?cups?"
+                             rf"|({_NUMBER})\s+(?:\w+\s+)?cups?\s+(?:extra|additional|spare))\b", re.I)
     found = set()
     for message in messages:
-        for match in pattern.finditer(_MEASURE.sub(" ", _PAYMENT_AMOUNT.sub(" ", str(message)))):
+        text = _MEASURE.sub(" ", _PAYMENT_AMOUNT.sub(" ", str(message)))
+        # Trays often include cups. A basket giving both counts does not say
+        # whether the cup figure is the total needed or the extras to buy.
+        # Only an expressly additional count is safe to price as extra cups.
+        extras = {int(next(group for group in m.groups() if group).replace(",", ""))
+                  for m in extra_count.finditer(text)}
+        if extras:
+            text = re.sub(r"(?<=\d)\s+(?:extra|additional|spare)\s+(?=(?:\w+\s+)?cups?\b)", " ", text, flags=re.I)
+        for match in pattern.finditer(text):
             qty = int(match.group(1).replace(",", ""))
             noun = match.group(2).casefold()
+            if "cup" in nouns and tray_context and cup_count.match(text, match.start()) and qty not in extras:
+                continue
             if re.fullmatch(_PIECES, noun, re.I):
                 found.add((qty, "pieces"))
             elif noun in nouns or noun.rstrip("s") in nouns:

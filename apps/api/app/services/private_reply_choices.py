@@ -41,7 +41,9 @@ def quoted_choices(answer: str, products: list[dict]) -> dict:
     Ordinals require a complete ordered list. Prose or a line with two matching
     products can still support an explicit name, but cannot establish an order.
     """
-    distinct = {row["slug"]: {"name": row["name"], "slug": row["slug"]}
+    distinct = {row["slug"]: {"name": row["name"], "slug": row["slug"],
+                               **{key: row[key] for key in ("hub_product_id", "sku", "variant_id", "variant_sku", "variant_label")
+                                  if row.get(key) is not None}}
                 for row in products if row.get("slug") and row.get("name")}
     named = [(match.start(), item) for item in distinct.values()
              if (match := _named(answer, item["name"]))]
@@ -80,6 +82,14 @@ def select_choice(text: str, quote: dict) -> dict | None:
 def context_for_turn(seen: dict, page_id: str | None, text: str, facts: dict | None) -> tuple[dict | None, dict | None]:
     quote = seen.get(KEY)
     if not isinstance(quote, dict) or not page_id or quote.get("page_id") != str(page_id):
+        return None, None
+    from app.services.active_product import changed_subject, kinds
+    options = quote.get("options") or []
+    previous = {"kinds": sorted(set().union(*(kinds(item.get("name") or "") for item in options)))}
+    if len(options) == 1:
+        previous["name"] = options[0].get("name")
+    # A new item in a question is a topic switch, not order acceptance.
+    if select_choice(text, quote) is None and changed_subject(text, previous):
         return None, None
     selection = select_choice(text, quote)
     if facts is not None:

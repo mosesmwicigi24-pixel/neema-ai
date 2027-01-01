@@ -735,6 +735,33 @@ TRUSTED_SOURCES = ("team", "publisher", "link", "caption", "image", "vision")
 TRUST_MIN = 0.8
 
 
+def source_platform(channel: str) -> str:
+    """Messenger DMs and FB comments reference the same Facebook publication."""
+    platform = str(channel or "").strip().lower()
+    return "facebook" if platform == "messenger" else platform
+
+
+def verified_post_rows(identity: dict, catalog: list[dict]) -> tuple[dict | None, dict | None]:
+    """Look up a registered/pinned source in today's Hub, including its variant.
+
+    Preserve the source's explicit identity; no fallback to a similarly named
+    parent when a stored product or variant key is missing or contradictory.
+    """
+    from app.core.hub_client import resolve_catalog_identity
+    if not identity_trusted(identity):
+        return None, None
+    if (identity.get("hub_product_id") and identity.get("product_id")
+            and str(identity["hub_product_id"]) != str(identity["product_id"])):
+        return None, None
+    return resolve_catalog_identity(
+        catalog, product_id=identity.get("hub_product_id") or identity.get("product_id"),
+        sku=identity.get("parent_sku"), slug=identity.get("slug"),
+        name=identity.get("name") or identity.get("product_name"),
+        variant_id=identity.get("variant_id"), variant_sku=identity.get("variant_sku"),
+        variant_label=identity.get("variant") or identity.get("variant_label"),
+    )
+
+
 def with_provenance(row: dict | None, source: str, confidence: float | None = None,
                     evidence: str = "") -> dict | None:
     """A copy of the hub row stamped with how it was identified — and WHY, in

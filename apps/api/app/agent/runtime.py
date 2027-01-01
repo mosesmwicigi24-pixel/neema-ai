@@ -20,6 +20,7 @@ from app.agent.llm import LLM, LLMResponse, ToolCall, TURN_NOTE_HEADER
 from app.agent.memory import build_memory_context
 from app.agent.prompt import customer_context, market_block, shared_rules
 from app.agent.tools import TOOLS, ToolContext, run_tool
+from app.agent.usage_attribution import tracked_turn
 from app.core import money
 from app.core.synonyms import canonical as _canonical
 from app.agent.voice import looks_swahili, plain_public_voice
@@ -417,10 +418,11 @@ def _meta_addendum(currency: str = "USD") -> str:
             "CONTEXT and give the figure the arithmetic produces — never rounded "
             "up, down or to a tidy number; no rate in your context → the USD "
             "price, charged in USD."
-            " SWAHILI MEANS KENYA unless they say otherwise (owner rule): a "
-            "customer writing in Swahili is almost always Kenyan — quote KES "
-            "(search_catalog currency=\"KES\") without waiting to be asked. Only "
-            "a STATED other country (Tanzania, DRC, Uganda…) overrides this. "
+            " SWAHILI MEANS KENYA (owner rule) only when no stronger location or "
+            "currency evidence exists. The application resolves that before this turn, "
+            "without waiting to be asked. A recorded country or explicit other "
+            "currency request takes precedence; do not switch a locked market "
+            "just because they write in Swahili. "
             "And NEVER ask 'are you in Kenya?' or any country question to pick "
             "a currency — asking makes them feel far from the shop. Choose from "
             "cues, quote confidently, switch seamlessly if a cue proves you "
@@ -1065,6 +1067,23 @@ async def _history(db: AsyncSession, key: str, limit: int = 20,
     rows = list(reversed(newest))
     if post_id:
         rows = _thread_rows(rows, post_id)[-limit:]
+    if seen is not None and not post_id:
+        from datetime import timedelta
+        now = datetime.now(timezone.utc)
+        recent = []
+        for row in rows:
+            if row.direction != MsgDirection.inbound:
+                continue
+            seen["has_prior_inbound"] = True
+            created = getattr(row, "created_at", None)
+            if isinstance(created, datetime):
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+                if now - timedelta(days=7) <= created <= now:
+                    seen["recent_prior_inbound"] = True
+                    if isinstance(getattr(row, "text", None), str):
+                        recent.append(row.text)
+        seen["recent_customer_subjects"] = recent
     if channel == "messenger" and seen is not None and not post_id:
         from app.services.private_reply_choices import KEY as quote_key
 
@@ -1240,6 +1259,29 @@ async def _ad_headline(db: AsyncSession, channel: str, key: str) -> str:
         return ""
 
 
+async def _turn_referral(db, channel: str, key: str, inbound_ids: list[str] | None, page_id: str | None = None) -> dict:
+    """Current provider referral for these exact inbound rows, never the old lead."""
+    if not inbound_ids or (channel not in META_CHANNELS and channel != "whatsapp") or str(key).startswith(WEB_KEY_PREFIX):
+        return {}
+    from uuid import UUID
+    try:
+        ids = [UUID(str(value)) for value in inbound_ids]
+        address = Message.wa_id == key if channel == "whatsapp" else Message.external_id == key
+        rows = (await db.execute(select(Message.raw_meta).where(
+            Message.id.in_(ids), Message.channel == channel, address,
+            Message.direction == MsgDirection.inbound).order_by(Message.created_at.desc()))).scalars().all()
+        for meta in rows:
+            referral = (meta or {}).get("current_referral") if isinstance(meta, dict) else None
+            if (isinstance(referral, dict) and (referral.get("headline") or referral.get("post_id"))
+                    and (not page_id or str(referral.get("page_id")) == str(page_id))):
+                return referral
+    except (ValueError, TypeError, AttributeError):
+        return {}
+    except Exception:
+        _log.info("Current inbound referral lookup unavailable", exc_info=True)
+    return {}
+
+
 # THE GATE BEFORE POSTING (owner, 2026-09-25) — what a private chat hears when
 # a draft failed verification twice: honest, warm, a promise the team keeps
 # (the conversation is flagged with the reviewer's reasons and the draft).
@@ -1283,12 +1325,12 @@ _ASK_FILLER = frozenset({"some", "few", "many", "location", "located", "looking"
                          "wat", "pls", "plz", "thanks", "thank", "hello", "hi", "hey"})
 
 
-async def _facts_for_ask(ctx, user_text: str, tool_log: list) -> list:
+async def _facts_for_ask(ctx, user_text: str, tool_log: list, *, exact_query: str | None = None) -> list:
     """The hub rows for what they ACTUALLY asked — fetched by the gate with
     the read-only search so the rewrite has the right rows in hand even when
     the first draft never looked them up. Appended to the turn's seen rows
     (the link, the record) and to the tool log (the ground truth)."""
-    q = _ask_query(user_text)
+    q = exact_query or _ask_query(user_text)
     if not q:
         return []
     try:
@@ -1533,7 +1575,8 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
                            closer: bool = False, tools: list | None = None,
                            greeting: bool = False, allow: tuple = (),
                            post_caption: str = "", campaign: bool = False,
-                           extra_known: str = "") -> tuple[str, list[str], str]:
+                           extra_known: str = "", active_subject: dict | None = None,
+                           deterministic: bool = False) -> tuple[str, list[str], str]:
     """DOUBLE VERIFICATION (owner, 2026-09-25: "change from gating to double
     verifying"). Every reply is read twice — by the rules and by the reviewer
     — and the reply that goes out is the best VERIFIED draft:
@@ -1600,9 +1643,10 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
             mode=mode, known_text=known_text, fx=fx,
             model_review=model and not (plain and _rv.plain_draft(text, seen)), allow=allow,
             house_facts=house_facts, promise=_promise,
+            **({"active_subject": active_subject} if active_subject else {}),
             post_caption=post_caption, campaign=campaign)
 
-    v1 = await _verdict(reply)
+    v1 = await _verdict(reply, model=not deterministic)
     _vm = served_model(llm)
 
     async def _record(outcome: str) -> None:
@@ -1620,10 +1664,11 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
     _log.info("%s draft read by the %s for %s: %s", mode, v1["by"], key, "; ".join(issues)[:300])
     # The facts for the rewrite: the rows for what they actually asked.
     if any("asked for" in i for i in issues) or not seen:
-        await _facts_for_ask(ctx, user_text, tool_log)
+        exact_query = (active_subject or {}).get("variant_sku") or (active_subject or {}).get("name")
+        await _facts_for_ask(ctx, user_text, tool_log, exact_query=exact_query)
     block = _rv.rewrite_block(issues, reply, seen, currency, tool_log, mode=mode, fx=fx,
                               comment=user_text, allow=allow, post_product=post_product,
-                              campaign=campaign)
+                              campaign=campaign, active_subject=active_subject)
     second, v2 = "", None
     # The rewrite rides the loop's own cache: the SAME tools and the same
     # system blocks make its prefix the one the turn already wrote (tools →
@@ -1851,6 +1896,63 @@ def served_model(llm) -> str:
     return str(getattr(llm, "last_model", None) or getattr(llm, "_model", None) or "")
 
 
+def _bare_private_price(text: str) -> bool:
+    return bool(re.fullmatch(r"\s*(?:how much(?: is (?:it|this|that))?|price|cost|bei gani|bei ni ngapi|ni bei gani)\s*[?!.]*\s*",
+                             text or "", re.I))
+
+
+async def _deterministic_price_reply(ctx, subject: dict, user_text: str) -> tuple[str, dict, dict] | None:
+    """One exact, current stocked item; anything ambiguous takes the usual model path."""
+    if not subject.get("slug") or not subject.get("product_id") or subject.get("variant_unselected") or subject.get("variant_id"):
+        return None
+    from app.core.hub_client import catalog_price, catalog_stock, resolve_catalog_identity
+    from app.core.catalog_metadata import selling_unit
+    from app.services import promotions
+    from dataclasses import replace
+    try:
+        if await promotions.granted_promise(ctx.redis, ctx.channel, ctx.wa_id):
+            return None
+        from app.models.conversation import Conversation
+        from app.services import customer_state
+        conversation = (await ctx.db.execute(select(Conversation).where(
+            Conversation.channel == ctx.channel, Conversation.external_id == ctx.wa_id))).scalars().first()
+        preferred = await customer_state.language_for(ctx.db, conversation) if conversation is not None else None
+        if preferred not in (None, "en", "sw"):
+            return None
+        lookup = replace(ctx, read_only=True, seen_products=[], partial_products=set())
+        query = subject.get("product_sku") or subject["name"]
+        result = await run_tool("search_catalog", {"query": query}, lookup)
+        row, variant = resolve_catalog_identity(lookup.seen_products, product_id=subject["product_id"],
+                                                slug=subject["slug"], sku=subject.get("product_sku"), require_variant=True)
+        if (row is None or variant or row.get("is_producible") or row.get("bundle") or row.get("components")
+                or catalog_stock(row) is not True):
+            return None
+        from app.services.post_catalog import is_set_row
+        if is_set_row(row) or not row.get("name"):
+            return None
+        if ctx.currency == "USD":
+            from app.services.price_audit import currency_gap
+            if currency_gap(row, ctx.usd_rate):
+                return None
+        unit, count = selling_unit(row)
+        if (count and count != 1) or (unit and count != 1):
+            return None
+        price = catalog_price(row, ctx.currency, usd_rate=ctx.usd_rate)
+        exact = [r for r in result.get("results") or [] if str(r.get("product_id")) == str(subject["product_id"])
+                 and r.get("match") != "partial" and not r.get("variants")]
+        if price is None or len(exact) != 1 or exact[0].get("price") != price:
+            return None
+        amount = money.fmt(price, ctx.currency)
+        sw = preferred == "sw" if preferred else looks_swahili(user_text)
+        per_piece = (" kila moja" if sw else " each") if count == 1 else ""
+        text = f"{row['name']} {'ni' if sw else 'costs'} {amount}{per_piece}."
+        return text, {"tool": "search_catalog", "input": {"query": query, "by": "deterministic_price"}, "out": result}, row
+    except Exception:
+        _log.info("Exact price lane could not verify a current item", exc_info=True)
+        return None
+
+
+@tracked_turn
 async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM,
                    media: dict | None = None,
                    *, channel: str = "whatsapp", external_id: str | None = None,
@@ -1929,12 +2031,18 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         # KES afterwards.
         # Only for a customer no evidence locates: a Tanzanian on record
         # writes Swahili too, and stays in their own market.
-        if not loc.get("country_iso"):
+        from app.services.fx import currency_asked as _explicit_local_currency
+        if not loc.get("country_iso") and not _explicit_local_currency(user_text):
             currency = await _kes_for_swahili(redis, channel, key, user_text or "", currency)
         # The ad they tapped, when there is no post to carry: "that set" in
         # their first message is the product this ad shows.
         ad_headline = (await _ad_headline(db, channel, key)) if is_meta else ""
+        _current_ref = await _turn_referral(db, channel, key, inbound_ids, meta_page_id) if not public_comment else {}
+        if _current_ref:
+            source_post = {"post_id": _current_ref["post_id"], "comment": ""} if _current_ref.get("post_id") else None
+            ad_headline = str(_current_ref.get("headline") or "")[:200]
     else:
+        _current_ref = await _turn_referral(db, channel, key, inbound_ids) if not public_comment and not is_web else {}
         ad_headline = ""
         user = (await db.execute(
             select(User).where(User.wa_id == wa_id))).scalar_one_or_none()
@@ -1961,7 +2069,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         # (Zambia → ZMW) → that currency; everyone else → USD.
         currency = market_currency(loc.get("country_iso"))
         customer_name = (user.name if user else "") or ""
-        source_post = None
+        source_post = {"post_id": _current_ref["post_id"], "comment": ""} if _current_ref.get("post_id") else None
+        ad_headline = str(_current_ref.get("headline") or "")[:200]
     # Standing orders + learned rules: the owner's live steering and the rules
     # they approved from Neema's own weekly distillation.
     try:
@@ -2088,6 +2197,39 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     from app.services.private_reply_choices import context_for_turn as _private_quote_context
     private_quote, quote_selection = _private_quote_context(
         _hist_seen, meta_page_id, user_text, turn_facts) if not public_comment else (None, None)
+    from app.services import active_product, product_interest
+    _active_channel = "website" if is_web else channel
+    _active_previous = {}
+    _active = {}
+    _historical_products = []
+    if not public_comment and not scribe_only:
+        _active_previous = await active_product.recall(redis, _active_channel, key)
+        _historical_products = await product_interest.recall(redis, channel, key)
+        # Existing conversations can have a customer-named subject before the
+        # active-product record was introduced. Recover only explicit customer
+        # evidence; an assistant's old offers are never treated as a choice.
+        if not _active_previous:
+            for content in reversed(_hist_seen.get("recent_customer_subjects", [])):
+                if active_product.kinds(content):
+                    _active_previous = active_product.resolve_turn(content, {}, candidates=_historical_products)
+                    break
+        if (_current_ref or _active_previous.get("operator_review")) and quote_selection and not active_product.explicitly_names(user_text, quote_selection):
+            quote_selection = None       # an ordinal cannot refer to a previous ad's offer
+        if (_current_ref or _active_previous.get("operator_review")) and not quote_selection:
+            # A new provider event changes the acquisition context for a new
+            # question. It has no authority over a confirmed quote/cart.
+            private_quote = None
+            if turn_facts is not None:
+                turn_facts.pop("private_reply_choices", None)
+                turn_facts.pop("private_reply_selection", None)
+        # The quote selection carries its exact slug, but full Hub IDs and
+        # variant data are refreshed from the catalogue if we have the row.
+        _active = active_product.resolve_turn(
+            user_text, {} if _current_ref and not quote_selection and not _active_previous.get("operator_review") else _active_previous,
+            selection=quote_selection,
+            candidates=_historical_products, has_photo=bool(media and media.get("type") == "image"))
+        if _active:
+            turn_notes.append(active_product.context_note(_active))
     # EVERY PHOTO HAS A NUMBER (services/photo_memory, 2026-11-15): when this
     # chat holds photos (or this turn brings one) they are numbered, so a past
     # photo reads "[the customer sent photo 2 — our own photo of …]" and a
@@ -2149,10 +2291,13 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     _campaign_allow: tuple = ()
     try:
         _cap0 = str((comment_reading or {}).get("campaign") or "") if public_comment else ""
-        if not _cap0 and (is_meta or is_tiktok) and source_post and source_post.get("post_id"):
+        if (not _cap0 and (is_meta or is_tiktok or _current_ref.get("platform") == "facebook") and source_post and source_post.get("post_id")
+                and (public_comment or _current_ref or not _hist_seen.get("has_prior_inbound") or _hist_seen.get("recent_prior_inbound"))
+                and (public_comment or not _active_previous or _current_ref) and not _active.get("slug")):
             from app.routers.meta_webhook import _post_context as _pc0
+            from app.services.post_catalog import source_platform
             _pctx0 = await _pc0(str(source_post["post_id"]), redis=redis,
-                                channel=("instagram" if channel == "instagram" else "facebook")) or {}
+                                channel=source_platform(_current_ref.get("platform") or channel)) or {}
             _c0 = post_caption(_pctx0)
             _cap0 = _c0 if _c0 and is_campaign_post(_c0) else ""
         if _cap0:
@@ -2364,6 +2509,13 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             else:
                 turn_notes.append(_fx.context_line(_fx_code, _fx_rates[_fx_code])
                                   if _fx_rates.get(_fx_code) else _fx.no_rate_line(_fx_code))
+        elif currency != "USD" and (_requested_ccy := _fx.currency_asked(user_text)):
+            # A known customer's market remains the price authority. An
+            # expression of interest in a different local currency is not a
+            # new location or permission to invent a second market price.
+            turn_notes.append(f"They asked about {_requested_ccy}. The verified quotation market is {currency}. "
+                              f"State the current {currency} price and its currency clearly; do not give an "
+                              f"unsupported {_requested_ccy} figure or assume a country from the currency alone.")
     except Exception:
         _fx_rates = {}
     # Cross-channel memory: what the SAME person said on their other linked
@@ -2478,8 +2630,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # asking the customer to start over. Best-effort (see product_interest).
     try:
         from app.services import product_interest
-        _pi = product_interest.context_block(
-            await product_interest.recall(redis, channel, key))
+        _pi = product_interest.context_block(_historical_products) if not _active and not public_comment else ""
         if _pi:
             turn_notes.append(_pi)
     except Exception:
@@ -2610,18 +2761,24 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     _gate_post_caption = ""            # the post's caption, for the gate's context check
     _campaign_post = False
     post_img = None
-    if source_post:
+    # A new, explicit subject supersedes immutable historical attribution.
+    # A first interaction without other product evidence still uses its post.
+    _recent_lead = not _hist_seen.get("has_prior_inbound") or _hist_seen.get("recent_prior_inbound")
+    _source_allowed = public_comment or bool(not _active.get("operator_review") and (_current_ref or _recent_lead) and (not _active or (
+        (not _active_previous or _current_ref) and _active.get("source") == "unresolved_customer_subject")))
+    if source_post and _source_allowed:
         # The customer funnelled in from a specific post — their "How much?"
         # refers to THAT product. Give the agent the post context (and, on the
         # first engagement, the post image itself — native vision) so it never
         # asks "what are you looking for?".
         pctx = {}
+        from app.services.post_catalog import source_platform
+        post_channel = source_platform(_current_ref.get("platform") or channel)
         try:
             from app.routers.meta_webhook import _post_context
             # The post lives on the channel that owns the comment: an Instagram DM
             # came from IG media, a Messenger DM from a Facebook post. Reading an
             # IG media with Facebook's fields returns nothing, so this must match.
-            post_channel = "instagram" if channel == "instagram" else "facebook"
             pctx = await _post_context(source_post.get("post_id"), redis=redis,
                                        channel=post_channel) or {}
         except Exception:
@@ -2653,10 +2810,18 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         try:
             # A campaign post has no product to identify: its item is a gift.
             _known = {} if _campaign_post else await _post_identity(
-                redis, channel, {**pctx, "post_id": source_post.get("post_id") or ""})
+                redis, post_channel, {**pctx, "post_id": source_post.get("post_id") or ""})
         except Exception:
             _known = {}
         _gate_post_product = str((_known or {}).get("name") or "")
+        if not public_comment and _active:
+            _known_kinds = active_product.kinds(_gate_post_product) or active_product.kinds(_campaign_cap)
+            if not set(_active.get("kinds") or ()) & _known_kinds:
+                # Current customer's words conflict with the referral. Retain
+                # attribution but remove the unrelated product/campaign facts.
+                _source_allowed = False
+                _campaign_post = False
+                _gate_post_product = _gate_post_caption = ""
         # What the post SELLS, when it is more than one row: a hub set row
         # (its contents from the hub's description), a combination the
         # caption presents as one outfit, or a caption that merely LISTS
@@ -2667,7 +2832,9 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             _catalog = await _svc_cat.catalog_items(db, redis)
         except Exception:
             _catalog = []
-        if _campaign_post:
+        if not _source_allowed:
+            line = ""
+        elif _campaign_post:
             # A CAMPAIGN POST (owner, 2026-09-26): the host's facts ride with
             # the post, and its item is priced only for a pair of their own.
             line = _campaign_turn_context(_campaign_cap, source_post.get("comment") or "")
@@ -2675,6 +2842,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             if _known.get("name"):
                 from app.services.post_catalog import identity_trusted as _trusted_id
                 if _trusted_id(_known):
+                    from app.services.post_catalog import verified_post_rows
+                    _resolved_parent, _resolved_variant = verified_post_rows(_known, _catalog)
                     line += (f". Our records identify this post's product as: "
                              f"{_known['name']} — price THAT product; do not "
                              "re-identify it from the image")
@@ -2683,8 +2852,16 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                     # parent post or caption and relevant catalogue data to the
                     # agent"), and a caption whose figures disagree with the hub
                     # is flagged for confirmation, never silently priced.
-                    _row = _post_row(_known, _catalog)
+                    _row = _resolved_parent or {}
+                    if _resolved_variant and _row:
+                        _row = {**_resolved_variant, "name": _resolved_variant.get("label") or _resolved_variant.get("name") or _row.get("name")}
+                        line += f". Registered variant: {_row['name']} (SKU {_resolved_variant.get('sku') or ''}). Search that exact SKU; never quote a sibling."
                     line += _post_row_context(_row, currency)
+                    if not _resolved_parent and not _known.get("bundle"):
+                        line += ". The current Hub identity/variant could not be verified. Clarify the exact item before quoting."
+                    elif not public_comment and _resolved_parent and (not _active.get("slug")):
+                        _active = active_product.from_catalogue(_resolved_parent, source="current_referral",
+                                                               variant=_resolved_variant)
                     _conflict = _caption_price_conflict(_campaign_cap, _row, settings.usd_kes_rate or 100)
                     if _conflict:
                         line += _conflict
@@ -2708,10 +2885,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             line += (". Unless they say otherwise, their questions refer to the product "
                      "in that post — identify it, find it with search_catalog, and "
                      "answer about THAT item. Do not ask what they are looking for.)")
-        lead_ctx.append(line)
+        if line:
+            lead_ctx.append(line)
         if public_comment and thread_parent:
             lead_ctx.append(_thread_parent_context(thread_parent))
-        if (settings.tier2_vision and not img_block and pctx.get("thumb")
+        if (_source_allowed and settings.tier2_vision and not img_block and pctx.get("thumb")
                 and not any(m["role"] == "assistant" for m in messages)
                 and not identity_trusted_record(_known) and not _campaign_post):
             # The photo is for IDENTIFYING the post's product. A trusted
@@ -2719,18 +2897,34 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             # only be re-read, at image-token prices, to say the same.
             from app.agent.media import load_image_block
             post_img = await asyncio.to_thread(load_image_block, pctx["thumb"])
-    elif ad_headline:
+    elif ad_headline and _source_allowed and (not _active or
+            bool(set(_active.get("kinds") or ()) & active_product.kinds(ad_headline))):
         # They tapped one of our ads (owner, 2026-09-16): "that set", "that
         # one", "how much is it" in their first messages mean the product the
         # ad shows — price THAT item first, from the hub, then take the order;
         # never open with a menu of dearer siblings.
-        lead_ctx.append(
-            f'(Context — this customer reached us from our ad "{ad_headline}". '
-            "Unless they say otherwise, 'that set', 'that one' and 'how much is "
-            "it?' refer to the product this ad shows: find it with "
-            "search_catalog by the hub's own name, price THAT item first and "
-            "take the order. Do not ask what they are looking for, and do not "
-            "open with a list of other products.)")
+        from app.core.hub_client import resolve_catalog_identity
+        from app.services import messaging as _svc_ad
+        try:
+            _ad_catalogue = await _svc_ad.catalog_items(db, redis)
+            _ad_row, _ad_variant = resolve_catalog_identity(_ad_catalogue, name=ad_headline)
+            _ad_focus = active_product.from_catalogue(_ad_row, source="current_referral", variant=_ad_variant) if _ad_row else {}
+            _explicit_item = active_product.resolve_turn(user_text, {}, candidates=_ad_catalogue)
+            if _explicit_item.get("slug") and _explicit_item.get("slug") != _ad_focus.get("slug"):
+                _active = _explicit_item
+                lead_ctx.append(active_product.context_note(_active))
+            elif _ad_focus and not active_product.changed_subject(user_text, _ad_focus):
+                _active = _ad_focus
+                lead_ctx.append("(Context — this customer reached us from our ad for a verified Hub product. "
+                                + active_product.context_note(_active) + ")")
+            elif not _active:
+                _active = {"source": "unresolved_customer_subject", "referral_unverified": True}
+                lead_ctx.append("(Context — this customer reached us from our ad. " + active_product.context_note(_active) + ")")
+        except Exception:
+            if not _active:
+                _active = {"source": "unresolved_customer_subject", "referral_unverified": True}
+                lead_ctx.append(active_product.context_note(_active))
+            _log.info("Current ad identity could not be verified", exc_info=True)
     # What we know about them changes whenever a fact is saved (a name, a
     # size, a parish — often mid-sale), and a comment's reading is new with
     # every comment: on the transcript's FIRST message either one re-wrote the
@@ -2804,6 +2998,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                       public_comment=public_comment,
                       said=frozenset(k for k in _said if str(k).startswith("set:")),
                       customer_words=((user_text,) if (user_text or "").strip() else ()),
+                      catalog_quantity_context=tuple(_hist_seen.get("recent_customer_subjects", [])[-3:]),
                       inbound_ids=tuple(inbound_ids or ()) if not scribe_only else (),
                       compact_catalog=compact_catalog)
     if not read_only and not scribe_only and getattr(settings, "media_after_check", False):
@@ -2924,6 +3119,22 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             + ", ".join(sorted(_READONLY_TOOL_NAMES & may_run))
             + " run now — nothing is ordered, saved or sent.)")
 
+    _price_lane = bool(getattr(settings, "tier2_intent_lanes", False) and not public_comment
+                       and not read_only and not scribe_only and not lookup_only and not deferred
+                       and not media and not active_order and not _offer and not _fx_rates
+                       and not _overlap_noted and _bare_private_price(user_text)
+                       and not _campaign_post and not extra_note)
+    # The exact deterministic lookup is attempted once. If it cannot safely
+    # answer, a price-only customer question still gets a complete reasoning
+    # turn with the tools it can actually need; ordering remains unavailable.
+    _deterministic = await _deterministic_price_reply(ctx, _active, user_text) if _price_lane else None
+    if _price_lane and not _deterministic:
+        permitted = {"search_catalog", "check_availability", "send_product_cards", "handoff_to_human"} & may_run
+        tools = [tool for tool in tools if tool["name"] in permitted]
+        ctx.allowed_tools = frozenset(permitted)
+        turn_notes.append("Price-only question: give the current verified price and selling unit for the requested item. "
+                          "If the item/variant is unresolved, identify or clarify it; no cart or order action is requested.")
+
     # Three system blocks: [shared rules | this market and channel | this
     # customer]. The list form is what tells the LLM client where the
     # long-lived cache breakpoints go (llm._cached_system): on the shared
@@ -2932,13 +3143,20 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # This message's own notes ride on it, after the cached conversation.
     _turn_note = _attach_turn_notes(messages, turn_notes)
 
-    reply = None
+    reply = _deterministic[0] if _deterministic else None
     _stalled = False        # a stock "let me check" line went out for want of words
     # THE GATE BEFORE POSTING (owner, 2026-09-25): the transcript as the
     # writer saw it, and every tool result of the turn — the ground truth
     # the reply is verified against, and the facts a rewrite is given.
     turn_messages = list(messages)
     tool_log: list[dict] = []
+    if _deterministic:
+        tool_log.append(_deterministic[1])
+        ctx.seen_products.append(_deterministic[2])
+        if turn_facts is not None:
+            turn_facts["intent_lane"] = "verified_exact_price"
+    elif _price_lane and turn_facts is not None:
+        turn_facts["intent_lane"] = "price_lookup"
     catalogue_results: dict[tuple[str, str], str] = {}
     # A public comment reply is one search + one short answer; the full
     # 8-iteration budget belongs to real sales conversations (cart, order,
@@ -2947,6 +3165,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     _max_iter = (min(settings.tier2_max_iterations, 4) if public_comment
                  else settings.tier2_max_iterations)
     for _ in range(_max_iter):
+        if _deterministic:
+            break
         resp: LLMResponse = await llm.complete(system=sys_blocks, messages=messages, tools=tools)
         _accumulate(resp.usage or {})
         if getattr(resp, "stop_reason", "") == "model_context_window_exceeded":
@@ -3050,6 +3270,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     reply = reply or ""
     if reply and not read_only and not scribe_only and _gate_applies(user_text):
         try:
+            if not public_comment:
+                _active = active_product.after_reply(_active, user_text, reply, ctx.seen_products, tool_log,
+                                                     verified=False)
+                if _active:
+                    _gate_post_product = _gate_post_caption = ""
             reply, _held, _gate_outcome = await _gate_turn_reply(
                 reply, user_text=user_text, transcript=turn_messages, tool_log=tool_log,
                 # the currency the turn ENDED in: a customer who proved Kenya
@@ -3062,7 +3287,9 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                 post_caption=_gate_post_caption, campaign=_campaign_post,
                 fx=_fx_rates, closer=is_closer(user_text or ""), tools=tools,
                 greeting=bool(_GREETING_RE.match((user_text or "").strip())),
-                allow=_campaign_allow, extra_known=_turn_note)
+                allow=_campaign_allow, extra_known=_turn_note,
+                **({"active_subject": _active} if _active and not public_comment else {}),
+                **({"deterministic": True} if _deterministic else {}))
         except Exception as exc:
             # FAIL CLOSED (intelligence programme W1, 2026-11-06): a gate that
             # cannot run is a draft nobody verified. It is treated exactly as
@@ -3357,19 +3584,32 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             await product_interest.remember(redis, channel, key, ctx.seen_products)
         except Exception:
             pass
+    if not public_comment and not read_only and not scribe_only:
+        _active_final = active_product.after_reply(
+            _active, user_text, reply, ctx.seen_products, tool_log,
+            has_photo=bool(media and media.get("type") == "image" and not media.get("more")),
+            has_referral=bool(_current_ref and not _active.get("slug")),
+            verified=bool(reply and _gate_outcome not in ("held", "unowned")))
+        if _active_final and _active_final != _active_previous:
+            await active_product.remember(redis, _active_channel, key, _active_final)
+        elif _current_ref and not _active_final and _active_previous:
+            await active_product.remember(redis, _active_channel, key, {"source": "unresolved_customer_subject"})
 
     # the model that ANSWERED — after a fallback `last_model` differs from the
     # configured `_model` (W10, 2026-11-06: the usage split was the configured name)
-    _served = served_model(llm) or settings.tier2_model
+    _served = "deterministic" if _deterministic and _gate_outcome == "pass" else (served_model(llm) or settings.tier2_model)
     # The daily breaker is fed by the LLM client itself, call by call and by
     # purpose (services/ai_budget.meter) — the reviewer, the rewrite and every
     # vision read included — so nothing is metered twice here.
     try:
         from app.services import messaging as svc
-        _node = f"{channel}:comment" if public_comment else channel
+        from app.agent.usage_attribution import ledger_labels
+        _node, _workflow = ledger_labels(channel, key, public_comment=public_comment,
+                                         read_only=read_only, scribe_only=scribe_only,
+                                         purpose=getattr(llm, "purpose", ""))
         if recorded_usage and complete_cost_records:
             totals["estimated_cost_microusd"] = per_call_cost_microusd
-        await svc.log_agent_usage(db, key, _served, totals, node=_node)
+        await svc.log_agent_usage(db, key, _served, totals, node=_node, workflow=_workflow)
     except Exception:
         _log.warning("usage logging failed for %s", key, exc_info=False)
 
@@ -3545,7 +3785,7 @@ async def _hold_line_stands(channel: str, key: str) -> bool:
         return False
 
 
-async def _send_hold_line(redis, channel: str, key: str) -> None:
+async def _send_hold_line(redis, channel: str, key: str, *, page_id: str | None = None) -> None:
     """When a turn dies, the customer must never get pure silence.
 
     Once per thread per two hours: send a short honest hold message (it needs
@@ -3591,10 +3831,11 @@ async def _send_hold_line(redis, channel: str, key: str) -> None:
                                                 raw_meta=dict(HOLD_LINE_META))
         else:
             from app.services.meta_send import send_to_channel
-            await send_to_channel(channel, key, text)
+            provider_id = await send_to_channel(channel, key, text, page_id=page_id)
             async with AsyncSessionLocal() as db:
                 await svc.save_outbound_channel_message(db, redis, channel, key,
                                                         text,
+                                                        provider_reply_id=provider_id, page_id=page_id,
                                                         raw_meta=dict(HOLD_LINE_META))
         try:
             async with AsyncSessionLocal() as db:
@@ -3807,6 +4048,8 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
             reply_meta = {"delivery": {"status": "unknown", "error": unknown}} if unknown else {}
             if quote:
                 reply_meta[quote_followup.QUOTE_META] = quote
+            if facts.get("trace_id"):
+                reply_meta["trace_id"] = facts["trace_id"]
             welcome = bool(welcome_numbers and wamid and facts.get("welcome_contact_card"))
             async with AsyncSessionLocal() as db2:
                 welcome_reserved = await svc.save_outbound_message(
@@ -3868,7 +4111,7 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
     finally:
         await _release_inflight(redis, "whatsapp", wa_id)
 
-async def _handle_opt_out(redis, channel: str, key: str, text: str) -> None:
+async def _handle_opt_out(redis, channel: str, key: str, text: str, *, page_id: str | None = None) -> None:
     """Record the preference durably and acknowledge it in their language —
     once. A second opt-out message gets silence, not a second acknowledgement."""
     from app.database import AsyncSessionLocal
@@ -3911,13 +4154,14 @@ async def _handle_opt_out(redis, channel: str, key: str, text: str) -> None:
                 await svc.save_outbound_message(db, redis, key, ack, waba_msg_id=wamid, raw_meta=meta)
             else:
                 from app.services.meta_send import send_to_channel
-                await send_to_channel(channel, key, ack)
-                await svc.save_outbound_channel_message(db, redis, channel, key, ack, raw_meta=meta)
+                provider_id = await send_to_channel(channel, key, ack, page_id=page_id)
+                await svc.save_outbound_channel_message(db, redis, channel, key, ack, raw_meta=meta,
+                                                        provider_reply_id=provider_id, page_id=page_id)
     except Exception as exc:
         _log.warning("opt-out handling failed for %s/…%s: %s", channel, str(key)[-4:], exc)
 
 
-async def _handle_person_request(redis, channel: str, key: str, text: str) -> None:
+async def _handle_person_request(redis, channel: str, key: str, text: str, *, page_id: str | None = None) -> None:
     """THE PERSON DOOR (owner, 2026-11-07): an explicit request for a human is
     routed before any model turn — human mode, the team flagged and rung,
     one honest acknowledgement in their language (services/person_door)."""
@@ -3948,8 +4192,9 @@ async def _handle_person_request(redis, channel: str, key: str, text: str) -> No
                 await svc.save_outbound_message(db, redis, key, ack, waba_msg_id=wamid, raw_meta=meta)
             else:
                 from app.services.meta_send import send_to_channel
-                await send_to_channel(channel, key, ack)
-                await svc.save_outbound_channel_message(db, redis, channel, key, ack, raw_meta=meta)
+                provider_id = await send_to_channel(channel, key, ack, page_id=page_id)
+                await svc.save_outbound_channel_message(db, redis, channel, key, ack, raw_meta=meta,
+                                                        provider_reply_id=provider_id, page_id=page_id)
     except Exception as exc:
         _log.warning("person door failed for %s/…%s: %s", channel, str(key)[-4:], exc)
 
@@ -4209,13 +4454,16 @@ async def _apply_private_quote_reply(db, redis, external_id: str, text: str, fac
         try:
             catalog = await catalog_items(db, redis)
             product = next((item for item in catalog if item.get("slug") == selection["slug"]), None)
-            link = await _storefront_product_link(redis, "messenger", external_id, product) if product else ""
+            if product and selection.get("variant_id") is not None and selection.get("variant_sku"):
+                product = {**product, **{field: selection[field] for field in ("variant_id", "variant_sku", "variant_label")
+                                         if field in selection}}
+            link = await _storefront_product_link(redis, "messenger", external_id, product, selected=True) if product else ""
         except Exception:
             _log.warning("Could not verify the selected Messenger product link", exc_info=True)
             link = ""
         if link:
             return _dm_text(text, link, external_id, swahili=bool(quote.get("swahili")),
-                            vietnamese=bool(quote.get("vietnamese"))), {}
+                            vietnamese=bool(quote.get("vietnamese")), language=quote.get("language")), {}
     return text, {quote_key: quote}
 
 
@@ -4229,6 +4477,9 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
     `hold_line=False` for a retry, as in `_run_and_send`."""
     await _acquire_inflight(redis, channel, external_id)
     try:
+        _ownership = await _still_ai(channel, external_id)
+        if _ownership is not True:
+            return _ownership is False
         from app.database import AsyncSessionLocal
         from app.services.meta_send import send_to_channel, send_typing_on
         from app.services import messaging as svc
@@ -4256,7 +4507,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                                        inbound_ids=inbound_ids,
                                        welcome_contact_card=bool(welcome_numbers),
                                        **({"meta_page_id": page_id or settings.meta_page_id}
-                                          if channel == "messenger" else {}))
+                                          if channel == "messenger" else {"meta_page_id": page_id} if page_id else {}))
                 reply_meta = {}
                 if (reply or "").strip():
                     reply, reply_meta = await _apply_private_quote_reply(db, redis, external_id, reply, facts)
@@ -4281,11 +4532,12 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 _log.info("a colleague took %s/%s while the turn composed — not sent", channel, external_id)
                 return True
             unknown = None
+            provider_id = None
             try:
                 from app.services import name_confirmation, new_year_greeting
                 reply = await new_year_greeting.decorate(channel, external_id, text, reply, facts)
                 reply = await name_confirmation.decorate(channel, external_id, text, reply, facts)
-                await send_to_channel(channel, external_id, reply, page_id=page_id)
+                provider_id = await send_to_channel(channel, external_id, reply, page_id=page_id)
             except svc.SendOutcomeUnknown as exc:
                 # Meta may have delivered it: record it so nothing re-answers
                 # the same message; never resend (parity with WhatsApp).
@@ -4298,10 +4550,13 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 reply_meta[quote_followup.QUOTE_META] = quote
             if unknown:
                 reply_meta.update({"delivery": {"status": "unknown", "error": unknown}})
+            if facts.get("trace_id"):
+                reply_meta["trace_id"] = facts["trace_id"]
             welcome = bool(welcome_numbers and not unknown and facts.get("welcome_contact_card"))
             async with AsyncSessionLocal() as db2:
                 welcome_reserved = await svc.save_outbound_channel_message(
                     db2, redis, channel, external_id, reply, raw_meta=reply_meta or None,
+                    provider_reply_id=provider_id, page_id=page_id,
                     **({"reserve_welcome_card": True} if welcome else {}))
             if welcome and welcome_reserved and await _still_ai(channel, external_id):
                 from app.services import welcome_contact
@@ -4311,10 +4566,11 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 await record_sent_quote(f"{channel}:{external_id}", quote)
             if facts.get("follow_up") and not unknown and not facts.get("private_reply_choices"):
                 await asyncio.sleep(FOLLOW_UP_DELAY_S)
-                await send_to_channel(channel, external_id, facts["follow_up"], page_id=page_id)
+                followup_id = await send_to_channel(channel, external_id, facts["follow_up"], page_id=page_id)
                 async with AsyncSessionLocal() as db2b:
                     await svc.save_outbound_channel_message(db2b, redis, channel, external_id,
-                                                            facts["follow_up"])
+                                                            facts["follow_up"], provider_reply_id=followup_id,
+                                                            page_id=page_id)
             if not unknown and not facts.get("private_reply_choices"):
                 # MoneyGram / Western Union (services/transfer_details): DMs only.
                 from app.services import transfer_details
@@ -4325,7 +4581,8 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
 
                 async def _xsave(t, _wid):
                     async with AsyncSessionLocal() as _dbx:
-                        await svc.save_outbound_channel_message(_dbx, redis, channel, external_id, t)
+                        await svc.save_outbound_channel_message(_dbx, redis, channel, external_id, t,
+                                                               provider_reply_id=_wid, page_id=page_id)
                 async with AsyncSessionLocal() as db2c:
                     await transfer_details.after_reply(db2c, redis, channel, external_id, text,
                                                        send=_xsend, save=_xsave)
@@ -4360,7 +4617,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 from app.services.agent_health import record_turn_failure
                 await record_turn_failure(redis, external_id, exc)
                 if hold_line:
-                    await _send_hold_line(redis, channel, external_id)
+                    await _send_hold_line(redis, channel, external_id, page_id=page_id)
             return False
     finally:
         await _release_inflight(redis, channel, external_id)
@@ -4378,7 +4635,7 @@ async def schedule_meta_reply(redis, channel: str, external_id: str, text: str,
     # Messenger, Instagram or TikTok is recorded for good and answered once.
     from app.services import intent as _intent
     if _intent.is_opt_out(text):            # the words decide, photo or not (verification 1.4)
-        await _handle_opt_out(redis, channel, external_id, text)
+        await _handle_opt_out(redis, channel, external_id, text, page_id=page_id)
         # A "stop" is answered once, then with silence — and the silence is
         # DELIBERATE: marked, so the missed-reply sweep does not read a second
         # "stop" as an unanswered message and reply to it (audit H1, 2026-11-20).
@@ -4394,10 +4651,8 @@ async def schedule_meta_reply(redis, channel: str, external_id: str, text: str,
             pass
         return True
     if _intent.wants_a_person(text):        # THE PERSON DOOR (owner, 2026-11-07): no model turn
-        await _handle_person_request(redis, channel, external_id, text)
+        await _handle_person_request(redis, channel, external_id, text, page_id=page_id)
         return True
-    if media is None and await closer_gate(redis, channel, external_id, text):
-        return False
     if redis is not None and dedup_id:
         try:
             ok = await redis.set(f"agent:seen:meta:{dedup_id}", "1", ex=600, nx=True)
@@ -4408,18 +4663,6 @@ async def schedule_meta_reply(redis, channel: str, external_id: str, text: str,
     # PACING's slow lane (owner, 2026-09-26): a cooled thread's chat is
     # answered together, once, in a while — a question or an item goes
     # straight through (agent/cooling.py).
-    try:
-        from app.agent import cooling as _pace
-        if await _pace.should_defer(redis, channel, external_id, text, bool(media),
-                                    closer=is_closer(text or "")):
-            async def _later(t, m):
-                await _run_and_send_meta(redis, channel, external_id, t, page_id, m, deferred=True,
-                                         inbound_ids=[inbound_id] if inbound_id else None)
-            if await _pace.slow_lane(redis, channel, external_id, text, media, _later):
-                await _mark_silenced(redis, channel, external_id)   # the sweep leaves it to the lane
-                return True
-    except Exception:
-        pass
     # A BURST IS ONE TURN (cost audit, 2026-09-26): "Hi" / "I want a cassock" /
     # "black" in ten seconds used to be three model turns and three
     # overlapping replies. Like WhatsApp (wa_native's debounce), the messages
@@ -4479,6 +4722,7 @@ async def _meta_drain(redis, channel: str, external_id: str, token: int):
     except Exception:
         return None
     texts, media, ids = [], None, []
+    images = []
     for r in raw or []:
         try:
             item = json.loads(r.decode() if isinstance(r, bytes) else r)
@@ -4504,6 +4748,12 @@ async def _meta_drain(redis, channel: str, external_id: str, token: int):
         # Prefer an image so the agent SEES what they sent; else keep the latest.
         if m and (media is None or m.get("type") == "image"):
             media = m
+        if m and m.get("type") == "image" and m.get("url") and all(m["url"] != image.get("url") for image in images):
+            images.append(m)
+    if len(images) > 1:
+        cap = max(int(getattr(settings, "turn_photos_max", 4) or 4), 1)
+        images = images[-cap:]
+        media = dict(images[0], more=images[1:])
     return "\n".join(texts), media, ids
 
 
@@ -4528,6 +4778,26 @@ async def _run_meta_after_burst(redis, channel: str, external_id: str, text: str
         inbound_ids = ids or inbound_ids
     if not ((text or "").strip() or media):
         return False
+    # Decide once on the entire burst, rather than silencing a short message
+    # before the customer's accompanying question/photo is available.
+    if media is None and await closer_gate(redis, channel, external_id, text):
+        return False
+    if settings.hub_quotation_intake_enabled and inbound_ids and channel in META_CHANNELS:
+        from app.services import quotation_intake
+        if review := quotation_intake.classify_request(text):
+            if await quotation_intake.route_meta(redis, channel, external_id, text, inbound_ids, review, page_id=page_id):
+                return True
+    try:
+        from app.agent import cooling as _pace
+        if await _pace.should_defer(redis, channel, external_id, text, bool(media), closer=is_closer(text or "")):
+            async def _later(t, m):
+                await _run_and_send_meta(redis, channel, external_id, t, page_id, m,
+                                         deferred=True, inbound_ids=inbound_ids)
+            if await _pace.slow_lane(redis, channel, external_id, text, media, _later):
+                await _mark_silenced(redis, channel, external_id)
+                return True
+    except Exception:
+        _log.info("Meta pacing unavailable", exc_info=True)
     return await _run_and_send_meta(redis, channel, external_id, text, page_id, media,
                                     inbound_ids=inbound_ids)
 
@@ -6003,9 +6273,32 @@ def _already_asks_contact(text: str) -> bool:
                           r"\b(?:nambari gani|namba gani|nambari yako|namba yako|số whatsapp nào|số điện thoại nào)\b", text, re.I))
 
 
+_PRIVATE_LOCALIZED = {
+    "fr": ("Commander ici", "Je vous ai envoyé un message privé pour poursuivre notre échange.",
+           "D’où nous écrivez-vous et à quel numéro WhatsApp pouvons-nous vous joindre ?",
+           "D’où nous écrivez-vous ?", "À quel numéro WhatsApp pouvons-nous vous joindre ?"),
+    "pt": ("Peça aqui", "Enviei-lhe uma mensagem privada para continuarmos por lá.",
+           "De onde nos escreve e qual é o seu número de WhatsApp?",
+           "De onde nos escreve?", "Qual é o seu número de WhatsApp?"),
+    "es": ("Pida aquí", "Le he enviado un mensaje privado para continuar allí.",
+           "¿Desde dónde nos escribe y a qué número de WhatsApp podemos contactar con usted?",
+           "¿Desde dónde nos escribe?", "¿Cuál es su número de WhatsApp?"),
+    "hi": ("यहाँ ऑर्डर करें", "मैंने आपको एक निजी संदेश भेजा है ताकि हम वहाँ बात जारी रख सकें।", "", "", ""),
+    "ar": ("اطلب من هنا", "أرسلت لك رسالة خاصة لمتابعة الحديث هناك.", "", "", ""),
+    "am": ("እዚህ ያዙ", "ውይይታችንን እዚያ ለመቀጠል የግል መልእክት ልኬልዎታለሁ።", "", "", ""),
+}
+
+
+def _private_reply_language(comment: str, answer: str) -> str | None:
+    from app.services.customer_state import guess_language
+    if _looks_vietnamese(comment) or _looks_vietnamese(answer):
+        return "vi"
+    return guess_language(comment, allow_ascii_fallback=False) or guess_language(answer, allow_ascii_fallback=False)
+
+
 def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False,
              ask_contact: bool = False, *, need_location: bool = True, need_phone: bool = True,
-             vietnamese: bool = False) -> str:
+             vietnamese: bool = False, language: str | None = None) -> str:
     """The DM: the answer and THE product link — nothing after. The answer
     already ends on the order pull ("Kindly place your order now and let us
     know how many you need and how soon"), and a second line after it ("Tell
@@ -6014,7 +6307,9 @@ def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False,
     design — Facebook suppresses the reach of posts and comments carrying
     external links, so the private message is where the storefront link
     travels. `seed` is kept for the callers' signature."""
-    lead = "Đặt hàng tại đây" if vietnamese else "Agiza hapa" if swahili else "Order here"
+    localized = _PRIVATE_LOCALIZED.get(language)
+    lead = ("Đặt hàng tại đây" if vietnamese else "Agiza hapa" if swahili else
+            localized[0] if localized else "Order here" if language in (None, "en") else "")
     body = answer.strip()
     if ask_contact:
         # Owner, 2026-12-02: the first reply asks where they are and for a
@@ -6025,7 +6320,12 @@ def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False,
         need_location = need_location and not re.search(
             r"\b(?:where are you (?:writing )?from|where are you based|uko wapi|unaandika kutoka wapi|"
             r"bạn đang ở đâu|thành phố (?:nào|và quốc gia nào)|quốc gia nào)\b", body, re.I)
-        if vietnamese:
+        if localized:
+            ask = {(True, True): localized[2], (True, False): localized[3],
+                   (False, True): localized[4]}.get((need_location, need_phone), "")
+        elif language not in (None, "en", "sw", "vi"):
+            ask = ""
+        elif vietnamese:
             ask = {
                 (True, True): "Bạn đang ở thành phố và quốc gia nào, và bên mình có thể liên hệ với bạn qua số WhatsApp nào ạ?",
                 (True, False): "Bạn đang ở thành phố và quốc gia nào ạ?",
@@ -6043,7 +6343,7 @@ def _dm_text(answer: str, product_link: str, seed: str, swahili: bool = False,
             body = f"{body}\n\n{ask}"
     if not product_link:
         return body
-    return f"{body}\n\n{lead} 👉 {product_link}"
+    return f"{body}\n\n{lead + ' 👉 ' if lead else ''}{product_link}"
 
 
 async def _missing_comment_contact(channel: str, ext: str) -> tuple[bool, bool]:
@@ -6212,15 +6512,10 @@ def _comment_order_product(comment: str, answer: str, seen: list, matched: dict)
     return {}, True
 
 
-async def _storefront_product_link(redis, channel: str, ext: str, product: dict) -> str:
-    """A link to the product on the Bethany House storefront, carrying a handoff
-    ref: `https://bethanyhouse.co.ke/product/<slug>?ref=XXXXXX`.
-
-    The ref is the SAME `waref:` token the WhatsApp handover uses, and it now
-    carries the resolved hub CART LINE for this product — so when the shopper
-    continues (their inbox, WhatsApp, or the storefront's own Neema chat once it
-    forwards the ref), we know who they are AND rebuild the exact item they were
-    looking at. Returns "" when there's no slug or no storefront configured."""
+async def _storefront_product_link(redis, channel: str, ext: str, product: dict, *, selected: bool = False) -> str:
+    """Public product navigation is not identity, consent or a cart. An
+    explicitly selected private offer may carry one concrete, verified line;
+    downstream reconciliation must still verify the same customer."""
     import secrets
     from app.agent import tools as _tools
     slug = (product or {}).get("slug")
@@ -6232,18 +6527,20 @@ async def _storefront_product_link(redis, channel: str, ext: str, product: dict)
     ref = secrets.token_hex(3).upper()
     try:
         if redis is not None:
-            items = []
-            try:                                  # resolve the real hub cart line
+            data = {"scope": "product_navigation", "channel": channel, "target": url,
+                    "product": (product.get("name") or "")[:200], "product_slug": slug}
+            if product.get("variant_id") is not None and product.get("variant_sku"):
+                data["variant_sku"] = product["variant_sku"]
+            if selected:
                 from app.database import AsyncSessionLocal
                 async with AsyncSessionLocal() as db:
                     ctx = _tools.ToolContext(db=db, redis=redis, wa_id=ext, channel=channel)
-                    items = await _tools._resolve_cart_items(product.get("name") or "", ctx)
-            except Exception:
-                items = []
+                    items = await _tools.verified_cart_items(product, ctx)
+                if items:
+                    data.update(scope="selected_offer", external_id=ext, items=items)
             await redis.set(
                 f"waref:{ref}",
-                json.dumps({"channel": channel, "external_id": ext, "target": url,
-                            "product": (product.get("name") or "")[:200], "items": items}),
+                json.dumps(data),
                 ex=14 * 24 * 3600,
             )
             return f"{url}?ref={ref}"
@@ -6253,7 +6550,8 @@ async def _storefront_product_link(redis, channel: str, ext: str, product: dict)
 
 
 def _post_product_key(channel: str, post_id: str) -> str:
-    return f"postprod:{channel}:{post_id}"
+    from app.services.post_catalog import source_platform
+    return f"postprod:{source_platform(channel)}:{post_id}"
 
 
 def _names_exactly(text: str, product_name: str) -> bool:
@@ -6301,6 +6599,9 @@ async def _recall_post_product(redis, channel: str, post_id: str) -> dict:
         return {}
     try:
         raw = await redis.get(_post_product_key(channel, post_id))
+        if not raw and channel == "messenger":
+            # Legacy Messenger entries remain a fallback during transition.
+            raw = await redis.get(f"postprod:messenger:{post_id}")
         return json.loads(raw) if raw else {}
     except Exception:
         return {}
@@ -6491,7 +6792,8 @@ async def _registered_post_identity(redis, channel: str, post_id: str) -> dict |
     from app.services import product_records as _pr
     if not post_id or not _pr.enabled():
         return None
-    rec = await _pr.lookup(redis, post=(channel, post_id))
+    from app.services.post_catalog import source_platform
+    rec = await _pr.lookup(redis, post=(source_platform(channel), post_id))
     if not rec:
         return None
     prods = rec.get("products") or []
@@ -6500,6 +6802,8 @@ async def _registered_post_identity(redis, channel: str, post_id: str) -> dict |
     p = prods[0]
     name = p.get("product_name") or ""
     return {"name": name, "slug": p.get("slug") or "", "source": "publisher", "confidence": 1.0,
+            "hub_product_id": p.get("hub_product_id") or p.get("product_id"),
+            "parent_sku": p.get("parent_sku"), "variant_id": p.get("variant_id"),
             "evidence": f"registered reel {rec['code']}"
                         + (f" — {p['variant_label']}" if p.get("variant_label") else ""),
             "variant_sku": p.get("variant_sku"), "variant": p.get("variant_label"),
@@ -6938,6 +7242,12 @@ async def _resolve_post_product(redis, channel: str, ext: str,
     if not q:
         return
     try:
+        if known.get("source") == "publisher":
+            parent, variant = _pc.verified_post_rows(known, cat)
+            if parent is None:
+                return
+            sink.append(_exact_post_variant(parent, variant) if variant else parent)
+            return
         async with AsyncSessionLocal() as db:
             ctx = _tools.ToolContext(db=db, redis=redis, wa_id=ext, channel=channel,
                                      seen_products=sink)
@@ -7041,6 +7351,14 @@ def _post_row(known: dict | None, catalog: list) -> dict:
     return {}
 
 
+def _exact_post_variant(parent: dict, variant: dict) -> dict:
+    """One concrete variant for canned display, without any parent price fallback."""
+    row = {k: v for k, v in parent.items() if k not in ("price", "price_kes", "price_usd", "prices", "variants", "price_from")}
+    row.update({k: v for k, v in variant.items() if k in ("price", "price_kes", "price_usd", "prices", "variant_id")})
+    row.update(variant_sku=variant.get("sku"), variant_label=variant.get("label") or variant.get("name"), variants=[])
+    return row
+
+
 def _post_row_context(row: dict | None, currency: str) -> str:
     """The post's product as the hub holds it, in the turn's one currency —
     the figure the writer may state without a blind search (owner,
@@ -7052,14 +7370,9 @@ def _post_row_context(row: dict | None, currency: str) -> str:
     if variants_of(row) and variant_prices_differ(row):
         return (". Its sizes / colours are priced apart in the hub — search_catalog it "
                 "and quote the variant they pick, or the range")
-    kes = row.get("price") or row.get("price_kes")
-    usd = row.get("price_usd") or (row.get("prices") or {}).get("USD")
-    if (currency or "").upper() == "KES":
-        txt = money.fmt(kes, "KES") if kes else ""
-    else:
-        from app.services.price_audit import usd_quote
-        q = usd_quote(kes, usd, settings.usd_kes_rate or 100)
-        txt = money.fmt(money.exact(q, floor_cent=True), "USD") if q else ""
+    from app.core.hub_client import catalog_price
+    price = catalog_price(row, currency, usd_rate=settings.usd_kes_rate)
+    txt = money.fmt(price, currency) if price is not None else ""
     return f". Its hub row: {row.get('name')} — {txt}" if txt else ""
 
 
@@ -7754,6 +8067,12 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     wait_for_selection = False
     if seen_products:
         matched = _product_matching_answer(answer, seen_products)
+        if _known_product.get("source") == "publisher" and not answer:
+            # The free path has exactly one verified row from the registered
+            # publication. A variant must be the registered one, never a floor
+            # price of the parent or a sibling returned by search.
+            if _known_product.get("variant_id") is not None and matched.get("variant_id") != _known_product["variant_id"]:
+                matched = {}
         link_product, wait_for_selection = _comment_order_product(
             comment_text, answer, seen_products, matched)
         if link_product:
@@ -7803,12 +8122,13 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
     # the most useful thing we can hand them.
     dm_answer = sanitize_public_comment(answer)[0] if wait_for_selection and answer else answer
     vietnamese = _looks_vietnamese(comment_text) or _looks_vietnamese(answer)
+    _reply_language = _private_reply_language(comment_text, answer)
     private_quote = None
     if wait_for_selection and not product_link and not campaign and answer:
         from app.services.private_reply_choices import quoted_choices
 
         private_quote = {**quoted_choices(dm_answer, seen_products),
-                         "swahili": swahili, "vietnamese": vietnamese}
+                         "swahili": swahili, "vietnamese": vietnamese, "language": _reply_language}
     priced_currency = None
     if free_ask and not held_issues and matched and _trusted and (
             _caption_tokens(_known_product.get("name") or "") == _caption_tokens(matched.get("name") or "")):
@@ -7822,7 +8142,10 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
                 variants = _variant_floor(matched)
                 if variants:
                     kes, usd = variants
-                price = _public_price_text(kes, usd, priced_currency)
+                from app.core.hub_client import catalog_price
+                exact_price = catalog_price(matched, priced_currency, usd_rate=settings.usd_kes_rate) if not variants else None
+                price = (money.fmt(exact_price, priced_currency) if exact_price is not None
+                         else _public_price_text(kes, usd, priced_currency) if variants else "")
                 if price:
                     if variants or matched.get("price_from") or _known_product.get("price_from"):
                         price = ("kuanzia " if swahili else "from ") + price
@@ -7849,7 +8172,8 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
                 private_answer = honest_inbox_claims(plain_public_voice(dm_answer), dm_sent=False,
                                                      link_sent=False, swahili=swahili)
                 dm_text = _dm_text(private_answer, product_link, ext, swahili=swahili, ask_contact=contact_claim,
-                                   need_location=need_location, need_phone=need_phone, vietnamese=vietnamese)
+                                   need_location=need_location, need_phone=need_phone, vietnamese=vietnamese,
+                                   language=_reply_language)
                 dm_sent = await send_for_comment(channel, ext, cid, comment.get("page_id"),
                                                  dm_text, quote=private_quote)
                 if contact_claim:
@@ -7959,7 +8283,10 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
                 _ccy = (await _meta_market(_db3, channel, ext))[0]
         except Exception:
             _ccy = "USD"
-    price_text = _public_price_text(_kes, _usd, _ccy)
+    from app.core.hub_client import catalog_price
+    exact_price = catalog_price(matched, _ccy, usd_rate=settings.usd_kes_rate) if not _vfloor and (_kes or _usd) else None
+    price_text = (money.fmt(exact_price, _ccy) if exact_price is not None
+                  else _public_price_text(_kes, _usd, _ccy) if _vfloor else "")
     if price_text and (matched.get("price_from") or _known_product.get("price_from")
                        or _vfloor is not None):
         price_text = "from " + price_text        # one item in several sizes
@@ -7996,7 +8323,12 @@ async def _run_comment_engage(redis, channel: str, comment: dict, own_pages: set
                    if swahili else "I’ve sent you a private message so we can continue there.")
         if vietnamese:
             pointer = "Mình đã nhắn tin riêng để hỗ trợ bạn tiếp nhé."
-        public_text = f"{public_text}\n\n{pointer}"
+        elif _reply_language in _PRIVATE_LOCALIZED:
+            pointer = _PRIVATE_LOCALIZED[_reply_language][1]
+        elif _reply_language not in (None, "en", "sw"):
+            pointer = ""
+        if pointer:
+            public_text = f"{public_text}\n\n{pointer}"
     if campaign and not answer:
         # The host's lines, by what they wrote (owner, 2026-09-26).
         public_text = _campaign_canned(comment_text, kind, ask, name_tag, ext, swahili)
@@ -8175,9 +8507,9 @@ def _public_price_text(kes, usd, currency: str = "USD") -> str:
             return money.fmt(money.exact(float(usd) * rate), "KES") if usd else ""
         # THE KES PRICE IS THE TRUTH (owner, 2026-10-02): the hub's USD only
         # when it agrees with KES / rate, else KES / rate.
-        from app.services.price_audit import usd_quote
-        q = usd_quote(kes, usd, rate)
-        return money.fmt(money.exact(q, floor_cent=True), "USD") if q else ""
+        from app.core.hub_client import catalog_price
+        q = catalog_price({"price_kes": kes, "price_usd": usd}, currency, usd_rate=rate)
+        return money.fmt(q, currency) if q is not None else ""
     except (TypeError, ValueError):
         return ""
 

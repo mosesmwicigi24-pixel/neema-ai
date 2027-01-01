@@ -417,8 +417,8 @@ def test_messenger_carousel_is_followed_by_the_gallery_too(monkeypatch):
     monkeypatch.setattr(svc, "catalog_items", _acoro(GALLERY_CATALOG))
     mirrored = []
 
-    async def _rec(ctx, media_url, caption="", waba_msg_id=None):
-        mirrored.append(media_url)
+    async def _rec(ctx, media_url, caption="", waba_msg_id=None, **metadata):
+        mirrored.append((media_url, metadata))
     monkeypatch.setattr(tools, "_record_shared_media", _rec)
 
     import app.services.meta_send as meta_send
@@ -426,9 +426,11 @@ def test_messenger_carousel_is_followed_by_the_gallery_too(monkeypatch):
 
     async def _carousel(rid, elements, page_id=None):
         carousels.append(elements)
+        return "mid.carousel1"
 
     async def _media(rid, mtype, url, page_id=None):
         sent_media.append((mtype, url))
+        return f"mid.album{len(sent_media)}"
 
     async def _page(channel, rid):
         return "page1"
@@ -443,6 +445,10 @@ def test_messenger_carousel_is_followed_by_the_gallery_too(monkeypatch):
     assert len(carousels) == 1
     assert [u for _, u in sent_media] == ["https://img/al_2.jpg", "https://img/al_3.jpg",
                                           "https://img/al_4.jpg"]
+
+    assert mirrored[0][1] == {"provider_id": "mid.carousel1", "page_id": "page1", "carousel_index": 0}
+    assert [metadata["provider_id"] for _, metadata in mirrored[1:]] == ["mid.album1", "mid.album2", "mid.album3"]
+    assert all(metadata["page_id"] == "page1" for _, metadata in mirrored)
 
 
 def test_a_broken_album_photo_never_blocks_the_rest(monkeypatch):

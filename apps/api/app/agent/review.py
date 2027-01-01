@@ -1066,7 +1066,7 @@ def row_kind(row: dict | None) -> str:
 
 
 def context_issues(comment: str, answer: str, seen: list, *, post_product: str = "",
-                   post_caption: str = "", campaign: bool = False) -> list[dict]:
+                   post_caption: str = "", campaign: bool = False, active_subject: dict | None = None) -> list[dict]:
     """KEEP CONTEXTS SEPARATE (owner, 2026-10-07): a reply that imports a
     campaign the post is not, or sells rows of another KIND than the post's
     product when the customer named no such kind, is held — "We need it on
@@ -1081,6 +1081,29 @@ def context_issues(comment: str, answer: str, seen: list, *, post_product: str =
                     "text": "it speaks of a giveaway, a winner or a selected recipient — this post "
                             "is not a campaign: a product sold 'as a gift' is sold, never given; "
                             "drop every campaign line and answer about the post's product"})
+    if active_subject:
+        # Private chat follows the customer's current subject, including a
+        # product they chose after the initial advertisement. Search results
+        # that were merely offered do not become the current subject.
+        named = products_named(answer, seen)
+        if ((active_subject.get("operator_review") or active_subject.get("referral_unverified")) and money_figures(answer) and
+                (named or (re.search(r"\b(?:price|cost|how much|bei|gani|ngapi|that one|this one)\b", comment or "", re.I)
+                           and not re.search(r"\b(?:delivery|shipping|postage)\b", comment or "", re.I)))):
+            reason = ("the team cleared the previous product match" if active_subject.get("operator_review")
+                      else "the current advertisement has no verified product match")
+            out.append({"kind": "context", "hard": True,
+                        "text": reason + "; the customer has not named an exact item. Clarify the requested item before giving a product price."})
+            return out
+        expected = active_subject.get("slug")
+        kinds_expected = set(active_subject.get("kinds") or ())
+        other = [p for p in named if ((expected and p.get("slug") != expected) or
+                 (kinds_expected and row_kind(p) not in kinds_expected | {"set"}))]
+        if named and len(other) == len(named) and (expected or kinds_expected):
+            subject = active_subject.get("name") or "/".join(sorted(kinds_expected))
+            out.append({"kind": "context", "hard": True,
+                        "text": f"the customer's current subject is {subject}; the draft names only unrelated "
+                                "catalogue items. Answer about the current subject, or clarify the exact item."})
+        return out
     if post_product:
         post_kinds = {row_kind({"name": post_product})} - {""}
     else:
@@ -1899,7 +1922,7 @@ def variant_issues(ask: str, answer: str, row: dict | None, currency: str = "USD
     return out
 
 
-def selected_variant_issues(answer: str, tool_results: list | None) -> list[dict]:
+def selected_variant_issues(answer: str, tool_results: list | None, active_subject: dict | None = None) -> list[dict]:
     """A priced sibling is not the explicitly selected variant, even at its real price.
 
     Only candidate exact-selection markers establish this scope. Match the
@@ -1910,9 +1933,20 @@ def selected_variant_issues(answer: str, tool_results: list | None) -> list[dict
 
     tools = [entry for entry in tool_results or [] if isinstance(entry, dict)]
     scope = quotes.selected_variant_scope(tools)
+    evidence = quotes._stock_rows(tools, scope=scope, all_rows=True)
+    subject = active_subject or {}
+    if subject.get("variant_id") is not None and subject.get("variant_sku") and subject.get("product_id"):
+        # A durable explicit selection can carry into a new bare currency or
+        # price question, but fresh price authority must come from this turn.
+        # A sibling lookup cannot silently replace that customer selection.
+        keys = {row["product_id"] for row in evidence if str(row["product_id"]) == str(subject["product_id"])}
+        for parent in keys:
+            matching = [row for row in evidence if row["product_id"] == parent and
+                        str(row.get("variant_id")) == str(subject["variant_id"]) and
+                        row.get("sku") == subject["variant_sku"] and row.get("price") and not row.get("partial")]
+            scope[parent] = {quotes._selection_key(row): row for row in matching}
     if not scope or not answer:
         return []
-    evidence = quotes._stock_rows(tools, scope=scope, all_rows=True)
     findings = []
     reported = set()
     for clause in quotes._CLAUSE_BREAK.split(answer):
@@ -2009,7 +2043,8 @@ def rule_findings(comment: str, answer: str, seen: list,
                   known_text: str = "", fx: dict | None = None,
                   currency: str = "USD", mode: str = "dm", allow=(),
                   post_product: str = "", post_caption: str = "",
-                  campaign: bool = False, promise: dict | None = None) -> list[dict]:
+                  campaign: bool = False, promise: dict | None = None,
+                  active_subject: dict | None = None) -> list[dict]:
     """The deterministic findings on a draft, each with its weight:
     {"kind", "text", "hard"}. HARD findings — a figure from nowhere, the
     wrong item priced, a link no tool gave, an order status with no source —
@@ -2118,9 +2153,9 @@ def rule_findings(comment: str, answer: str, seen: list,
     sold = named_rows[0] if named_rows else None
     if sold is not None:
         out.extend(variant_issues(comment, answer, sold, currency))
-    if any(isinstance(entry, dict) and isinstance(entry.get("out"), dict)
+    if (active_subject or {}).get("variant_id") or any(isinstance(entry, dict) and isinstance(entry.get("out"), dict)
            and entry["out"].get("selected_variant") for entry in tool_results or []):
-        out.extend(selected_variant_issues(answer, tool_results))
+        out.extend(selected_variant_issues(answer, tool_results, active_subject))
     out.extend(colour_issues(comment, answer))
     _internal = internal_talk(answer)
     if _internal:
@@ -2168,7 +2203,8 @@ def rule_findings(comment: str, answer: str, seen: list,
     out.extend(domain_issues(comment, answer, allow))
     out.extend(gift_issues(answer, allow))
     out.extend(context_issues(comment, answer, seen, post_product=post_product,
-                              post_caption=post_caption, campaign=campaign))
+                              post_caption=post_caption, campaign=campaign,
+                              active_subject=active_subject if mode != "comment" else None))
     if mode != "comment":
         sent = cards_sent(tool_results)
         if _NO_PHOTOS_RE.search(answer or ""):
@@ -2548,7 +2584,8 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                        known_text: str = "", fx: dict | None = None,
                        model_review: bool = True, allow=(),
                        post_caption: str = "", campaign: bool = False,
-                       house_facts: str = "", promise: dict | None = None) -> dict:
+                       house_facts: str = "", promise: dict | None = None,
+                       active_subject: dict | None = None) -> dict:
     """DOUBLE VERIFICATION of one draft: the rules (deterministic) AND the
     reviewer (a model's reading) both read it, and their findings merge —
     {"ok", "issues", "hard", "soft", "by"}. `hard` are the findings that may
@@ -2560,7 +2597,7 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                              tool_results=tool_results, transcript=transcript,
                              known_text=known_text, fx=fx, currency=currency, mode=mode,
                              allow=allow, post_product=post_product, post_caption=post_caption,
-                             campaign=campaign, promise=promise)
+                             campaign=campaign, promise=promise, active_subject=active_subject)
     hard = [f["text"] for f in findings if f["hard"]]
     soft = [f["text"] for f in findings if not f["hard"]]
     by = "rules" if findings else ""
@@ -2608,7 +2645,8 @@ def review_notes(issues: list[str]) -> str:
 def rewrite_block(issues: list[str], draft: str, seen: list, currency: str,
                   tool_results: list | None, mode: str = "comment",
                   fx: dict | None = None, comment: str = "", allow=(),
-                  post_product: str = "", campaign: bool = False) -> str:
+                  post_product: str = "", campaign: bool = False,
+                  active_subject: dict | None = None) -> str:
     """The reviewer's message to the writer for the ONE rewrite: the reasons,
     the facts (every hub row in hand, every other tool result), the draft —
     and the instruction to write the corrected reply only, from these facts,
@@ -2649,9 +2687,11 @@ def rewrite_block(issues: list[str], draft: str, seen: list, currency: str,
         + ((f"THE GIFT — {', '.join(list(allow)[:3])} in this post is a GIFT to one selected "
             "recipient: never disclaimed (never 'we do not sell', never 'hatuuzi'), never priced, "
             "never sold — speak of it only as the gift and how to be considered; ") if allow else "")
+        + (("CURRENT SUBJECT: " + str(active_subject.get("name") or "/".join(active_subject.get("kinds") or []) or "new item")
+            + "; answer this subject using the verified rows, not the historical source post; ") if active_subject else "")
         + ((f"THE POST'S PRODUCT is {post_product}: their words refer to it unless they "
             "explicitly name another — never another post's product, never a campaign "
-            "this post is not; ") if post_product and not campaign else "")
+            "this post is not; ") if post_product and not campaign and not active_subject else "")
         + "keep the warmth; the corrected reply is NO LONGER than the held draft — fewer "
         "words where you can, each fact said ONCE (what a set comes with is said once per "
         "conversation, then it is 'the set'); never name our hub, system or a search, and "

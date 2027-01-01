@@ -297,6 +297,8 @@ class AnthropicLLM:
             # only answer in words (the gate's rewrite, 2026-09-26).
             kw["tool_choice"] = {"type": tool_choice}
         async def _create(model: str):
+            from app.agent.usage_attribution import record_request
+            record_request(model, self.purpose, sys_param, msgs, tools)
             return await self._client.messages.create(
                 model=model,
                 max_tokens=self._max_tokens,

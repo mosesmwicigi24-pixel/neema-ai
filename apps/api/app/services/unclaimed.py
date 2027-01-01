@@ -112,9 +112,10 @@ async def _send(redis, conv, ext: str, text: str, page_id) -> None:
             await svc.save_outbound_message(db, redis, ext, text, waba_msg_id=wamid)
     else:
         from app.services.meta_send import send_to_channel
-        await send_to_channel(conv.channel, ext, text, page_id=page_id)
+        provider_id = await send_to_channel(conv.channel, ext, text, page_id=page_id)
         async with AsyncSessionLocal() as db:
-            await svc.save_outbound_channel_message(db, redis, conv.channel, ext, text)
+            await svc.save_outbound_channel_message(db, redis, conv.channel, ext, text,
+                                                    provider_reply_id=provider_id, page_id=page_id)
 
 
 async def _note_thread(conv_id, text: str) -> None:

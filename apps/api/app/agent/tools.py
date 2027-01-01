@@ -75,6 +75,7 @@ class ToolContext:
     # The message being answered — one of the places a removal's quote may be
     # found (the stored record is the other).
     customer_words: tuple = ()
+    catalog_quantity_context: tuple = ()
     comparison_pending: bool = False
     # PHOTOS AND CARDS GO OUT WITH A REPLY THAT PASSED (audit H2). A live turn
     # sets this to a list: a tool that would send media queues the send here
@@ -135,27 +136,9 @@ def _to_display(kes, ctx: "ToolContext", price_usd=None, prices=None):
     `price_usd` field for USD, then KES / rate — so a missing/zero currency row
     never surfaces as 0. Kenya → raw KES. Catalogue and cart both go through
     this so quotes and totals stay consistent."""
-    if ctx.currency == "KES":
-        return kes
-    own = (prices or {}).get(ctx.currency)
-    if own is None and ctx.currency == "USD":
-        own = price_usd
-    if ctx.currency == "USD":
-        # THE KES PRICE IS THE TRUTH (owner, 2026-10-02): the hub's USD row is
-        # quoted only when it agrees with KES / rate; a stale or hand-set
-        # dollar (the ring's $20 on KES 1,500) is never repeated.
-        from app.services.price_audit import usd_quote
-        q = usd_quote(kes, own, _kes_rate_for(ctx, "USD"))
-        if q is not None and q > 0:
-            return money.exact(q, floor_cent=True)
-        return _display(kes, ctx)
-    try:
-        v = float(own)
-        if v > 0:
-            return money.exact(v, floor_cent=True)   # the hub's own figure, untouched: 4.5 stays 4.5
-    except (TypeError, ValueError):
-        pass
-    return _display(kes, ctx)
+    return hub_client.catalog_price({"price_kes": kes, "price_usd": price_usd,
+                                     "prices": prices or {}}, ctx.currency,
+                                    usd_rate=getattr(ctx, "usd_rate", None))
 
 
 def _fmt_price(v, currency: str) -> str:
@@ -958,7 +941,7 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
         partial = bool(matched)
 
     from app.core.catalog_metadata import requested_quantity, quantity_terms
-    request = requested_quantity(ctx.customer_words, matched)
+    request = requested_quantity(ctx.customer_words, matched, context_messages=ctx.catalog_quantity_context)
     results = []
     for p in matched:
         mto = bool(p.get("is_producible"))          # the storefront's own definition
@@ -1342,13 +1325,21 @@ async def _cart_display(cart: dict, ctx: ToolContext) -> tuple[list, object]:
     if ctx.currency == "KES":
         return items, cartmod.cart_total(cart)
     catalog = await svc.catalog_items(ctx.db, ctx.redis)
-    usd_by_id = {p.get("hub_product_id"): p.get("price_usd") for p in catalog}
-    prices_by_id = {p.get("hub_product_id"): p.get("prices") or {} for p in catalog}
     out, total = [], 0
     for i, r in zip(items, raw):
-        # Prefer the line's OWN prices (a variant's) over the product default.
-        line_usd = r.get("price_usd") or usd_by_id.get(i.get("hub_product_id"))
-        line_prices = r.get("prices") or prices_by_id.get(i.get("hub_product_id")) or {}
+        # A stored variant may be missing a currency map (old carts). Hydrate
+        # only its own exact row, never the parent or a different variant.
+        parent_refs = [p for p in catalog if str(p.get("hub_product_id")) == str(i.get("hub_product_id"))]
+        parent_sku = parent_refs[0].get("sku") if len(parent_refs) == 1 else None
+        stored_sku = r.get("sku")
+        variant_sku = stored_sku if stored_sku and (r.get("variant_id") or
+                      parent_sku and stored_sku != parent_sku) else None
+        row, variant = hub_client.resolve_catalog_identity(
+            catalog, product_id=i.get("hub_product_id"), variant_id=r.get("variant_id"),
+            variant_sku=variant_sku)
+        exact = variant if variant is not None else row or {}
+        line_usd = r.get("price_usd") or exact.get("price_usd")
+        line_prices = r.get("prices") or exact.get("prices") or {}
         unit = _to_display(i.get("unit_price"), ctx, line_usd, prices=line_prices)
         d = dict(i)
         d["unit_price"] = unit
@@ -3556,10 +3547,59 @@ async def _resolve_cart_items(product: str, ctx: ToolContext) -> list[dict]:
     return [{
         "hub_product_id": line["product_id"],
         "name":           line["name"],
-        "sku":            line.get("variant_sku") or "",
+        "sku":            line.get("variant_sku") or line.get("sku") or "",
+        "variant_id":     line.get("variant_id"),
         "qty":            line["quantity"],
         "unit_price":     line["unit_price"],
         "made_to_order":  bool(line.get("is_producible")),
+    }]
+
+
+async def verified_cart_items(identity: dict, ctx: ToolContext, *, quantity: int = 1,
+                              catalog: list[dict] | None = None) -> list[dict]:
+    """Bind a concrete selection to a current Hub line; a navigation link
+    alone is not a shopping cart. Variable stock items require a variant.
+    """
+    if not isinstance(identity, dict) or not (identity.get("hub_product_id") or identity.get("product_id")
+                                                or identity.get("slug") or identity.get("sku")):
+        return []
+    if (identity.get("hub_product_id") and identity.get("product_id")
+            and str(identity["hub_product_id"]) != str(identity["product_id"])):
+        return []
+    try:
+        if catalog is None:
+            catalog = await svc.catalog_items(ctx.db, ctx.redis)
+        row, variant = hub_client.resolve_catalog_identity(
+            catalog, product_id=identity.get("hub_product_id") or identity.get("product_id"),
+            sku=identity.get("parent_sku") or (identity.get("sku") if not identity.get("variant_id") else None),
+            slug=identity.get("slug"), name=identity.get("name"),
+            variant_id=identity.get("variant_id"), variant_sku=identity.get("variant_sku") or
+            (identity.get("sku") if identity.get("variant_id") else None),
+            variant_label=identity.get("variant_label"), require_variant=True,
+        )
+        if row is None or not isinstance(quantity, int) or isinstance(quantity, bool) or quantity < 1:
+            return []
+        stock = hub_client.catalog_stock(row, variant)
+        if not row.get("is_producible") and stock is not True:
+            return []
+        selected = variant if variant is not None else row
+        available_qty = selected.get("available_qty")
+        if not row.get("is_producible") and available_qty is not None and float(available_qty) < quantity:
+            return []
+        line = hub_client.resolve_hub_line(
+            {"hub_product_id": row["hub_product_id"], "variant_id": (variant or {}).get("variant_id"),
+             "variant_sku": (variant or {}).get("sku"), "quantity": quantity}, catalog)
+    except Exception as exc:
+        _log.info("cart: exact current selection unavailable: %s", exc)
+        return []
+    if not line or not line.get("unit_price"):
+        return []
+    return [{
+        "hub_product_id": line["product_id"], "name": line["name"],
+        "sku": line.get("variant_sku") or line.get("sku"),
+        "variant_id": line.get("variant_id"), "qty": line["quantity"],
+        "unit_price": line["unit_price"], "made_to_order": bool(line.get("is_producible")),
+        "price_usd": line.get("unit_price_usd"), "prices": line.get("prices") or {},
     }]
 
 
@@ -3586,18 +3626,51 @@ async def _whatsapp_checkout_link(args: dict, ctx: ToolContext) -> dict:
     body = (f"Hi Bethany House! I'd like to order {hint}. (ref {ref})"
             if hint else f"Hi Bethany House! I'd like to order. (ref {ref})")
     target = f"https://wa.me/{num}?text={quote(body)}"
-    # Carry the WHOLE cart they built, not just the one named item — so the
-    # fallback WhatsApp handover rebuilds the complete order, nothing dropped.
-    cart = await cartmod.get_cart(ctx.db, ctx.wa_id, ctx.channel)
-    items = cart.get("items") or await _resolve_cart_items(product, ctx)
+    # Only a private, previously built cart is evidence of a customer's selection.
+    # A public post or arbitrary product-link request is navigation, not a cart.
+    items = []
+    if not ctx.public_comment:
+        cart = await cartmod.get_cart(ctx.db, ctx.wa_id, ctx.channel)
+        pending = cart.get("items") or []
+        if pending:
+            catalog = await svc.catalog_items(ctx.db, ctx.redis)
+            selected = []
+            for raw in pending:
+                line = (hub_client.resolve_hub_line(raw, catalog)
+                        if raw.get("hub_product_id") else None)
+                if line is None:
+                    break
+                chosen = await verified_cart_items(
+                    {"hub_product_id": line["product_id"], "parent_sku": line.get("sku"),
+                     "variant_id": line.get("variant_id"), "variant_sku": line.get("variant_sku")},
+                    ctx, quantity=line["quantity"], catalog=catalog)
+                if not chosen:
+                    break
+                # A verified private cart may include per-piece tailoring
+                # details. Preserve these only on that exact selected line.
+                if isinstance(raw.get("units"), list):
+                    chosen[0]["units"] = raw["units"]
+                selected.extend(chosen)
+            else:
+                # Every existing line must verify, and a named product must be
+                # one of those lines. An unrelated link must never carry a cart.
+                wanted = hub_client.resolve_hub_line({"name": product, "sku": product}, catalog) if product else None
+                if not product or (wanted and wanted.get("matched_by") != "contains"
+                                   and any(str(x["hub_product_id"]) == str(wanted["product_id"])
+                                           and x.get("variant_id") == wanted.get("variant_id")
+                                           for x in selected)):
+                    items = selected
+    scope = "selected_offer" if items else "product_navigation"
+    payload = {"scope": scope, "channel": ctx.channel, "target": target,
+               "product": product[:200]}
+    if items:
+        payload.update(external_id=ctx.wa_id, items=items)
     stored = False
     try:
         if ctx.redis is not None:
             await ctx.redis.set(
                 f"waref:{ref}",
-                json.dumps({"channel": ctx.channel, "external_id": ctx.wa_id,
-                            "target": target, "product": product[:200],
-                            "items": items}),
+                json.dumps(payload),
                 ex=14 * 24 * 3600,
             )
             stored = True
@@ -3605,9 +3678,10 @@ async def _whatsapp_checkout_link(args: dict, ctx: ToolContext) -> dict:
         pass                                     # attribution is best-effort
     base = (settings.media_public_url or "").rstrip("/")
     link = f"{base}/api/o/{ref}" if (base and stored) else target
-    return {"link": link, "ref": ref, "cart_prepared": bool(items),
-            "note": "Share this exact short link — one tap opens WhatsApp with their "
-                    "cart already built, ready to confirm and pay."}
+    return {"link": link, "ref": ref, "cart_prepared": bool(items and stored),
+            "note": ("Share this exact short link. The verified customer can continue "
+                     "their selected cart on WhatsApp." if items and stored else
+                     "Share this link to open WhatsApp and continue discussing the product.")}
 
 
 def _storefront_base() -> str:
@@ -3715,17 +3789,19 @@ def _match_product(query: str, catalog: list[dict]) -> dict | None:
 
 
 async def _record_shared_media(ctx: "ToolContext", *, media_url: str | None, caption: str,
-                               waba_msg_id: str | None = None) -> None:
+                               waba_msg_id: str | None = None,
+                               provider_id: str | None = None, page_id: str | None = None,
+                               carousel_index: int | None = None) -> None:
     """Mirror an image Neema sent to the customer into the dashboard thread, so a
     human following the conversation SEES exactly what was shared (and it lands in
     history). `waba_msg_id` is the sent card's wamid — stored so a customer
     reply-quoting the card ("this one, but in steel") resolves back to this row.
     Best-effort — never breaks the send if this fails."""
-    if not media_url:
+    if not media_url and carousel_index is None:
         return
     try:
         from datetime import datetime, timezone
-        from sqlalchemy import select, or_
+        from sqlalchemy import select
         from app.models.conversation import Conversation
         from app.models.message import Message, MsgDirection, MsgSender
 
@@ -3734,17 +3810,25 @@ async def _record_shared_media(ctx: "ToolContext", *, media_url: str | None, cap
             q = q.where(Conversation.wa_id == ctx.wa_id)
         else:
             q = q.where(Conversation.channel == ctx.channel,
-                        or_(Conversation.external_id == ctx.wa_id,
-                            Conversation.wa_id == ctx.wa_id))
+                        Conversation.external_id == ctx.wa_id)
         conv = (await ctx.db.execute(q)).scalars().first()
         if conv is None:
             return
+        meta = None
+        if ctx.channel in ("messenger", "instagram"):
+            meta = svc.meta_delivery_metadata(page_id, provider_id)
+            if carousel_index is not None:
+                meta["carousel_index"] = carousel_index
+            # A carousel is ONE provider message. Associate its quote ID once,
+            # not with every image (which would ambiguously match replies).
+            if provider_id and len(provider_id) <= 100 and carousel_index in (None, 0):
+                waba_msg_id = provider_id
         ctx.db.add(Message(
             wa_id=conv.wa_id, external_id=conv.external_id, conversation_id=conv.id,
             person_id=conv.person_id, channel=conv.channel or ctx.channel,
             direction=MsgDirection.outbound, sender=MsgSender.ai,
-            text=caption or None, media_type="image", media_url=media_url,
-            waba_msg_id=waba_msg_id,
+            text=caption or None, media_type="image" if media_url else None, media_url=media_url,
+            waba_msg_id=waba_msg_id, raw_meta=meta,
         ))
         conv.last_message_at = datetime.now(timezone.utc)
         conv.last_message_preview = (caption or "📷 Photo")[:100]
@@ -3978,23 +4062,47 @@ async def _send_cards(args: dict, ctx: ToolContext, held: list, more: dict) -> d
                 f"{len(members) - limit} more of this kind were not shown (the dearer ones). "
                 "Ask what they are looking for (finish, size, budget) before showing more.")
         picked = members[:limit]
-    if not picked:
-        picked = [_match_product(q, catalog) for q in names]
+    selected = [(p, None) for p in picked]
+    if not selected:
+        from app.agent.catalog_projection import exact_selection
+        for q in names:
+            parent, variant, error = exact_selection(catalog, q)
+            if not error:
+                selected.append((parent or _match_product(q, catalog), variant))
 
     cards, seen = [], set()
-    for p in picked:
-        if not p or p.get("slug") in seen:
+    for p, variant in selected:
+        if not p or not p.get("slug") or p.get("catalogue_stale"):
             continue
-        seen.add(p.get("slug"))
-        price = _to_display(p.get("price"), ctx, p.get("price_usd"),
-                            prices=p.get("prices"))
+        identity = (p.get("slug"), (variant or {}).get("variant_id"))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        price = hub_client.catalog_price(variant if variant is not None else p, ctx.currency,
+                                         usd_rate=ctx.usd_rate)
+        price_text = _fmt_price(price, ctx.currency)
+        if variant is None and p.get("variants"):
+            prices = [hub_client.catalog_price(v, ctx.currency, usd_rate=ctx.usd_rate)
+                      for v in p["variants"]]
+            if prices and all(v is not None for v in prices):
+                lo, hi = min(prices), max(prices)
+                price_text = (_fmt_price(lo, ctx.currency) if lo == hi else
+                              "From " + _fmt_price(lo, ctx.currency))
+            else:
+                price_text = ""
+        elif p.get("variants_unavailable"):
+            price_text = ""
         # A photo that shows another kind of item (a chasuble on "White
         # Cassock", owner 2026-12-07) is never sent: the next good photo, or none.
         from app.services.catalog_photo_guard import clean_photos
         _card_img, _gallery = await clean_photos(ctx.redis, p)
+        if variant is not None:
+            # A shared parent gallery may show a sibling finish/size. Do not
+            # label it as the exact variant's photo without variant evidence.
+            _card_img, _gallery = None, []
         cards.append({
-            "name": p.get("name"),
-            "price_text": _fmt_price(price, ctx.currency),
+            "name": hub_client._variant_name(p, variant) if variant is not None else p.get("name"),
+            "price_text": price_text,
             "image": _card_img,
             "url": _product_url(p.get("slug")),   # Bethany House storefront product page
             "slug": p.get("slug"),
@@ -4170,37 +4278,18 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
             try:
                 from app.services.meta_send import send_meta_carousel, page_of_contact
                 page_id = await page_of_contact(ctx.channel, ctx.wa_id)
-                await send_meta_carousel(ctx.wa_id, elements, page_id=page_id)
-                _log.info("product carousel sent to %s (%s cards) on %s",
-                          ctx.wa_id, len(elements), ctx.channel)
-                # Mirror each photo into the dashboard thread so a human sees them too.
-                for c in cards:
-                    if c.get("_img"):
-                        await _record_shared_media(
-                            ctx, media_url=c["_img"],
-                            caption=" — ".join(x for x in (c["name"], c["price_text"]) if x))
-                # Single product with a hub gallery → the rest of its photos
-                # follow the carousel as an album (same rule as WhatsApp).
-                album = 0
-                total = len(_extras) + 1
-                for i, u in enumerate(_extras, start=2):
-                    try:
-                        img = await to_sendable_image(u)
-                        if not img:
-                            continue
-                        from app.services.meta_send import send_meta_media
-                        await send_meta_media(ctx.wa_id, "image", img, page_id=page_id)
-                        album += 1
-                        await _record_shared_media(
-                            ctx, media_url=img,
-                            caption=f"{cards[0]['name']} — photo {i}/{total}")
-                    except Exception as exc:
-                        _log.warning("send_product_cards: meta album photo failed "
-                                     "for %s: %s", cards[0]["slug"], exc)
-                return {"ok": True, "sent_cards": len(elements),
-                        "album_photos": album, "note": _cards_note(ctx.channel, album)}
+                carousel_id = await send_meta_carousel(ctx.wa_id, elements, page_id=page_id)
             except Exception as exc:
+                from app.services.messaging import SendOutcomeUnknown
                 _log.warning("send_product_cards: meta carousel failed: %s", exc)
+                if isinstance(exc, SendOutcomeUnknown):
+                    for index, card in enumerate(c for c in cards if c.get("_img") or c.get("url")):
+                        await _record_shared_media(
+                            ctx, media_url=card.get("_img"),
+                            caption=" — ".join(x for x in (card["name"], card["price_text"]) if x),
+                            page_id=page_id, carousel_index=index)
+                    return {"ok": False, "sent_cards": 0, "delivery": "unknown",
+                            "note": "The carousel delivery is uncertain. Do not resend or claim it went through."}
                 # Last resort before words: send the photos as plain attachments.
                 # A customer asking "how much is the lay reader set?" should SEE
                 # the set, even when the rich carousel can't be delivered.
@@ -4211,11 +4300,12 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                     for c in cards:
                         if not c.get("_img"):
                             continue
-                        await send_meta_media(ctx.wa_id, "image", c["_img"],
-                                              page_id=page_id)
+                        photo_id = await send_meta_media(ctx.wa_id, "image", c["_img"],
+                                                         page_id=page_id)
                         await _record_shared_media(
                             ctx, media_url=c["_img"],
-                            caption=" — ".join(x for x in (c["name"], c["price_text"]) if x))
+                            caption=" — ".join(x for x in (c["name"], c["price_text"]) if x),
+                            provider_id=photo_id, page_id=page_id)
                         photos += 1
                 except Exception as exc2:
                     _log.warning("send_product_cards: photo fallback failed: %s", exc2)
@@ -4225,6 +4315,41 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                                     "carousel was unavailable). Add one short line with the "
                                     "price and the link so they can tap through."}
                 # fall through to the text-link list
+            else:
+                _log.info("product carousel sent to %s (%s cards) on %s",
+                          ctx.wa_id, len(elements), ctx.channel)
+                # Mirror each photo into the dashboard thread so a human sees them too.
+                shown_cards = [c for c in cards if c.get("_img") or c.get("url")]
+                for index, c in enumerate(shown_cards):
+                    try:
+                        await _record_shared_media(
+                            ctx, media_url=c.get("_img"),
+                            caption=" — ".join(x for x in (c["name"], c["price_text"]) if x),
+                            provider_id=carousel_id, page_id=page_id, carousel_index=index)
+                    except Exception as exc:
+                        _log.warning("accepted Meta carousel could not be mirrored: %s", exc)
+                # Single product with a hub gallery → the rest of its photos
+                # follow the carousel as an album (same rule as WhatsApp).
+                album = 0
+                total = len(_extras) + 1
+                for i, u in enumerate(_extras, start=2):
+                    try:
+                        img = await to_sendable_image(u)
+                        if not img:
+                            continue
+                        from app.services.meta_send import send_meta_media
+                        photo_id = await send_meta_media(ctx.wa_id, "image", img, page_id=page_id)
+                        album += 1
+                        await _record_shared_media(
+                            ctx, media_url=img,
+                            caption=f"{cards[0]['name']} — photo {i}/{total}",
+                            provider_id=photo_id, page_id=page_id)
+                    except Exception as exc:
+                        _log.warning("send_product_cards: meta album photo failed "
+                                     "for %s: %s", cards[0]["slug"], exc)
+                return {"ok": True, "sent_cards": len(elements), "delivery": "sent" if carousel_id else "unknown",
+                        "album_photos": album, "note": _cards_note(ctx.channel, album) if carousel_id else
+                        "The provider accepted the request, but returned no message ID. Do not claim confirmed delivery."}
 
     # Non-WhatsApp channel, or nothing could be sent: hand the details back so the
     # model shares them as a short text list with links.

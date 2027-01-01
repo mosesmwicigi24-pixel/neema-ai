@@ -40,6 +40,7 @@ async def remember(redis, channel: str, contact: str, products: list) -> None:
     """Fold this turn's surfaced products into the contact's memory."""
     rows = [{"name": (p.get("name") or "").strip(),
              "slug": (p.get("slug") or "").strip(),
+             **{key: p[key] for key in ("hub_product_id", "sku") if p.get(key) is not None},
              "in_stock": bool(p.get("in_stock", True)),
              "at": datetime.now(timezone.utc).strftime("%Y-%m-%d")}
             for p in (products or [])
@@ -89,12 +90,13 @@ def context_block(items: list[dict]) -> str:
         "\n\nPRODUCTS RECENTLY DISCUSSED WITH THIS CUSTOMER (newest first — "
         "from earlier conversations, including photo-only asks whose text "
         "history shows nothing):\n" + "\n".join(lines) + "\n"
+        "These are historical catalogue candidates, not confirmed choices. "
+        "The current subject or explicit customer selection takes precedence. "
         "When they return saying \"this product\" / \"is it available now\" / "
-        "\"that one\" WITHOUT naming it, they mean the newest matching item "
-        "above — especially one marked OUT OF STOCK if they're asking about "
-        "availability. Do NOT ask them to re-explain from nothing: name it "
-        "yourself (\"You asked about the Brass Thurible —\"), `search_catalog` "
+        "\"that one\", use the matching historical item only when the conversation "
+        "identifies it unambiguously. Do NOT ask them to re-explain from nothing: "
+        "use the confirmed context and `search_catalog` "
         "it fresh, answer per the availability rules (availability is "
-        "confirmed, never denied), and show its card. Only ask which item "
-        "when this list is empty or two entries genuinely both fit."
+        "confirmed, never denied), and show its card. If several candidates fit, "
+        "ask which one; never silently select the first candidate."
     )

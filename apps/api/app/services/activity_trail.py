@@ -119,23 +119,30 @@ async def record(db, *, channel: str, contact: str, tool: str,
         from app.models.agent_activity import AgentActivity
         from app.models.conversation import Conversation
 
+        from app.agent.usage_attribution import current_trace_id, effective_channel
+
         label, detail = describe(tool, args, out)
+        # Website uses the legacy WhatsApp storage key; activity reporting
+        # identifies the true surface without rekeying historical conversations.
+        storage_channel = "whatsapp" if channel == "web" else channel
+        payload = {"args": {str(k)[:40]: _j(v, 150) for k, v in args.items()}} if isinstance(args, dict) and args else {}
+        if trace_id := current_trace_id():
+            payload["trace_id"] = trace_id
         conv = (await db.execute(select(Conversation).where(
-            Conversation.channel == channel,
+            Conversation.channel == storage_channel,
             or_(Conversation.external_id == contact,
                 Conversation.wa_id == contact)))).scalars().first()
         err = (out or {}).get("error") if isinstance(out, dict) else None
         db.add(AgentActivity(
             conversation_id=(conv.id if conv is not None else None),
             person_id=(getattr(conv, "person_id", None) if conv is not None else None),
-            channel=channel, contact=(contact or "")[:128] or None,
+            channel=effective_channel(channel, contact), contact=(contact or "")[:128] or None,
             tool=tool[:40], summary=label,
             detail=(f"{detail} · failed: {_j(err, 80)}" if err and detail
                     else (f"failed: {_j(err, 80)}" if err else detail)),
             # Bounded per-value, never truncated mid-JSON: the echo must always
             # be storable, whatever a tool was called with.
-            payload=({"args": {str(k)[:40]: _j(v, 150) for k, v in args.items()}}
-                     if isinstance(args, dict) and args else None),
+            payload=payload or None,
         ))
         await db.commit()
     except Exception:

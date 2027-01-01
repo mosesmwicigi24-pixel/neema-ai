@@ -344,7 +344,7 @@ class _Ctx:
 def _run(reply, *, ask, seen=(), writer_texts=(), tool_log=None, transcript=None, public=False,
          closer=False, fx=None, redis=None, monkeypatch=None):
     if monkeypatch is not None:
-        async def no_facts(ctx, user_text, tool_log):
+        async def no_facts(ctx, user_text, tool_log, *, exact_query=None):
             return []
         monkeypatch.setattr(rt, "_facts_for_ask", no_facts)
 

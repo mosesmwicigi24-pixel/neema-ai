@@ -61,16 +61,14 @@ def _resolve_price(prices: dict, ccy: str):
     prices = prices or {}
     ccy = (ccy or "USD").upper()
     rate = settings.usd_kes_rate or 100
-    if ccy == "KES":
-        kes = prices.get("KES") or (prices.get("USD") and prices["USD"] * rate)
-        return _money(kes), "KES"
-    if ccy != "USD" and prices.get(ccy):      # their own currency, priced by the hub
-        return _money(prices[ccy]), ccy
-    # THE KES PRICE IS THE TRUTH (owner, 2026-10-02): the hub's USD row only
-    # when it agrees with KES / rate — the card and Neema say one figure.
-    from app.services.price_audit import usd_quote
-    usd = usd_quote(prices.get("KES"), prices.get("USD"), rate)
-    return _money(usd), "USD"
+    if ccy == "KES" and not prices.get("KES") and prices.get("USD"):
+        # Older public cards support deriving the home price when only USD is
+        # present. Preserve that compatibility without changing Hub pricing.
+        return _money(prices["USD"] * rate), "KES"
+    # A page explicitly labelled in another currency may only display an
+    # existing Hub price in that currency; otherwise label the USD fallback.
+    display = ccy if ccy == "KES" or prices.get(ccy) else "USD"
+    return _money(hub_client.catalog_price({"prices": prices}, display, usd_rate=rate)), display
 
 
 def _variant_card(v: dict, ccy: str, product_name: str = "") -> dict:

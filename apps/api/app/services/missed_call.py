@@ -106,7 +106,8 @@ async def _follow_up(redis, call_id: str) -> bool:
             if channel == "whatsapp":
                 await bridge.save_outbound_message(db, redis, handle, text, waba_msg_id=wamid)
             else:
-                await bridge.save_outbound_channel_message(db, redis, channel, handle, text)
+                await bridge.save_outbound_channel_message(db, redis, channel, handle, text,
+                                                           provider_reply_id=wamid)
         # A person owes them a call: flag the conversation (Needs Attention).
         try:
             from app.services.conversation import record_escalation

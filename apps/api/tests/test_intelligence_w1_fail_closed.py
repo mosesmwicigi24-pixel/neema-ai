@@ -96,24 +96,27 @@ def test_both_senders_treat_an_unverifiable_takeover_as_not_sent():
 
 def test_the_meta_scheduler_has_the_same_door_as_whatsapp():
     src = inspect.getsource(rt.schedule_meta_reply)
-    assert "_intent.is_opt_out(text)" in src and "_handle_opt_out(redis, channel, external_id, text)" in src
-    # and it sits before the closer gate and the dedup, as on WhatsApp
-    assert src.index("is_opt_out") < src.index("closer_gate")
+    assert "_intent.is_opt_out(text)" in src and "_handle_opt_out(redis, channel, external_id, text, page_id=page_id)" in src
+    # The stop door is immediate, before the message can enter the combined
+    # burst; closer handling runs on the combined message before the model.
+    assert src.index("is_opt_out") < src.index("_meta_enqueue")
+    drained = inspect.getsource(rt._run_meta_after_burst)
+    assert drained.index("closer_gate") < drained.index("_run_and_send_meta")
 
 
 @pytest.mark.asyncio
 async def test_the_meta_door_records_before_any_model_turn(monkeypatch):
     calls = []
 
-    async def _handle(redis, channel, key, text):
-        calls.append((channel, key, text))
+    async def _handle(redis, channel, key, text, *, page_id=None):
+        calls.append((channel, key, text, page_id))
 
     async def _paused(*a, **k):
         return False
     monkeypatch.setattr(rt, "_handle_opt_out", _handle)
     monkeypatch.setattr(rt, "_is_paused", _paused)
-    out = await rt.schedule_meta_reply(None, "instagram", "igsid-1", "Please stop messaging me", dedup_id="m1")
-    assert out is True and calls == [("instagram", "igsid-1", "Please stop messaging me")]
+    out = await rt.schedule_meta_reply(None, "instagram", "igsid-1", "Please stop messaging me", dedup_id="m1", page_id="page-1")
+    assert out is True and calls == [("instagram", "igsid-1", "Please stop messaging me", "page-1")]
 
 
 def test_web_chat_and_the_tiktok_relay_record_an_opt_out_before_the_model():
@@ -134,7 +137,7 @@ def test_the_sweepers_cross_channel_bridge_honours_the_opt_out():
 async def test_the_opt_out_door_reads_the_words_even_with_a_photo_attached(monkeypatch):
     calls = []
 
-    async def _handle(redis, channel, key, text):
+    async def _handle(redis, channel, key, text, *, page_id=None):
         calls.append((channel, key))
 
     async def _paused(*a, **k):
