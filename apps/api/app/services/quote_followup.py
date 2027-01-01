@@ -60,32 +60,93 @@ def _tokens(text: str) -> list[str]:
             for w in words]
 
 
-def _stock_rows(tools: list) -> list[dict]:
+def _catalogue_rows(result: dict, *, include_unverified=False) -> list[dict]:
+    """Flatten the actual catalogue evidence; selector metadata is not a price."""
+    rows = []
+    for row in result.get("results") or []:
+        if (not isinstance(row, dict) or not row.get("name")
+                or not include_unverified and (row.get("made_to_order") or row.get("match") == "partial")):
+            continue
+        currency = str(row.get("currency") or result.get("currency") or "").upper()
+        if not currency:
+            continue
+        for variant in row.get("variants") or [{}]:
+            if not isinstance(variant, dict):
+                continue
+            label = variant.get("label")
+            rows.append({
+                "name": row["name"],
+                "label": label,
+                "product_id": row.get("product_id"),
+                "variant_id": variant.get("variant_id"),
+                "sku": variant.get("sku") or row.get("sku"),
+                "currency": currency,
+                "price": money.exact((variant if label else row).get("price")),
+                "quantity": (variant if label else row).get("quantity"),
+                "comparison_option": bool(row.get("comparison_option")),
+                "partial": row.get("match") == "partial",
+                "made_to_order": bool(row.get("made_to_order")),
+            })
+    return rows
+
+
+def _selection_key(row: dict) -> tuple:
+    return row.get("variant_id"), row.get("sku")
+
+
+def selected_variant_scope(tools: list | None) -> dict:
+    """Per-parent identities explicitly selected in this turn, bound to real rows.
+
+    An earlier broad search supplies no selected price. A later explicit full
+    search marked as a comparison can reopen that parent's options. Successive exact
+    selections accumulate for multi-item quotes; the latest evidence for the
+    same identity replaces its previous price and currency.
+    """
+    scope = {}
+    for entry in tools or []:
+        result = entry.get("out") if isinstance(entry, dict) else None
+        if not isinstance(result, dict) or entry.get("tool") != "search_catalog":
+            continue
+        marker = result.get("selected_variant")
+        if isinstance(marker, dict) and marker.get("product_id") is not None:
+            parent = marker["product_id"]
+            identities = scope.setdefault(parent, {})
+            key = _selection_key(marker)
+            identities.pop(key, None)
+            if not all(key):
+                continue
+            rows = [row for row in _catalogue_rows(result, include_unverified=True)
+                    if row["product_id"] == parent and _selection_key(row) == key
+                    and row.get("label") and not row["partial"] and row["price"] and row["price"] > 0]
+            if len(rows) == 1:
+                identities[key] = rows[0]
+            continue
+        requested = entry.get("input") or {}
+        if isinstance(requested, dict) and requested.get("detail") == "full" and not requested.get("variant"):
+            for row in result.get("results") or []:
+                if (isinstance(row, dict) and row.get("match") != "partial"
+                        and row.get("comparison_option") and row.get("variants")):
+                    scope.pop(row.get("product_id"), None)
+    return scope
+
+
+def _stock_rows(tools: list, *, scope=None, all_rows=False) -> list[dict]:
+    """Original rows for unscoped products; fresh selected evidence otherwise."""
+    scope = scope if scope is not None else selected_variant_scope(tools)
     rows = []
     for entry in tools:
         result = entry.get("out")
         if entry.get("tool") != "search_catalog" or not isinstance(result, dict):
             continue
-        for row in result.get("results") or []:
-            if not isinstance(row, dict) or not row.get("name") or row.get("made_to_order") or row.get("match") == "partial":
-                continue
-            currency = str(row.get("currency") or result.get("currency") or "").upper()
-            if not currency:
-                continue
-            for variant in row.get("variants") or [{}]:
-                label = variant.get("label")
-                rows.append({
-                    "name": row["name"],
-                    "label": label,
-                    "product_id": row.get("product_id"),
-                    "variant_id": variant.get("variant_id"),
-                    "sku": variant.get("sku") or row.get("sku"),
-                    "currency": currency,
-                    "price": money.exact((variant if label else row).get("price")),
-                    "quantity": (variant if label else row).get("quantity"),
-                    "comparison_option": bool(row.get("comparison_option")),
-                })
-    return rows
+        rows.extend(row for row in _catalogue_rows(result, include_unverified=all_rows)
+                    if all_rows or row["product_id"] not in scope)
+    if all_rows:
+        # Candidate-only review matching: the same product/variant looked up
+        # earlier can have an older price, so identify by its latest row.
+        return list({(row["product_id"], *_selection_key(row), row["currency"], row["name"]): row
+                     for row in rows}.values())
+    rows.extend(row for variants in scope.values() for row in variants.values())
+    return [row for row in rows if not row["made_to_order"] and not row["partial"]]
 
 
 def _name_score(text: str, row: dict) -> int:
@@ -118,8 +179,14 @@ def _name_score(text: str, row: dict) -> int:
     return 0
 
 
-def _find_row(text: str, rows: list[dict]) -> dict | None:
-    matches = [(score, row) for row in rows if (score := _name_score(text, row))]
+def _find_row(text: str, rows: list[dict], *, allow_sku=False) -> dict | None:
+    exact = []
+    if allow_sku:
+        # Exact variant SKU evidence is stronger than a shared parent name.
+        exact = [row for row in rows if row.get("variant_id") and row.get("sku")
+                 and re.search(r"(?<![\w-])" + re.escape(str(row["sku"])) + r"(?![\w-])", text, re.I)]
+    matches = ([(100, row) for row in exact] if exact else
+               [(score, row) for row in rows if (score := _name_score(text, row))])
     if not matches:
         return None
     best = max(score for score, _ in matches)
@@ -128,6 +195,19 @@ def _find_row(text: str, rows: list[dict]) -> dict | None:
         for score, row in matches if score == best
     }
     return next(iter(distinct.values())) if len(distinct) == 1 else None
+
+
+def _find_price_row(before: str, after: str, rows: list[dict], *, allow_sku=False) -> dict | None:
+    row = _find_row(before, rows, allow_sku=allow_sku)
+    if row is None and re.match(r"^\s*(?:each\s+)?(?:for|per)\s+", after, re.IGNORECASE):
+        row = _find_row(after, rows, allow_sku=allow_sku)
+    return row
+
+
+def _explicit_budget(before: str) -> bool:
+    # A product name may be long enough to fall outside the usual short
+    # budget-context window, e.g. "Your budget for <a long item> is $125".
+    return bool(re.search(r"\b(?:your budget for|bajeti yako ya)\b", before, re.IGNORECASE))
 
 
 def _granted_price(tools: list, row: dict) -> float | None:
@@ -143,12 +223,36 @@ def _granted_price(tools: list, row: dict) -> float | None:
     return None
 
 
+def _priced_terms(tools: list, row: dict, before: str, after: str, role: str, amount: float) -> tuple | None:
+    """Existing quote binding: exact unit/offer price or a stated quantity total."""
+    from app.agent import review
+
+    quantity_text = re.sub(r"\b\d+\s*[- ]?\s*(?:inch(?:es)?|cm|mm)\b", "", before, flags=re.IGNORECASE)
+    quantity = review.quantities(quantity_text)
+    if not quantity and role in ("total", "each"):
+        quantity = review.quantities(after)
+    if len(quantity) > 1:
+        return None
+    qty = quantity[0] if quantity else (row.get("quantity") or 1)
+    if row.get("quantity") and qty != row["quantity"]:
+        return None
+    prices = (row["price"], _granted_price(tools, row))
+    price = next((price for price in prices if price and (
+        money.exact(price * qty) == money.exact(amount)
+        if role == "total" or (qty > 1 and role != "each" and quantity)
+        else money.exact(price) == money.exact(amount)
+    )), None)
+    return (price, qty) if price is not None else None
+
+
 def extract_quote(tools: list | None, reply: str) -> list[dict]:
     """Return only unambiguous stock lines actually priced in the reply."""
     from app.agent import review
 
     tools = [entry for entry in tools or [] if isinstance(entry, dict)]
-    rows = _stock_rows(tools)
+    scope = selected_variant_scope(tools)
+    rows = _stock_rows(tools, scope=scope)
+    evidence = _stock_rows(tools, scope=scope, all_rows=True) if scope else []
     if not reply or not rows:
         return []
     quotes = {}
@@ -162,35 +266,28 @@ def extract_quote(tools: list | None, reply: str) -> list[dict]:
             if not figures:
                 continue
             currency, amount = figures[0]
-            row = _find_row(before, rows)
-            if row is None and re.match(r"^\s*(?:each\s+)?(?:for|per)\s+", after, re.IGNORECASE):
-                row = _find_row(after, rows)
+            # Inspect the complete identity evidence before considering the
+            # scoped rows: a sibling's explicit label must not fall back to
+            # the selected variant's shorter/shared label at a matching price.
+            actual = _find_price_row(before, after, evidence, allow_sku=True) if scope else None
+            if actual is not None and actual["product_id"] in scope:
+                selected = scope[actual["product_id"]].get(_selection_key(actual))
+                row = selected if selected and not selected["made_to_order"] else None
+            else:
+                row = _find_price_row(before, after, rows, allow_sku=bool(scope))
             if row is None or row["currency"] != currency:
                 continue
             price_context = f"{before}{mention.group()}{after.split(',')[0]}"
             claims = review.amount_claims(price_context, [])
             role = claims[0]["role"] if claims else "item"
-            if role in ("budget", "deposit"):
+            if role in ("budget", "deposit") or (scope and _explicit_budget(before)):
                 continue
-            quantity_text = re.sub(r"\b\d+\s*[- ]?\s*(?:inch(?:es)?|cm|mm)\b", "", before, flags=re.IGNORECASE)
-            quantity = review.quantities(quantity_text)
-            if not quantity and role in ("total", "each"):
-                quantity = review.quantities(after)
-            if len(quantity) > 1:
-                continue
-            qty = quantity[0] if quantity else (row.get("quantity") or 1)
             # A quantity returned by the tool is verified from the customer
             # words. Do not bind a reply that contradicts those terms.
-            if row.get("quantity") and qty != row["quantity"]:
+            terms = _priced_terms(tools, row, before, after, role, amount)
+            if terms is None:
                 continue
-            prices = (row["price"], _granted_price(tools, row))
-            price = next((price for price in prices if price and (
-                money.exact(price * qty) == money.exact(amount)
-                if role == "total" or (qty > 1 and role != "each" and quantity)
-                else money.exact(price) == money.exact(amount)
-            )), None)
-            if price is None:
-                continue
+            price, qty = terms
             name = row["name"]
             if row["label"]:
                 label = row["label"]

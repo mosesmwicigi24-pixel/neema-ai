@@ -474,7 +474,9 @@ def test_a_comment_turn_is_about_the_post_it_is_under_and_tool_rows_are_compact(
     src = inspect.getsource(runtime.run_turn)
     assert 'if public_comment and comment_post_id:' in src
     assert 'source_post = {"post_id": str(comment_post_id), "comment": ""}' in src
-    assert 'json.dumps(out, ensure_ascii=False, separators=(",", ":"))' in src
+    assert '_model_tool_result(call, out, ctx, catalogue_results)' in src
+    encoder = inspect.getsource(runtime._model_tool_result)
+    assert 'json.dumps(projected, ensure_ascii=False, separators=(",", ":"))' in encoder
     assert json.dumps({"name": "Cassock — Black", "price": 4500}, ensure_ascii=False,
                       separators=(",", ":")) == '{"name":"Cassock — Black","price":4500}'
 

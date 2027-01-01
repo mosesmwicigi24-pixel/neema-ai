@@ -25,7 +25,8 @@ def test_the_meter_prices_at_anthropics_standard_rates():
     # 1M fresh in + 1M out
     assert estimate_cost_usd("claude-sonnet-5", 1_000_000, 1_000_000) == pytest.approx(12.0)
     assert estimate_cost_usd("claude-sonnet-5-5", 1_000_000, 1_000_000) == pytest.approx(12.0)
-    assert estimate_cost_usd("claude-haiku-5-5", 1_000_000, 1_000_000) == pytest.approx(0.6)
+    assert estimate_cost_usd("claude-haiku-5-5", 100_000, 100_000) == pytest.approx(0.06)
+    assert estimate_cost_usd("claude-haiku-5-5", 1_000_000, 1_000_000) == pytest.approx(3.0)
     # cache reads: $0.20 on Sonnet 5, half that on Sonnet 5.5
     assert estimate_cost_usd("claude-sonnet-5", 1_000_000, 0, cached_tokens=1_000_000) == pytest.approx(0.2)
     assert estimate_cost_usd("claude-sonnet-5-5", 1_000_000, 0, cached_tokens=1_000_000) == pytest.approx(0.1)

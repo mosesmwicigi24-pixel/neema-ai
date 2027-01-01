@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app.core.ai_pricing import estimate_cost_usd
+
 
 @dataclass
 class ToolCall:
@@ -26,7 +28,7 @@ class LLMResponse:
     tool_calls: list[ToolCall] = field(default_factory=list)
     text: str = ""
     stop_reason: str = "end_turn"
-    # {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens}
+    # Token counts and the per-request cost total in millionths of a dollar.
     usage: dict = field(default_factory=dict)
 
 
@@ -149,12 +151,17 @@ def _cache_last_message(messages: list[dict]) -> list[dict]:
         last["content"] = [{"type": "text", "text": content, "cache_control": _EPHEMERAL}]
     elif isinstance(content, list) and content:
         new_content = list(content)
-        new_content[-1] = {**new_content[-1], "cache_control": _EPHEMERAL}
+        # Cache breakpoints can mark a later tool result, but the API prohibits
+        # them directly on a signed thinking block.
+        if (isinstance(new_content[-1], dict)
+                and new_content[-1].get("type") not in ("thinking", "redacted_thinking")):
+            new_content[-1] = {**new_content[-1], "cache_control": _EPHEMERAL}
         # A turn's notes are its last block: mark the customer's words before
         # them too, so the NEXT turn — where this message returns without its
         # notes — reads the whole conversation instead of re-writing it.
         if (len(new_content) > 1 and _is_turn_note(new_content[-1])
-                and isinstance(new_content[-2], dict)):
+                and isinstance(new_content[-2], dict)
+                and new_content[-2].get("type") not in ("thinking", "redacted_thinking")):
             new_content[-2] = {**new_content[-2], "cache_control": _EPHEMERAL}
         last["content"] = new_content
     out[-1] = last
@@ -195,6 +202,9 @@ def _model_params(model: str) -> dict:
     thinking on simple asks). Older models take nothing extra — Haiku 4.5
     rejects `effort`."""
     m = (model or "").lower()
+    if m.startswith("claude-sonnet-5-6"):
+        from app.core.config import settings
+        return {"output_config": {"effort": settings.tier2_sonnet_56_effort}}
     if m.startswith("claude-sonnet-5-5"):
         return {"output_config": {"effort": "high"}}
     if m.startswith("claude-haiku-5-5"):
@@ -212,6 +222,45 @@ def fallback_model(model: str) -> str | None:
         if new.strip() and old.strip() and new.strip() == (model or "").strip():
             return old.strip()
     return None
+
+
+def _response_usage(resp) -> dict:
+    u = getattr(resp, "usage", None)
+    cc = getattr(u, "cache_creation", None)
+    return {
+        "input_tokens": getattr(u, "input_tokens", 0) or 0,
+        "output_tokens": getattr(u, "output_tokens", 0) or 0,
+        "cache_read_tokens": getattr(u, "cache_read_input_tokens", 0) or 0,
+        "cache_write_tokens": getattr(u, "cache_creation_input_tokens", 0) or 0,
+        "cache_write_1h_tokens": (getattr(cc, "ephemeral_1h_input_tokens", 0) or 0) if cc else 0,
+    }
+
+
+def _cost_microusd(model: str, usage: dict) -> int:
+    prompt_tokens = usage["input_tokens"] + usage["cache_read_tokens"] + usage["cache_write_tokens"]
+    usd = estimate_cost_usd(
+        model, prompt_tokens, usage["output_tokens"],
+        cached_tokens=usage["cache_read_tokens"],
+        cache_write_tokens=usage["cache_write_tokens"],
+        cache_write_1h_tokens=usage["cache_write_1h_tokens"],
+    )
+    return round(usd * 1_000_000)
+
+
+def _incomplete_trial_response(model: str, response) -> bool:
+    """Retry a 5.6 candidate on the configured fallback before any tool acts.
+
+    Context exhaustion can leave partial text; max_tokens can be consumed
+    entirely by thinking. Leave tool-bearing responses and ordinary truncated
+    text to the existing turn-level safeguards instead of retrying blindly.
+    """
+    stop = getattr(response, "stop_reason", "")
+    if not model.lower().startswith("claude-sonnet-5-6") or stop not in (
+        "max_tokens", "model_context_window_exceeded"
+    ):
+        return False
+    parsed = _blocks_to_response(response.content)
+    return not parsed.tool_calls and (stop == "model_context_window_exceeded" or not parsed.text)
 
 
 class AnthropicLLM:
@@ -259,6 +308,8 @@ class AnthropicLLM:
             )
         model = self._model
         fb = fallback_model(model)
+        previous_usage = None
+        previous_cost = 0
         try:
             resp = await _create(model)
         except Exception as exc:
@@ -271,12 +322,16 @@ class AnthropicLLM:
             model, resp = fb, await _create(fb)
             fb = None
             await _count("fallback", self.purpose)
-        if fb is not None and getattr(resp, "stop_reason", "") == "refusal":
+        if fb is not None and (getattr(resp, "stop_reason", "") == "refusal"
+                               or _incomplete_trial_response(model, resp)):
             import logging
             logging.getLogger("neema.agent").warning(
-                "%s declined (%s) — answered on %s", model,
-                getattr(getattr(resp, "stop_details", None), "category", None), fb)
+                "%s did not complete the request (%s) — answered on %s", model,
+                getattr(getattr(resp, "stop_details", None), "category", None)
+                or getattr(resp, "stop_reason", ""), fb)
             # Meter the declined call too: it was billed.
+            previous_usage = _response_usage(resp)
+            previous_cost = _cost_microusd(model, previous_usage)
             await self._meter(model, resp)
             model, resp = fb, await _create(fb)
             await _count("fallback", self.purpose)
@@ -287,19 +342,7 @@ class AnthropicLLM:
             await _count("photos_sent", self.purpose, photos)
         r = _blocks_to_response(resp.content)
         r.stop_reason = resp.stop_reason or "end_turn"
-        u = resp.usage
-        # cache_creation_input_tokens lumps 5m and 1h writes together; the
-        # nested breakdown (when the SDK provides it) says how much was written
-        # at the 1h TTL, which bills 2× rather than 1.25× — cost telemetry
-        # needs the split to stay honest.
-        cc = getattr(u, "cache_creation", None)
-        r.usage = {
-            "input_tokens": getattr(u, "input_tokens", 0) or 0,
-            "output_tokens": getattr(u, "output_tokens", 0) or 0,
-            "cache_read_tokens": getattr(u, "cache_read_input_tokens", 0) or 0,
-            "cache_write_tokens": getattr(u, "cache_creation_input_tokens", 0) or 0,
-            "cache_write_1h_tokens": (getattr(cc, "ephemeral_1h_input_tokens", 0) or 0) if cc else 0,
-        }
+        r.usage = _response_usage(resp)
         # EVERY call is metered here, by purpose (owner, 2026-09-26): the
         # breaker and /api/health see the whole day, not only the agent's loop
         # — on the model that actually answered.
@@ -316,19 +359,23 @@ class AnthropicLLM:
                 await cache_gaps.record(self.purpose, system, messages, tools, r.usage)
             except Exception:
                 pass
+        # Keep the per-request price as an integer so turn-level aggregation
+        # cannot accidentally move several short Haiku calls to the expensive
+        # long-context tier (or price a paid fallback as the answering model).
+        final_cost = _cost_microusd(model, r.usage)
+        combined_usage = dict(r.usage)
+        if previous_usage is not None:
+            for name, value in previous_usage.items():
+                combined_usage[name] += value
+        combined_usage["estimated_cost_microusd"] = previous_cost + final_cost
+        r.usage = combined_usage
         return r
 
 
     async def _meter(self, model: str, resp) -> None:
-        u = getattr(resp, "usage", None)
         try:
             from app.services import ai_budget
-            await ai_budget.meter(model, {
-                "input_tokens": getattr(u, "input_tokens", 0) or 0,
-                "output_tokens": getattr(u, "output_tokens", 0) or 0,
-                "cache_read_tokens": getattr(u, "cache_read_input_tokens", 0) or 0,
-                "cache_write_tokens": getattr(u, "cache_creation_input_tokens", 0) or 0,
-            }, self.purpose)
+            await ai_budget.meter(model, _response_usage(resp), self.purpose)
         except Exception:
             pass
 
