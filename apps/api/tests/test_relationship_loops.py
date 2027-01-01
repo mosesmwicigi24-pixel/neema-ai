@@ -216,7 +216,7 @@ def test_fit_check_rides_the_utility_template(monkeypatch):
     ok = asyncio.run(actions._send_followup_template(_DB(), None, _conv(), action))
     assert ok and action.status == "sent"
     assert tpl["name"] == "order_update"
-    assert tpl["params"][0] == "Pastor"            # first name into {{1}}
+    assert tpl["params"][0] == "Pastor Moses"      # title and actual given name into {{1}}
     assert tpl["params"][1] == "BH-2417"           # order into {{2}}
     assert "fitting" in tpl["params"][2]           # the fit-check phrase into {{3}}
 
