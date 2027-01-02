@@ -598,7 +598,8 @@ def test_the_reviewer_reads_the_conversation_and_the_tools_in_a_private_chat(mon
     assert "6. WRONG LANGUAGE" in sent and "Customer: I want the cassock in red" in sent
     assert '- update_cart: {"total": 13000}' in sent
     assert "The post is about" not in sent
-    assert chosen == [settings.review_model_light]
+    # A real cart mutation takes the established consequential review route.
+    assert chosen == [settings.review_model_main]
     # money and order turns are reviewed by the main reviewer — the checker's
     # own models, unchanged when the writer's model changes (owner, 2026-11-04)
     llm.text = "verdict=pass | issues=-"

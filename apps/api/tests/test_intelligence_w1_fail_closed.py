@@ -349,6 +349,12 @@ def test_both_senders_leave_an_unowned_hold_unmarked(monkeypatch):
         async def get(self, k):
             return self.store.get(k)
 
+        async def eval(self, script, count, key, token):
+            if self.store.get(key) == token:
+                await self.delete(key)
+                return 1
+            return 0
+
         async def delete(self, *keys):
             for x in keys:
                 self.store.pop(x, None)

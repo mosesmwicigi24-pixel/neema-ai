@@ -44,6 +44,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.local_time import nairobi_hour
 from app.database import AsyncSessionLocal
 # Import the FULL model set so SQLAlchemy's mapper registry is complete before we
 # compile any query (a standalone job doesn't go through app.main).
@@ -65,7 +66,7 @@ _GUARD_TTL = 7 * 24 * 3600          # one nudge per basket per week
 
 def _nairobi_hour(now: datetime | None = None) -> int:
     """Hour of day in Nairobi (UTC+3, no DST)."""
-    return ((now or datetime.now(timezone.utc)) + timedelta(hours=3)).hour
+    return nairobi_hour(now or datetime.now(timezone.utc))
 
 
 def within_quiet_hours(now: datetime | None = None) -> bool:

@@ -162,9 +162,9 @@ def test_recommendation_is_a_pick_plus_one_reason():
 
 def test_ordering_process_is_walked_not_lectured():
     flat = _flat()
-    assert "NEVER EXPLAIN HOW ORDERING WORKS" in flat
-    assert 'No "Here\'s how to order:"' in flat
-    assert "gets the first question, not the manual" in flat
+    assert "NEVER EXPLAIN HOW ORDERING WORKS UNLESS ASKED" in flat
+    assert "answer briefly from the verified process for their market" in flat
+    assert "gets the next necessary question" in flat
 
 
 def test_meta_and_web_addenda_bind_the_contract_by_name():

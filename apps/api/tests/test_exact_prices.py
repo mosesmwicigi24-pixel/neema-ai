@@ -161,5 +161,7 @@ def test_prompts_carry_no_rounding_rule():
     p = build_system_prompt(country_iso="", currency="USD")
     assert "NEVER round a price to a whole number" in p
     assert "4.5 is $4.50" in p
-    assert "never rounded up, down or to a tidy number" in p
-    assert "never rounded to a whole number" in _meta_addendum("USD")
+    assert "nearest whole unit of their currency" in p
+    assert "whole unit" in _meta_addendum("USD")
+    assert "OUR RATE" in _meta_addendum("USD")
+    assert "TODAY'S RATE" not in _meta_addendum("USD")

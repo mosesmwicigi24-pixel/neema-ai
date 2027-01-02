@@ -43,6 +43,7 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
+from app.core.local_time import utc_aware
 from app.core.config import settings
 
 _log = logging.getLogger("neema.commitments")
@@ -52,9 +53,7 @@ _NAIROBI = timedelta(hours=3)                   # Kenya is UTC+3 year-round
 
 
 def _aware(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return utc_aware(dt)
 
 
 def staffed_hours() -> tuple[int, int]:

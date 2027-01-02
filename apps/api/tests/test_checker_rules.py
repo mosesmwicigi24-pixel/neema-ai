@@ -89,12 +89,16 @@ def test_pending_item_acknowledgement_respects_language_and_uncertainty():
     assert ack.startswith("Salamat po.") and "presyo" in ack
     assert "kapag nakumpirma na" in ack
     assert rv.pending_check_acknowledgement(ask, "fil-PH") == ack
-    assert rv.pending_check_acknowledgement(ask, "en-GB").startswith("Thank you.")
-    assert rv.pending_check_acknowledgement(ask, "sw").startswith("Asante.")
-    assert rv.pending_check_acknowledgement(ask, "pt").startswith("Obrigado.")
-    assert rv.pending_check_acknowledgement(ask, "fr").startswith("Merci.")
+    # The explicit Tagalog price question supersedes an older saved language.
+    for saved in ("en-GB", "sw", "pt", "fr", "ar"):
+        assert rv.pending_check_acknowledgement(ask, saved) == ack
+    # When current words are neutral, retain the established preference.
+    assert rv.pending_check_acknowledgement("?", "en-GB").startswith("Thank you.")
+    assert rv.pending_check_acknowledgement("?", "sw").startswith("Asante.")
+    assert rv.pending_check_acknowledgement("?", "pt").startswith("Obrigado.")
+    assert rv.pending_check_acknowledgement("?", "fr").startswith("Merci.")
     assert rv.pending_check_acknowledgement("¿Cuánto cuesta?", None).startswith("Gracias.")
-    assert rv.pending_check_acknowledgement(ask, "ar") is None
+    assert rv.pending_check_acknowledgement("?", "ar") is None
     assert rv.pending_check_acknowledgement("???") is None
 
 

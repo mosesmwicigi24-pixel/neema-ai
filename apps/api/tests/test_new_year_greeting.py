@@ -64,8 +64,8 @@ def test_new_customer_uses_existing_language_reader(monkeypatch):
 
 @pytest.mark.parametrize(("inbound", "reply", "expected"), [
     ("Can I order a tray?", "Yes, we have trays.", "en"),
-    ("Magkano po ito?", "Salamat po.", None),
-    ("Magkano po ang price?", "Salamat po.", None),
+    ("Magkano po ito?", "Salamat po.", "tl"),
+    ("Magkano po ang price?", "Salamat po.", "tl"),
     ("Habari, nataka kasoki", "Kasoki tunazo", "sw"),
     ("Bonjour, combien coûte la chasuble ?", "We have the item.", None),
     ("Ok", "Yes", None),
@@ -103,3 +103,29 @@ def test_replacing_the_salutation_preserves_substantive_answer(reply, expected):
 
 def test_time_is_timezone_aware():
     assert seasonal.active(datetime(2027, 1, 15, 17, tzinfo=timezone.utc))
+
+
+def test_current_reliable_language_and_explicit_request_override_stale_preference():
+    person = SimpleNamespace(state={"contact_preferences": {"language": "en"}})
+    assert asyncio.run(seasonal.preferred_language(person, "Bonjour, combien coûte la chasuble ?", "Merci.")) == "fr"
+    person.state["contact_preferences"]["language"] = "fr"
+    assert asyncio.run(seasonal.preferred_language(person, "Please reply in English.", "Of course.")) == "en"
+    assert seasonal.customer_state.select_reply_language("Ok", "fr-CA") == "fr"
+    assert seasonal.customer_state.select_reply_language("Magkano po ang tray?", "en") == "tl"
+
+
+def test_decorations_do_not_mix_reliably_detected_reply_languages():
+    assert seasonal.customer_state.decoration_language_matches("Nous avons ces plateaux en stock.", "fr")
+    assert seasonal.customer_state.decoration_language_matches("Mayroon po kaming tray.", "tl")
+    assert not seasonal.customer_state.decoration_language_matches("We have this tray and can send it to you tomorrow.", "fr")
+    assert not seasonal.customer_state.decoration_language_matches("Bonjour, combien coûte la chasuble ?", "en")
+
+
+@pytest.mark.parametrize(("language_request", "saved", "expected"), [
+    ("Répondez-moi en anglais, s'il vous plaît.", "fr", "en"),
+    ("Responda en español, por favor.", "en", "es"),
+    ("Jibu kwa Kiswahili", "en", "sw"),
+    ("Responda em português", "en", "pt"),
+])
+def test_explicit_language_request_in_the_customers_language(language_request, saved, expected):
+    assert seasonal.customer_state.select_reply_language(language_request, saved) == expected

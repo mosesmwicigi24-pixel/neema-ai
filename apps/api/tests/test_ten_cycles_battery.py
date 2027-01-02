@@ -69,7 +69,8 @@ def test_the_prompt_reads_as_one_mind():
 
 def test_the_addenda_agree_with_the_shared_rules():
     meta = rt._meta_addendum("USD")
-    assert "central-bank" not in meta and "TODAY'S RATE GIVEN IN YOUR CONTEXT" in meta
+    assert "central-bank" not in meta and "verified OUR RATE" in meta
+    assert "round to the whole " in meta and "TODAY'S RATE" not in meta
     assert "the team is told, you stay on" in meta
     assert "Francis Xavier" not in meta
     tiktok = rt._tiktok_addendum("USD")

@@ -493,7 +493,8 @@ _PART_WORDS = frozenset({
 })
 
 
-def set_components(row: dict | None, catalog: list[dict] | None = None) -> list[str]:
+def set_components(row: dict | None, catalog: list[dict] | None = None, *,
+                   strict: bool = False) -> list[str]:
     """What a SET row comes with, from the hub's own description — the
     enumerated segment of it ("Complete cassock outfit in one order — cassock,
     stole, belt, straight collar shirt and a 12 inch clergy collar." →
@@ -503,16 +504,22 @@ def set_components(row: dict | None, catalog: list[dict] | None = None) -> list[
     ("light and dignified carry") never come out as contents. [] when the
     description enumerates nothing ("supplied as a complete coordinated
     set"): then the set is priced as one and its contents are the model's to
-    read, never a canned line's to invent."""
+    read, never a canned line's to invent. `strict` is used for facts already
+    communicated: a partially resolved or truncated set is not complete memory.
+    """
     if not row or not is_set_row(row):
         return []
     from app.core.companions import included_items
     from app.core.catalog_metadata import facts
-    if facts(row).get("included_items"):
+    declared = facts(row).get("included_items") or []
+    if declared:
+        resolved = included_items(row, catalog)
+        if strict and len(resolved) != len(declared):
+            return []
         return [
             f"{item['quantity']} × {item['row']['name']}" if item["quantity"] != 1
             else item["row"]["name"]
-            for item in included_items(row, catalog)
+            for item in resolved
         ]
     desc = " ".join(str(row.get("description") or "").split())
     if not desc:
@@ -523,6 +530,8 @@ def set_components(row: dict | None, catalog: list[dict] | None = None) -> list[
     segments = re.split(r"\s+[—–]\s+|:\s+|\bcomes?\s+with\b|\bincludes?\b|\bincluding\b",
                         desc, flags=re.IGNORECASE)
     best: list[str] = []
+    complete: list[list[str]] = []
+    unresolved_enumeration = False
     for seg in segments:
         items = [it.strip(" .;!") for it in re.split(r",|\band\b|&|\+", seg, flags=re.IGNORECASE)]
         items = [it for it in items if it and re.search(r"[a-z]", it, re.IGNORECASE)]
@@ -536,8 +545,20 @@ def set_components(row: dict | None, catalog: list[dict] | None = None) -> list[
             it = it.strip()
             if 0 < len(it.split()) <= 5 and _piece_kind(it, kinds):
                 cleaned.append(it)
+        if len(cleaned) >= 2:
+            if len(cleaned) == len(items):
+                complete.append(cleaned)
+            else:
+                unresolved_enumeration = True
         if len(cleaned) >= 2 and len(cleaned) >= len(items) - 1 and len(cleaned) > len(best):
             best = cleaned
+    if strict:
+        # Ambiguous competing enumerations and a truncated list cannot
+        # establish that every item in the set was explained to a customer.
+        unique = {tuple(c.casefold() for c in row) for row in complete}
+        if unresolved_enumeration or len(unique) != 1 or len(complete[0]) > 8:
+            return []
+        return complete[0]
     return best[:8]
 
 

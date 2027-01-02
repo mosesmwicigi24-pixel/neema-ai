@@ -67,8 +67,11 @@ class ToolContext:
     # customer — capture_contact naming a town in a hub-priced market.
     market_locked: bool = False
     # Set rows whose CONTENTS this customer has already been told
-    # (`set:<slug>`, agent/said_once): the row then says "the set", not the list.
+    # (fingerprinted `set:` keys, agent/said_once): the row then says "the set", not the list.
     said: frozenset = field(default_factory=frozenset)
+    # Keep the already-loaded catalogue reference for delivered-reply set memory.
+    # This is never projected into the model prompt.
+    said_once_catalog: list = field(default_factory=list)
     # Cart lines ADDED in this very turn (their names): undoing one's own
     # addition needs no customer quote (agent/order_sheet).
     cart_touched: list = field(default_factory=list)
@@ -849,6 +852,7 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
             raise
         _log.info("bounded enquiry: catalogue unreadable", exc_info=True)
         return _enquiry_hold(ctx, catalogue_unavailable=True)
+    ctx.said_once_catalog = catalog or []
     raw_query = str(ctx.enquiry_subject or args.get("query") or "").lower().strip()
     enquiry_exact = None
     if ctx.enquiry_subject:
@@ -1118,7 +1122,8 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                          "complete set and say what it comes with; never one piece's "
                          "price as the set's"),
             }
-            if f"set:{p.get('slug')}" in (getattr(ctx, "said", None) or ()):
+            from app.agent.said_once import set_key
+            if set_key(p, row["set"]["comes_with"], catalog) in (getattr(ctx, "said", None) or ()):
                 # SAID ONCE (audit, 2026-11-05): the contents were already told
                 # this customer — the set is now "the set".
                 row["set"]["already_told"] = True
@@ -1150,7 +1155,8 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                              "ask about the piece and the set, give the piece's own price "
                              "AND the set's total in one reply"),
                 }
-                if f"set:{_ps.get('slug')}" in (getattr(ctx, "said", None) or ()):
+                from app.agent.said_once import set_key
+                if set_key(_ps, row["part_of_set"]["comes_with"], catalog) in (getattr(ctx, "said", None) or ()):
                     row["part_of_set"]["already_told"] = True
                     row["part_of_set"]["note"] = ("also sold inside this set, whose contents this "
                                                   "customer was already told — name the set and "
@@ -1469,28 +1475,38 @@ async def _said_in_record(ctx: ToolContext) -> list[str]:
     return said
 
 
-async def _recent_customer_words(ctx: ToolContext, limit: int = 3) -> list[str]:
+async def _recent_customer_words(ctx: ToolContext, limit: int = 3, *, require_current: bool = False) -> list[str]:
     """The customer's own last few messages, newest first, read in a session
     of its own (the order step's reads on `ctx.db` are left exactly as they
     are). The message being answered comes first."""
     said = [str(w) for w in (ctx.customer_words or ()) if w][:limit]
+    current_ids = {str(i) for i in ctx.inbound_ids} if require_current else set()
     try:
         from app.database import AsyncSessionLocal
         from app.models.message import Message, MsgDirection
         where = (Message.wa_id == ctx.wa_id) if ctx.channel == "whatsapp" else (
             (Message.channel == ctx.channel) & (Message.external_id == ctx.wa_id))
         async with AsyncSessionLocal() as db:
-            rows = (await db.execute(
-                select(Message.text).where(where)
+            query = (select(Message.id, Message.text).where(where)
                 .where(Message.direction == MsgDirection.inbound)
                 .where(Message.media_type.is_(None) | (Message.media_type != "note"))
-                .where(Message.text.isnot(None))
-                .order_by(Message.created_at.desc()).limit(limit))).scalars().all()
-        for t in rows:
+                .order_by(Message.created_at.desc(), Message.id.desc()).limit(limit))
+            if not current_ids:
+                query = query.where(Message.text.isnot(None))
+            rows = (await db.execute(query)).all()
+        if current_ids:
+            if not rows or str(rows[0][0]) not in current_ids or not rows[0][1]:
+                return []                 # a newer turn may have withdrawn the consent
+            # A single debounced turn may contain several inbound messages.
+            # The most recent actual message is the authority for assent.
+            said = [str(rows[0][1])]
+        for _id, t in rows:
             if t and str(t) not in said:
                 said.append(str(t))
     except Exception:
-        pass
+        _log.info("current customer words unavailable", exc_info=True)
+        if current_ids:
+            return []
     return said[:limit]
 
 
@@ -1749,22 +1765,12 @@ def _sourcing_gaps(cart_items: list, catalog: list) -> list[str]:
     return gaps
 
 
-_TITLES = {"pastor", "pst", "ps", "rev", "reverend", "bishop", "archbishop", "fr", "father",
-           "dr", "mr", "mrs", "ms", "miss", "madam", "sir", "apostle", "prophet", "prophetess",
-           "evangelist", "deacon", "deaconess", "elder", "sister", "sr", "brother", "br", "bro",
-           "sis", "mama", "baba", "mzee", "canon", "dean", "venerable", "rt", "hon", "prof",
-           "eng", "the", "very"}
-
-
-def _first_name(full: str | None, fallback: str = "Customer") -> str:
+def _first_name(full: str | None, fallback: str = "Customer", *, state=None) -> str:
     """The first NAME, never the title: "Pastor Moses Mwicigi" → "Moses",
     "Rt. Rev. Dr. Jane Wanjiru" → "Jane" (the hub's first_name used to be the
     first token, so a bishop was filed as "Bishop")."""
-    toks = [t.strip(" .,") for t in str(full or "").split()]
-    toks = [t for t in toks if t]
-    while toks and toks[0].lower().rstrip(".") in _TITLES:
-        toks.pop(0)
-    return toks[0] if toks else fallback
+    from app.services.names import given_name
+    return given_name(full, state, fallback=fallback)
 
 
 def _order_fingerprint(phone: str, items: list) -> str:
@@ -1784,7 +1790,13 @@ async def _order_identity(ctx: ToolContext):
     if ctx.channel == "whatsapp":
         user = (await ctx.db.execute(
             select(User).where(User.wa_id == ctx.wa_id))).scalar_one_or_none()
-        name = _first_name((user.name if user else None), "WhatsApp Customer")
+        state = getattr(user, "state", None)
+        if user is not None and user.person_id:
+            from app.models.person import Person
+            person = await ctx.db.get(Person, user.person_id)
+            if person is not None:
+                state = person.state
+        name = _first_name((user.name if user else None), "WhatsApp Customer", state=state)
         # A WEB session key is not a phone. Billing an order to "web_<hash>" is the
         # phantom-contact bug the Meta path explicitly guards against — fall back
         # to the captured phone, or make the agent ask for one (phone=None).
@@ -1804,7 +1816,7 @@ async def _order_identity(ctx: ToolContext):
         return None, name, None
     person = await ctx.db.get(Person, ident.person_id)
     if person is not None and person.display_name:
-        name = _first_name(person.display_name)
+        name = _first_name(person.display_name, state=person.state)
     ph = (await ctx.db.execute(select(Identifier).where(
         Identifier.person_id == ident.person_id,
         Identifier.type == "phone"))).scalars().first()
@@ -1831,7 +1843,7 @@ async def _order_identity(ctx: ToolContext):
                                       value=f"+{phone}", source="order", confidence="self_reported"))
                 await ctx.db.commit()
         if u is not None and u.name and name == "Customer":
-            name = _first_name(u.name)
+            name = _first_name(u.name, state=getattr(person, "state", None))
     return phone, name, ident.person_id
 
 
@@ -1847,19 +1859,25 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
     # AN ORDER NEEDS THE CUSTOMER'S YES (policy ORD-01; decision D4,
     # 2026-11-20). Read from the record, as a removal already is. Recorded
     # always; refused only when the policy is enforced.
-    try:
-        from app.agent import policy as _pol
-        if not ctx.read_only and not _pol.customer_agreed(await _recent_customer_words(ctx)):
+    from app.agent import policy as _pol
+    if not ctx.read_only:
+        try:
+            agreed = _pol.customer_agreed(await _recent_customer_words(ctx, require_current=True))
+        except Exception:
+            _log.warning("order consent could not be verified", exc_info=True)
+            agreed = False
+        if not agreed:
             _f = [{"policy": "ORD-01", "severity": "critical", "excerpt": "",
                    "reason": "order step called with no yes in the customer's recent words"}]
             _held = _pol.enforced(_f)
-            await _pol.record(ctx.redis, _f, route=_pol.ORDER_TOOL, channel=ctx.channel, key=str(ctx.wa_id or ""))
+            try:
+                await _pol.record(ctx.redis, _f, route=_pol.ORDER_TOOL, channel=ctx.channel, key=str(ctx.wa_id or ""))
+            except Exception:
+                _log.warning("order consent finding could not be recorded", exc_info=True)
             if _held:
                 return {"error": "no order was created — the customer has not said yes yet",
                         "next_step": "Show them the order and its total and ask plainly whether to go "
                                      "ahead. Create the order only after they say yes."}
-    except Exception as _exc:
-        _log.info("order consent check skipped for %s: %s", ctx.wa_id, _exc)
     _awaiting = order_sheet.pending_of(cart)
     if _awaiting:
         # NEVER A PARTIAL ORDER BY OMISSION (2026-11-15): the pieces a
@@ -2260,7 +2278,7 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
         # payment option that works in their country. Never a product page.
         "order_url": order_url,
         "payment_url": order_url,   # legacy key — same durable destination
-        "made_to_order_items": [l["name"] for l in pushed.get("production_lines", [])],
+        "made_to_order_items": [line["name"] for line in pushed.get("production_lines", [])],
         "unmatched": pushed.get("unmatched") or [],
         "note_on_order": "; ".join(x for x in (_deliver_line, order_note) if x),
     }
@@ -2328,32 +2346,12 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
 
 
 _LINK_KEYS = ("order_url", "payment_url")
-_ASKING_RE = re.compile(r"\?|\b(?:why|how come|what happened|explain|kwa ?nini|mbona|pourquoi)\b", re.IGNORECASE)
-
-
-def _figure_spellings(amount) -> list[str]:
-    """The ways a total reads in a message: 45,500 · 45500 · 45 500."""
-    try:
-        v = float(amount)
-    except (TypeError, ValueError):
-        return []
-    whole = int(v) if v == int(v) else None
-    out = {money.num(v) or ""}
-    if whole is not None:
-        out |= {f"{whole:,}", str(whole), f"{whole:,}".replace(",", " ")}
-    else:
-        out |= {f"{v:,.2f}", f"{v:.2f}"}
-    return [x for x in out if x]
 
 
 def _accepts(text: str) -> bool:
     """Is this message a yes — and nothing that asks or refuses?"""
     from app.agent import policy as _pol
-    from app.services.declines import customer_declined
-    t = (text or "").strip()
-    if not t or _ASKING_RE.search(t) or customer_declined(t):
-        return False
-    return _pol.customer_agreed([t], last=1)
+    return _pol.customer_agreed([text], last=1, allow_payment_request=False)
 
 
 async def _currency_cannot_be_billed(ctx: ToolContext, bill: dict, quoted_total) -> dict:
@@ -2500,14 +2498,18 @@ async def _revised_total_step(ctx: ToolContext) -> dict | None:
         if waiting is None:
             return None
         review = dict(waiting.get("review") or {})
-        if review.get("kind") == "order_lines":
+        if review.get("kind") != "amount":
             result = _shown_result(dict(waiting.get("result") or {}), review)
             result["already_created"] = True
             return result
-        _hub_total = (review.get("hub") or {}).get("total")
+        hub = review.get("hub") or {}
         shown, words = await _checkout.store().said_after_shown(
             ctx.db, ctx.channel, str(ctx.wa_id), waiting.get("completed_at") or _checkout.now(),
-            _figure_spellings(_hub_total))
+            hub.get("total"), hub.get("currency"))
+        if ctx.inbound_ids and words:
+            current = await _recent_customer_words(ctx, require_current=True)
+            if not current or current[0] != words[0]:
+                words = []
     except Exception:
         _log.warning("revised-total check failed for %s", ctx.wa_id, exc_info=True)
         return None
@@ -4354,8 +4356,10 @@ async def _send_cards(args: dict, ctx: ToolContext, held: list, more: dict) -> d
             ctx.outbox.append({"kind": "cards", "key": slugs, "send": _go,
                                "names": [c["name"] for c in cards]})
         album = len(_extras) if len(sendable) == 1 else 0
-        return {"ok": True, "sent_cards": len(sendable), "album_photos": album,
-                "note": _cards_note(ctx.channel, album)}
+        return {"ok": True, "queued": True, "queue_key": list(slugs),
+                "sent_cards": len(sendable), "album_photos": album,
+                "note": "Cards are queued after review. Reply briefly without claiming delivery; "
+                        "their actual outcome will be handled before the reply is sent."}
     return await _deliver_cards(cards, _extras, ctx)
 
 
@@ -4383,11 +4387,16 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
     """Send the prepared cards now. Returns what went (`sent_cards`), or the
     card details as text (`products`) when nothing could be delivered."""
     from app.core.phone import is_plausible_phone
+
+    def text_products(rows):
+        return [{"name": c["name"], "price": c["price_text"], "link": c["url"]} for c in rows]
     # Rich WhatsApp cards — only for a real WhatsApp phone (never a Meta PSID or a
     # web session key), and only when we have a storefront URL to link to.
     if ctx.channel == "whatsapp" and is_plausible_phone(ctx.wa_id):
         from app.services.media_convert import to_sendable_image
         sent = 0
+        missing = []
+        uncertain = []
         for c in cards:
             try:
                 # WhatsApp image messages reject .webp — convert the hub photo to jpg.
@@ -4397,6 +4406,7 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                     # describe it in words rather than send an empty card.
                     _log.info("send_product_cards: %s has no photo and no link",
                               c["slug"])
+                    missing.append(c)
                     continue
                 if not img:
                     _log.info("send_product_cards: %s has no photo in the "
@@ -4405,6 +4415,8 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                     ctx.wa_id, image_url=img, title=c["name"],
                     body=c["price_text"], url=c["url"])
                 sent += 1
+                if not card_wamid:
+                    uncertain.append(c)
                 _log.info("product card sent to %s: %s (img=%s)", ctx.wa_id, c["slug"],
                           "yes" if img else "no")
                 # Mirror the photo into the dashboard thread so a human sees it too —
@@ -4415,7 +4427,12 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                     waba_msg_id=card_wamid)
             except Exception as exc:
                 _log.warning("send_product_cards: card failed for %s: %s", c["slug"], exc)
+                if isinstance(exc, (svc.SendOutcomeUnknown, *svc._UNKNOWN_AFTER_WRITE)):
+                    uncertain.append(c)
+                else:
+                    missing.append(c)
         album = 0
+        album_uncertain = False
         if sent and _extras:
             # The bunch: consecutive images from the same sender — WhatsApp
             # renders them grouped as an album under the card. Best-effort per
@@ -4428,19 +4445,29 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                         continue
                     wamid = await svc._send_waba_image(ctx.wa_id, img)
                     album += 1
+                    if not wamid:
+                        album_uncertain = True
                     await _record_shared_media(
                         ctx, media_url=img,
                         caption=f"{cards[0]['name']} — photo {i}/{total}",
                         waba_msg_id=wamid)
                 except Exception as exc:
+                    if isinstance(exc, (svc.SendOutcomeUnknown, *svc._UNKNOWN_AFTER_WRITE)):
+                        album_uncertain = True
                     _log.warning("send_product_cards: album photo failed for %s: %s",
                                  cards[0]["slug"], exc)
             if album:
                 _log.info("product album sent to %s: %s (+%d photos)",
                           ctx.wa_id, cards[0]["slug"], album)
-        if sent:
-            return {"ok": True, "sent_cards": sent, "album_photos": album,
-                    "note": _cards_note("whatsapp", album)}
+        if sent or uncertain:
+            result = {"ok": True, "sent_cards": sent, "album_photos": album,
+                      "delivery": "unknown" if uncertain or album_uncertain else "sent",
+                      "note": ("Some delivery outcomes are uncertain; do not claim they were delivered."
+                               if uncertain or album_uncertain else _cards_note("whatsapp", album))}
+            if missing:
+                result["products"] = text_products(missing)
+                result["note"] = "Some cards did not go through. Include the fallback product information."
+            return result
 
     # Rich cards on Messenger / Instagram — a NATIVE generic-template carousel
     # (photo + name + price + View button, swipeable), the web-chat card look.
@@ -4480,11 +4507,13 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                             caption=" — ".join(x for x in (card["name"], card["price_text"]) if x),
                             page_id=page_id, carousel_index=index)
                     return {"ok": False, "sent_cards": 0, "delivery": "unknown",
+                            "products": text_products([c for c in cards if not (c.get("_img") or c.get("url"))]),
                             "note": "The carousel delivery is uncertain. Do not resend or claim it went through."}
                 # Last resort before words: send the photos as plain attachments.
                 # A customer asking "how much is the lay reader set?" should SEE
                 # the set, even when the rich carousel can't be delivered.
                 photos = 0
+                photos_uncertain = False
                 try:
                     from app.services.meta_send import send_meta_media, page_of_contact
                     page_id = await page_of_contact(ctx.channel, ctx.wa_id)
@@ -4493,18 +4522,25 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                             continue
                         photo_id = await send_meta_media(ctx.wa_id, "image", c["_img"],
                                                          page_id=page_id)
+                        if not photo_id:
+                            photos_uncertain = True
                         await _record_shared_media(
                             ctx, media_url=c["_img"],
                             caption=" — ".join(x for x in (c["name"], c["price_text"]) if x),
                             provider_id=photo_id, page_id=page_id)
                         photos += 1
                 except Exception as exc2:
+                    if isinstance(exc2, SendOutcomeUnknown):
+                        photos_uncertain = True
                     _log.warning("send_product_cards: photo fallback failed: %s", exc2)
-                if photos:
+                if photos or photos_uncertain:
                     return {"ok": True, "sent_cards": photos,
-                            "note": "The product photo(s) were sent as images (the rich "
-                                    "carousel was unavailable). Add one short line with the "
-                                    "price and the link so they can tap through."}
+                            "delivery": "unknown" if photos_uncertain else "sent",
+                            "products": text_products(cards),
+                            "note": ("Image delivery is uncertain. Share the factual prices and links without claiming delivery."
+                                     if photos_uncertain else "The product photo(s) were sent as images (the rich "
+                                     "carousel was unavailable). Add one short line with the "
+                                     "price and the link so they can tap through.")}
                 # fall through to the text-link list
             else:
                 _log.info("product carousel sent to %s (%s cards) on %s",
@@ -4522,6 +4558,7 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                 # Single product with a hub gallery → the rest of its photos
                 # follow the carousel as an album (same rule as WhatsApp).
                 album = 0
+                album_uncertain = False
                 total = len(_extras) + 1
                 for i, u in enumerate(_extras, start=2):
                     try:
@@ -4531,21 +4568,31 @@ async def _deliver_cards(cards: list, _extras: list, ctx: ToolContext) -> dict:
                         from app.services.meta_send import send_meta_media
                         photo_id = await send_meta_media(ctx.wa_id, "image", img, page_id=page_id)
                         album += 1
+                        if not photo_id:
+                            album_uncertain = True
                         await _record_shared_media(
                             ctx, media_url=img,
                             caption=f"{cards[0]['name']} — photo {i}/{total}",
                             provider_id=photo_id, page_id=page_id)
                     except Exception as exc:
+                        if isinstance(exc, svc.SendOutcomeUnknown):
+                            album_uncertain = True
                         _log.warning("send_product_cards: meta album photo failed "
                                      "for %s: %s", cards[0]["slug"], exc)
-                return {"ok": True, "sent_cards": len(elements), "delivery": "sent" if carousel_id else "unknown",
-                        "album_photos": album, "note": _cards_note(ctx.channel, album) if carousel_id else
-                        "The provider accepted the request, but returned no message ID. Do not claim confirmed delivery."}
+                confirmed = carousel_id and not album_uncertain
+                result = {"ok": True, "sent_cards": len(elements), "delivery": "sent" if confirmed else "unknown",
+                          "album_photos": album, "note": _cards_note(ctx.channel, album) if confirmed else
+                          "The provider accepted the request, but returned no message ID. Do not claim confirmed delivery."}
+                missing = [c for c in cards if not (c.get("_img") or c.get("url"))]
+                if missing:
+                    result["products"] = text_products(missing)
+                    result["note"] = "Some products could not be shown in the carousel. Include their fallback details."
+                return result
 
     # Non-WhatsApp channel, or nothing could be sent: hand the details back so the
     # model shares them as a short text list with links.
     return {"ok": True, "sent_cards": 0,
-            "products": [{"name": c["name"], "price": c["price_text"], "link": c["url"]} for c in cards],
+            "products": text_products(cards),
             "note": "The rich card could not be delivered this time — describe each item in "
                     "words (its price, what it comes with) with its link so the customer can "
                     "tap through. NEVER say you can't send photos: you can, and the next "
@@ -4856,12 +4903,20 @@ async def _send_measurement_guide(args: dict, ctx: ToolContext) -> dict:
     if ctx.channel == "whatsapp" and _plausible_phone(ctx.wa_id):
         async def _go():
             from app.services import messaging as _svc
-            wamid = await _svc._send_waba_image(
-                ctx.wa_id, url, caption="How to take your measurements 📏")
-            await _svc.save_outbound_message(
-                ctx.db, ctx.redis, ctx.wa_id, "[image] How-to-measure guide 📏",
-                waba_msg_id=wamid)
-            return {"ok": True, "sent_cards": 1}
+            try:
+                wamid = await _svc._send_waba_image(
+                    ctx.wa_id, url, caption="How to take your measurements 📏")
+            except (_svc.SendOutcomeUnknown, *_svc._UNKNOWN_AFTER_WRITE):
+                wamid = None
+            try:
+                await _svc.save_outbound_message(
+                    ctx.db, ctx.redis, ctx.wa_id, "[image] How-to-measure guide 📏",
+                    waba_msg_id=wamid,
+                    raw_meta=None if wamid else {"delivery": {"status": "unknown"}})
+            except Exception:
+                _log.warning("measurement guide outcome could not be mirrored", exc_info=True)
+            return {"ok": bool(wamid), "sent_cards": int(bool(wamid)),
+                    "delivery": "sent" if wamid else "unknown"}
         if ctx.outbox is not None:
             # with the reply, once it has passed (audit H2); if the image
             # cannot be delivered then, the link rides the reply instead
@@ -4869,10 +4924,12 @@ async def _send_measurement_guide(args: dict, ctx: ToolContext) -> dict:
                 ctx.outbox.append({"kind": "guide", "key": "measurement_guide", "send": _go,
                                    "names": ["how-to-measure guide"],
                                    "fallback": f"How to take your measurements: {url}"})
-            return {"ok": True, "sent": "image",
-                    "note": "the diagram is with them — now ask for the figures in one short line"}
+            return {"ok": True, "queued": True, "queue_key": "measurement_guide", "sent": "image",
+                    "note": "the diagram is queued after review — ask for the figures in one short line without claiming delivery"}
         try:
-            await _go()
+            result = await _go()
+            if result.get("delivery") == "unknown":
+                return {**result, "note": "The guide's delivery is uncertain. Do not claim it arrived or send it again."}
             return {"ok": True, "sent": "image",
                     "note": "the diagram is with them — now ask for the figures in one short line"}
         except Exception as exc:

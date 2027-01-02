@@ -118,7 +118,9 @@ def test_registered_facebook_public_price_and_private_bridge(monkeypatch):
         async def __aenter__(self): return _DB()
         async def __aexit__(self, *args): pass
     class Redis:
-        async def set(self, key, value, **kwargs): self.record = json.loads(value); return True
+        async def set(self, key, value, **kwargs):
+            self.record = json.loads(value)
+            return True
     monkeypatch.setattr("app.database.AsyncSessionLocal", Session)
     monkeypatch.setattr(tools, "_product_url", lambda slug: f"https://fictional.example.invalid/product/{slug}")
     reserve = AsyncMock(return_value=(True, None))
@@ -332,7 +334,8 @@ def test_wa_quote_revision_and_duplicate_acceptance_are_idempotent(monkeypatch, 
         hub.side_effect = httpx.ReadTimeout("fictional Hub timeout")
     monkeypatch.setattr(quotation_automation, "_hub", hub)
     revision = 1 if mode == "stale" else 2
-    command = quotation_automation.parse(f"I accept QUO-2026-0042 rev {revision}")
+    db.inbound.text = f"I accept QUO-2026-0042 rev {revision}"
+    command = quotation_automation.parse(db.inbound.text)
     args = (None, "254700000001", command, [str(db.inbound.id)])
     first = asyncio.run(quotation_automation.try_handle(*args))
     if mode == "stale":

@@ -49,12 +49,13 @@ def _cards_ctx(monkeypatch, outbox):
 
 # ── 2. photos and cards go out with a reply that passed ──────────────────────
 
-def test_cards_wait_in_the_outbox_and_the_writer_is_told_the_same(monkeypatch):
+def test_cards_wait_in_the_outbox_and_the_writer_is_told_they_are_queued(monkeypatch):
     ctx, sent = _cards_ctx(monkeypatch, [])
     out = asyncio.run(tools._send_product_cards({"products": ["Ring", "Pectoral Cross — Gold Finish"]}, ctx))
     assert sent == []                                  # nothing has left yet
     assert out["ok"] and out["sent_cards"] == 2
-    assert "delivered" in out["note"]                  # the writer's note is unchanged
+    assert out["queued"] is True
+    assert "without claiming delivery" in out["note"]    # no delivery claim before provider outcome
     assert len(ctx.outbox) == 1
     # the same cards asked for twice in one turn go out once
     asyncio.run(tools._send_product_cards({"products": ["Ring", "Pectoral Cross — Gold Finish"]}, ctx))

@@ -150,7 +150,7 @@ def inquiry_tool_names(inquiry: ProductInquiry) -> frozenset[str]:
 
 # The original policy is authoritative. Any change outside the two documented
 # dynamic slots makes this reduced profile ineligible until reviewed again.
-_STATIC_POLICY_SHA256 = "06bfba07bda88da477072ce2292e3cdee9ebeabac3e3e40380d9b53d5de2e40a"
+_STATIC_POLICY_SHA256 = "c38dbc430a94e959282f265ec6afa74d53a72dd2653d8f70bd9f2cdf68817861"
 _LEAD_START = "passed since you last looked a product up, look it up again before re-quoting."
 _LEAD_END = "\n- Build the order with `update_cart`"
 _BIZ_START = "Move the conversation toward a confirmed order, but never pushy. Serve first.\n"
@@ -179,7 +179,7 @@ _REQUIRED_CLAUSES = (
     "- Use the Hub product's selling unit", "- Discovery order for garments",
     "- If colour/design isn't stated", "- COLOURS ARE NEVER LIMITED",
     "- You have tools.", "- GROUNDED DETAILS ONLY",
-    "- Re-read the conversation", "- If you say you'll do something",
+    "- Re-read the conversation", "- If you say you'll do something", "- SHOP HOURS",
     "- Look at how customers write", "- THE REGISTER IS CALM AND HONORABLE",
     "- SOUND LIKE A PERSON", "- THE CUSTOMER SEES A SHOP", "- Straight to the point",
     "- HOW OUR TEAM ANSWERS", "- ANSWER THE QUESTION THEY ACTUALLY ASKED",

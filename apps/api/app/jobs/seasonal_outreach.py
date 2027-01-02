@@ -38,6 +38,7 @@ from sqlalchemy import select
 
 from app.core import liturgical
 from app.core.config import settings
+from app.core.local_time import nairobi_hour
 from app.database import AsyncSessionLocal
 # Full model set so the mapper registry is complete in a standalone job.
 import app.models.agent      # noqa: F401
@@ -57,7 +58,7 @@ _GUARD_TTL = 200 * 24 * 3600      # one offer per customer per season per year
 
 
 def _nairobi_hour(now: datetime | None = None) -> int:
-    return ((now or datetime.now(timezone.utc)) + timedelta(hours=3)).hour
+    return nairobi_hour(now or datetime.now(timezone.utc))
 
 
 def within_quiet_hours(now: datetime | None = None) -> bool:

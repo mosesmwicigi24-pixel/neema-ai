@@ -386,7 +386,7 @@ def test_issued_quote_revision_acceptance_duplicate_and_receipt_handoff(monkeypa
         monkeypatch.setattr(messaging, "save_outbound_message", save)
 
         async def turn(number, text, notice=None, inbound=None):
-            row = inbound or SimpleNamespace(id=UUID(int=number), raw_meta={}, created_at=datetime.now(timezone.utc))
+            row = inbound or SimpleNamespace(id=UUID(int=number), raw_meta={}, text=text, created_at=datetime.now(timezone.utc))
             session = QuoteSession(conv, row, notice)
             monkeypatch.setattr("app.database.AsyncSessionLocal", lambda: session)
             parsed = quotation_automation.parse(text)

@@ -28,6 +28,7 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 
+from app.core.local_time import utc_aware
 from app.core.config import settings
 
 _log = logging.getLogger("neema.photo_memory")
@@ -37,9 +38,7 @@ WINDOW_DAYS = 14            # photos older than this are not numbered into the t
 
 
 def _aware(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return utc_aware(dt)
 
 
 def _hash_of(block: dict | None) -> int | None:

@@ -82,7 +82,6 @@ def test_search_catalog_surfaces_variants_and_range(monkeypatch):
 def test_push_order_sends_variant_id_and_price(monkeypatch):
     """A variant order carries variant_id (hub needs it for per-variant stock)
     and the variant's unit_price, not the product base."""
-    import types
     cat = _thurible_catalog()
     captured = {}
 
@@ -150,10 +149,10 @@ def test_no_attribute_words_still_gets_the_base_product():
     assert line["unit_price"] == 400               # base/default price, honestly
 
 
-def test_prompt_makes_the_colleagues_answer_supreme():
+def test_prompt_respects_colleague_correction_and_verifies_hub_facts():
     from app.agent.prompt import build_system_prompt
     p = build_system_prompt(currency="KES")
     assert "A COLLEAGUE'S ANSWER OVERRIDES YOURS" in p
-    assert "THEY are right and YOUR earlier line was the error" in p
-    assert "fix the cart with update_cart" in p
-    assert "my colleague was pricing a different item" in p     # the live failure, banned by name
+    assert "verified Hub row or an authorized scoped offer" in p
+    assert "change a customer’s confirmed cart without authorization" in p
+    assert "never invent a story that makes the colleague wrong" in " ".join(p.split())

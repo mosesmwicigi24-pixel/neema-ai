@@ -48,6 +48,7 @@ from sqlalchemy import select, or_
 
 from app.core import money
 from app.core.config import settings
+from app.core.local_time import nairobi_hour
 from app.database import AsyncSessionLocal
 # Full model set so SQLAlchemy's mapper registry is complete in a standalone
 # job. Every module, not a hand-picked list: the list missed app.models.message
@@ -77,7 +78,7 @@ PAID_STATES = {"paid", "completed", "settled", "success", "successful", "complet
 
 
 def _nairobi_hour(now: datetime | None = None) -> int:
-    return ((now or datetime.now(timezone.utc)) + timedelta(hours=3)).hour
+    return nairobi_hour(now or datetime.now(timezone.utc))
 
 
 def within_quiet_hours(now: datetime | None = None) -> bool:

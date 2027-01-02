@@ -48,6 +48,7 @@ from __future__ import annotations
 import contextvars as _cv
 import json
 import logging
+import math
 import re
 from datetime import datetime, timezone
 
@@ -261,6 +262,18 @@ def transcript_figures(transcript: list | None) -> set[float]:
     return out
 
 
+def _fx_amounts(usd: float, rate: float) -> set[float]:
+    """Historical exact arithmetic and the current own-rate whole-unit display."""
+    from app.services.fx import convert_usd
+
+    if not math.isfinite(usd) or not math.isfinite(rate) or rate <= 0:
+        return set()
+    exact = convert_usd(usd, rate)
+    if not math.isfinite(exact):
+        return set()
+    return {exact, float(round(exact))}
+
+
 def _close(a: float, b: float) -> bool:
     """Exact: to the cent below a hundred ($3.50 is not $4), to the unit above
     it (a whole-unit rounding of a conversion, R1,972 for R1,971.60, passes),
@@ -316,7 +329,7 @@ def allowed_figures(seen: list, *, known: set[float] | frozenset[float] = frozen
         anchors.add(round(b / 2, 2))
         for q in qs:
             anchors.add(round(b * q / 2, 2))
-    # Their own money at TODAY'S rate (services/fx): the USD price times the
+    # Their own money at the supplied verified rate (services/fx): the USD price times the
     # rate, its quantity multiples and its half.
     usd_base = _usd_of(base, seen)
     for rate in (fx or {}).values():
@@ -324,14 +337,17 @@ def allowed_figures(seen: list, *, known: set[float] | frozenset[float] = frozen
             r = float(rate)
         except (TypeError, ValueError):
             continue
-        if r <= 0:
+        if not math.isfinite(r) or r <= 0:
             continue
         for u in usd_base:
-            conv = round(u * r, 2)
-            anchors.add(conv)
-            anchors.add(round(conv / 2, 2))
+            for amount in _fx_amounts(u, r):
+                anchors.add(amount)
+                anchors.add(round(amount / 2, 2))
+                for q in qs:
+                    anchors.add(round(amount * q, 2))
+            anchors.update(_fx_amounts(u / 2, r))
             for q in qs:
-                anchors.add(round(conv * q, 2))
+                anchors.update(_fx_amounts(u * q, r))
     allowed: set[float] = set(anchors) | {round(k, 2) for k in (known or ())}
     # two rows together
     rows_prices = sorted(base)[:60]
@@ -563,7 +579,8 @@ def _unit_prices_in_currency(families: dict[str, set[float]], currency: str,
     prices = set(families.get(currency, set()))
     rate = _num((fx or {}).get(currency))
     if rate:
-        prices.update(round(usd * rate, 2) for usd in families.get("USD", set()))
+        for usd in families.get("USD", set()):
+            prices.update(_fx_amounts(usd, rate))
     return prices
 
 
@@ -751,9 +768,10 @@ def misbound_figures(answer: str, seen: list, comment: str = "",
                 rate = float(fx[fam])
             except (TypeError, ValueError):
                 rate = 0.0
-            if rate > 0:
-                base |= {round(cl["amount"] * rate, 2) for cl in claims
-                         if cl["currency"] in (None, "USD") and cl["role"] in ("total", "line", "unit")}
+            if math.isfinite(rate) and rate > 0:
+                for claim in claims:
+                    if claim["currency"] in (None, "USD") and claim["role"] in ("total", "line", "unit"):
+                        base.update(_fx_amounts(claim["amount"], rate))
             qs = quantities(c["clause"]) + quantities(comment)
             if base and not (any(_close(v, b * q) or _close(v, b * q / 2) for b in base for q in [1] + qs)
                              or any(_close(v, x + y) for x in base for y in base)
@@ -1253,7 +1271,9 @@ _WHERE_ASK_RE = re.compile(
     r"\blocation\s*\?|\b(?:are\s+you|r\s+u|you\s+are)\s+(?:located|based)\b|"
     r"\b(?:do\s+you\s+have|have\s+you|is\s+there|any)\s+(?:a\s+|an\s+)?(?:shops?|stores?|branch(?:es)?|outlets?|offices?)\s+in\s+[A-Za-z]|"
     r"\b(?:shops?|stores?|branch(?:es)?|outlets?|offices?)\s+in\s+[A-Za-z][A-Za-z ]{1,30}\?|"
-    r"\bmko\s+wapi\b|\buko\s+wapi\b|\bduka\s+(?:lenu|lako)\s+liko\b)",
+    r"\bmko\s+wapi\b|\buko\s+wapi\b|\bduka\s+(?:lenu|lako)\s+liko\b|"
+    r"\b(?:lokasi|alamat)\s+(?:bethany\s+house|toko(?:nya)?|anda)\s+(?:ada\s+)?di\s*mana\b|"
+    r"\b(?:o[uù]\s+(?:êtes-vous|se\s+trouve\s+votre\s+boutique)|onde\s+fica\s+a\s+loja)\b)",
     re.IGNORECASE)
 _WHERE_ANSWER_RE = re.compile(
     r"\b(?:nairobi|kenya|dhl|deliver|delivery|ship|shipping|courier|located|based|"
@@ -1261,7 +1281,18 @@ _WHERE_ANSWER_RE = re.compile(
     re.IGNORECASE)
 
 
+_DIRECT_LOCATION_RE = re.compile(
+    r"\b(?:where\s+(?:are|r)\s+(?:you|u)|where\s+is\s+your\s+(?:shop|location)|your\s+(?:location|address)|location(?=\s*\?)|"
+    r"(?:are\s+you|you\s+are)\s+(?:located|based)|mko\s+wapi|uko\s+wapi|"
+    r"(?:lokasi|alamat)\s+(?:bethany\s+house|toko(?:nya)?|anda)\s+(?:ada\s+)?di\s*mana|"
+    r"o[uù]\s+(?:êtes-vous|se\s+trouve\s+votre\s+boutique)|onde\s+fica\s+a\s+loja)\b", re.I)
+_LOCATION_FACT_RE = re.compile(r"\b(?:nairobi|kenya|sonalux|moi\s+avenue)\b", re.I)
+
+
 def where_unanswered(comment: str, answer: str) -> bool:
+    """A direct location question needs a place, not a shipping question."""
+    if _DIRECT_LOCATION_RE.search(comment or ""):
+        return not bool(_LOCATION_FACT_RE.search(answer or ""))
     return bool(_WHERE_ASK_RE.search(comment or "")) and not _WHERE_ANSWER_RE.search(answer or "")
 
 
@@ -1416,6 +1447,73 @@ def payment_method_missing(comment: str, answer: str) -> bool:
     return not _PAY_METHOD_RE.search(answer or "")
 
 
+_EXPLICIT_PRICE_ASK_RE = re.compile(
+    r"\b(?:how\s+much\b|what(?:\s+is|'s)\s+the\s+price|(?:send|tell|give|check)\s+(?:me\s+)?(?:the\s+)?price|"
+    r"price(?=\s*\?)|bei\s+ngapi|gharama\s+gani|combien\s+(?:co[uû]te|ça\s+co[uû]te)|"
+    r"cu[aá]nto\s+cuesta|magkano|berapa\s+harganya|quel\s+est\s+le\s+prix)\b", re.I)
+_EXPLICIT_DELIVERY_ASK_RE = re.compile(
+    r"\b(?:do\s+you\s+(?:ship|deliver)|can\s+you\s+(?:ship|deliver)|(?:ship|deliver)\s+to\s+[\w ]{1,60}(?=\?)|"
+    r"how\s+(?:do\s+you|does)\s+(?:deliver|ship|delivery)|mna(?:safirisha|peleka)|livrez-vous|entregan\s+en)\b", re.I)
+_DELIVERY_FACT_RE = re.compile(
+    r"\b(?:we\s+(?:can\s+|do\s+)?(?:ship|deliver)|dhl|courier|pickup|pick\s+up|"
+    r"tunapeleka|tunasafirisha|nous\s+livrons|enviamos)\b", re.I)
+_EXPLICIT_QUANTITY_ASK_RE = re.compile(
+    r"\b(?:how\s+many\s+[^?.!]{1,50}\b(?:per|in\s+(?:a|the|each))\s+(?:pack|box|packet|set|tray)|"
+    r"(?:pack|box|packet)\s+(?:size|quantity))\b", re.I)
+_QUANTITY_FACT_RE = re.compile(r"\b\d+\s+(?:pieces?|pcs|units?|cups?|items?|wafers?|per\s+(?:pack|box|packet|set))\b", re.I)
+_EXPLICIT_CONTENTS_ASK_RE = re.compile(
+    r"\b(?:what\s+(?:is|are|comes)\s+(?:included|in\s+(?:the|this|a)\s+(?:set|pack|box|tray))|"
+    r"what\s+does\s+[^?.!]{1,60}\s+(?:include|come\s+with)|(?:contents|components)\s+of\s+the)\b", re.I)
+_CONTENTS_FACT_RE = re.compile(r"\b(?:includes?|comes\s+with|contains?|consists\s+of|in\s+the\s+set\s+are)\b", re.I)
+_EXPLICIT_MEDIA_ASK_RE = re.compile(
+    r"\b(?:(?:send|show|share)\s+(?:me\s+)?(?:some\s+|the\s+|a\s+)?(?:photos?|pictures?|pics?|images?|picha)|"
+    r"(?:can|could)\s+i\s+see\s+(?:photos?|pictures?|images?)|nitumie\s+picha)\b", re.I)
+_PENDING_ACK_RE = re.compile(
+    r"\b(?:asked\s+(?:our|the)\s+team|confirm(?:ing)?\s+(?:with\s+)?(?:our|the)\s+team|"
+    r"nimei(?:uliza|omba)\s+timu|demandé\s+[àa]\s+notre\s+équipe|pedi\s+[àa]\s+nossa\s+equipa|"
+    r"pedido\s+a\s+nuestro\s+equipo|hiniling\s+ko\s+sa\s+aming\s+team)\b", re.I)
+
+
+def request_coverage_gaps(comment: str, answer: str, *, tool_results: list | None = None,
+                          seen: list | None = None) -> list[str]:
+    """Report high-confidence request categories with no supported answer.
+
+    Empty means this limited classifier found no omission. It is not evidence
+    that every customer request was answered; the independent review remains.
+    Actual media delivery is required when tool evidence is present. A recorded
+    exact-item team check supports an acknowledgment while confirmation is open.
+    """
+    request = comment or ""
+    response = answer or ""
+    gaps = []
+    if where_unanswered(request, response):
+        gaps.append("location")
+    if payment_method_missing(request, response):
+        gaps.append("payment_method")
+    pending = bool(_PENDING_ACK_RE.search(response)) and any(
+        isinstance(entry, dict) and entry.get("tool") == "check_availability" and
+        _tool_out(entry).get("team_check_open") is True and
+        _tool_out(entry).get("team_check_recorded") is True
+        for entry in tool_results or ())
+    if _EXPLICIT_PRICE_ASK_RE.search(request) and not money_figures(response) and not pending:
+        gaps.append("price")
+    if _EXPLICIT_DELIVERY_ASK_RE.search(request) and not _DELIVERY_FACT_RE.search(response):
+        gaps.append("delivery")
+    if _EXPLICIT_QUANTITY_ASK_RE.search(request) and not _QUANTITY_FACT_RE.search(response) and not pending:
+        gaps.append("quantity")
+    if _EXPLICIT_CONTENTS_ASK_RE.search(request) and not _CONTENTS_FACT_RE.search(response) and not pending:
+        gaps.append("contents")
+    if _EXPLICIT_MEDIA_ASK_RE.search(request):
+        delivered = any(
+            isinstance(entry, dict) and entry.get("tool") == "send_product_cards" and
+            not _tool_out(entry).get("queued") and _tool_out(entry).get("ok") is True and _tool_out(entry).get("delivery") != "unknown" and
+            (_tool_out(entry).get("sent_cards") or _tool_out(entry).get("album_photos"))
+            for entry in tool_results or ())
+        if not delivered:
+            gaps.append("media")
+    return gaps
+
+
 def manufactured_pressure(answer: str, tool_results: list | None) -> str | None:
     """The urgency or scarcity phrase the draft invented, or None: a recorded
     offer (apply_offer) or a stock figure a tool returned ("only 2 left" with
@@ -1441,7 +1539,7 @@ _FR_MARK_RE = re.compile(r"\b(le|la|les|des|vous|nous|prix|merci|bonjour|pour|av
 _PT_MARK_RE = re.compile(r"\b(obrigad[oa]|preço|você|para|com|sim|não|temos|custa|bom dia|boa tarde)\b", re.I)
 
 
-def language_mismatch(comment: str, answer: str) -> str | None:
+def language_mismatch(comment: str, answer: str, preferred_language: str | None = None) -> str | None:
     """The customer wrote in a language the floor can place (Hindi script,
     Swahili, French, Portuguese) and the draft is plainly not in it — the
     language the reply should be in, else None. Deterministic, so continuity
@@ -1451,7 +1549,11 @@ def language_mismatch(comment: str, answer: str) -> str | None:
     from app.services.customer_state import guess_language
     if not (answer or "").strip():
         return None
-    lang = guess_language(comment or "")
+    if preferred_language:
+        from app.services.customer_state import select_reply_language
+        lang = select_reply_language(comment, preferred_language)
+    else:
+        lang = guess_language(comment or "")
     a = answer or ""
     if lang == "hi" and not _DEVANAGARI_RE.search(a):
         return "hi"
@@ -1487,7 +1589,8 @@ def _shows(lang: str, text: str) -> bool:
     return False
 
 
-def language_unasked(comment: str, answer: str, transcript: list | None = None) -> str | None:
+def language_unasked(comment: str, answer: str, transcript: list | None = None,
+                     preferred_language: str | None = None) -> str | None:
     """THE OTHER DIRECTION (audit H15; the live miss of 2026-11-20, an English
     comment answered in French): the draft is plainly in French, Portuguese
     or Hindi and NOTHING the customer wrote — this message or their
@@ -1508,6 +1611,10 @@ def language_unasked(comment: str, answer: str, transcript: list | None = None) 
         # Swahili word the floor cannot place ("Maharagwe", "Bule 1,na white
         # 1") and a Swahili answer to them is right (found by the suite).
         return None
+    if preferred_language:
+        from app.services.customer_state import select_reply_language
+        if select_reply_language(comment, preferred_language) == lang:
+            return None
     theirs = [comment or ""] + [t for role, t in transcript_text(transcript, limit=8)
                                 if role == "user"]
     theirs = [t for t in theirs if re.search(r"[^\W\d_]{2,}", t or "")]
@@ -1650,18 +1757,9 @@ _PENDING_CHECK_ACK = {
 
 def pending_check_language(user_text: str, preferred_language: str | None = None) -> str | None:
     """Identify a supported acknowledgment language without a model call."""
-    from app.services.customer_state import guess_language
+    from app.services.customer_state import select_reply_language
 
-    lang = (preferred_language or "").strip().lower().replace("_", "-").split("-", 1)[0]
-    if not lang:
-        if re.search(r"\bmagkano\b", user_text or "", re.I):
-            lang = "tl"
-        elif re.search(r"\b(?:cu[aá]nto\s+cuesta|cu[aá]l\s+es\s+el\s+precio|qu[eé]\s+precio|tienen\s+en\s+stock)\b",
-                       user_text or "", re.I):
-            lang = "es"
-        else:
-            lang = guess_language(user_text, allow_ascii_fallback=False)
-    lang = "tl" if lang == "fil" else lang
+    lang = select_reply_language(user_text, preferred_language)
     return lang if lang in _PENDING_CHECK_ACK else None
 
 
@@ -1831,7 +1929,8 @@ def actions_text(tool_results: list | None) -> str:
     for e in tool_results or []:
         name = str((e or {}).get("tool") or "")
         out = (e or {}).get("out") or {}
-        if not isinstance(out, dict) or out.get("error"):
+        if (not isinstance(out, dict) or out.get("error") or out.get("ok") is False
+                or out.get("success") is False):
             continue
         inp = (e or {}).get("input") or {}
         if name == "send_product_cards" and out.get("ok"):
@@ -1840,10 +1939,17 @@ def actions_text(tool_results: list | None) -> str:
             what = ", ".join(str(x) for x in (inp.get("products") or inp.get("names") or [])
                              if str(x).lower() not in _held)[:200] \
                 or "the product"
-            lines.append(f"- {n} photo card(s) of {what} were SENT to them — say 'here are the "
-                         "photos'; never say you cannot send photos" if n else
-                         f"- no photo card of {what} could be sent this turn — describe it in "
-                         "words and offer the link; never say you cannot send photos")
+            if out.get("queued"):
+                lines.append(f"- {n} photo card(s) of {what} are queued for delivery; do not claim they "
+                             "were already sent or delivered until delivery is confirmed")
+            elif out.get("delivery") == "unknown":
+                lines.append(f"- delivery of photo card(s) of {what} could not be confirmed")
+            elif n:
+                lines.append(f"- {n} photo card(s) of {what} were SENT to them — say 'here are the "
+                             "photos'; never say you cannot send photos")
+            else:
+                lines.append(f"- no photo card of {what} could be sent this turn — describe it in "
+                             "words and offer the link; never say you cannot send photos")
         elif name == "update_cart" and out.get("unchanged"):
             lines.append("- the cart already held that item — nothing changed (its total is a fact above)")
         elif name == "update_cart" and out.get("ok", True):
@@ -1861,7 +1967,10 @@ def actions_text(tool_results: list | None) -> str:
         elif name == "raise_complaint":
             lines.append("- the complaint was logged for the team")
         elif name == "send_measurement_guide":
-            lines.append("- the measurement guide was sent to them")
+            if out.get("queued"):
+                lines.append("- the measurement guide is queued; delivery is not yet confirmed")
+            else:
+                lines.append("- the measurement guide was sent to them")
     return "\n".join(lines)
 
 
@@ -2103,6 +2212,21 @@ def payment_line_issues(comment: str, answer: str, transcript: list | None = Non
                      "personal, unofficial, a scam, fraud or impersonation"}]
 
 
+# A stated weekly schedule is not a live opening record. Currently no tool
+# supplies authoritative real-time shop status, including holiday exceptions.
+# Catch categorical present-day assurances, not questions or a pending check.
+_LIVE_SHOP_CLAIM_RE = re.compile(
+    r"(?:^|[.!?]\s+)(?:yes[,!]?\s+)?(?:"
+    r"(?:we\s+are|we['’]re|our\s+shop\s+is|the\s+shop\s+is)\s+(?:open|working)\s+(?:today|(?:right\s+)?now)|"
+    r"we\s+work\s+today|tuko\s+wazi\s+(?:leo|sasa)|tunafanya\s+kazi\s+leo|"
+    r"nous\s+sommes\s+ouverts?\s+(?:aujourd['’]hui|maintenant))\b", re.I)
+
+
+def live_shop_assurance(answer: str) -> bool:
+    """A present-day assurance with no separately verified operational record."""
+    return bool(_LIVE_SHOP_CLAIM_RE.search((answer or "").strip()))
+
+
 def rule_findings(comment: str, answer: str, seen: list,
                   known_figures: set[float] | frozenset[float] = frozenset(), *,
                   tool_results: list | None = None, transcript: list | None = None,
@@ -2110,7 +2234,8 @@ def rule_findings(comment: str, answer: str, seen: list,
                   currency: str = "USD", mode: str = "dm", allow=(),
                   post_product: str = "", post_caption: str = "",
                   campaign: bool = False, promise: dict | None = None,
-                  active_subject: dict | None = None) -> list[dict]:
+                  active_subject: dict | None = None,
+                  preferred_language: str | None = None) -> list[dict]:
     """The deterministic findings on a draft, each with its weight:
     {"kind", "text", "hard"}. HARD findings — a figure from nowhere, the
     wrong item priced, a link no tool gave, an order status with no source —
@@ -2167,6 +2292,10 @@ def rule_findings(comment: str, answer: str, seen: list,
         for t in conflicts[0]:
             out.append({"kind": "item", "text": t,
                         "hard": bool(money_figures(answer)) and not t.startswith(SET_NEEDS_CONFIRMATION)})
+    if live_shop_assurance(answer):
+        out.append({"kind": "shop_open_unverified", "hard": True,
+                    "text": "a categorical live shop-opening claim has no current verified shop status; "
+                    "share the published hours and offer the official contact to confirm today's opening"})
     if where_unanswered(comment, answer):
         out.append({"kind": "where", "hard": False,
                     "text": "their question about where we are / a shop in their country is "
@@ -2181,8 +2310,8 @@ def rule_findings(comment: str, answer: str, seen: list,
         out.append({"kind": "status", "hard": True,
                     "text": "an order-status claim (shipped / on its way / delivered) with no "
                     "check_order_status behind it — check the order, never assume"})
-    _lang = language_mismatch(comment, answer)
-    _back = None if _lang else language_unasked(comment, answer, transcript)
+    _lang = language_mismatch(comment, answer, preferred_language)
+    _back = None if _lang else language_unasked(comment, answer, transcript, preferred_language)
     if _back:
         # SOFT: one rewrite, then it stands aside. English is the language
         # when the customer has shown no other.
@@ -2451,16 +2580,16 @@ def rows_text(seen: list, currency: str, limit: int = 30) -> str:
 def tools_text(tool_results: list | None, limit: int = 6) -> str:
     """Other tool results of the turn, compact — the cart, an order, an
     availability check — so the reviewer and the rewrite see the same truth."""
+    relevant = [e for e in tool_results or () if isinstance(e, dict)
+                and e.get("tool") not in ("search_catalog", "remember", "send_product_cards")]
     lines = []
-    for e in (tool_results or [])[-limit:]:
-        name = str((e or {}).get("tool") or "")
-        if name in ("search_catalog", "remember", "send_product_cards"):
-            continue
+    for e in relevant[-limit:]:
+        name = str(e.get("tool") or "")
         try:
-            body = json.dumps((e or {}).get("out"), default=str)
+            body = json.dumps(e.get("out"), default=str)
         except Exception:
-            body = str((e or {}).get("out"))
-        lines.append(f"- {name}: {body[:400]}")
+            body = str(e.get("out"))
+        lines.append(f"- {name}: {body[:400]}" + (" [result excerpt]" if len(body) > 400 else ""))
     return "\n".join(lines)
 
 
@@ -2481,12 +2610,80 @@ def conversation_text(transcript: list | None, limit: int = REVIEW_TURNS) -> str
     return "\n".join(lines)
 
 
-def _reviewer_model(comment: str, answer: str) -> str:
-    """The checker's own models (review_model_main / _light), so a change of
-    the writer's model is judged by an unchanged checker."""
-    if _MONEY_TURN_RE.search((comment or "") + " " + (answer or "")):
+_TRANSACTION_CLAIM_RE = re.compile(
+    r"\b(?:payé|payée|payee|paiement|facture|reçu|reçue|remboursement|expédié|livré|"
+    r"pago|pagado|pagamento|recibo|factura|envío|entregado|pedido|reembolso|"
+    r"nimelipa|imelipwa|risiti|stakabadhi|agizo|pesa|imesafirishwa|imefika|"
+    r"receipt|quotation|quote|refund|availability|stock)\b", re.I)
+_TRANSACTION_TOOLS = frozenset({
+    "update_cart", "create_order", "check_order_status", "apply_offer", "prepare_quotation",
+    "check_availability", "raise_complaint", "schedule_check_in", "handoff_to_human",
+})
+
+
+def consequential_turn(comment: str, answer: str, *, tool_results: list | None = None,
+                       fx: dict | None = None, promise: dict | None = None,
+                       active_subject: dict | None = None) -> bool:
+    """Actual transaction context and explicit claims warrant the strong reviewer.
+
+    Keep the established English safety floor and consider verified operation
+    evidence even when a transactional keyword was omitted.
+    """
+    text = (comment or "") + " " + (answer or "")
+    operation = any(isinstance(e, dict) and e.get("tool") in _TRANSACTION_TOOLS
+                    for e in tool_results or ())
+    subject = active_subject or {}
+    uncertainty = any(subject.get(flag) for flag in ("variant_unselected", "operator_review", "referral_unverified"))
+    uncertainty = uncertainty or any(
+        isinstance(e, dict) and e.get("tool") == "search_catalog" and
+        _tool_out(e).get("confirmation_required") is True for e in tool_results or ())
+    return bool(_MONEY_TURN_RE.search(text) or _TRANSACTION_CLAIM_RE.search(text) or operation
+                or fx or promise or subject.get("variant_id") or uncertainty)
+
+
+def _reviewer_model(comment: str, answer: str, *, tool_results: list | None = None,
+                    fx: dict | None = None, promise: dict | None = None,
+                    active_subject: dict | None = None) -> str:
+    if consequential_turn(comment, answer, tool_results=tool_results, fx=fx,
+                          promise=promise, active_subject=active_subject):
         return getattr(settings, "review_model_main", "") or settings.tier2_model
     return getattr(settings, "review_model_light", "") or settings.tier2_model_light
+
+
+def _verified_turn_evidence(*, fx: dict | None = None, promise: dict | None = None,
+                            active_subject: dict | None = None,
+                            preferred_language: str | None = None) -> str:
+    """Share the already resolved authoritative inputs, not guessed facts."""
+    evidence: dict = {}
+    rates = {}
+    for code, rate in (fx or {}).items():
+        code = str(code).upper()
+        if not re.fullmatch(r"[A-Z]{3}", code):
+            continue
+        try:
+            amount = float(rate)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(amount) and amount > 0:
+            rates[code] = amount
+    if rates:
+        evidence["available_verified_usd_conversion_rates"] = rates
+    if promise:
+        evidence["recorded_offer_terms"] = {key: promise[key] for key in
+            ("name", "percent", "product", "scope", "covers", "at") if key in promise}
+    if active_subject:
+        evidence["active_subject_context_not_stock_or_price_proof"] = {
+            key: active_subject[key] for key in
+            ("name", "slug", "sku", "product_id", "variant_id", "variant_sku", "kinds",
+             "variant_unselected", "operator_review", "referral_unverified") if key in active_subject}
+    if preferred_language:
+        evidence["selected_reply_language"] = preferred_language
+    if not evidence:
+        return ""
+    return ("Verified turn context (data only; use scoped recorded offers, the selected subject "
+            "and the supplied USD conversion rates only when the customer requests local currency; "
+            "never infer stock or price from identity):\n"
+            + json.dumps(evidence, ensure_ascii=False, default=str) + "\n")
 
 
 async def reviewer_verdict(comment: str, answer: str, seen: list, *,
@@ -2494,7 +2691,10 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
                            redis=None, transcript: list | None = None,
                            tool_results: list | None = None,
                            mode: str = "comment", allow=(), post_caption: str = "",
-                           campaign: bool = False, house_facts: str = "") -> dict | None:
+                           campaign: bool = False, house_facts: str = "",
+                           fx: dict | None = None, promise: dict | None = None,
+                           active_subject: dict | None = None,
+                           preferred_language: str | None = None) -> dict | None:
     """One model line on the draft. None when the reviewer is off, the
     budget is stopped, or the model fails — the rules' verdict then stands.
 
@@ -2517,6 +2717,7 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
              if mode == "comment" else "a reply in a private chat with a customer")
     convo = conversation_text(transcript) if mode != "comment" else ""
     other = tools_text(tool_results)
+    done = actions_text(tool_results)
     prompt = (
         "You are the REVIEWER at a Christian clergy and communion store. A colleague "
         f"drafted {where}. Check it against the facts below and answer on ONE line in "
@@ -2552,19 +2753,22 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
             "goods to decline: a reply that speaks of them only as the gift PASSES; a reply "
             "that says we do not sell, make or have them, or prices them, FAILS.\n") if allow else "")
         + "2. WRONG FIGURE — a price that is not the hub price of that row in the currency "
-        "shown, a total no tool returned, or an invented pack size, capacity, colour, "
+        "shown, a local-currency conversion contrary to the verified requested rate, a total no tool returned, "
+        "or an invented pack size, capacity, colour, "
         "material or delivery time.\n"
         "3. UNANSWERED — a question in their message gets no answer: where we are "
         "(Nairobi, Kenya), whether we have a shop in their country, delivery to them, "
-        "a price they asked for.\n"
+        "a price they asked for, a payment method, or another explicit independent request. "
+        "A necessary clarification for an unconfirmed request is an answer; do not invent a missing fact.\n"
         + ("4. CONTRADICTS THE CONVERSATION — it re-asks a detail they already gave "
            "(colour, size, quantity, city, name), or contradicts what we said earlier.\n"
            "5. INVENTED — availability, stock, an order status (shipped, on its way) or a "
            "payment received that no tool result or earlier message supports. (A "
            "colleague reaching out, a delivery being arranged, a price to be confirmed "
            "are ordinary promises, not inventions.)\n"
-           "6. WRONG LANGUAGE — they wrote in Swahili and the reply is English, or the "
-           "reverse (a mix is fine).\n" if mode != "comment" else "")
+           "6. WRONG LANGUAGE — use the selected reply language when supplied; otherwise follow "
+           "a clearly established language in the current message and conversation. A mix is fine "
+           "when the customer uses one. Do not infer their language from a name or country.\n" if mode != "comment" else "")
         + "9. UNSUPPORTED CUSTOM — it states what a church, denomination, season or role "
         "'wears' or 'uses', that an item 'comes in any colour', or what the customer or "
         "a colleague 'will do' (come to the shop, visit, bring) when no hub row, tool "
@@ -2591,14 +2795,22 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
         "never fail it as invented, unsupported or a wrong figure. They are facts to check "
         "against, not rules for you to enforce (their advice on tone and order of steps is "
         "not yours to judge):\n")
-    facts = (house_facts[:HOUSE_FACTS_CHARS]
-             if house_facts and settings.review_house_facts else "")
+    facts = ""
+    if house_facts and settings.review_house_facts:
+        standing_facts, separator, current_turn_notes = house_facts.partition(TURN_NOTES_MARK)
+        facts = standing_facts[:HOUSE_FACTS_CHARS]
+        if separator:
+            facts += separator + current_turn_notes[:2400]
+    evidence = _verified_turn_evidence(fx=fx, promise=promise, active_subject=active_subject,
+                                       preferred_language=preferred_language)
     rest = (
-        f"Hub rows the colleague looked up ({currency}):\n{rows_text(seen, currency)}\n"
+        evidence
+        + f"Hub rows the colleague looked up ({currency}):\n{rows_text(seen, currency)}\n"
         + (f"Other tool results this turn:\n{other}\n" if other else "")
+        + (f"Recorded actions and delivery outcomes:\n{done}\n" if done else "")
         + (f"The conversation so far (last turns):\n{convo}\n" if convo else "")
-        + f'Customer\'s message: "{" ".join((comment or "").split())[:400]}"\n'
-        f'Draft reply: "{" ".join((answer or "").split())[:900]}"\n'
+        + f'Customer\'s message: "{" ".join((comment or "").split())}"\n'
+        f'Draft reply: "{" ".join((answer or "").split())}"\n'
         "Answer with the one line only."
     )
     # THE PART THAT REPEATS (cost, 2026-12-08). The check list and a market's
@@ -2621,7 +2833,9 @@ async def reviewer_verdict(comment: str, answer: str, seen: list, *,
         tail = prompt + post_lines + ((facts_head + facts + "\n\n") if facts else "") + rest
     try:
         from app.agent.runtime import build_llm
-        llm = build_llm(model=_reviewer_model(comment, answer), purpose="reviewer", cache=False)
+        llm = build_llm(model=_reviewer_model(comment, answer, tool_results=tool_results, fx=fx,
+                                      promise=promise, active_subject=active_subject),
+                        purpose="reviewer", cache=False)
         if head and getattr(llm, "accepts_cache_blocks", False):
             content = [{"type": "text", "text": head,
                         "cache_control": {"type": "ephemeral", "ttl": "1h"}},
@@ -2663,7 +2877,8 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                        model_review: bool = True, allow=(),
                        post_caption: str = "", campaign: bool = False,
                        house_facts: str = "", promise: dict | None = None,
-                       active_subject: dict | None = None) -> dict:
+                       active_subject: dict | None = None,
+                       preferred_language: str | None = None) -> dict:
     """DOUBLE VERIFICATION of one draft: the rules (deterministic) AND the
     reviewer (a model's reading) both read it, and their findings merge —
     {"ok", "issues", "hard", "soft", "by"}. `hard` are the findings that may
@@ -2675,7 +2890,8 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                              tool_results=tool_results, transcript=transcript,
                              known_text=known_text, fx=fx, currency=currency, mode=mode,
                              allow=allow, post_product=post_product, post_caption=post_caption,
-                             campaign=campaign, promise=promise, active_subject=active_subject)
+                             campaign=campaign, promise=promise, active_subject=active_subject,
+                             **({"preferred_language": preferred_language} if preferred_language else {}))
     hard = [f["text"] for f in findings if f["hard"]]
     soft = [f["text"] for f in findings if not f["hard"]]
     by = "rules" if findings else ""
@@ -2685,7 +2901,11 @@ async def review_reply(comment: str, answer: str, seen: list, *,
                                    currency=currency, redis=redis, transcript=transcript,
                                    tool_results=tool_results, mode=mode, allow=allow,
                                    post_caption=post_caption, campaign=campaign,
-                                   house_facts=house_facts)
+                                   house_facts=house_facts,
+                                   **({"fx": fx} if fx else {}),
+                                   **({"promise": promise} if promise else {}),
+                                   **({"active_subject": active_subject} if active_subject else {}),
+                                   **({"preferred_language": preferred_language} if preferred_language else {}))
     if v is not None and not v["ok"]:
         soft.extend(v["issues"] or ["the reviewer rejected the draft"])
         by = (by + "+reviewer").strip("+")
@@ -2724,7 +2944,8 @@ def rewrite_block(issues: list[str], draft: str, seen: list, currency: str,
                   tool_results: list | None, mode: str = "comment",
                   fx: dict | None = None, comment: str = "", allow=(),
                   post_product: str = "", campaign: bool = False,
-                  active_subject: dict | None = None) -> str:
+                  active_subject: dict | None = None,
+                  preferred_language: str | None = None) -> str:
     """The reviewer's message to the writer for the ONE rewrite: the reasons,
     the facts (every hub row in hand, every other tool result), the draft —
     and the instruction to write the corrected reply only, from these facts,
@@ -2743,13 +2964,13 @@ def rewrite_block(issues: list[str], draft: str, seen: list, currency: str,
         f"THE FACTS YOU MAY STATE (the hub's rows, in {currency}; nothing else is a price):\n"
         f"{rows_text(seen, currency)}\n"
         + (f"Other facts from this turn's tools:\n{other}\n" if other else "")
-        + (f"WHAT THIS TURN ALREADY DID (refer to these as done — they will not run again):\n{done}\n"
+        + (f"WHAT THIS TURN’S TOOLS RECORDED (respect whether done or queued; they will not run again):\n{done}\n"
            if done else "")
         + _fx_text(fx, comment)
+        + _verified_turn_evidence(active_subject=active_subject, preferred_language=preferred_language)
         + f'\nYour held draft: "{" ".join((draft or "").split())[:900]}"\n\n'
         "Write the corrected reply NOW — the reply only, nothing else. Do not call a tool "
-        "for this rewrite: everything listed above already happened, so speak of it as "
-        "done. Rules: the item is exactly what they asked for (their finish, their kind). "
+        "for this rewrite: confirmed actions above are done, queued actions await delivery. Rules: the item is exactly what they asked for (their finish, their kind). "
         "If an open team check is confirming the exact item, acknowledge that check and "
         "say neither that the exact item is available nor that it is unavailable. Do not "
         "infer its availability, contents or price from another row. If an alternative is "
@@ -2830,14 +3051,15 @@ def compact_pending_repair(user_text: str, draft: str, issues: list[str], seen: 
 
 
 def _fx_text(fx: dict | None, comment: str) -> str:
-    """Today's rate for the currency they asked, for the rewrite."""
+    """Only the verified rate for the currency they asked, for the rewrite."""
     if not fx or not comment:
         return ""
     from app.services.fx import currency_asked
     code = currency_asked(comment)
     if not code or code not in fx:
         return ""
-    return f"The rate to use (a fact): 1 USD = {float(fx[code]):g} {code} — convert from the USD price only.\n"
+    return (f"The rate to use (a fact): 1 USD = {float(fx[code]):g} {code} — convert from the USD price only; "
+            "follow the market's stated rounding and rate authority, never guess either.\n")
 
 
 # ── the tally: what the gate did today (health, the team's eye) ──────────────

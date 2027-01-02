@@ -54,7 +54,7 @@ def test_the_gate_uses_the_language_aware_hold_line():
     import inspect
     from app.agent import runtime as rt
     src = inspect.getsource(rt._gate_turn_reply)
-    assert "_hold_dm_for(user_text, swahili=swahili, money=money)" in src
+    assert "_hold_dm_for(user_text, swahili=swahili, money=money, preferred_language=preferred_language)" in src
     assert "_SW_REVIEW_HOLD_DM if swahili else _REVIEW_HOLD_DM" not in src
 
 
