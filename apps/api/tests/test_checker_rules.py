@@ -81,3 +81,102 @@ def test_the_rewrite_no_longer_demands_a_closing_question():
     assert "each fact said ONCE" in block
     assert "never name our hub" in block
     assert "end with a question only if it moves the order" in block
+
+
+def test_pending_item_acknowledgement_respects_language_and_uncertainty():
+    ask = "Good morning do you have wooden commomion set double with cup na po. Magkano"
+    ack = rv.pending_check_acknowledgement(ask)
+    assert ack.startswith("Salamat po.") and "presyo" in ack
+    assert "kapag nakumpirma na" in ack
+    assert rv.pending_check_acknowledgement(ask, "fil-PH") == ack
+    assert rv.pending_check_acknowledgement(ask, "en-GB").startswith("Thank you.")
+    assert rv.pending_check_acknowledgement(ask, "sw").startswith("Asante.")
+    assert rv.pending_check_acknowledgement(ask, "pt").startswith("Obrigado.")
+    assert rv.pending_check_acknowledgement(ask, "fr").startswith("Merci.")
+    assert rv.pending_check_acknowledgement("¿Cuánto cuesta?", None).startswith("Gracias.")
+    assert rv.pending_check_acknowledgement(ask, "ar") is None
+    assert rv.pending_check_acknowledgement("???") is None
+
+
+def test_pending_item_acknowledgement_passes_rule_gate_without_admitting_wrong_product():
+    ask = "Good morning do you have wooden commomion set double with cup na po. Magkano"
+    subject = {"name": "wooden communion set double with cups", "kinds": ["set", "cup"]}
+    tool_log = [
+        {"tool": "search_catalog", "out": {"results": [], "confirmation_required": True,
+                                              "subject": subject["name"]}},
+        {"tool": "check_availability", "out": {"ok": True, "item": subject["name"],
+                                                  "team_check_recorded": True, "team_check_open": True}},
+    ]
+    ack = rv.pending_check_acknowledgement(ask)
+    findings = rv.rule_findings(ask, ack, [], tool_results=tool_log, active_subject=subject)
+    assert not findings, findings
+    wrong_rows = [{"name": "Wooden tray", "price": 5000, "price_usd": 50},
+                  {"name": "Small Wooden Communion Tray", "price": 3000, "price_usd": 30}]
+    draft = "The Wooden tray is $30."
+    wrong_findings = rv.rule_findings(ask, draft, wrong_rows, tool_results=tool_log,
+                                      active_subject=subject)
+    assert any(f["hard"] and f["kind"] == "binding" for f in wrong_findings), wrong_findings
+    assert any(f["hard"] and f["kind"] == "context" for f in wrong_findings), wrong_findings
+
+
+def test_unconfirmed_bounded_item_cannot_use_an_example_price_or_claim_stock():
+    question = "Do you have the wooden double communion set with cups? How much?"
+    pending = [{"tool": "search_catalog", "out": {"confirmation_required": True, "results": []}}]
+    findings = rv.rule_findings(question, "The set is $30.", [], {30.0}, tool_results=pending)
+    assert any(f["hard"] and f["kind"] == "pending_product_price" for f in findings), findings
+    for answer in ("Yes, we have it.", "Yes, we sell wooden sets.", "We have wooden communion sets.",
+                   "The item is available.", "We don't have that."):
+        findings = rv.rule_findings(question, answer, [], tool_results=pending)
+        assert any(f["hard"] and f["kind"] == "pending_product_stock" for f in findings), (answer, findings)
+    for answer in ("Thank you. I've asked our team to check the exact item and its price.",
+                   "Yes, we have asked our team to confirm whether it is available.",
+                   "We have a team checking the item and price."):
+        findings = rv.rule_findings(question, answer, [], tool_results=pending)
+        assert not any(f["hard"] for f in findings), (answer, findings)
+    # Ordinary product requests and a later genuine exact row retain their usual gates.
+    exact = [{"name": "Wooden Double Communion Set", "price_usd": 30}]
+    later = pending + [{"tool": "search_catalog", "out": {"results": exact}}]
+    for log, seen in (([], []), (later, exact)):
+        findings = rv.rule_findings(question, "The set is $30.", seen, {30.0}, tool_results=log)
+        assert not any(f["kind"].startswith("pending_product_") for f in findings), findings
+
+
+def test_pending_repair_carries_exact_recorded_evidence_without_full_writer_context():
+    ask = "Good morning do you have wooden communion set double with cup na po. Magkano"
+    check = {"ok": True, "team_check_open": True, "team_check_recorded": True,
+             "item": "Wooden communion set, double, with cups"}
+    log = [{"tool": "search_catalog", "out": {"results": []}},
+           {"tool": "check_availability", "out": check},
+           {"tool": "send_product_cards", "out": {"ok": False}}]
+    alternatives = [{"name": "Wooden Communion Tray", "price": 5000, "price_usd": 50},
+                    {"name": "Small Wooden Communion Tray", "price": 3000, "price_usd": 30}]
+    context = rv.compact_pending_repair(ask, "The Wooden Communion Tray is $30.",
+                                        ["Wrong item and figure"], alternatives, "USD", log)
+    assert context is not None
+    system, messages = context
+    assert "recorded team check" in system and "never facts about the pending item" in system
+    assert "Do not call tools" in system and "no unverified" in system
+    assert len(messages) == 1 and len(system + messages[0]["content"]) < 2500
+    import json
+    facts = json.loads(messages[0]["content"])
+    assert facts["recorded_check_item"] == check["item"]
+    assert facts["customer_message"] == ask
+    assert "Wooden Communion Tray — USD 50" in facts["verified_catalogue_rows"]
+    assert "Small Wooden Communion Tray — USD 30" in facts["verified_catalogue_rows"]
+    # An old success-shaped record, failed check, transaction or competing check
+    # needs the ordinary full writer context.
+    for changed in ({"team_check_recorded": False}, {"team_check_recorded": None},
+                    {"error": "db failed"}, {"availability": "available"}, {"rows": alternatives}):
+        altered = [{"tool": "check_availability", "out": dict(check, **changed)}]
+        assert rv.compact_pending_repair(ask, "draft", [], alternatives, "USD", altered) is None
+    for extra in ({"tool": "create_order", "out": {"ok": True}}, log[1],
+                  {"tool": "search_catalog", "truncated": True}):
+        assert rv.compact_pending_repair(ask, "draft", [], alternatives, "USD", log + [extra]) is None
+
+
+def test_pending_rewrite_wording_does_not_instruct_an_unverified_stock_or_price_claim():
+    block = rv.rewrite_block(["Wrong product"], "draft", ROWS, "KES", [], mode="dm")
+    assert "open team check is confirming the exact item" in block
+    assert "neither that the exact item is available nor that it is unavailable" in block
+    assert "infer its availability, contents or price from another row" in block
+    assert "only acknowledge a team check for a missing figure if it was actually recorded" in block

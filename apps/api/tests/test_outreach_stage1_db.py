@@ -411,3 +411,37 @@ def test_delivery_statuses_land_on_the_sent_row_and_duplicate_webhooks_ingest_on
             return (await db.execute(select(func.count()).select_from(Message).where(
                 Message.conversation_id == cid, Message.direction == MsgDirection.inbound))).scalar()
     assert run(count()) == 1
+
+
+def test_bounded_availability_check_is_durable_and_serializes_duplicate_turns(maker, monkeypatch):
+    """Two simultaneous private turns produce one staff note and one demand signal."""
+    from app.agent import tools
+    from app.models.demand_signal import DemandSignal
+    from app.models.message import Message
+    from app.services import deals
+    cid = _seed(maker, PASTOR, name="Fictional qualified enquiry")
+    subject = "wooden communion set double with cup"
+
+    async def ask():
+        async with maker() as db:
+            ctx = tools.ToolContext(db=db, redis=None, wa_id=PASTOR,
+                                    channel="whatsapp", enquiry_subject=subject,
+                                    enquiry_unresolved=True)
+            return await tools._check_availability({"item": "wooden tray"}, ctx)
+
+    async def verify():
+        results = await asyncio.gather(ask(), ask())
+        async with maker() as db:
+            d = await deals.open_deal_for(db, conversation_id=cid)
+            notes = (await db.execute(sa.select(Message).where(
+                Message.conversation_id == cid, Message.media_type == "note"
+            ))).scalars().all()
+            signals = (await db.execute(sa.select(DemandSignal).where(
+                DemandSignal.wa_id == PASTOR, DemandSignal.query == subject
+            ))).scalars().all()
+            return results, deals.team_check_open(d), len(notes), len(signals)
+
+    results, opened, notes, signals = run(verify())
+    assert all(result["team_check_recorded"] for result in results)
+    assert sorted(result["already_open"] for result in results) == [False, True]
+    assert opened == subject and notes == signals == 1
