@@ -31,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import re
 import uuid
 from collections import Counter
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -138,12 +139,18 @@ def _line_id(line: dict) -> tuple[str, str]:
 
 def quote_for_cart(lines: list[dict], quote: list[dict], currency: str) -> list[dict]:
     """Use the quoted terms only for the customer’s selected lines."""
+    if any(row.get("product_id") and row.get("currency") != currency for row in quote):
+        return []
     quoted = {
         (_line_id(row), row["quantity"]): row for row in quote
         if row.get("product_id") and row.get("currency") == currency
     }
     matched = [quoted.pop((_line_id(row), row["quantity"]), None) for row in lines]
-    return matched if all(matched) else []
+    # A comparison explicitly contains alternatives. A priced basket instead
+    # means every line was offered together and cannot be silently shortened.
+    if not all(matched) or any(not row.get("comparison_option") for row in quoted.values()):
+        return []
+    return matched
 
 
 def check_order_lines(expected: list[dict], pushed: dict, *, quote_prices: bool) -> str | None:
@@ -268,6 +275,43 @@ def _plain(row) -> dict:
     return out
 
 
+_CONFIRM_TOTAL_RE = re.compile(
+    r"\?|\b(?:confirm|accept|proceed|agree|go ahead|happy to|ready to|"
+    r"thibitisha|kubali|endelea|confirmer|accepter|confirmar|aceitar)\b", re.IGNORECASE)
+
+
+def confirmation_after_total(rows, total, currency: str) -> tuple[bool, list[str]]:
+    """Read only the newest unanswered turn after an exact, currency-bearing total."""
+    from app.agent.review import amount_claims
+    from app.models.message import MsgDirection
+
+    try:
+        expected = Decimal(str(total))
+    except (InvalidOperation, ValueError):
+        return False, []
+    if not expected.is_finite() or expected <= 0 or not currency:
+        return False, []
+    words = []
+    for direction, text, raw_meta in rows:
+        if direction == MsgDirection.inbound:
+            if not words and not text:
+                return False, []
+            words.append(str(text or ""))
+            continue
+        delivery = (raw_meta or {}).get("delivery") or {}
+        if not text or delivery.get("status") in ("unknown", "failed"):
+            return False, []
+        if not _CONFIRM_TOTAL_RE.search(text):
+            return False, []
+        shown = any(
+            claim["fam"] == currency.upper() and claim["role"] == "total"
+            and Decimal(str(claim["v"])) == expected
+            for claim in amount_claims(text, [])
+        )
+        return shown, words if shown else []
+    return False, []
+
+
 class PgStore:
     """Postgres, each call in a session of its own on the caller's engine."""
 
@@ -361,30 +405,23 @@ class PgStore:
         return geography.decide(p.state if p is not None else None).get("country_iso")
 
     async def said_after_shown(self, db, channel: str, key: str, since: datetime,
-                               figures: list[str]) -> tuple[bool, list[str]]:
-        """(shown, words): was the revised figure SHOWN to the customer — an
-        outbound message of ours after `since` that carries one of `figures` —
-        and what they have written since that message, newest first."""
+                               total, currency: str) -> tuple[bool, list[str]]:
+        """Return the current customer's words after a verified revised total.
+
+        Work backwards from the latest records. An intervening outbound or a
+        newer inbound question cannot be skipped to recover an older yes.
+        """
         from sqlalchemy import select
         from app.models.message import Message, MsgDirection
         where = (Message.wa_id == key) if channel == "whatsapp" else (
             (Message.channel == channel) & (Message.external_id == key))
         async with self._session(db) as s:
             rows = (await s.execute(
-                select(Message.direction, Message.text, Message.created_at, Message.media_type)
+                select(Message.direction, Message.text, Message.raw_meta)
                 .where(where).where(Message.created_at >= since)
-                .order_by(Message.created_at.asc()).limit(60))).all()
-        shown_at = None
-        for direction, text, at, media in rows:
-            if direction == MsgDirection.outbound and media != "note" and text \
-                    and any(f and f in text.replace("\u00a0", " ") for f in figures):
-                shown_at = at
-                break
-        if shown_at is None:
-            return False, []
-        words = [str(t) for d, t, at, media in rows
-                 if d == MsgDirection.inbound and at > shown_at and t and media != "note"]
-        return True, list(reversed(words))
+                .where(Message.media_type.is_(None) | (Message.media_type != "note"))
+                .order_by(Message.created_at.desc(), Message.id.desc()).limit(60))).all()
+        return confirmation_after_total(rows, total, currency)
 
     async def order_row_id(self, db, hub_order_id) -> str | None:
         """The order record that already carries this hub order, if any."""

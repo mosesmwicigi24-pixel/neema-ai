@@ -505,9 +505,9 @@ def test_the_rewrite_knows_what_the_turn_already_did():
     assert "- 3 photo card(s) of Golden Communion Tray were SENT to them — say 'here are the photos'" in done
     assert "- the cart was updated" in done and "- the order was CREATED — link: https://bethanyhouse.co.ke/o/1" in done
     block = rv.rewrite_block(["x"], "draft", _seen("golden"), "KES", log, mode="dm", comment="photos")
-    assert "WHAT THIS TURN ALREADY DID (refer to these as done — they will not run again):" in block
+    assert "WHAT THIS TURN’S TOOLS RECORDED (respect whether done or queued; they will not run again):" in block
     assert "You CAN send photos on this channel" in block and "no tool" not in block
-    assert "Do not call a tool for this rewrite: everything listed above already happened" in block
+    assert "Do not call a tool for this rewrite: confirmed actions above are done, queued actions await delivery" in block
     # a comment's rewrite carries no photo rule (a comment cannot attach one)
     assert "You CAN send photos" not in rv.rewrite_block(["x"], "d", [], "USD", [], mode="comment")
     # a card that could not be sent is named as such

@@ -125,11 +125,14 @@ async def try_handle(redis, key: str, command: Command, inbound_ids: list[str]) 
         if not conversation or not conversation.person_id or conversation.intercept_mode != InterceptMode.ai:
             return False, None, False
         inbound = await db.scalar(select(Message).where(
-            Message.conversation_id == conversation.id, Message.id.in_(ids),
+            Message.conversation_id == conversation.id,
             Message.direction == MsgDirection.inbound,
             Message.created_at > datetime.now(timezone.utc) - timedelta(hours=24),
-        ).order_by(Message.created_at.desc()).limit(1))
-        if inbound is None:
+        ).order_by(Message.created_at.desc(), Message.id.desc()).limit(1))
+        # A debounced command can become obsolete while another message arrives.
+        # Accept an exact command only when it is still the latest stored inbound,
+        # never from an older command, model extraction, or mixed message batch.
+        if inbound is None or inbound.id not in ids or parse(inbound.text or "") != command:
             return False, None, False
         prior_attempt = (inbound.raw_meta or {}).get(META)
         if prior_attempt:
@@ -148,7 +151,8 @@ async def try_handle(redis, key: str, command: Command, inbound_ids: list[str]) 
                 Message.conversation_id == conversation.id, Message.direction == MsgDirection.outbound,
                 Message.raw_meta[META]["number"].astext == command.number,
                 Message.waba_msg_id.is_not(None),
-            ).order_by(Message.created_at.desc()).limit(1))
+                Message.created_at < inbound.created_at,
+            ).order_by(Message.created_at.desc(), Message.id.desc()).limit(1))
             notice = (last_notice.raw_meta or {}).get(META, {}) if last_notice is not None else {}
             if (not notice.get("key") or notice.get("person_id") != identity["person_id"]
                     or notice.get("revision") != command.revision):

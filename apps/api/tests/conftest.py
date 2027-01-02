@@ -92,7 +92,7 @@ class MemoryCheckoutStore:
     async def buyer_country(self, db, person_id):
         return self.country                 # None = nothing on record: the number's country is used
 
-    async def said_after_shown(self, db, channel, key, since, figures):
+    async def said_after_shown(self, db, channel, key, since, total, currency):
         return self.shown, list(self.words_since_shown)
 
 

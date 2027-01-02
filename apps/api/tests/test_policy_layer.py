@@ -391,7 +391,7 @@ def test_a_promised_follow_up_is_booked():
 def test_a_price_from_memory_is_recorded():
     earlier = ["The cassock set is $210, everything included."]
     assert pol.stale_figures("As I said, the set is $210.", [], earlier) == [210.0]
-    looked = [{"tool": "search_catalog", "out": {"results": []}}]
+    looked = [{"tool": "search_catalog", "out": {"results": [{"name": "Cassock Set", "price": 210}]}}]
     assert pol.stale_figures("The set is $210.", looked, earlier) == []      # looked up again this turn
     assert pol.stale_figures("Which colour would you like?", [], earlier) == []
 
@@ -412,7 +412,8 @@ def test_the_rest_of_the_build_is_wired():
     assert "lookup_only=True" in inspect.getsource(unclaimed.answer_fact)
     assert "lookup_only" in inspect.getsource(runtime.run_turn)
     assert "approve:once" in inspect.getsource(conversation.approve_draft)
-    assert "strip_markdown" in inspect.getsource(web_chat)
+    assert "_prepare_private_outbound" in inspect.getsource(web_chat)
+    assert "strip_markdown" in inspect.getsource(runtime._prepare_private_outbound)
     assert "record_change" in inspect.getsource(crm.update_deal)
     assert "record_change" in inspect.getsource(app_settings.set_directives)
     from app.agent.prompt import build_system_prompt

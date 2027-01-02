@@ -350,7 +350,7 @@ def test_unknown_language_leaves_greeting_available_after_preference_is_known(en
             db.add(Identity(channel="whatsapp", external_id=phone, person_id=person_id))
             await db.commit()
 
-        assert await seasonal.decorate("whatsapp", phone, "Magkano po ito?", reply, facts) == reply
+        assert await seasonal.decorate("whatsapp", phone, "Nais ko po nito.", reply, facts) == reply
         async with env.maker() as db:
             assert await db.get(AppSetting, f"{seasonal._PREFIX}{person_id}") is None
             person = await db.get(Person, person_id)
@@ -431,6 +431,10 @@ def test_alias_question_has_preferred_language_and_is_independent_of_season(env,
             await db.commit()
         assert await name_confirmation.decorate("whatsapp", phone, "Magkano po?", reply, {}) == reply
         facts = {"name_confirmation": True}
+        question = "Mayroon po kaming tray. Ilan po ang kailangan ninyo?"
+        assert await name_confirmation.decorate("whatsapp", phone, "Magkano po?", question, facts) == question
+        wrong_language = "We have this tray and can send it to you tomorrow."
+        assert await name_confirmation.decorate("whatsapp", phone, "Magkano po?", wrong_language, facts) == wrong_language
         results = await asyncio.gather(
             name_confirmation.decorate("whatsapp", phone, "Magkano po?", reply, facts),
             name_confirmation.decorate("messenger", psid, "Magkano po?", reply, facts))

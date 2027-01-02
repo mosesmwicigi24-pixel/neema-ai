@@ -254,15 +254,34 @@ _WILL_FOLLOW_UP_RE = re.compile(
     r"\b(?:i(?:'ll| will)|we(?:'ll| will)|nita\w*|tuta\w*)\s+(?:check in|check back|follow up|get back to you|"
     r"come back to you|reach out|remind you|message you|write to you|kufuatilia|kukujulisha|kukutafuta)\b"
     r"[^.?!\n]{0,40}\b(?:on|by|next|this|kesho|tomorrow|" + _WHEN + r")\b", re.IGNORECASE)
-_BOOKED_TOOLS = ("schedule_check_in", "check_availability", "handoff_to_human", "raise_complaint")
+# Only the check-in tool books a dated customer follow-up. A staff referral
+# opens a task, but gives no authority to promise a specific day.
+_BOOKED_TOOLS = ("schedule_check_in",)
 
 # ── ORD-01 the customer's yes ────────────────────────────────────────────────
 _YES_RE = re.compile(
-    r"\b(?:yes|yeah|yep|ok(?:ay)?|sure|go ahead|proceed|please do|do it|confirm(?:ed)?|place (?:it|the order)|"
-    r"i(?:'ll| will) take (?:it|them|that)|i want (?:it|them|to order|to buy)|send (?:me )?the (?:link|bill|invoice)|"
-    r"how (?:do|can) i pay|let(?:'s| us) (?:do it|go|proceed)|book it|order it|"
-    r"ndio|ndiyo|sawa|endelea|nataka|nitumie|tuma (?:link|bili)|nalipaje|haya|oui|d'accord|sim)\b",
+    r"^(?:please\s+)?(?:yes|yeah|yep|ok(?:ay)?|sure|go ahead|proceed|please do|do it|confirmed|"
+    r"confirm(?: (?:it|(?:the|my) order))?(?=\s*[,!.]?\s*$)|place (?:it|the order)|"
+    r"i(?:'ll| will) take (?:it|them|that)|i want (?:it|them|to order|to buy)|"
+    r"i (?:confirm|accept|approve) (?:the |this |my )?(?:order|purchase)|send (?:me )?the (?:payment )?(?:link|bill|invoice)|"
+    r"let(?:'s| us) (?:do it|go|proceed)|book it|order it|"
+    r"ndio|ndiyo|sawa|endelea|nataka (?:kuagiza|kununua|hiyo|hicho|hivi|hii)|"
+    r"(?:nitumie|tuma) (?:link|bili|kiungo cha malipo)|haya|oui|d'accord|sim)\b",
     re.IGNORECASE)
+_CONSENT_REFUSAL_RE = re.compile(
+    r"\b(?:no(?!\s+(?:problem|worries)\b)|not|never|don['’]?t|do not|cannot|can['’]?t|stop|cancel|wait|"
+    r"hapana|sitaki|usifanye|usitume|bado|subiri|non|pas maintenant|não|nao|nein)\b", re.IGNORECASE)
+_CONSENT_UNCERTAIN_RE = re.compile(
+    r"\b(?:but|if|unless|maybe|perhaps|think about|not yet|before (?:i|we)|later|"
+    r"lakini|labda|ikiwa|kama|baadaye|mais|si|peut-être|talvez|"
+    r"(?:send|prepare|make|want|need|request) (?:me )?(?:a|the) (?:quotation|quote|estimate|pro forma)|"
+    r"(?:send|show|give|want|need) (?:me )?(?:the |some |more )?(?:pictures?|photos?|information|details|prices?)|"
+    r"(?:nataka|nitumie) (?:picha|bei|maelezo)|"
+    r"change (?:the|it)|remove (?:the|it)|add another|QUO-[0-9]{4}-[0-9]+)\b", re.IGNORECASE)
+_CONSENT_QUESTION_RE = re.compile(
+    r"\?|\b(?:how|why|what|where|when|which|explain|how much|do you have|kwa ?nini|mbona|ngapi|bei gani|"
+    r"pourquoi|combien|quanto)\b", re.IGNORECASE)
+_PAYMENT_REQUEST_RE = re.compile(r"^(?:please\s+)?(?:how (?:do|can) i pay|nalipaje)\s*[?.!]*$", re.IGNORECASE)
 
 
 _NAMED_TIME_RE = re.compile(
@@ -390,34 +409,65 @@ _PRICE_TOOLS = ("search_catalog", "get_cart", "update_cart", "create_order", "ap
 def stale_figures(text: str, tool_log: list | None, earlier: list[str]) -> list[float]:
     """Figures in `text` that this turn looked nothing up for, and that appear
     only in what was said EARLIER in the chat: a price repeated from memory."""
-    from app.agent.review import money_figures
+    from app.agent.review import figures_in_results, money_figures
     figs = money_figures(text or "")
-    if not figs or _tool_ran(tool_log, _PRICE_TOOLS):
+    if not figs:
         return []
+    verified = [entry for entry in (tool_log or ()) if _tool_succeeded([entry], _PRICE_TOOLS, fresh=True)]
+    fresh = figures_in_results(verified)
     before: set[float] = set()
     for s in earlier or ():
         before.update(money_figures(str(s or "")))
-    return [f for f in figs if any(abs(f - b) < 0.51 for b in before)]
+    return [f for f in figs if any(abs(f - b) < 0.51 for b in before)
+            and not any(abs(f - v) < 0.51 for v in fresh)]
 
 
-def customer_agreed(said: list[str] | tuple[str, ...] | None, last: int = 3) -> bool:
-    """Do the customer's (or a colleague's) recent words carry a yes? Read
-    from the record — `said` newest first, as tools._said_in_record gives it."""
-    recent = [s for s in (said or ()) if s][:last]
-    return any(_YES_RE.search(s) for s in recent)
+def customer_agreed(said: list[str] | tuple[str, ...] | None, last: int = 3, *,
+                    allow_payment_request: bool = True) -> bool:
+    """Consent must be current: a newer question or refusal supersedes an older yes.
+    A direct payment request may initiate checkout, but cannot accept a revised total."""
+    from app.services.declines import customer_declined
+
+    if last <= 0:
+        return False
+    current = next((str(s).strip() for s in (said or ()) if s and str(s).strip()), "")
+    current = current.lstrip(" .,!")
+    if not current or customer_declined(current) or _CONSENT_REFUSAL_RE.search(current) or _CONSENT_UNCERTAIN_RE.search(current):
+        return False
+    if allow_payment_request and _PAYMENT_REQUEST_RE.fullmatch(current):
+        return True
+    return bool(_YES_RE.match(current) and not _CONSENT_QUESTION_RE.search(current))
 
 
-def _tool_ok(tool_log: list | None, name: str) -> bool:
-    for e in tool_log or ():
-        if isinstance(e, dict) and e.get("tool") == name:
-            out = e.get("out")
-            if isinstance(out, dict) and not out.get("error") and out.get("ok") is not False:
-                return True
+def _result_succeeded(out) -> bool:
+    return (isinstance(out, dict) and bool(out) and not out.get("error")
+            and out.get("ok") is not False and not out.get("preview") and not out.get("queued")
+            and out.get("delivery") not in ("unknown", "failed")
+            and out.get("found") is not False and out.get("order_placed") is not False)
+
+
+def _tool_succeeded(tool_log: list | None, names, *, fresh: bool = False, team: bool = False) -> bool:
+    for entry in tool_log or ():
+        if not isinstance(entry, dict) or entry.get("tool") not in names:
+            continue
+        out = entry.get("out")
+        if not _result_succeeded(out):
+            continue
+        if entry["tool"] == "apply_offer" and (out.get("granted") is False or ("offer" in out and out["offer"] is None)):
+            continue
+        if fresh and out.get("live") is False:
+            continue
+        if team:
+            if any(out.get(key) is False for key in ("team_asked", "team_check_recorded", "team_told", "logged")):
+                continue
+            if entry["tool"] == "update_cart" and out.get("team_asked") is not True:
+                continue
+        return True
     return False
 
 
-def _tool_ran(tool_log: list | None, names) -> bool:
-    return any(isinstance(e, dict) and e.get("tool") in names for e in tool_log or ())
+def _tool_ok(tool_log: list | None, name: str) -> bool:
+    return _tool_succeeded(tool_log, (name,))
 
 
 def _in(haystacks, needle: str) -> bool:
@@ -439,7 +489,8 @@ def evaluate(text: str | None, *, route: str, tool_log: list | None = None,
         return out
     sources = list(said or ()) + [source_text or ""]
     try:
-        sources.append(json.dumps([e.get("out") for e in (tool_log or ()) if isinstance(e, dict)],
+        sources.append(json.dumps([e.get("out") for e in (tool_log or ())
+                                   if isinstance(e, dict) and _result_succeeded(e.get("out"))],
                                   default=str, ensure_ascii=False))
     except Exception:
         pass
@@ -491,7 +542,7 @@ def evaluate(text: str | None, *, route: str, tool_log: list | None = None,
     if m and re.match(r"\s*(?:the moment|once|when|as soon as|after|if)\b", t[m.end():], re.IGNORECASE):
         m = None                      # "is placed once you confirm" is a condition, not a claim
     if m and not status_known and not _negated(t, m.start()) and not _tool_ok(tool_log, "create_order") \
-            and not _tool_ran(tool_log, ("check_order_status",)):
+            and not _tool_succeeded(tool_log, ("check_order_status",)):
         add("ORD-02", "says an order is placed with no successful order step in this turn", m)
 
     # FUL-02
@@ -522,13 +573,13 @@ def evaluate(text: str | None, *, route: str, tool_log: list | None = None,
     # ACT-04 — a follow-up Neema promises for a day is booked in this turn
     if route == LIVE:
         m = _WILL_FOLLOW_UP_RE.search(t)
-        if m and not _tool_ran(tool_log, _BOOKED_TOOLS):
+        if m and not _tool_succeeded(tool_log, _BOOKED_TOOLS, team=True):
             add("ACT-04", "promises to come back on a day, but nothing was booked", m)
 
     # ACT-01 — the team must actually have been asked
     if route == LIVE:
         m = _WILL_ASK_RE.search(t)
-        if m and not _tool_ran(tool_log, _ASKED_TOOLS):
+        if m and not _tool_succeeded(tool_log, _ASKED_TOOLS, team=True):
             add("ACT-01", "promises to ask the team, but no step that tells the team ran", m)
     return out
 

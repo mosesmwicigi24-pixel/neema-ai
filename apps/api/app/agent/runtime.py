@@ -413,11 +413,10 @@ def _meta_addendum(currency: str = "USD") -> str:
             "convert — save it with capture_contact (location, even just "
             "'Kenya'), then call search_catalog again with currency=\"KES\" and "
             "quote our real KES prices for the SAME items already under "
-            "discussion. For any OTHER local currency they ask for, convert from "
-            "the USD amount (never from KES) at TODAY'S RATE GIVEN IN YOUR "
-            "CONTEXT and give the figure the arithmetic produces — never rounded "
-            "up, down or to a tidy number; no rate in your context → the USD "
-            "price, charged in USD."
+            "discussion. For any OTHER requested local currency follow THIS CONVERSATION'S MARKET "
+            "and the verified OUR RATE in this turn: convert from USD, round to the whole "
+            "unit, and say it is charged in USD. Never call our rate today's rate. "
+            "No verified rate in your context → quote USD only."
             " SWAHILI MEANS KENYA (owner rule) only when no stronger location or "
             "currency evidence exists. The application resolves that before this turn, "
             "without waiting to be asked. A recorded country or explicit other "
@@ -509,8 +508,8 @@ def _tiktok_addendum(currency: str = "USD") -> str:
             "convert — save it with capture_contact (location, even just "
             "'Kenya'), then call search_catalog again with currency=\"KES\" and "
             "quote our real KES prices for the SAME items. SWAHILI MEANS KENYA "
-            "unless they say otherwise (owner rule): quote KES without waiting "
-            "to be asked; only a STATED other country overrides this. NEVER ask "
+            "only when no stronger recorded location or explicit other currency request "
+            "exists (owner rule). NEVER ask "
             "'are you in Kenya?' or any country question to pick a currency — "
             "read the cues, quote confidently, switch seamlessly if proven "
             "wrong. One currency at a time — never two in one reply."
@@ -1577,7 +1576,8 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
                            post_caption: str = "", campaign: bool = False,
                            extra_known: str = "", active_subject: dict | None = None,
                            deterministic: bool = False, bounded_product: bool = False,
-                           preferred_language: str | None = None) -> tuple[str, list[str], str]:
+                           preferred_language: str | None = None,
+                           final_evidence: dict | None = None) -> tuple[str, list[str], str]:
     """DOUBLE VERIFICATION (owner, 2026-09-25: "change from gating to double
     verifying"). Every reply is read twice — by the rules and by the reviewer
     — and the reply that goes out is the best VERIFIED draft:
@@ -1637,6 +1637,20 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
     except Exception:
         _promise = None
 
+    plain = plain and not _rv.consequential_turn(user_text, reply, tool_results=tool_log,
+                                                  fx=fx, promise=_promise, active_subject=active_subject)
+
+    if final_evidence is not None:
+        final_evidence.update({
+            "comment": user_text, "seen": seen, "known_figures": known,
+            "tool_results": tool_log, "transcript": transcript, "known_text": known_text,
+            "fx": fx, "currency": currency, "mode": mode, "allow": allow,
+            "post_product": post_product, "post_caption": post_caption, "campaign": campaign,
+            "promise": _promise, "active_subject": active_subject,
+        })
+        if preferred_language:
+            final_evidence["preferred_language"] = preferred_language
+
     async def _verdict(text: str, model: bool = True) -> dict:
         return await _rv.review_reply(
             user_text, text, seen, post_product=post_product, currency=currency,
@@ -1645,7 +1659,8 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
             model_review=model and not (plain and _rv.plain_draft(text, seen)), allow=allow,
             house_facts=house_facts, promise=_promise,
             **({"active_subject": active_subject} if active_subject else {}),
-            post_caption=post_caption, campaign=campaign)
+            post_caption=post_caption, campaign=campaign,
+            **({"preferred_language": preferred_language} if preferred_language else {}))
 
     v1 = await _verdict(reply, model=not deterministic)
     _vm = served_model(llm)
@@ -1664,12 +1679,20 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
     issues = list(v1["issues"])
     _log.info("%s draft read by the %s for %s: %s", mode, v1["by"], key, "; ".join(issues)[:300])
     # The facts for the rewrite: the rows for what they actually asked.
-    if not bounded_product and (any("asked for" in i for i in issues) or not seen):
-        exact_query = (active_subject or {}).get("variant_sku") or (active_subject or {}).get("name")
+    product_findings = {"item", "binding", "variants", "colour", "pending_product_price", "pending_product_stock"}
+    specific_product = bool(set(v1.get("kinds") or ()) & product_findings) or _mentions_catalogue_item(user_text)
+    if not bounded_product and specific_product and (any("asked for" in i for i in issues) or not seen or
+                                                    set(v1.get("kinds") or ()) & product_findings):
+        # A correction to payment instructions, location or greeting does not
+        # need another catalogue search. If the customer named a new product,
+        # prefer their words over a stale active-subject hint.
+        exact_query = None if _mentions_catalogue_item(user_text) else (
+            (active_subject or {}).get("variant_sku") or (active_subject or {}).get("name"))
         await _facts_for_ask(ctx, user_text, tool_log, exact_query=exact_query)
     block = _rv.rewrite_block(issues, reply, seen, currency, tool_log, mode=mode, fx=fx,
                               comment=user_text, allow=allow, post_product=post_product,
-                              campaign=campaign, active_subject=active_subject)
+                              campaign=campaign, active_subject=active_subject,
+                              **({"preferred_language": preferred_language} if preferred_language else {}))
     second, v2 = "", None
     # The rewrite rides the loop's own cache: the SAME tools and the same
     # system blocks make its prefix the one the turn already wrote (tools →
@@ -1745,7 +1768,7 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
         _log.info("held again for %s within hours: silence, the colleague is flagged", key)
         return "", all_issues, "held"
     money = any(("figure" in h) or ("asked for" in h) for h in hard)
-    return _hold_dm_for(user_text, swahili=swahili, money=money), all_issues, "held"
+    return _hold_dm_for(user_text, swahili=swahili, money=money, preferred_language=preferred_language), all_issues, "held"
 
 
 _HOLD_DM_BY_LANG = {
@@ -1762,17 +1785,18 @@ _HOLD_DM_BY_LANG = {
 }
 
 
-def _hold_dm_for(user_text: str | None, *, swahili: bool, money: bool) -> str:
+def _hold_dm_for(user_text: str | None, *, swahili: bool, money: bool,
+                 preferred_language: str | None = None) -> str:
     """The held-reply line in the CUSTOMER's language (owner, 2026-11-07: the
     language guard is hard, with a safe fallback — never an English hold line
     to a Hindi, French or Portuguese customer). Swahili as before; unknown
     languages get English."""
     try:
-        from app.services.customer_state import guess_language
-        lang = guess_language(user_text or "")
+        from app.services.customer_state import select_reply_language
+        lang = preferred_language or select_reply_language(user_text)
     except Exception:
-        lang = None
-    if swahili or lang == "sw":
+        lang = preferred_language
+    if lang == "sw" or (not preferred_language and swahili):
         return _SW_REVIEW_HOLD_DM_PRICE if money else _SW_REVIEW_HOLD_DM
     pair = _HOLD_DM_BY_LANG.get(lang or "")
     if pair:
@@ -1975,7 +1999,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                    extra_note: str | None = None,
                    inbound_ids: list[str] | None = None,
                    meta_page_id: str | None = None,
-                   welcome_contact_card: bool = False) -> str:
+                   welcome_contact_card: bool = False,
+                   defer_outbound: bool = False) -> str:
     """Run one agent turn and return the reply text (does NOT send it).
 
     `inbound_ids` are the stored rows this turn answers (the WhatsApp debounce
@@ -2142,7 +2167,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # their name (services/names; the owner's "John 14:14", 2026-11-09).
     from app.services import names as _names, name_confirmation as _name_confirmation
     name_state = None
-    if _name_confirmation.needs_confirmation(customer_name):
+    name_person = None
+    if not public_comment or _name_confirmation.needs_confirmation(customer_name):
         try:
             from app.models.person import Identity, Person
             name_person = await db.scalar(select(Person).join(Identity, Identity.person_id == Person.id).where(
@@ -2982,11 +3008,16 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     try:
         from app.agent import said_once as _so
         _said = await _so.told(redis, channel, key)
-        _said_note = _so.note(_said)
+        _said_note = _so.note(_said, currency=currency)
         if _said_note:
             turn_notes.append(_said_note)
     except Exception as exc:
         _log.info("said-once read skipped for %s: %s", key, exc)
+    if not public_comment and not read_only and not scribe_only:
+        from app.services import request_coverage
+        outstanding = request_coverage.relevant(await request_coverage.pending(redis, channel, key), _active, user_text)
+        if outstanding:
+            turn_notes.append("\n\n" + request_coverage.note(outstanding))
     if public_comment and comment_reading:
         # What this comment IS (owner, 2026-09-22): a request is answered with
         # the shelf, a question with the answer, praise in kind.
@@ -3010,7 +3041,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                       seen_products=(product_sink if product_sink is not None else []),
                       read_only=read_only,
                       public_comment=public_comment,
-                      said=frozenset(k for k in _said if str(k).startswith("set:")),
+                      said=_so.set_keys(_said),
                       customer_words=((user_text,) if (user_text or "").strip() else ()),
                       catalog_quantity_context=tuple(_hist_seen.get("recent_customer_subjects", [])[-3:]),
                       inbound_ids=tuple(inbound_ids or ()) if not scribe_only else (),
@@ -3156,7 +3187,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # retain the established consultant workflow.
     from app.agent import inquiry_context as _inquiry_context
     inquiry = None
-    preferred_language = None
+    from app.services.customer_state import language_of, select_reply_language
+    preferred_language = select_reply_language(user_text, language_of(name_person))
     pending_reply = None
     pending_language = None
     prefetch = None
@@ -3201,7 +3233,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                 from app.services.customer_state import language_for
                 conv = await _conversation_of(db, key, channel)
                 if conv is not None and conv.intercept_mode == InterceptMode.ai:
-                    preferred_language = await language_for(db, conv)
+                    saved_reply_language = await language_for(db, conv)
+                    preferred_language = select_reply_language(user_text, saved_reply_language)
                     inquiry = candidate
             except Exception as exc:
                 _log.info("bounded product eligibility unavailable: %s", type(exc).__name__)
@@ -3216,7 +3249,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             from app.agent import review as _inquiry_review
             pending_language = _inquiry_review.pending_check_language(user_text, preferred_language)
             acknowledgment = _inquiry_review.pending_check_acknowledgement(user_text, preferred_language)
-            if acknowledgment and not inquiry.gallery_requested:
+            if (acknowledgment and not inquiry.gallery_requested and
+                    (not saved_reply_language or _inquiry_review.pending_check_language("", saved_reply_language))):
                 args = {"query": inquiry.subject, "detail": "auto"}
                 prefetch = await execute_turn_tool("search_catalog", args)
                 if (prefetch.get("confirmation_required") is True
@@ -3238,6 +3272,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # rules, and on the market block when a customer block follows it.
     sys_blocks: str | list[str] = [system, market, tail] if tail else [system, market]
     # This message's own notes ride on it, after the cached conversation.
+    if preferred_language:
+        turn_notes.append(f"\n\nSelected reply language (ISO code): {preferred_language}.")
     _turn_note = _attach_turn_notes(messages, turn_notes)
 
     reply = _deterministic[0] if _deterministic else pending_reply
@@ -3356,6 +3392,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # is not sent to anyone.
     _gate_outcome, _held = "skipped", []
     reply = reply or ""
+    final_evidence: dict = {}
     if reply and not read_only and not scribe_only and _gate_applies(user_text):
         try:
             if not public_comment:
@@ -3378,7 +3415,9 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                 allow=_campaign_allow, extra_known=_turn_note,
                 **({"active_subject": _active} if _active and not public_comment else {}),
                 **({"deterministic": True} if _deterministic or pending_reply else {}),
-                **({"bounded_product": True, "preferred_language": preferred_language} if inquiry else {}))
+                **({"bounded_product": True} if inquiry else {}),
+                **({"preferred_language": preferred_language} if preferred_language else {}),
+                **({"final_evidence": final_evidence} if defer_outbound else {}))
         except Exception as exc:
             # FAIL CLOSED (intelligence programme W1, 2026-11-06): a gate that
             # cannot run is a draft nobody verified. It is treated exactly as
@@ -3391,6 +3430,9 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                 error=str(exc)[:200])
             if _gate_outcome == "unowned" and turn_facts is not None:
                 turn_facts["unowned_hold"] = True     # the sender must not call this silence
+    if turn_facts is not None and final_evidence and _gate_outcome in ("pass", "rewritten", "soft"):
+        turn_facts["final_evidence"] = final_evidence
+        turn_facts["verified_text"] = reply
     if reply:
         # A note to self is not a message (agent/voice.stage_direction).
         from app.agent.voice import stage_direction as _stage
@@ -3427,7 +3469,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             _p_find = _pol.evaluate(reply, route=_pol.LIVE, tool_log=tool_log, said=_p_said,
                                     source_text=str(_turn_note or ""))
             _p_part = _pol.partial_only_figures(reply, ctx.seen_products,
-                                                getattr(ctx, "partial_products", ()), currency)
+                                                getattr(ctx, "partial_products", ()),
+                                                getattr(ctx, "currency", None) or currency)
             if _p_part:
                 _p_find.append(_pol.finding(
                     "PRD-02", "quotes a price that belongs only to a near-match row",
@@ -3458,8 +3501,12 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                     _p_find.append(_pol.finding(
                         "FIN-11", "a price written without a currency that no source carries",
                         ", ".join(f"{x:g}" for x in _bad[:3])))
-            _p_find.extend(_pol.quality_findings(
-                reply, user_text=user_text or "", earlier_replies=_p_earlier, tool_log=tool_log))
+            if not defer_outbound:
+                _p_find.extend(_pol.quality_findings(
+                    reply, user_text=user_text or "", earlier_replies=_p_earlier, tool_log=tool_log))
+            elif turn_facts is not None:
+                turn_facts["earlier_replies"] = _p_earlier
+                turn_facts["final_policy_context"] = {"said": _p_said, "source_text": str(_turn_note or "")}
             _free = _pol.unsourced_free(reply, _p_said + [str(_turn_note or "")] + [
                 str(b) for b in (sys_blocks if isinstance(sys_blocks, list) else [sys_blocks])] + [
                 json.dumps([e.get("out") for e in tool_log], default=str, ensure_ascii=False)])
@@ -3481,7 +3528,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                         reply = ""
                     else:
                         await _flag_held_reply(db, channel, key, _p_issues, reply, redis=redis)
-                        reply = _hold_dm_for(user_text, swahili=looks_swahili(user_text or ""), money=False)
+                        reply = _hold_dm_for(user_text, swahili=looks_swahili(user_text or ""), money=False,
+                                             preferred_language=preferred_language)
                     _held = list(_held) + _p_issues
                     _gate_outcome = "held"
         except Exception as exc:
@@ -3521,7 +3569,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             _cart_b = await _cartmod_b.get_cart(db, key, channel)
             if len(_cart_b.get("items") or []) > 1:
                 _bi, _bt = await _cd_b(_cart_b, ctx)
-                _with_lines = _sheet_b.total_breakdown(reply, _bi, _bt, currency)
+                _with_lines = _sheet_b.total_breakdown(reply, _bi, _bt,
+                                                       getattr(ctx, "currency", None) or currency)
                 if _with_lines != reply:
                     _log.info("turn %s: wrote the order's lines under a bare total", key)
                     reply = _with_lines
@@ -3574,8 +3623,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # tools queued is delivered here, just ahead of the words — or withheld
     # when the reply was held, and recorded so the withholding can be seen.
     if getattr(ctx, "outbox", None):
-        reply = await _flush_outbox(ctx, reply, held=_gate_outcome in ("held", "unowned"),
-                                    redis=redis, channel=channel, key=key)
+        if defer_outbound and turn_facts is not None and _gate_outcome not in ("held", "unowned"):
+            turn_facts["outbox_context"] = ctx
+        else:
+            reply = await _flush_outbox(ctx, reply, held=_gate_outcome in ("held", "unowned"),
+                                        redis=redis, channel=channel, key=key)
     if _photo_refer is not None and reply:
         # A referred photo is never priced, whatever the draft says: a money
         # figure swaps the reply for the plain hand-over line. Then a person
@@ -3600,24 +3652,29 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         except Exception:
             pass
     if reply and _photo_refer is None and not read_only and not scribe_only \
-            and not public_comment and not _no_upsell:
+            and not public_comment and not _no_upsell and "?" not in reply \
+            and _gate_outcome not in ("held", "unowned"):
         try:
             from app.services import cassock_ladder
             from app.services import messaging as _svc_lad
-            _ladder = await cassock_ladder.follow_up(
-                redis, channel=channel, contact=key,
-                catalog=await _svc_lad.catalog_items(db, redis), ctx=ctx,
-                user_text=user_text or "", reply=reply)
-            if _ladder:
-                if turn_facts is not None:
-                    turn_facts["follow_up"] = _ladder
-                else:
-                    reply = reply.rstrip() + "\n\n" + _ladder
+            if settings.cassock_ladder and cassock_ladder.applies(ctx.seen_products, user_text or "", reply, preferred_language=preferred_language):
+                _ladder_catalog = await _svc_lad.catalog_items(db, redis)
+                _ladder = await cassock_ladder.follow_up(
+                    redis, channel=channel, contact=key,
+                    catalog=_ladder_catalog, ctx=ctx,
+                    user_text=user_text or "", reply=reply, preferred_language=preferred_language)
+                if _ladder:
+                    if turn_facts is not None:
+                        turn_facts["follow_up"] = _ladder
+                        if turn_facts.get("final_evidence"):
+                            turn_facts["final_evidence"]["seen"] = list(ctx.seen_products) + cassock_ladder.verified_options(_ladder_catalog, ctx)
+                    else:
+                        reply = reply.rstrip() + "\n\n" + _ladder
         except Exception as exc:
             _log.info("cassock ladder skipped for %s: %s", key, exc)
     # THE LENGTH TARGET, measured (record-only): a reply past its target is
     # recorded for the owner to see, once per contact per day.
-    if reply and not read_only and not scribe_only and _len_target:
+    if reply and not read_only and not scribe_only and _len_target and not defer_outbound:
         try:
             from app.agent import reply_length as _rl2
             await _rl2.record(redis, db, channel=channel, key=key, reply=reply,
@@ -3625,20 +3682,22 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         except Exception as exc:
             _log.info("length record skipped for %s: %s", key, exc)
     # SAID ONCE: what this reply carried is remembered for the next turn.
-    if reply and not read_only and not scribe_only:
-        try:
-            from app.agent import said_once as _so2
-            from app.services import messaging as _svc_so
-            _facts = _so2.facts_in_reply(reply, ctx.seen_products,
-                                         await _svc_so.catalog_items(db, redis),
-                                         currency=(getattr(ctx, "currency", None) or currency))
-            await _so2.remember(redis, channel, key, _facts)
-        except Exception as exc:
-            _log.info("said-once record skipped for %s: %s", key, exc)
+    if reply and not read_only and not scribe_only and turn_facts is not None:
+        turn_facts["said_once_context"] = {
+            "seen": list(ctx.seen_products), "currency": getattr(ctx, "currency", None) or currency,
+            "catalog": getattr(ctx, "said_once_catalog", None),
+        }
+        if defer_outbound:
+            turn_facts["length_target"] = _len_target
+            turn_facts["quality_context"] = {
+                "seen": list(ctx.seen_products), "tool_log": tool_log,
+                "public_comment": public_comment, "post_id": comment_post_id,
+                "subject": _active, "inbound_ids": list(inbound_ids or ()),
+            }
     # THE CONVERSATION BUDGET + BOT SHIELD (owner, 2026-11-04) — record-only:
     # counts the turn, measures its progress toward the order and records
     # what pacing WOULD do (Reports → Pacing). The reply is not touched.
-    if reply and not read_only and not scribe_only:
+    if reply and not read_only and not scribe_only and not defer_outbound:
         try:
             from app.agent import conversation_budget as _cb
             await _cb.assess(redis, db, channel=channel, key=key, user_text=user_text or "",
@@ -3650,6 +3709,11 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     if turn_facts is not None:
         turn_facts.update({"tools": tool_log, "held": list(_held), "review": _gate_outcome,
                            "usage": dict(totals)})
+        if _gate_outcome in ("held", "unowned"):
+            turn_facts.pop("final_evidence", None)
+            turn_facts.pop("verified_text", None)
+        if preferred_language:
+            turn_facts["reply_language"] = preferred_language
         if pending_reply and _gate_outcome == "pass" and reply == pending_reply:
             turn_facts["reply_language"] = pending_language
             turn_facts["verified_pending_language"] = pending_language
@@ -3683,7 +3747,10 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
             has_referral=bool(_current_ref and not _active.get("slug")),
             verified=bool(reply and _gate_outcome not in ("held", "unowned")))
         if _active_final and _active_final != _active_previous:
-            await active_product.remember(redis, _active_channel, key, _active_final)
+            if defer_outbound and turn_facts is not None:
+                turn_facts["active_product_update"] = (_active_channel, _active_final)
+            else:
+                await active_product.remember(redis, _active_channel, key, _active_final)
         elif _current_ref and not _active_final and _active_previous:
             await active_product.remember(redis, _active_channel, key, {"source": "unresolved_customer_subject"})
 
@@ -3719,7 +3786,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     return reply
 
 
-async def _flush_outbox(ctx, reply: str, *, held: bool, redis, channel: str, key: str) -> str:
+async def _flush_outbox(ctx, reply: str, *, held: bool, redis, channel: str, key: str,
+                        check_ownership: bool = False, tool_log: list | None = None) -> str:
     """Deliver the media this turn queued, or withhold it with a held reply.
     A send that delivers nothing puts the same facts into the reply as text
     (the hub's name, price and link — never the model's words). Never raises."""
@@ -3740,15 +3808,26 @@ async def _flush_outbox(ctx, reply: str, *, held: bool, redis, channel: str, key
             pass
         return reply
     extra: list[str] = []
+    actual_cards = actual_album = 0
+    outcomes = {}
+    failed_media = uncertain_media = False
     for it in items:
+        if check_ownership and await _still_ai(channel, key) is not True:
+            ctx.outbox_ownership_lost = True
+            break
         try:
             out = await it["send"]() or {}
         except Exception as exc:
             _log.warning("turn %s: queued %s send failed: %s", key, it.get("kind"), exc)
             out = {}
-        if out.get("sent_cards"):
-            continue
-        if it.get("fallback"):
+        outcomes[repr(it.get("key"))] = out
+        if it.get("kind") == "cards":
+            actual_cards += int(out.get("sent_cards") or 0)
+            actual_album += int(out.get("album_photos") or 0)
+        confirmed = out.get("delivery") != "unknown" and bool(out.get("sent_cards") or out.get("album_photos") or out.get("sent"))
+        uncertain_media |= out.get("delivery") == "unknown"
+        failed_media |= not confirmed or bool(out.get("products"))
+        if not confirmed and out.get("delivery") != "unknown" and it.get("fallback"):
             extra.append(str(it["fallback"]))
         for p in out.get("products") or []:
             line = " — ".join(x for x in (p.get("name"), p.get("price")) if x)
@@ -3756,11 +3835,184 @@ async def _flush_outbox(ctx, reply: str, *, held: bool, redis, channel: str, key
                 line = f"{line}: {p['link']}" if line else str(p["link"])
             if line:
                 extra.append(line)
+    # The tool reports a plan before sending; the final ledger and checker
+    # must see the provider result, not the optimistic queued counts.
+    had_cards = bool(actual_cards or actual_album)
+    for entry in tool_log or []:
+        out = entry.get("out") if isinstance(entry, dict) else None
+        if not isinstance(out, dict) or not out.get("queued"):
+            continue
+        queue_key = out.get("queue_key")
+        if isinstance(queue_key, list):
+            queue_key = tuple(queue_key)
+        if queue_key is None and len(items) == 1:
+            queue_key = items[0].get("key")
+        result = outcomes.get(repr(queue_key), {})
+        out.update({"queued": False, "sent_cards": int(result.get("sent_cards") or 0),
+                    "album_photos": int(result.get("album_photos") or 0),
+                    "ok": bool(result.get("ok") or result.get("sent_cards") or result.get("sent")) and result.get("delivery") != "unknown",
+                    "delivery": result.get("delivery") or ("sent" if result.get("sent_cards") or result.get("sent") else "failed"),
+                    "delivery_failed": not bool(result.get("sent_cards") or result.get("sent")) or bool(result.get("products"))})
+        if result.get("products"):
+            out["products"] = result["products"]
+        if entry.get("tool") != "send_product_cards":
+            out["sent"] = result.get("sent") or ("image" if result.get("sent_cards") and result.get("delivery") != "unknown" else None)
+    if failed_media and not any(it.get("kind") == "cards" for it in items):
+        # Other media kinds carry their own fallback instructions.
+        pass
+    elif failed_media:
+        reply = _correct_media_claim(reply, partial=had_cards, uncertain=uncertain_media)
     if extra and (reply or "").strip():
         reply = reply.rstrip() + "\n\n" + "\n".join(extra)
     elif extra:
         reply = "\n".join(extra)
     return reply
+
+
+def _correct_media_claim(reply: str, *, partial: bool = False, uncertain: bool = False) -> str:
+    """Remove common affirmative media claims after a failed provider send."""
+    if not reply:
+        return reply
+    patterns = (
+        r"\bhere (?:are|is) (?:the |some |more |your )?(?:photos?|pictures?|images?|cards?)\b[^.!?\n]*[.!]?",
+        r"\b(?:i(?:'ve| have)|we(?:'ve| have)) (?:sent|shared|attached) (?:you )?(?:the |some |more |your )?(?:photos?|pictures?|images?|cards?)\b[^.!?\n]*[.!]?",
+        r"\b(?:hizi hapa|hizi ndizo|nimekutumia|tumekutumia) (?:picha|picha zaidi)\b[^.!?\n]*[.!]?",
+        r"\b(?:voici|j'ai envoy[ée]|nous avons envoy[ée]) (?:les |des )?(?:photos?|images?)\b[^.!?\n]*[.!]?",
+    )
+    corrected = reply
+    for pattern in patterns:
+        corrected = re.sub(pattern, "", corrected, flags=re.IGNORECASE).strip()
+    if corrected != reply.strip():
+        from app.services.customer_state import guess_language
+        language = guess_language(reply, allow_ascii_fallback=False)
+        lead = {"sw": "Picha hazikutumwa.", "fr": "Les photos n’ont pas été envoyées.",
+                "pt": "Não foi possível enviar as fotos."}.get(language, "I couldn't attach the photos just now.")
+        if uncertain:
+            lead = {"sw": "Sikuweza kuthibitisha utumaji wa picha.", "fr": "Je n’ai pas pu confirmer l’envoi des photos.", "pt": "Não foi possível confirmar o envio das fotos."}.get(language, "I couldn’t confirm whether the photos went through.")
+        elif partial:
+            lead = {"sw": "Baadhi ya picha hazikutumwa.", "fr": "Certaines photos n’ont pas été envoyées.", "pt": "Algumas fotos não foram enviadas."}.get(language, "Some photos couldn't be attached.")
+        return lead + (" " + corrected if corrected else "")
+    return reply
+
+
+async def _prepare_private_outbound(db, redis, channel: str, key: str, text: str,
+                                    reply: str, facts: dict, *, plain: bool = False,
+                                    inline_follow_up: bool = False) -> str | None:
+    """Finish private customer-visible content at the owned transport boundary.
+
+    None leaves the turn unsent for the existing takeover/recovery mechanism.
+    No additional model call is made to validate deterministic additions.
+    """
+    if await _still_ai(channel, key) is not True:
+        return None
+    if plain:
+        from app.agent.voice import strip_markdown
+        reply = strip_markdown(reply)
+    from app.services import name_confirmation, new_year_greeting
+    from app.agent import review as rv, policy as pol
+    from app.agent.voice import payment_recipients_verified
+
+    # Secondary content on the website must be consumed, not left as a reserved
+    # instruction for a sender that only returns one response body.
+    if inline_follow_up and facts.get("follow_up"):
+        follow_up = facts.pop("follow_up")
+        if "?" not in reply:
+            reply = reply.rstrip() + "\n\n" + follow_up
+    evidence = facts.get("final_evidence")
+    verified = facts.get("verified_text")
+
+    def unsafe(candidate: str) -> bool:
+        if not evidence:
+            return not payment_recipients_verified(candidate)
+        findings = rv.rule_findings(answer=candidate, **evidence)
+        if any(f.get("hard") for f in findings):
+            return True
+        policy_context = facts.get("final_policy_context")
+        if policy_context and pol.enforced(pol.evaluate(candidate, route=pol.LIVE, tool_log=facts.get("tools"), **policy_context)):
+            return True
+        return not payment_recipients_verified(candidate)
+
+    # Before delivering any media, check post-gate formatting. If a deterministic
+    # addition is unsafe, use the independently verified original text. A later
+    # failed media send is handled below before the final text goes out.
+    if evidence and unsafe(reply) and verified and not unsafe(verified):
+        reply = verified
+    outbox = facts.pop("outbox_context", None)
+    if outbox is not None:
+        if unsafe(reply):
+            await _flush_outbox(outbox, reply, held=True, redis=redis, channel=channel, key=key)
+        else:
+            reply = await _flush_outbox(outbox, reply, held=False, redis=redis, channel=channel, key=key,
+                                        check_ownership=True, tool_log=facts.get("tools"))
+            if getattr(outbox, "outbox_ownership_lost", False):
+                return None
+    if await _still_ai(channel, key) is not True:
+        return None
+    if facts.get("follow_up"):
+        if "?" in reply or unsafe(reply.rstrip() + "\n\n" + facts["follow_up"]):
+            facts.pop("follow_up", None)
+    if facts.get("review") not in ("held", "unowned"):
+        original = reply
+        # Personalization is optional and must not introduce another question.
+        reply = await new_year_greeting.decorate(channel, key, text, reply, facts, validate=lambda candidate: not unsafe(candidate))
+        if "?" not in reply and not facts.get("follow_up"):
+            reply = await name_confirmation.decorate(channel, key, text, reply, facts, validate=lambda candidate: not unsafe(candidate))
+        if unsafe(reply) and not unsafe(original):
+            reply = original
+    if evidence and unsafe(reply):
+        issue = "Final outbound content requires verification before sending."
+        owned = await _flag_held_reply(db, channel, key, [issue], reply, redis=redis)
+        facts.update({"review": "held" if owned else "unowned", "held": [issue]})
+        facts.pop("follow_up", None)
+        return _hold_dm_for(text, swahili=looks_swahili(text), money=True,
+                            preferred_language=facts.get("reply_language")) if owned else None
+    if await _still_ai(channel, key) is not True:
+        return None
+    # Keep the conversational diagnostics tied to the actual composed message.
+    findings = pol.quality_findings(reply, user_text=text, earlier_replies=facts.get("earlier_replies"),
+                                    tool_log=facts.get("tools"))
+    if findings:
+        await pol.record(redis, findings, route=pol.LIVE, channel=channel, key=key)
+    return reply
+
+
+async def _record_accepted_private_reply(db, redis, channel: str, key: str, text: str,
+                                         reply: str, facts: dict) -> None:
+    """Persist semantic memory and final-content measures after accepted delivery."""
+    from app.agent import said_once, reply_length, conversation_budget
+    update = facts.get("active_product_update")
+    if update and facts.get("review") not in ("held", "unowned"):
+        try:
+            from app.services import active_product
+            await active_product.remember(redis, update[0], key, update[1])
+        except Exception:
+            _log.info("accepted product state unavailable for %s/%s", channel, key)
+    try:
+        await said_once.remember_delivered(redis, channel, key, reply, facts.get("said_once_context"))
+    except Exception:
+        _log.info("accepted reply memory unavailable for %s/%s", channel, key)
+    try:
+        if facts.get("length_target"):
+            await reply_length.record(redis, db, channel=channel, key=key, reply=reply,
+                                      target=facts["length_target"], tool_log=facts.get("tools"))
+        quality = facts.get("quality_context")
+        if quality:
+            await conversation_budget.assess(redis, db, channel=channel, key=key, user_text=text,
+                                             reply=reply, tool_log=quality["tool_log"],
+                                             seen_products=quality["seen"], public_comment=False,
+                                             post_id=quality.get("post_id"), closer=is_closer(text))
+    except Exception:
+        _log.info("final reply measurement unavailable for %s/%s", channel, key)
+    quality = facts.get("quality_context")
+    if quality:
+        try:
+            from app.services import request_coverage
+            await request_coverage.record_delivered(redis, channel, key, text, reply,
+                                                     subject=quality.get("subject"),
+                                                     inbound_ids=quality.get("inbound_ids"),
+                                                     tool_results=quality["tool_log"], seen=quality["seen"])
+        except Exception:
+            _log.info("request coverage state unavailable for %s/%s", channel, key)
 
 
 def build_llm(model: str | None = None, purpose: str = "other",
@@ -4011,34 +4263,43 @@ def _inflight_key(channel: str, key: str) -> str:
     return f"agent:inflight:{channel}:{key}"
 
 
-async def _acquire_inflight(redis, channel: str, key: str) -> bool:
-    """Take the thread's turn slot, waiting for a running turn to finish
-    (up to INFLIGHT_WAIT_S). Fail-open: no redis, or a wait that runs out,
-    still answers — a silent customer is the worse failure."""
+async def _acquire_inflight(redis, channel: str, key: str) -> str | None:
+    """Return the owned lease token, or None on the existing fail-open path.
+
+    A caller that did not acquire the lease may never release another turn's slot.
+    The sweeper still sees the other owner's lease until its owner releases it.
+    """
+    import uuid
     if redis is None:
-        return True
+        return None
+    token = uuid.uuid4().hex
     k = _inflight_key(channel, key)
     waited = 0
     while True:
         try:
-            if await redis.set(k, "1", nx=True, ex=INFLIGHT_TTL_S):
-                return True
+            if await redis.set(k, token, nx=True, ex=INFLIGHT_TTL_S):
+                return token
         except Exception:
-            return True
+            return None
         if waited >= INFLIGHT_WAIT_S:
             _log.warning("in-flight turn on %s/%s did not finish in %ss — answering anyway",
                          channel, key, INFLIGHT_WAIT_S)
-            return True
+            return None
         await asyncio.sleep(2)
         waited += 2
 
 
-async def _release_inflight(redis, channel: str, key: str) -> None:
-    if redis is None:
+async def _release_inflight(redis, channel: str, key: str, token: str | None) -> None:
+    """Release only a lease still owned by this caller, including after expiry."""
+    if redis is None or not token:
         return
     try:
-        await redis.delete(_inflight_key(channel, key))
+        await redis.eval(
+            "if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end",
+            1, _inflight_key(channel, key), token,
+        )
     except Exception:
+        # Expiry is safe; an unconditional delete after a failed check is not.
         pass
 
 
@@ -4083,7 +4344,7 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
     """`hold_line=False` for a retry (the sweeper): the customer already had
     their hold line when the live turn failed — a retry that fails again must
     not send them a second one."""
-    await _acquire_inflight(redis, "whatsapp", wa_id)
+    lease = await _acquire_inflight(redis, "whatsapp", wa_id)
     try:
         from app.database import AsyncSessionLocal
         from app.services import messaging as svc
@@ -4097,7 +4358,8 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 reply = await run_turn(db, redis, wa_id, text,
                                        build_llm(model=model, purpose="whatsapp"), media=media,
                                        deferred=deferred, turn_facts=facts,
-                                       inbound_ids=inbound_ids, welcome_contact_card=bool(welcome_numbers))
+                                       inbound_ids=inbound_ids, welcome_contact_card=bool(welcome_numbers),
+                                       defer_outbound=True)
                 if not (reply or "").strip():
                     if facts.get("unowned_hold"):
                         # A hold nobody was told about is a MISS, not a
@@ -4114,6 +4376,9 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                     _log.info("echo guard: identical reply within minutes suppressed for %s", wa_id)
                     await _mark_silenced(redis, "whatsapp", wa_id)
                     return False
+                reply = await _prepare_private_outbound(db, redis, "whatsapp", wa_id, text, reply, facts, plain=True)
+                if reply is None:
+                    return False
             _ai = await _still_ai("whatsapp", wa_id)
             if _ai is None:
                 return False                       # unverifiable: the sweeper retries
@@ -4122,12 +4387,6 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 return False
             unknown = None
             try:
-                # plain text on WhatsApp too (audit H14): no **bold**, no # headings
-                from app.agent.voice import strip_markdown as _plain
-                reply = _plain(reply)
-                from app.services import name_confirmation, new_year_greeting
-                reply = await new_year_greeting.decorate("whatsapp", wa_id, text, reply, facts)
-                reply = await name_confirmation.decorate("whatsapp", wa_id, text, reply, facts)
                 wamid = await svc._send_waba(wa_id, reply)
             except svc.SendOutcomeUnknown as exc:
                 # Meta may have delivered it. Record it so nothing re-answers
@@ -4147,6 +4406,8 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 welcome_reserved = await svc.save_outbound_message(
                     db2, redis, wa_id, reply, waba_msg_id=wamid, raw_meta=reply_meta or None,
                     **({"reserve_welcome_card": True} if welcome else {}))
+                if not unknown and wamid:
+                    await _record_accepted_private_reply(db2, redis, "whatsapp", wa_id, text, reply, facts)
             if welcome and welcome_reserved and await _still_ai("whatsapp", wa_id):
                 from app.services import welcome_contact
                 await welcome_contact.deliver(redis, "whatsapp", wa_id, welcome_numbers, text)
@@ -4157,10 +4418,14 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
             if facts.get("follow_up") and not unknown:
                 # Its own message, a beat after the reply (the cassock ladder).
                 await asyncio.sleep(FOLLOW_UP_DELAY_S)
-                wamid2 = await svc._send_waba(wa_id, facts["follow_up"])
-                async with AsyncSessionLocal() as db2b:
-                    await svc.save_outbound_message(db2b, redis, wa_id, facts["follow_up"],
-                                                    waba_msg_id=wamid2)
+                if await _still_ai("whatsapp", wa_id) is True:
+                    try:
+                        wamid2 = await svc._send_waba(wa_id, facts["follow_up"])
+                        async with AsyncSessionLocal() as db2b:
+                            await svc.save_outbound_message(db2b, redis, wa_id, facts["follow_up"],
+                                                            waba_msg_id=wamid2)
+                    except Exception as exc:
+                        _log.info("optional follow-up failed for %s: %s", wa_id, type(exc).__name__)
             if not unknown:
                 # MoneyGram / Western Union chosen with an order placed: the
                 # owner's instructions, word for word (services/transfer_details).
@@ -4168,6 +4433,8 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
 
                 async def _xsend(t):
                     await asyncio.sleep(FOLLOW_UP_DELAY_S)
+                    if await _still_ai("whatsapp", wa_id) is not True:
+                        raise RuntimeError("conversation ownership changed")
                     return await svc._send_waba(wa_id, t)
 
                 async def _xsave(t, wid):
@@ -4203,7 +4470,7 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 await _send_hold_line(redis, "whatsapp", wa_id)
             return False
     finally:
-        await _release_inflight(redis, "whatsapp", wa_id)
+        await _release_inflight(redis, "whatsapp", wa_id, lease)
 
 async def _handle_opt_out(redis, channel: str, key: str, text: str, *, page_id: str | None = None) -> None:
     """Record the preference durably and acknowledge it in their language —
@@ -4569,7 +4836,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
     """Generate + send one Meta reply. Returns True only when it actually
     reached the customer (so the sweep counts real sends, not attempts).
     `hold_line=False` for a retry, as in `_run_and_send`."""
-    await _acquire_inflight(redis, channel, external_id)
+    lease = await _acquire_inflight(redis, channel, external_id)
     try:
         _ownership = await _still_ai(channel, external_id)
         if _ownership is not True:
@@ -4599,7 +4866,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                                        channel=channel, external_id=external_id,
                                        media=media, deferred=deferred, turn_facts=facts,
                                        inbound_ids=inbound_ids,
-                                       welcome_contact_card=bool(welcome_numbers),
+                                       welcome_contact_card=bool(welcome_numbers), defer_outbound=True,
                                        **({"meta_page_id": page_id or settings.meta_page_id}
                                           if channel == "messenger" else {"meta_page_id": page_id} if page_id else {}))
                 reply_meta = {}
@@ -4619,6 +4886,9 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                               channel, external_id)
                     await _mark_silenced(redis, channel, external_id)
                     return True
+                reply = await _prepare_private_outbound(db, redis, channel, external_id, text, reply, facts)
+                if reply is None:
+                    return False
             _ai = await _still_ai(channel, external_id)
             if _ai is None:
                 return False                       # unverifiable: the sweeper retries
@@ -4628,9 +4898,6 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
             unknown = None
             provider_id = None
             try:
-                from app.services import name_confirmation, new_year_greeting
-                reply = await new_year_greeting.decorate(channel, external_id, text, reply, facts)
-                reply = await name_confirmation.decorate(channel, external_id, text, reply, facts)
                 provider_id = await send_to_channel(channel, external_id, reply, page_id=page_id)
             except svc.SendOutcomeUnknown as exc:
                 # Meta may have delivered it: record it so nothing re-answers
@@ -4652,6 +4919,8 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                     db2, redis, channel, external_id, reply, raw_meta=reply_meta or None,
                     provider_reply_id=provider_id, page_id=page_id,
                     **({"reserve_welcome_card": True} if welcome else {}))
+                if not unknown:
+                    await _record_accepted_private_reply(db2, redis, channel, external_id, text, reply, facts)
             if welcome and welcome_reserved and await _still_ai(channel, external_id):
                 from app.services import welcome_contact
                 await welcome_contact.deliver(redis, channel, external_id, welcome_numbers, text, page_id=page_id)
@@ -4660,17 +4929,23 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 await record_sent_quote(f"{channel}:{external_id}", quote)
             if facts.get("follow_up") and not unknown and not facts.get("private_reply_choices"):
                 await asyncio.sleep(FOLLOW_UP_DELAY_S)
-                followup_id = await send_to_channel(channel, external_id, facts["follow_up"], page_id=page_id)
-                async with AsyncSessionLocal() as db2b:
-                    await svc.save_outbound_channel_message(db2b, redis, channel, external_id,
-                                                            facts["follow_up"], provider_reply_id=followup_id,
-                                                            page_id=page_id)
+                if await _still_ai(channel, external_id) is True:
+                    try:
+                        followup_id = await send_to_channel(channel, external_id, facts["follow_up"], page_id=page_id)
+                        async with AsyncSessionLocal() as db2b:
+                            await svc.save_outbound_channel_message(db2b, redis, channel, external_id,
+                                                                    facts["follow_up"], provider_reply_id=followup_id,
+                                                                    page_id=page_id)
+                    except Exception as exc:
+                        _log.info("optional follow-up failed on %s for %s: %s", channel, external_id, type(exc).__name__)
             if not unknown and not facts.get("private_reply_choices"):
                 # MoneyGram / Western Union (services/transfer_details): DMs only.
                 from app.services import transfer_details
 
                 async def _xsend(t):
                     await asyncio.sleep(FOLLOW_UP_DELAY_S)
+                    if await _still_ai(channel, external_id) is not True:
+                        raise RuntimeError("conversation ownership changed")
                     return await send_to_channel(channel, external_id, t, page_id=page_id)
 
                 async def _xsave(t, _wid):
@@ -4716,7 +4991,7 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                     await _send_hold_line(redis, channel, external_id, page_id=page_id)
             return False
     finally:
-        await _release_inflight(redis, channel, external_id)
+        await _release_inflight(redis, channel, external_id, lease)
 
 async def schedule_meta_reply(redis, channel: str, external_id: str, text: str,
                               dedup_id: str | None, page_id: str | None = None,
@@ -5491,8 +5766,8 @@ def _campaign_facts(caption: str | None) -> str:
 def post_caption(pctx: dict | None) -> str:
     """The post's words, WHOLE: the full caption when the context carries it
     (`fetch_post_context`, 2026-09-26), else the 200-char title."""
-    p = pctx or {}
-    return str(p.get("caption") or "").strip() or str(p.get("title") or "").strip()
+    from app.services.post_catalog import post_text
+    return post_text(pctx)
 
 
 # Under a campaign post the inbox opens only for an entrant who speaks of

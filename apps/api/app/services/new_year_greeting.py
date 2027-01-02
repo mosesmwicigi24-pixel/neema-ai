@@ -112,7 +112,7 @@ async def _already_reserved(db, person_id) -> bool:
     return await once_per_person.already_reserved(db, person_id, _PREFIX)
 
 
-async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict) -> str:
+async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict, *, validate=None) -> str:
     """Reserve one attempt before delivery; a failure here leaves the reply intact.
 
     A send with an uncertain provider outcome must not reissue the blessing.
@@ -134,21 +134,22 @@ async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict
             # on every later turn. The atomic insert remains the race guard.
             if await _already_reserved(db, person.id):
                 return reply
-            language = facts.get("reply_language") or await preferred_language(person, inbound, reply)
-            if language not in _WORDING:
+            language = customer_state.normalize_language(facts.get("reply_language")) or await preferred_language(person, inbound, reply)
+            if language not in _WORDING or not customer_state.decoration_language_matches(reply, language):
                 return reply
             facts["reply_language"] = language
             name = salutation(person.display_name, person.state)
+            # Check the proposed composition before consuming the one-time
+            # reservation. Unknown provider outcomes still must not retry it.
+            seasonal = greeting(language, name)
+            body = without_opening(reply, name)
+            candidate = reply if reply.startswith(seasonal) else seasonal + ("\n\n" + body if body else "")
+            if validate is not None and not validate(candidate):
+                return reply
             if not active() or not await _reserve(db, person.id):
                 return reply
             await db.commit()
-        # Never add another full blessing if the customer initiated a New Year
-        # greeting and the writer has already used the approved salutation.
-        seasonal = greeting(language, name)
-        if reply.startswith(seasonal):
-            return reply
-        body = without_opening(reply, name)
-        return seasonal + ("\n\n" + body if body else "")
+        return candidate
     except Exception as exc:
         _log.warning("Seasonal greeting unavailable (%s)", type(exc).__name__)
         return reply

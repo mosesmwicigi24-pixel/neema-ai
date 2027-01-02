@@ -34,6 +34,7 @@ import logging
 import re
 from datetime import datetime, timezone
 
+from app.core.telemetry import parse_integer_tally
 from app.core.config import settings
 
 _log = logging.getLogger("neema.domain")
@@ -463,15 +464,7 @@ async def read_tally(redis) -> dict:
         raw = await redis.hgetall(_day_key()) or {}
     except Exception:
         return {}
-    out: dict = {}
-    for k, v in raw.items():
-        k = k.decode() if isinstance(k, bytes) else str(k)
-        v = v.decode() if isinstance(v, bytes) else v
-        try:
-            out[k] = int(v)
-        except (TypeError, ValueError):
-            pass
-    return out
+    return parse_integer_tally(raw)
 
 
 # ── the turn ─────────────────────────────────────────────────────────────────

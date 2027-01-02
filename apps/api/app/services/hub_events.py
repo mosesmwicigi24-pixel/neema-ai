@@ -31,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.local_time import nairobi_hour
 
 _log = logging.getLogger("neema.hubevents")
 
@@ -73,7 +74,7 @@ _ESCALATE_REASON = {
 
 
 def _nairobi_hour(now: datetime | None = None) -> int:
-    return ((now or datetime.now(timezone.utc)) + timedelta(hours=3)).hour
+    return nairobi_hour(now or datetime.now(timezone.utc))
 
 
 def is_quiet_hours(now: datetime | None = None) -> bool:

@@ -38,6 +38,8 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 
+from app.core.telemetry import telemetry_slug as _slug
+
 from app.core.config import settings
 
 _log = logging.getLogger("neema.agent")
@@ -73,9 +75,6 @@ def attach(redis) -> None:
 def _by_key(now: datetime | None = None) -> str:
     return _day_key(now) + ":by"
 
-
-def _slug(s: str | None) -> str:
-    return "".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in str(s or "other").lower())[:40] or "other"
 
 
 async def meter(model: str | None, usage: dict | None, purpose: str = "other",

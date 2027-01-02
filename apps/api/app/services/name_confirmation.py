@@ -54,12 +54,15 @@ def needs_confirmation(name: str | None, state: dict | None = None) -> bool:
     known = names.decide(state)
     if known and known.get("level") in ("stated", "confirmed"):
         return False
-    return bool(name
-                and (names.profile_alias(name) or not names.is_personal(name)))
+    return bool(name and not names.address_name(name, state))
 
 
-async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict) -> str:
+async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict, *, validate=None) -> str:
     if not facts.get("name_confirmation") or not reply.strip():
+        return reply
+    # A sales or support question already needs the customer's attention;
+    # defer the optional name question without spending its one-time reservation.
+    if any(mark in reply for mark in ("?", "？", "؟")):
         return reply
     try:
         from app.database import AsyncSessionLocal
@@ -70,16 +73,20 @@ async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict
                 return reply
             if await once_per_person.already_reserved(db, person.id, _PREFIX):
                 return reply
-            language = facts.get("reply_language") or await customer_state.preferred_language(person, inbound, reply)
+            language = customer_state.normalize_language(facts.get("reply_language")) or await customer_state.preferred_language(person, inbound, reply)
             question = _QUESTIONS.get(language)
-            if question is None:
+            if question is None or not customer_state.decoration_language_matches(reply, language):
                 return reply
+            facts["reply_language"] = language
             if language == "en" and names.profile_alias(person.display_name):
                 question = f'Your profile shows “{person.display_name}”. {question}'
+            candidate = reply.rstrip() + "\n\n" + question
+            if validate is not None and not validate(candidate):
+                return reply
             if not await once_per_person.reserve(db, person.id, _PREFIX):
                 return reply
             await db.commit()
-        return reply.rstrip() + "\n\n" + question
+        return candidate
     except Exception as exc:
         _log.warning("Customer name confirmation unavailable (%s)", type(exc).__name__)
         return reply

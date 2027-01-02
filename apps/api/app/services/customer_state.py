@@ -30,6 +30,7 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 
+from app.core.local_time import utc_aware
 from app.core.config import settings
 
 _log = logging.getLogger("neema.state")
@@ -326,6 +327,64 @@ def guess_language(text: str | None, *, allow_ascii_fallback: bool = True) -> st
     return None
 
 
+_EXPLICIT_REPLY_LANGUAGE = re.compile(
+    r"\b(?:(?:please\s+)?(?:reply|respond|answer|write|speak|communicate)\s+"
+    r"(?:to\s+me\s+)?(?:in\s+)?|(?:r[ée]pondez(?:-moi)?|parlez)\s+en\s+|"
+    r"(?:responde|responda|respondan|escribe|hable)\s+en\s+|"
+    r"(?:responda|fale|escreva)\s+em\s+|(?:jibu|zungumza|ongea)\s+kwa\s+)"
+    r"(english|anglais|ingl[eéê]s|kiingereza|swahili|kiswahili|french|fran[cç]ais|"
+    r"portuguese|portugu[eê]s|spanish|espa[ñn]ol|hindi|arabic|tagalog|filipino|"
+    r"indonesian|mandarin|chinese|amharic)\b", re.I,
+)
+_LANGUAGE_NAMES = {
+    "english": "en", "anglais": "en", "ingles": "en", "inglés": "en", "inglês": "en",
+    "kiingereza": "en", "swahili": "sw", "kiswahili": "sw", "french": "fr", "français": "fr",
+    "francais": "fr", "portuguese": "pt", "português": "pt", "portugues": "pt",
+    "spanish": "es", "español": "es", "espanol": "es", "hindi": "hi", "arabic": "ar",
+    "tagalog": "tl", "filipino": "tl", "indonesian": "id", "mandarin": "zh", "chinese": "zh",
+    "amharic": "am",
+}
+_PRICE_SPANISH_RE = re.compile(
+    r"\b(?:cu[aá]nto\s+cuesta|cu[aá]l\s+es\s+el\s+precio|qu[eé]\s+precio|tienen\s+en\s+stock)\b",
+    re.I,
+)
+
+
+def normalize_language(language: str | None) -> str | None:
+    if not isinstance(language, str):
+        return None
+    code = language.strip().lower().replace("_", "-").split("-", 1)[0]
+    if code == "fil":
+        return "tl"
+    return code if re.fullmatch(r"[a-z]{2}", code) else None
+
+
+def select_reply_language(text: str | None, saved: str | None = None) -> str | None:
+    """One conservative current-turn decision for the writer and its checks.
+
+    An explicit language request or strong non-English message can update a
+    stale preference. A bare acknowledgement or brief English shopping
+    vocabulary does not override an established non-English preference.
+    Unplaced language is left unknown rather than forcing an English reply.
+    """
+    text = (text or "").strip()
+    established = normalize_language(saved)
+    request = _EXPLICIT_REPLY_LANGUAGE.search(text)
+    if request:
+        return _LANGUAGE_NAMES[request.group(1).casefold()]
+    if re.search(r"\bmagkano\b", text, re.I):
+        return "tl"
+    if _PRICE_SPANISH_RE.search(text):
+        return "es"
+    current = guess_language(text, allow_ascii_fallback=False)
+    if current == "en" and established not in (None, "en"):
+        tokens = re.findall(r"[a-z]+", text.casefold())
+        substantive = set(tokens) & (_EN_WORDS - _SHOP_NOUNS - _NEUTRAL_WORDS)
+        if len(tokens) < 5 or len(substantive) < 3:
+            return established
+    return current or established
+
+
 # ── the model's note ─────────────────────────────────────────────────────────
 
 _NOTE_SYSTEM = (
@@ -409,9 +468,7 @@ async def note(llm, transcript: list[tuple[str, str]], inbound_text: str, reply:
 # ── storing and reading ──────────────────────────────────────────────────────
 
 def _aware(dt):
-    if dt is not None and dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt
+    return utc_aware(dt)
 
 
 def hold_open(deal, *, now: datetime | None = None) -> tuple[datetime, str] | None:
@@ -462,7 +519,18 @@ async def apply(db, conv, deal, reading: dict, *, source: str, inbound_text: str
         prev_said = ((state.get("customer_state") or {}).get("said")
                      if isinstance(state.get("customer_state"), dict) else None)
         prefs = dict(state.get("contact_preferences") or {})
-        lang = reading.get("language") or guess_language(inbound_text)
+        # A model reading can supply otherwise unknown language, but a bare
+        # acknowledgement or product term should not overwrite established evidence.
+        current = select_reply_language(inbound_text, prefs.get("language"))
+        model_language = normalize_language(reading.get("language"))
+        # A substantive message outside the lexical policy deserves the
+        # model reader's language evidence. Unknown short replies preserve
+        # the existing preference.
+        unknown = select_reply_language(inbound_text) is None
+        substantial = len(re.findall(r"[^\W\d_]+", inbound_text or "", re.UNICODE)) >= 3
+        if unknown and substantial and source == "note" and model_language:
+            current = model_language
+        lang = current or model_language
         if lang and prefs.get("language") != lang:
             prefs["language"] = lang
             changed["language"] = lang
@@ -559,31 +627,42 @@ def language_of(person) -> str | None:
 
 
 async def preferred_language(person, inbound: str, reply: str) -> str | None:
-    """Trust the established preference; use the existing language reader for new customers."""
-    saved = language_of(person)
-    if isinstance(saved, str) and saved.strip():
-        code = saved.strip().lower().replace("_", "-").split("-", 1)[0]
-        return "tl" if code == "fil" else code
+    """Select the current language with the shared evidence policy.
 
-    # The ordinary reply has already been composed. A short, bounded reading
-    # can place languages that the lexical detector cannot distinguish.
+    The bounded reader is still available for languages the lexical policy
+    cannot place. If only an unknown new customer's generated body differs
+    from their language, do not add another language's decoration.
+    """
+    saved = normalize_language(language_of(person))
+    if saved:
+        return select_reply_language(inbound, saved)
+
+    # Keep the established reader for a new customer's language (including
+    # languages the deterministic floor does not recognize).
     reader = note_llm()
     if reader is not None:
         try:
             reading = await asyncio.wait_for(note(reader, [], inbound, reply), timeout=6)
             if reading and reading.get("language"):
-                return reading["language"]
+                detected = normalize_language(reading["language"])
+                lexical = select_reply_language(inbound, detected)
+                return lexical or detected
         except Exception as exc:
             _log.info("Reply language reading unavailable (%s)", type(exc).__name__)
 
-    inbound_lang = guess_language(inbound, allow_ascii_fallback=False)
-    reply_lang = guess_language(reply, allow_ascii_fallback=False)
+    inbound_lang = select_reply_language(inbound)
+    reply_lang = select_reply_language(reply)
     if inbound_lang and reply_lang and inbound_lang != reply_lang:
         return None
     # An English product word in just one message cannot establish English.
     if "en" in (inbound_lang, reply_lang) and inbound_lang != reply_lang:
         return None
     return inbound_lang or reply_lang
+
+
+def decoration_language_matches(reply: str, language: str) -> bool:
+    """Avoid a language change solely from an optional salutation or question."""
+    return select_reply_language(reply, language) == language
 
 
 def turn_note(deal, person, *, now: datetime | None = None) -> str | None:
@@ -644,7 +723,7 @@ async def after_turn(db, conv, deal, *, inbound_text: str, reply: str, transcrip
         reading = {"customer_said": "none"}
         source = "none"
     if not reading.get("language"):
-        reading["language"] = guess_language(inbound_text)
+        reading["language"] = select_reply_language(inbound_text)
     changed = await apply(db, conv, deal, reading, source=source, inbound_text=inbound_text, now=now)
     if source == "note" and reading.get("payment_report_quotes"):
         from app.services.payment_reports import capture_turn_reports

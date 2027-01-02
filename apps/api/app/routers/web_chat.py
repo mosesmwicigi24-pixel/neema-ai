@@ -413,62 +413,84 @@ async def web_chat(body: WebChatIn, request: Request, db: AsyncSession = Depends
         return {"reply": "Thanks — one of our team will reply here shortly.",
                 "session_id": sid, "handled_by": "human"}
 
-    from app.agent.runtime import run_turn, build_llm, route_model, _hold_line, _still_ai
-    facts = {}
+    from app.agent.runtime import (
+        run_turn, build_llm, route_model, _hold_line, _still_ai,
+        _acquire_inflight, _release_inflight, _prepare_private_outbound,
+        _record_accepted_private_reply,
+    )
+    lease = await _acquire_inflight(redis, "whatsapp", wa_id)
     try:
-        if await _still_ai("whatsapp", wa_id) is not True:
-            return {"reply": "Thanks — one of our team will reply here shortly.",
-                    "session_id": sid, "handled_by": "human"}
-        reply = await run_turn(db, redis, wa_id, text, build_llm(model=route_model(text), purpose="web"),
-                               turn_facts=facts, inbound_ids=inbound_ids, extra_note=page_note or None)
-        from app.agent.voice import strip_markdown as _plain      # plain text here too (audit H14)
-        reply = _plain(reply)
-        # A colleague who took the chat while the turn composed is not talked
-        # over (the async channels re-check before sending; this one returns
-        # the reply in the response, so it re-checks here — W1, verification 1).
-        if await _still_ai("whatsapp", wa_id) is not True:
-            return {"reply": "Thanks — one of our team will reply here shortly.",
-                    "session_id": sid, "handled_by": "human"}
-        # An empty reply is the verifier holding a reply to an acknowledgement
-        # (owner, 2026-09-25): on the website that is a folded-hands, never an
-        # empty bubble.
-        if not (reply or "").strip():
-            reply = "🙏"
-        else:
-            from app.services import name_confirmation, new_year_greeting
-            reply = await new_year_greeting.decorate("whatsapp", wa_id, text, reply, facts)
-            reply = await name_confirmation.decorate("whatsapp", wa_id, text, reply, facts)
-    except Exception:
-        _log.exception("web chat turn failed for %s", wa_id)
-        # Same posture as every other channel (see runtime._send_hold_line): a
-        # warm hold line as the reply AND a dashboard flag so a human actually
-        # follows up — never an apology that asks the visitor to retry into the
-        # void. The flag files at most once per 2h per visitor.
-        reply = _hold_line("web")
+        facts = {}
+        composed = False
         try:
-            flag = True
-            if redis is not None:
-                flag = bool(await redis.set(f"agent:holdline:web:{wa_id}", "1",
-                                            nx=True, ex=7200))
-            if flag:
-                from app.models.intercept import Intercept, InterceptAction
-                db.add(Intercept(conversation_id=conv.id, action=InterceptAction.flag,
-                                 note="Neema's reply FAILED here (website chat) — she "
-                                      "sent a short hold message; please review and "
-                                      "answer."))
-                await db.commit()
+            if await _still_ai("whatsapp", wa_id) is not True:
+                return {"reply": "Thanks — one of our team will reply here shortly.",
+                        "session_id": sid, "handled_by": "human"}
+            reply = await run_turn(db, redis, wa_id, text, build_llm(model=route_model(text), purpose="web"),
+                                   turn_facts=facts, inbound_ids=inbound_ids, extra_note=page_note or None,
+                                   defer_outbound=True)
+            # A colleague who took the chat while the turn composed is not talked
+            # over (the async channels re-check before sending; this one returns
+            # the reply in the response, so it re-checks here — W1, verification 1).
+            if await _still_ai("whatsapp", wa_id) is not True:
+                return {"reply": "Thanks — one of our team will reply here shortly.",
+                        "session_id": sid, "handled_by": "human"}
+            # An empty reply is the verifier holding a reply to an acknowledgement
+            # (owner, 2026-09-25): on the website that is a folded-hands, never an
+            # empty bubble.
+            if not (reply or "").strip():
+                reply = "🙏"
+            else:
+                reply = await _prepare_private_outbound(db, redis, "whatsapp", wa_id, text, reply, facts,
+                                                        plain=True, inline_follow_up=True)
+                if reply is None:
+                    return {"reply": "", "session_id": sid, "handled_by": "human"}
+                composed = True
         except Exception:
-            _log.warning("web chat: hold flag failed for %s", wa_id)
+            _log.exception("web chat turn failed for %s", wa_id)
+            # Same posture as every other channel (see runtime._send_hold_line): a
+            # warm hold line as the reply AND a dashboard flag so a human actually
+            # follows up — never an apology that asks the visitor to retry into the
+            # void. The flag files at most once per 2h per visitor.
+            reply = _hold_line("web")
+            try:
+                flag = True
+                if redis is not None:
+                    flag = bool(await redis.set(f"agent:holdline:web:{wa_id}", "1",
+                                                nx=True, ex=7200))
+                if flag:
+                    from app.models.intercept import Intercept, InterceptAction
+                    db.add(Intercept(conversation_id=conv.id, action=InterceptAction.flag,
+                                     note="Neema's reply FAILED here (website chat) — she "
+                                          "sent a short hold message; please review and "
+                                          "answer."))
+                    await db.commit()
+            except Exception:
+                _log.warning("web chat: hold flag failed for %s", wa_id)
 
-    # Persist + broadcast the reply (same path the WhatsApp agent uses).
-    try:
-        from app.services.messaging import save_outbound_message
-        if facts.get("trace_id"):
-            await save_outbound_message(db, redis, wa_id, reply,
-                                        raw_meta={"origin_channel": "web", "trace_id": facts["trace_id"]})
-        else:
-            await save_outbound_message(db, redis, wa_id, reply)
-    except Exception:
-        _log.warning("web chat: saving outbound failed for %s", wa_id)
+        # Persist + broadcast the reply (same path the WhatsApp agent uses).
+        try:
+            from app.services.messaging import save_outbound_message
+            if facts.get("trace_id"):
+                await save_outbound_message(db, redis, wa_id, reply,
+                                            raw_meta={"origin_channel": "web", "trace_id": facts["trace_id"]})
+            else:
+                await save_outbound_message(db, redis, wa_id, reply)
+            if composed:
+                await _record_accepted_private_reply(db, redis, "whatsapp", wa_id, text, reply, facts)
+                try:
+                    from app.services.deals import scribe_update
+                    from app.services.quote_followup import accepted_quote
+                    quote = accepted_quote(facts.get("tools"), reply)
+                    await scribe_update(db, wa_id, "whatsapp", reply, inbound_text=text,
+                                        tools=facts.get("tools"), quote=quote, inbound_ids=inbound_ids,
+                                        **({"verified_pending_language": facts["verified_pending_language"]}
+                                           if facts.get("verified_pending_language") else {}))
+                except Exception:
+                    _log.warning("web chat: deal scribe failed for %s", wa_id)
+        except Exception:
+            _log.warning("web chat: saving outbound failed for %s", wa_id)
 
-    return {"reply": reply, "session_id": sid, "handled_by": "ai"}
+        return {"reply": reply, "session_id": sid, "handled_by": "ai"}
+    finally:
+        await _release_inflight(redis, "whatsapp", wa_id, lease)

@@ -189,3 +189,17 @@ def test_web_form_is_not_the_customers_own_word():
     st = _with(("Mary W", "whatsapp", "2026-11-01T00:00:00+00:00"),
                ("Somebody Else", "web_form", "2026-11-02T00:00:00+00:00"))
     assert names.decide(st)["value"] == "Mary W"
+
+
+def test_order_given_name_and_profile_use_shared_title_vocabulary():
+    assert names.given_name("Doctor Jane Doe") == "Jane"
+    assert names.address_name("Doctor Jane Doe") == "Doctor Jane"
+    assert names.given_name("Bp Ade Example") == "Ade"
+    assert names.address_name("Bp Ade Example") == "Bishop Ade"
+    assert names.given_name("Rt. Rev. Dr. Jane Wanjiru") == "Jane"
+    assert names.given_name("Spirit") == "Customer"
+    assert names.address_name("The Rev Spirit") == ""
+    assert names.for_agent("The Reverend")[0] == ""
+    assert names.classify("The Reverend") == "handle"
+    state, _ = names.observe({}, "Spirit", by="stated")
+    assert names.given_name("Spirit", state) == "Spirit"

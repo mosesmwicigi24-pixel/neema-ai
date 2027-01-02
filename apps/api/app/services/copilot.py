@@ -100,13 +100,8 @@ async def _scribe(redis, key: str, channel: str, text: str, *, inbound_ids=None)
 
 
 async def _conv_of(db, key: str, channel: str):
-    from app.models.conversation import Conversation
-    if channel == "whatsapp":
-        return (await db.execute(select(Conversation).where(
-            Conversation.wa_id == key))).scalar_one_or_none()
-    return (await db.execute(select(Conversation).where(
-        Conversation.channel == channel,
-        Conversation.external_id == key))).scalar_one_or_none()
+    from app.services.deals import _conversation_of
+    return await _conversation_of(db, key, channel)
 
 
 # ── C1: the handoff briefing ─────────────────────────────────────────────────

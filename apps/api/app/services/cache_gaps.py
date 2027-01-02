@@ -32,6 +32,8 @@ import json
 import time
 from datetime import datetime, timezone
 
+from app.core.telemetry import telemetry_slug as _slug
+
 _TTL = 3 * 86400            # the day's tally, kept for post-mortems
 _SEEN_TTL = 26 * 3600       # last-use stamps: long enough to tell "over 1 h" from "new"
 
@@ -97,10 +99,6 @@ def _day(now: float) -> str:
 def _variants(now: float) -> str:
     return "ai:rules-variants:" + datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%d")
 
-
-def _slug(s: str | None) -> str:
-    return "".join(ch if ch.isalnum() or ch in "-_." else "-"
-                   for ch in str(s or "other").lower())[:40] or "other"
 
 
 async def _gap(r, key: str, now: float) -> float | None:

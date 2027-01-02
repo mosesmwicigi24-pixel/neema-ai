@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, func as sa_func
 
+from app.core.local_time import utc_aware
 from app.core.config import settings
 
 _log = logging.getLogger("neema.actions")
@@ -300,9 +301,7 @@ async def _contact_name(db, conv) -> str | None:
 # week; the Stage 1 safety rules above them are not.
 
 def _aware(dt):
-    if dt is not None and dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt
+    return utc_aware(dt)
 
 
 async def _latest_turns(db, conv):

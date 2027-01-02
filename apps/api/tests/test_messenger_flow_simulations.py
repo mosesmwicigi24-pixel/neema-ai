@@ -332,7 +332,8 @@ def test_wa_quote_revision_and_duplicate_acceptance_are_idempotent(monkeypatch, 
         hub.side_effect = httpx.ReadTimeout("fictional Hub timeout")
     monkeypatch.setattr(quotation_automation, "_hub", hub)
     revision = 1 if mode == "stale" else 2
-    command = quotation_automation.parse(f"I accept QUO-2026-0042 rev {revision}")
+    db.inbound.text = f"I accept QUO-2026-0042 rev {revision}"
+    command = quotation_automation.parse(db.inbound.text)
     args = (None, "254700000001", command, [str(db.inbound.id)])
     first = asyncio.run(quotation_automation.try_handle(*args))
     if mode == "stale":
