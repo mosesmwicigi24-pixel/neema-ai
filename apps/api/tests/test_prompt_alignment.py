@@ -72,13 +72,14 @@ def test_kenya_never_converts():
     assert "Kenyan Shillings (KES)" in p
 
 
-def test_non_kenya_converts_from_usd_without_rounding():
-    # Owner rule (2026-09-03): the price is what the hub holds — a converted
-    # figure is the arithmetic's, never rounded up to a tidy ten.
+def test_non_kenya_converts_from_usd_using_the_verified_whole_unit_rule():
+    # Catalogue prices remain exact. A requested supported conversion uses
+    # the verified rate to the nearest whole unit, never a tidy ten.
     p = _unknown()
     assert "convert from the USD amount (never from KES)" in p
     assert "nearest 10" not in p
-    assert "never rounded up, down or to a tidy number" in p
+    assert "nearest whole unit of their currency" in p
+    assert "never adjust it to a tidy number" in p.replace("\n", " ")
     assert "US Dollars (USD)" in p
 
 

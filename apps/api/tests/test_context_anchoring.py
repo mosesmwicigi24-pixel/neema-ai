@@ -171,7 +171,7 @@ def test_a_public_comment_carries_its_own_post_and_a_dm_drops_an_unrelated_campa
     assert "line += _post_row_context(_row, currency)" in src
     assert "await _flag_price_conflict(db, redis, channel, key," in src
     gate = inspect.getsource(rt._gate_turn_reply)
-    assert "post_caption=post_caption, campaign=campaign)" in gate
+    assert "post_caption=post_caption, campaign=campaign," in gate
     assert "post_product=post_product,\n                              campaign=campaign" in gate
     assert "active_subject=active_subject" in gate
 

@@ -44,9 +44,9 @@ def test_the_prompt_makes_english_the_default_and_swahili_theirs_to_start():
     for p in (_prompt(country_iso="KE", currency="KES"), _prompt(currency="USD")):
         assert "THE LANGUAGE (owner rule, 2026-09-15)" in p
         assert "English is our official selling language and the default" in p
-        assert "Reply in Swahili ONLY when the customer wrote their message in Swahili" in p
-        assert "Never switch to Swahili on your own" in p
-        assert '"Welcome" and "Thank you", not "Karibu" and "Asante"' in p
+        assert "explicit preference and clear current language evidence" in p
+        assert "Never infer a language from a name or country" in p
+        assert 'Keep English replies in English: "Welcome" and "Thank you"' in p
         assert "MIRROR THEM" not in p
 
 

@@ -143,7 +143,8 @@ def test_the_prompt_teaches_official_swahili():
                    'Never "Upo wapi?"', "msalaba wa kifuani (pectoral cross)"):
         assert phrase in p, phrase
     # Swahili is still theirs to start — the language rule stands above it
-    assert "Reply in Swahili ONLY when the customer wrote their message in Swahili" in p
+    assert "explicit preference and clear current language evidence" in p
+    assert "Never infer a language from a name or country" in p
 
 
 def test_comment_rules_carry_the_same_swahili_standard():

@@ -1681,14 +1681,18 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
     # The facts for the rewrite: the rows for what they actually asked.
     product_findings = {"item", "binding", "variants", "colour", "pending_product_price", "pending_product_stock"}
     specific_product = bool(set(v1.get("kinds") or ()) & product_findings) or _mentions_catalogue_item(user_text)
+    missing_product_evidence = set(v1.get("kinds") or ()) & {"item", "variants", "pending_product_price", "pending_product_stock"}
     if not bounded_product and specific_product and (any("asked for" in i for i in issues) or not seen or
-                                                    set(v1.get("kinds") or ()) & product_findings):
+                                                    missing_product_evidence):
         # A correction to payment instructions, location or greeting does not
         # need another catalogue search. If the customer named a new product,
         # prefer their words over a stale active-subject hint.
         exact_query = None if _mentions_catalogue_item(user_text) else (
             (active_subject or {}).get("variant_sku") or (active_subject or {}).get("name"))
-        await _facts_for_ask(ctx, user_text, tool_log, exact_query=exact_query)
+        if exact_query:
+            await _facts_for_ask(ctx, user_text, tool_log, exact_query=exact_query)
+        else:
+            await _facts_for_ask(ctx, user_text, tool_log)
     block = _rv.rewrite_block(issues, reply, seen, currency, tool_log, mode=mode, fx=fx,
                               comment=user_text, allow=allow, post_product=post_product,
                               campaign=campaign, active_subject=active_subject,
