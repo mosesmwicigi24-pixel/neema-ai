@@ -210,7 +210,8 @@ def snapshot_items(items: list) -> list[dict]:
 
 async def scribe_update(db, key: str, channel: str, reply: str,
                         inbound_text: str = "", tools: list | None = None,
-                        *, quote: list[dict] | None = None, inbound_ids=None) -> None:
+                        *, quote: list[dict] | None = None, inbound_ids=None,
+                        verified_pending_language: str | None = None) -> None:
     """File the turn: cart → items/title/stage, promises (Neema's own AND the
     customer's stated timeline) → blocking/next_action + a planned-action row
     the B2 scheduler executes. A reply that PRICED a stock item (from this
@@ -252,6 +253,20 @@ async def scribe_update(db, key: str, channel: str, reply: str,
             db.add(deal)
             await db.flush()                # id needed for the action row
 
+        # The verified single-product acknowledgment already proves both the
+        # intent and who owes the next action. Reconfirm the same durable
+        # check now; any changed state or other signal keeps the normal scribe.
+        if (verified_pending_language and reading is None and not items and not quote
+                and not promise and not cust):
+            item = team_check_open(deal)
+            from app.agent.review import pending_check_language
+            language = pending_check_language(inbound_text, verified_pending_language)
+            if item and language and any(
+                    e.get("tool") == "check_availability" and isinstance(e.get("out"), dict)
+                    and e["out"].get("team_check_recorded") is True
+                    and e["out"].get("item") == item for e in (tools or [])):
+                reading = {"customer_said": "exploring", "waiting_on": "team", "language": language}
+
         if items:
             deal.items_snapshot = snapshot_items(items)
             names = [str(i.get("name") or "") for i in items if i.get("name")]
@@ -286,7 +301,8 @@ async def scribe_update(db, key: str, channel: str, reply: str,
         # try: a failure here never loses the scribe's work above.
         try:
             await customer_state.after_turn(db, conv, deal, inbound_text=inbound_text, reply=reply,
-                                            reading=reading, llm=customer_state.note_llm(), inbound_ids=inbound_ids)
+                                            reading=reading, llm=None if reading is not None else customer_state.note_llm(),
+                                            inbound_ids=inbound_ids)
         except Exception as exc:
             _log.info("customer state skipped for %s: %s", key, exc)
     except Exception as exc:

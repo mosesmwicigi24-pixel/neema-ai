@@ -1425,8 +1425,8 @@ async def _flag_held_reply(db, channel: str, key: str, issues: list, draft: str,
             return False
         why = "; ".join(str(i) for i in issues)
         note = ("HELD BACK BY THE REVIEWER — Neema's reply did not pass verification and "
-                "was NOT sent; the customer was told a colleague will come back to them "
-                "here. Please answer them from the hub.\n• Why it was held: " + why[:600])
+                "was NOT sent. Check the conversation for any delivered acknowledgment. "
+                "Please answer them from the hub.\n• Why it was held: " + why[:600])
         already_human = conv.intercept_mode == InterceptMode.human
         if not already_human or conv.intercept_since is None:
             conv.intercept_since = datetime.now(timezone.utc)
@@ -1576,7 +1576,8 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
                            greeting: bool = False, allow: tuple = (),
                            post_caption: str = "", campaign: bool = False,
                            extra_known: str = "", active_subject: dict | None = None,
-                           deterministic: bool = False) -> tuple[str, list[str], str]:
+                           deterministic: bool = False, bounded_product: bool = False,
+                           preferred_language: str | None = None) -> tuple[str, list[str], str]:
     """DOUBLE VERIFICATION (owner, 2026-09-25: "change from gating to double
     verifying"). Every reply is read twice — by the rules and by the reviewer
     — and the reply that goes out is the best VERIFIED draft:
@@ -1663,7 +1664,7 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
     issues = list(v1["issues"])
     _log.info("%s draft read by the %s for %s: %s", mode, v1["by"], key, "; ".join(issues)[:300])
     # The facts for the rewrite: the rows for what they actually asked.
-    if any("asked for" in i for i in issues) or not seen:
+    if not bounded_product and (any("asked for" in i for i in issues) or not seen):
         exact_query = (active_subject or {}).get("variant_sku") or (active_subject or {}).get("name")
         await _facts_for_ask(ctx, user_text, tool_log, exact_query=exact_query)
     block = _rv.rewrite_block(issues, reply, seen, currency, tool_log, mode=mode, fx=fx,
@@ -1678,6 +1679,16 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
     _kw: dict = {"tools": list(tools or [])}
     if _kw["tools"]:
         _kw["tool_choice"] = "none"
+    repair_system = sys_blocks
+    repair_messages = list(transcript) + [{"role": "assistant", "content": reply},
+                                          {"role": "user", "content": block}]
+    if bounded_product:
+        compact_repair = _rv.compact_pending_repair(
+            user_text, reply, issues, seen, currency, tool_log,
+            preferred_language=preferred_language)
+        if compact_repair is not None:
+            repair_system, repair_messages = compact_repair
+            _kw = {"tools": []}
     _prev_purpose = getattr(llm, "purpose", None)
     if _prev_purpose is not None:
         try:
@@ -1686,10 +1697,7 @@ async def _gate_turn_reply(reply: str, *, user_text: str, transcript: list, tool
             pass
     try:
         resp = await llm.complete(
-            system=sys_blocks,
-            messages=list(transcript) + [{"role": "assistant", "content": reply},
-                                         {"role": "user", "content": block}],
-            **_kw)
+            system=repair_system, messages=repair_messages, **_kw)
         second = (resp.text or "").strip()
     except Exception as exc:
         _log.warning("rewrite failed for %s: %s", key, exc)
@@ -2579,9 +2587,12 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # What the customer themselves asked for (Stage 3): an open hold, an item
     # the team is still confirming, a payment claim — so the live turn neither
     # re-asks for a date nor re-pitches. Best-effort.
+    _state = None
+    state_inspected = False
     try:
         from app.services import customer_state as _cs
         _state = await _cs.live_note(db, key, channel)
+        state_inspected = True
         if _state:
             turn_notes.append(_state)
     except Exception:
@@ -2599,9 +2610,12 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
 
     # Per-deal operator guidance ("no discount on this one") — obeyed for THIS
     # customer only; safety rules still win. Best-effort.
+    _g = None
+    guidance_inspected = False
     try:
         from app.services.deals import guidance_for
         _g = await guidance_for(db, key, channel)
+        guidance_inspected = True
         if _g:
             tail += ("\n\nDEAL GUIDANCE FROM THE TEAM — for THIS customer only, "
                      "follow it (pricing/payment/stock safety rules still win):\n" + _g)
@@ -3009,12 +3023,14 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # (get_cart) and rebuilt the order from the chat each turn; one garment
     # of three was lost that way.
     active_order = bool(private_quote)
+    cart_inspected = False
     if not public_comment and not scribe_only:
         try:
             from app.agent import cart as _cartmod, order_sheet as _sheet
             from app.agent.tools import _cart_display as _cd
             _cart_now = await _cartmod.get_cart(db, key, channel)
             _pend_now = _sheet.pending_of(_cart_now)
+            cart_inspected = True
             active_order = bool(active_order or _cart_now.get("items") or _pend_now)
             from app.agent import review as _rv_state
             _rv_state.ORDER_STATE.set({"lines": len(_cart_now.get("items") or []),
@@ -3135,6 +3151,87 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
         turn_notes.append("Price-only question: give the current verified price and selling unit for the requested item. "
                           "If the item/variant is unresolved, identify or clarify it; no cart or order action is requested.")
 
+    # One explicit product inquiry can use the complete subject and a small
+    # policy. Transactions, existing commitments, media and ambiguous context
+    # retain the established consultant workflow.
+    from app.agent import inquiry_context as _inquiry_context
+    inquiry = None
+    preferred_language = None
+    pending_reply = None
+    pending_language = None
+    prefetch = None
+    tool_log: list[dict] = []
+
+    async def record_turn_tool(name: str, args: dict, out: dict) -> None:
+        _log.info("agent tool %s(%s) -> %s", name, json.dumps(args)[:120], json.dumps(out)[:160])
+        if not read_only and not scribe_only:
+            try:
+                from app.services import activity_trail
+                await activity_trail.record(db, channel=channel, contact=key, tool=name, args=args, out=out)
+            except Exception:
+                pass
+
+    async def execute_turn_tool(name: str, args: dict) -> dict:
+        out = await run_tool(name, args, ctx)
+        tool_log.append({"tool": name, "input": args, "out": out})
+        await record_turn_tool(name, args, out)
+        return out
+
+    if (getattr(settings, "tier2_bounded_product_context", False)
+            and not _price_lane and not public_comment and not read_only and not scribe_only
+            and not lookup_only and not deferred and not media and not extra_note
+            and not _offer and not _promise and not _fx_rates and not _campaign_post
+            and not _current_ref and not _overlap_noted and not active_order
+            and {"search_catalog", "check_availability", "handoff_to_human"} <= may_run
+            and cart_inspected and state_inspected and guidance_inspected and not _state and not _g
+            and not _active_previous.get("operator_review") and not _photo_refer
+            and not _repair_state and grade_complaint(user_text or "") < 2
+            and len(messages) == 1 and messages[0].get("role") == "user"
+            and isinstance(messages[0].get("content"), str)
+            and messages[0]["content"].strip() == user_text.strip()):
+        candidate = _inquiry_context.bounded_product_inquiry(user_text)
+        compact_policy = (_inquiry_context.compact_system(system)
+                          if candidate and not candidate.gallery_requested else None)
+        if compact_policy:
+            # The normal pre-send owner check still controls delivery. Also
+            # require this conversation to be AI-owned before initiating a check.
+            try:
+                from app.services.deals import _conversation_of
+                from app.models.conversation import InterceptMode
+                from app.services.customer_state import language_for
+                conv = await _conversation_of(db, key, channel)
+                if conv is not None and conv.intercept_mode == InterceptMode.ai:
+                    preferred_language = await language_for(db, conv)
+                    inquiry = candidate
+            except Exception as exc:
+                _log.info("bounded product eligibility unavailable: %s", type(exc).__name__)
+        if inquiry:
+            system = compact_policy
+            ctx.enquiry_subject = inquiry.subject
+            permitted = _inquiry_context.inquiry_tool_names(inquiry) & may_run
+            tools = [tool for tool in tools if tool["name"] in permitted]
+            ctx.allowed_tools = frozenset(permitted)
+            if turn_facts is not None:
+                turn_facts["intent_lane"] = "bounded_product"
+            from app.agent import review as _inquiry_review
+            pending_language = _inquiry_review.pending_check_language(user_text, preferred_language)
+            acknowledgment = _inquiry_review.pending_check_acknowledgement(user_text, preferred_language)
+            if acknowledgment and not inquiry.gallery_requested:
+                args = {"query": inquiry.subject, "detail": "auto"}
+                prefetch = await execute_turn_tool("search_catalog", args)
+                if (prefetch.get("confirmation_required") is True
+                        and not prefetch.get("ambiguous_matches")):
+                    result = await execute_turn_tool("check_availability", {"item": inquiry.subject})
+                    if result.get("team_check_recorded") is True and result.get("item") == inquiry.subject:
+                        pending_reply = acknowledgment
+                        if turn_facts is not None:
+                            turn_facts["intent_lane"] = "verified_pending_check"
+                if not pending_reply:
+                    turn_notes.append("The exact subject has already been searched in this turn. "
+                                      "Use these results; only search again for a necessary variant, currency or detail. "
+                                      "A failed or ambiguous check is not a recorded team check. Results: "
+                                      + json.dumps(tool_log, ensure_ascii=False, separators=(",", ":")))
+
     # Three system blocks: [shared rules | this market and channel | this
     # customer]. The list form is what tells the LLM client where the
     # long-lived cache breakpoints go (llm._cached_system): on the shared
@@ -3143,13 +3240,12 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # This message's own notes ride on it, after the cached conversation.
     _turn_note = _attach_turn_notes(messages, turn_notes)
 
-    reply = _deterministic[0] if _deterministic else None
+    reply = _deterministic[0] if _deterministic else pending_reply
     _stalled = False        # a stock "let me check" line went out for want of words
     # THE GATE BEFORE POSTING (owner, 2026-09-25): the transcript as the
     # writer saw it, and every tool result of the turn — the ground truth
     # the reply is verified against, and the facts a rewrite is given.
     turn_messages = list(messages)
-    tool_log: list[dict] = []
     if _deterministic:
         tool_log.append(_deterministic[1])
         ctx.seen_products.append(_deterministic[2])
@@ -3162,10 +3258,10 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     # 8-iteration budget belongs to real sales conversations (cart, order,
     # measurements). Half the ceiling caps the worst-case cost of the
     # highest-volume path without touching its normal shape.
-    _max_iter = (min(settings.tier2_max_iterations, 4) if public_comment
-                 else settings.tier2_max_iterations)
+    _max_iter = (min(settings.tier2_max_iterations, 3) if inquiry else
+                 min(settings.tier2_max_iterations, 4) if public_comment else settings.tier2_max_iterations)
     for _ in range(_max_iter):
-        if _deterministic:
+        if _deterministic or pending_reply:
             break
         resp: LLMResponse = await llm.complete(system=sys_blocks, messages=messages, tools=tools)
         _accumulate(resp.usage or {})
@@ -3208,22 +3304,14 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
 
         results = []
         for call in resp.tool_calls:
-            out = await run_tool(call.name, call.input, ctx)
+            if (prefetch is not None and not prefetch.get("error") and call.name == "search_catalog"
+                    and not call.input.get("variant") and call.input.get("detail") != "full"
+                    and (not call.input.get("currency") or call.input.get("currency") == ctx.currency)):
+                out = prefetch
+            else:
+                out = await run_tool(call.name, call.input, ctx)
+                await record_turn_tool(call.name, call.input, out)
             tool_log.append({"tool": call.name, "input": call.input, "out": out})
-            _log.info("agent tool %s(%s) -> %s", call.name, json.dumps(call.input)[:120],
-                      json.dumps(out)[:160])
-            # The Activity Log's per-turn trail: every tool call becomes a row
-            # a human can read (owner's rule, 2026-08-19 — "every activity in
-            # the interaction"). Real turns only — a read-only draft or scribe
-            # pass previews, it doesn't act. Best-effort by construction.
-            if not read_only and not scribe_only:
-                try:
-                    from app.services import activity_trail
-                    await activity_trail.record(db, channel=channel, contact=key,
-                                                tool=call.name, args=call.input,
-                                                out=out)
-                except Exception:
-                    pass
             content = _model_tool_result(call, out, ctx, catalogue_results)
             results.append({
                 "type": "tool_result",
@@ -3289,7 +3377,8 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
                 greeting=bool(_GREETING_RE.match((user_text or "").strip())),
                 allow=_campaign_allow, extra_known=_turn_note,
                 **({"active_subject": _active} if _active and not public_comment else {}),
-                **({"deterministic": True} if _deterministic else {}))
+                **({"deterministic": True} if _deterministic or pending_reply else {}),
+                **({"bounded_product": True, "preferred_language": preferred_language} if inquiry else {}))
         except Exception as exc:
             # FAIL CLOSED (intelligence programme W1, 2026-11-06): a gate that
             # cannot run is a draft nobody verified. It is treated exactly as
@@ -3561,6 +3650,9 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
     if turn_facts is not None:
         turn_facts.update({"tools": tool_log, "held": list(_held), "review": _gate_outcome,
                            "usage": dict(totals)})
+        if pending_reply and _gate_outcome == "pass" and reply == pending_reply:
+            turn_facts["reply_language"] = pending_language
+            turn_facts["verified_pending_language"] = pending_language
         if (not public_comment and not read_only and not scribe_only and not _overlap_noted and reply and not _no_upsell
                 and _photo_refer is None and _gate_outcome not in ("held", "unowned")
                 and not is_closer(user_text or "") and grade_complaint(user_text or "") < 2):
@@ -3597,7 +3689,7 @@ async def run_turn(db: AsyncSession, redis, wa_id: str, user_text: str, llm: LLM
 
     # the model that ANSWERED — after a fallback `last_model` differs from the
     # configured `_model` (W10, 2026-11-06: the usage split was the configured name)
-    _served = "deterministic" if _deterministic and _gate_outcome == "pass" else (served_model(llm) or settings.tier2_model)
+    _served = "deterministic" if (_deterministic or pending_reply) and _gate_outcome == "pass" else (served_model(llm) or settings.tier2_model)
     # The daily breaker is fed by the LLM client itself, call by call and by
     # purpose (services/ai_budget.meter) — the reviewer, the rewrite and every
     # vision read included — so nothing is metered twice here.
@@ -4094,7 +4186,9 @@ async def _run_and_send(redis, wa_id: str, text: str, media: dict | None = None,
                 from app.services.deals import scribe_update
                 async with AsyncSessionLocal() as db3:
                     await scribe_update(db3, wa_id, "whatsapp", reply, inbound_text=text,
-                                        tools=facts.get("tools"), quote=quote, inbound_ids=inbound_ids)
+                                        tools=facts.get("tools"), quote=quote, inbound_ids=inbound_ids,
+                                        **({"verified_pending_language": facts["verified_pending_language"]}
+                                           if facts.get("verified_pending_language") else {}))
             except Exception:
                 pass
             return True
@@ -4595,7 +4689,9 @@ async def _run_and_send_meta(redis, channel: str, external_id: str, text: str,
                 from app.services.deals import scribe_update
                 async with AsyncSessionLocal() as db3:
                     await scribe_update(db3, external_id, channel, reply, inbound_text=text,
-                                        tools=facts.get("tools"), quote=quote, inbound_ids=inbound_ids)
+                                        tools=facts.get("tools"), quote=quote, inbound_ids=inbound_ids,
+                                        **({"verified_pending_language": facts["verified_pending_language"]}
+                                           if facts.get("verified_pending_language") else {}))
             except Exception:
                 pass
             return True

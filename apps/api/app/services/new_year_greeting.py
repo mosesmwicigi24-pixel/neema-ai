@@ -134,7 +134,7 @@ async def decorate(channel: str, key: str, inbound: str, reply: str, facts: dict
             # on every later turn. The atomic insert remains the race guard.
             if await _already_reserved(db, person.id):
                 return reply
-            language = await preferred_language(person, inbound, reply)
+            language = facts.get("reply_language") or await preferred_language(person, inbound, reply)
             if language not in _WORDING:
                 return reply
             facts["reply_language"] = language

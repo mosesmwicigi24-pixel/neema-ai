@@ -88,6 +88,12 @@ class ToolContext:
     # Candidate-only exact variant lookup/model projection. Disabled callers
     # continue to use the established catalogue matcher and full result.
     compact_catalog: bool = False
+    # Server-classified private single-item enquiry. The writer cannot narrow
+    # away a requested material, configuration or component through tool args.
+    enquiry_subject: str | None = None
+    enquiry_unresolved: bool = False
+    enquiry_ambiguous: bool = False
+    availability_checks: dict = field(default_factory=dict)
 
 
 def _channel_label(ctx: "ToolContext") -> str:
@@ -772,6 +778,56 @@ def _stock_rows_named(item: str, catalog: list) -> list:
     return []
 
 
+def _enquiry_candidates(subject: str, catalog: list) -> tuple[list, list]:
+    """Exact current identities for a qualified single-item request.
+
+    Category words and different aliases must never be assembled into evidence
+    that a product has a requested configuration. A complete Hub name or
+    individual exact Hub alias is evidence. Unknown qualifiers stay unknown.
+    """
+    translated = _vernacular.to_hub(subject)
+    variants = (_search_words(subject), _search_words(translated))
+    if (not variants[0] or any(ch.isalpha() and not ch.isascii()
+                              for ch in _vernacular.fold(translated))):
+        return [], []
+    exact = []
+    hints = []
+    for product in catalog:
+        name = str(product.get("name") or "")
+        if not name or product.get("catalogue_stale"):
+            continue
+        words = _search_words(name)
+        aliases = [_search_words(str(alias)) for alias in
+                   (*(product.get("aliases") or []), *(product.get("translated_names") or []))]
+        if any(tokens and (tokens == words or
+                (tokens.issubset(words) and 2 * len(tokens) > len(words)) or
+                tokens in aliases) for tokens in variants):
+            exact.append(product)
+            continue
+        overlap = max(len(tokens & words) for tokens in variants)
+        if overlap >= 2:
+            hints.append((overlap, name))
+    hints.sort(key=lambda hint: (-hint[0], hint[1]))
+    return exact, list(dict.fromkeys(name for _, name in hints))[:3]
+
+
+def _enquiry_hold(ctx: ToolContext, hints: list | None = None, **extra) -> dict:
+    ctx.enquiry_unresolved = True
+    ctx.enquiry_ambiguous = bool(extra.get("ambiguous_matches"))
+    if ctx.enquiry_ambiguous:
+        return {"count": 0, "currency": ctx.currency, "results": [],
+                "confirmation_required": True, "clarification_required": True,
+                "subject": ctx.enquiry_subject, "candidate_hints": hints or [], **extra,
+                "note": "Multiple complete Hub matches. Ask the customer which item they mean; "
+                        "do not quote until they select one. No staff check is needed yet."}
+    return {"count": 0, "currency": ctx.currency, "results": [],
+            "confirmation_required": True, "subject": ctx.enquiry_subject,
+            "candidate_hints": hints or [], **extra,
+            "note": "No single current Hub item matching the complete request is verified. "
+                    "Candidate hints are partial names for staff only. Do not quote or show them. "
+                    "Use check_availability with the complete requested item."}
+
+
 async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
     # A customer can tell us where they are mid-conversation ("Kenyan money plz")
     # — the model then re-fetches with currency="KES"/"USD" instead of being
@@ -786,8 +842,25 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
             # follow in the same turn used to keep the channel's default currency.
             ctx.currency = cur
     # Resolve a specific alias using the current Hub product identities.
-    catalog = await svc.catalog_items(ctx.db, ctx.redis)
-    raw_query = str(args.get("query") or "").lower().strip()
+    try:
+        catalog = await svc.catalog_items(ctx.db, ctx.redis)
+    except Exception:
+        if not ctx.enquiry_subject:
+            raise
+        _log.info("bounded enquiry: catalogue unreadable", exc_info=True)
+        return _enquiry_hold(ctx, catalogue_unavailable=True)
+    raw_query = str(ctx.enquiry_subject or args.get("query") or "").lower().strip()
+    enquiry_exact = None
+    if ctx.enquiry_subject:
+        enquiry_exact, hints = _enquiry_candidates(raw_query, catalog or [])
+        if len(enquiry_exact) != 1:
+            ambiguous = len(enquiry_exact) > 1
+            if ambiguous:
+                hints = [str(product.get("name")) for product in enquiry_exact[:3]]
+            return _enquiry_hold(ctx, hints, catalogue_unavailable=not bool(catalog),
+                                 ambiguous_matches=ambiguous)
+        ctx.enquiry_unresolved = False
+        ctx.enquiry_ambiguous = False
     from app.core.synonyms import unique_alias_in
     query = _canonical(raw_query, catalog).lower().strip()
     if query == raw_query:
@@ -799,7 +872,7 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                 "catalogue_unavailable": True,
                 "note": "Current Hub facts cannot be retrieved. Ask staff to confirm the requested details."}
     exact_parent = selected_variant = None
-    if ctx.compact_catalog:
+    if ctx.compact_catalog and enquiry_exact is None:
         from app.agent.catalog_projection import exact_selection
         exact_parent, selected_variant, error = exact_selection(catalog, raw_query, args.get("variant") or "")
         if error:
@@ -879,7 +952,9 @@ async def _search_catalog(args: dict, ctx: ToolContext) -> dict:
                     r"(?<!\w)" + re.escape(rng["term"]) + r"(?!\w)", translated_words):
                 rng = translated_range
     family_note = None
-    if exact_parent is not None:
+    if enquiry_exact is not None:
+        matched = enquiry_exact
+    elif exact_parent is not None:
         matched = [exact_parent]
     elif query != raw_query and not rng:
         matched = [p for p in catalog if str(p.get("name") or "").casefold() == query.casefold()]
@@ -3301,11 +3376,38 @@ async def _check_availability(args: dict, ctx: ToolContext) -> dict:
     customer is mid-purchase, and a thread parked in human mode is one nobody
     answers. This records the demand, drops a note in the thread and pings the
     team, while Neema stays on and keeps selling the rest of the table."""
-    item = str(args.get("item") or "").strip()
+    item = str(ctx.enquiry_subject or args.get("item") or "").strip()
     if not item:
         return {"error": "name the item to confirm"}
+    bounded = bool(ctx.enquiry_subject)
+    key = " ".join(item.split())[:160].casefold()
+    if bounded and key in ctx.availability_checks:
+        return ctx.availability_checks[key]
+    if bounded and ctx.enquiry_ambiguous:
+        return {"ok": False, "item": item, "team_check_recorded": False,
+                "clarification_required": True, "ambiguous_matches": True,
+                "note": "Several current products match; ask which one the customer means."}
     try:
-        stocked = _stock_rows_named(item, await svc.catalog_items(ctx.db, ctx.redis))
+        if bounded and ctx.enquiry_unresolved:
+            stocked = []
+        elif bounded:
+            rows, _ = _enquiry_candidates(item, await svc.catalog_items(ctx.db, ctx.redis) or [])
+            stocked = []
+            if len(rows) > 1:
+                _enquiry_hold(ctx, [str(product.get("name")) for product in rows[:3]],
+                             ambiguous_matches=True)
+                return {"ok": False, "item": item, "team_check_recorded": False,
+                        "clarification_required": True, "ambiguous_matches": True,
+                        "note": "Several current products match; ask which one the customer means."}
+            if len(rows) == 1:
+                product = rows[0]
+                price = _to_display(product.get("price"), ctx, product.get("price_usd"),
+                                    prices=product.get("prices"))
+                if (not product.get("is_producible") and not product.get("variants")
+                        and product.get("product_type") != "variable" and price and float(price) > 0):
+                    stocked = rows
+        else:
+            stocked = _stock_rows_named(item, await svc.catalog_items(ctx.db, ctx.redis))
     except Exception:
         _log.info("availability: catalogue unreadable — asking the team", exc_info=True)
         stocked = []
@@ -3326,21 +3428,71 @@ async def _check_availability(args: dict, ctx: ToolContext) -> dict:
         return {"ok": True, "item": item}
 
     from sqlalchemy import or_
-    from app.models.conversation import Conversation
+    from app.models.conversation import Conversation, InterceptMode
     from app.models.message import Message, MsgDirection, MsgSender
-    from app.services import demand
+    from app.services import demand, deals
 
+    if bounded:
+        ctx.enquiry_unresolved = True
+        if ctx.outbox is not None:
+            ctx.outbox[:] = [entry for entry in ctx.outbox if entry.get("kind") != "cards"]
+
+    query = select(Conversation).where(
+        Conversation.channel == ctx.channel,
+        or_(Conversation.external_id == ctx.wa_id, Conversation.wa_id == ctx.wa_id),
+    )
+    if bounded:
+        query = query.with_for_update(key_share=True).execution_options(populate_existing=True)
+    try:
+        conv = (await ctx.db.execute(query)).scalars().first()
+        existing = (deals.team_check_open(await deals.open_deal_for(ctx.db, conversation_id=conv.id))
+                    if bounded and conv is not None and conv.intercept_mode == InterceptMode.ai
+                    else None)
+    except Exception:
+        if not bounded:
+            raise
+        _log.info("bounded availability: could not inspect pending state", exc_info=True)
+        await ctx.db.rollback()
+        result = {"ok": False, "item": item, "team_check_open": False,
+                  "team_check_recorded": False,
+                  "note": "Current staff-check state could not be verified."}
+        ctx.availability_checks[key] = result
+        return result
+    if bounded and (conv is None or conv.intercept_mode != InterceptMode.ai):
+        await ctx.db.rollback()
+        result = {"ok": False, "item": item, "team_check_open": False,
+                  "team_check_recorded": False,
+                  "note": "The conversation is unavailable or handled by a colleague. "
+                          "No automated staff check was recorded."}
+        ctx.availability_checks[key] = result
+        return result
+    if bounded:
+        if existing and " ".join(existing.split()).casefold() == key:
+            result = {"ok": True, "item": item, "team_check_open": True,
+                      "team_check_recorded": True, "already_open": True,
+                      "note": "Staff confirmation is already pending for the exact request. "
+                              "Acknowledge the pending check without quoting or suggesting substitutes."}
+            ctx.availability_checks[key] = result
+            await ctx.db.commit()   # release the conversation lock
+            return result
+        if existing:
+            # The existing deal supports one pending item. Keep the earlier
+            # commitment; don't falsely represent this new item as recorded.
+            result = {"ok": False, "item": item, "team_check_open": False,
+                      "team_check_recorded": False,
+                      "note": "Another staff confirmation is pending. This distinct request "
+                              "has not been recorded as the open check."}
+            ctx.availability_checks[key] = result
+            await ctx.db.commit()   # release the conversation lock
+            return result
     try:
         _pid = await _person_id_of(ctx)
     except Exception:
         _pid = None
-    await demand.record(ctx.db, item, kind="availability_check",
-                        channel=_channel_label(ctx), wa_id=ctx.wa_id, person_id=_pid)
-
-    conv = (await ctx.db.execute(select(Conversation).where(
-        Conversation.channel == ctx.channel,
-        or_(Conversation.external_id == ctx.wa_id, Conversation.wa_id == ctx.wa_id),
-    ))).scalars().first()
+    if not bounded:
+        await demand.record(ctx.db, item, kind="availability_check",
+                            channel=_channel_label(ctx), wa_id=ctx.wa_id, person_id=_pid)
+    recorded = False
     if conv is not None:
         ctx.db.add(Message(
             channel=conv.channel, wa_id=conv.wa_id,
@@ -3352,20 +3504,28 @@ async def _check_availability(args: dict, ctx: ToolContext) -> dict:
                    "put another product in its place. Please price it and reply here.")
                   if unpriced else
                   (f"🔎 AVAILABILITY CHECK — the customer asked for: {item}\n"
-                   "They were told we're confirming, NOT that we lack it. "
-                   "Please confirm and reply here.")),
+                   "Customer acknowledgment is required. Verify delivery in the conversation "
+                   "before assuming the customer has been informed. Please confirm and reply here.")),
             media_type="note",
         ))
-        await ctx.db.commit()
+        if not bounded:
+            await ctx.db.commit()  # preserve the established note-first flow
         # The open check is STATE, not just a note (audit F, 2026-11-05): the
         # scheduler holds sales follow-ups while it is open, and the next turn
         # is told not to close on this item until the team's word is in.
         try:
-            from app.services.deals import open_team_check
-            await open_team_check(ctx.db, conv, item)
+            await deals.open_team_check(ctx.db, conv, item)
+            recorded = True   # the service commits the team-check state and pending note
         except Exception as exc:
             _log.info("team check not recorded for %s: %s", ctx.wa_id, exc)
-        if ctx.redis is not None:
+            if bounded:
+                await ctx.db.rollback()
+        if recorded and bounded:
+            # The lock covers the note and open-check commit. A duplicate turn
+            # sees that check before logging new demand.
+            await demand.record(ctx.db, item, kind="availability_check",
+                                channel=_channel_label(ctx), wa_id=ctx.wa_id, person_id=_pid)
+        if ctx.redis is not None and (recorded or not bounded):
             try:
                 import json as _json
                 await ctx.redis.publish("ws:channel:agents:all", _json.dumps({
@@ -3377,14 +3537,28 @@ async def _check_availability(args: dict, ctx: ToolContext) -> dict:
             except Exception:
                 pass
 
-    return {"ok": True, "item": item, "team_check_open": True,
+    if not recorded:
+        result = {"ok": not bounded, "item": item, "team_check_open": False,
+                  "team_check_recorded": False,
+                  "note": "Staff confirmation could not be recorded. Acknowledge that the "
+                          "details are unverified; never that we don't have it or that the "
+                          "team has already been asked."}
+        if bounded:
+            ctx.availability_checks[key] = result
+        return result
+    result = {"ok": True, "item": item, "team_check_open": True,
+              "team_check_recorded": True, "already_open": False,
             "note": "The team has been asked to confirm. Tell them you're checking and "
                     "will come back shortly — never that we don't have it, and not that we "
                     "do either (no 'yes, we sell / have it' until the team answers). Until the "
                     "team's answer is in this chat, do NOT ask them to start, confirm or "
-                    "pay for THIS item (no 'shall I start the order?' for it); serve the "
-                    "rest of their list meanwhile — and in the "
-                    "SAME message show the closest items from the same family."}
+                    "pay for THIS item (no 'shall I start the order?' for it); "
+                    + ("acknowledge their requested item without claiming a price or offering substitutes."
+                       if bounded else "serve the rest of their list meanwhile — and in the "
+                                       "SAME message show the closest items from the same family.")}
+    if bounded:
+        ctx.availability_checks[key] = result
+    return result
 
 
 async def _handoff_to_human(args: dict, ctx: ToolContext) -> dict:
@@ -4039,6 +4213,10 @@ async def _send_cards(args: dict, ctx: ToolContext, held: list, more: dict) -> d
     returned so the model can share them as a short list of links instead."""
     from app.core.phone import is_plausible_phone
 
+    if ctx.enquiry_subject and ctx.enquiry_unresolved:
+        return {"ok": False, "sent_cards": 0,
+                "note": "No exact product was verified for this request. No substitute cards were sent."}
+
     raw = args.get("products")
     if isinstance(raw, str):
         raw = [raw]
@@ -4048,6 +4226,17 @@ async def _send_cards(args: dict, ctx: ToolContext, held: list, more: dict) -> d
         return {"error": "no products given — pass the exact product names to show"}
 
     catalog = await svc.catalog_items(ctx.db, ctx.redis)
+    if ctx.enquiry_subject:
+        exact, _ = _enquiry_candidates(ctx.enquiry_subject, catalog or [])
+        if len(exact) != 1:
+            ctx.enquiry_unresolved = True
+            return {"ok": False, "sent_cards": 0,
+                    "note": "No current exact item was verified. No cards were sent."}
+        identity = {str(exact[0].get(field) or "").strip().casefold()
+                    for field in ("name", "sku")}
+        if kind or not names or any(name.casefold() not in identity for name in names):
+            return {"ok": False, "sent_cards": 0,
+                    "note": "The requested cards do not match the exact item. No cards were sent."}
 
     picked: list = []
     if kind:

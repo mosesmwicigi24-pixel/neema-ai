@@ -541,6 +541,7 @@ class Settings(BaseSettings):
     tier2_model_routing: bool = True  # route trivial turns to tier2_model_light; False = always tier2_model
     tier2_state_sensitive_routing: bool = True  # preserve reasoning for stateful short replies
     tier2_intent_lanes: bool = True  # reversible, narrowly scoped factual-price pathway
+    tier2_bounded_product_context: bool = True  # explicit informational inquiries only
     tier2_max_iterations: int = 8    # max tool-call loops per turn (runaway guard)
     # Room for the models' thinking AS WELL AS the reply — thinking counts
     # toward max_tokens even when its text isn't returned, and 1024 could cut

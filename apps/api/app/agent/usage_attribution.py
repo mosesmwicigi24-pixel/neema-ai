@@ -110,7 +110,7 @@ def tracked_turn(func):
                 "outcome": outcome, "reply_bytes": reply_bytes,
                 "review": review if isinstance(review, str) and review in (
                     "pass", "rewritten", "soft", "held", "unowned", "skipped", "guard", "pacing", "intent") else None,
-                "intent_lane": lane if isinstance(lane, str) and lane in ("verified_exact_price", "price_lookup") else None,
+                "intent_lane": lane if isinstance(lane, str) and lane in ("verified_exact_price", "price_lookup", "bounded_product", "verified_pending_check") else None,
             }, separators=(",", ":")))
 
     return wrapped
