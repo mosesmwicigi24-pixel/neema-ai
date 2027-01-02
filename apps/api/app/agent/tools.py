@@ -2278,7 +2278,7 @@ async def _create_order(args: dict, ctx: ToolContext) -> dict:
         # payment option that works in their country. Never a product page.
         "order_url": order_url,
         "payment_url": order_url,   # legacy key — same durable destination
-        "made_to_order_items": [l["name"] for l in pushed.get("production_lines", [])],
+        "made_to_order_items": [line["name"] for line in pushed.get("production_lines", [])],
         "unmatched": pushed.get("unmatched") or [],
         "note_on_order": "; ".join(x for x in (_deliver_line, order_note) if x),
     }

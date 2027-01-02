@@ -118,7 +118,9 @@ def test_registered_facebook_public_price_and_private_bridge(monkeypatch):
         async def __aenter__(self): return _DB()
         async def __aexit__(self, *args): pass
     class Redis:
-        async def set(self, key, value, **kwargs): self.record = json.loads(value); return True
+        async def set(self, key, value, **kwargs):
+            self.record = json.loads(value)
+            return True
     monkeypatch.setattr("app.database.AsyncSessionLocal", Session)
     monkeypatch.setattr(tools, "_product_url", lambda slug: f"https://fictional.example.invalid/product/{slug}")
     reserve = AsyncMock(return_value=(True, None))

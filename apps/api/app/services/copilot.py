@@ -53,7 +53,6 @@ def schedule_account_capture(redis, key: str, text: str, message_id: str) -> Non
 async def _human_held(redis, key: str, channel: str, text: str) -> None:
     from app.database import AsyncSessionLocal
     from app.agent import runtime
-    from app.models.conversation import Conversation
 
     # C2 — the ready draft, into the composer via the existing banner event.
     try:

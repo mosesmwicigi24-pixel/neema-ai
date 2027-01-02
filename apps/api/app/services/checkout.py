@@ -412,7 +412,7 @@ class PgStore:
         newer inbound question cannot be skipped to recover an older yes.
         """
         from sqlalchemy import select
-        from app.models.message import Message, MsgDirection
+        from app.models.message import Message
         where = (Message.wa_id == key) if channel == "whatsapp" else (
             (Message.channel == channel) & (Message.external_id == key))
         async with self._session(db) as s:
